@@ -117,6 +117,12 @@ jobs:
       - name: Test commit format guard
         run: python .github/scripts/test_block_commit_format.py
 
+      - name: Test AI attribution guard
+        run: python .github/scripts/test_block_ai_attribution.py
+
+      - name: Test PR body leak guard
+        run: python .github/scripts/test_block_pr_body_leaks.py
+
       - name: Test format hook
         run: python .github/scripts/test_post_write.py
 

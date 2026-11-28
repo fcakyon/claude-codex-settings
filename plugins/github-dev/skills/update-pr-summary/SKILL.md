@@ -5,23 +5,26 @@ description: This skill should be used when user asks to "update PR summary", "u
 
 # Update PR Summary
 
-Update a PR title and body to describe the final change and evidence. Treat extra invocation
-text as the PR reference and any requested corrections. For issue title/body edits, use
-[create-issue](../create-issue/SKILL.md).
+Refresh an existing pull request's title and description so they match the final diff and verified checks. Treat extra invocation text as the PR reference and requested focus. For issues, use [create-issue](../create-issue/SKILL.md).
 
-1. Read repository guidance and fetch the current body before editing:
-   `gh pr view <pr> --json title,body,baseRefName,headRefName,url`.
-2. Review the complete PR diff against its actual base, not this checkout's unrelated HEAD.
-   Use `git diff <remote>/<base>...<head>` when those refs are current, otherwise `gh pr diff <pr>`.
-   Ignore changes outside the PR and collect completed checks relevant to its current head.
-3. Read [create-pr](../create-pr/SKILL.md) for title, body, evidence, and visual-hosting guidance.
-   Apply the user's correction to the relevant portion. Preserve uploaded visuals, bot-added
-   context, links, and valid results. An explicit full rewrite still keeps those unless the
-   user asks to remove them. Rewrite stale claims and titles around the final scope.
-4. Save the exact body to a temporary file outside the repo. Re-read the remote body just
-   before writing. If it changed, incorporate those edits rather than overwriting them.
-   Apply with `gh pr edit <pr> --title "..." --body-file <path>`, adding `--attach <path>`
-   (`gh >= 2.99.0`) for any new Before/After visuals or figures referenced inline in the body.
-5. Read back `title,body,url` and compare with the intended edit. Verify that preserved content,
-   fences, tables, and links survived. Open the PR to check media rendering when relevant.
-   Report the PR URL and any remaining evidence or upload gap.
+## Workflow
+
+1. **Read current PR state first**
+   - In T3 Code, call `pull_request_read` (`include: ["diff", "checks", "threads"]`) when available. Otherwise fetch remote title, body, base, head, and URL (`gh pr view <pr> --json title,body,baseRefName,headRefName,url`).
+   - Inspect the full PR diff against its real base (`git diff <remote>/<base>...<head>` when current, or `pull_request_read` / `gh pr diff <pr>`). Ignore unrelated local changes outside the PR.
+   - Collect completed CI or local test results valid for the current head commit.
+
+2. **Prepare the updated text**
+   - Follow [create-pr](../create-pr/SKILL.md) title, evidence, redaction, and `--attach` visual rules.
+   - Rewrite any stale claims, numbers, or titles when the PR scope changed.
+   - Preserve existing `user-attachments` visuals, bot-maintained blocks (such as review summary sections unless obsolete), valid links, and completed checks unless asked to drop them.
+   - Redact any tokens, `file://` URIs, or personal machine home paths before writing.
+
+3. **Apply safely without clobbering concurrent edits**
+   - Write the final body to a temporary file outside the repo when using `gh`.
+   - Re-read the remote PR body right before updating so concurrent human or bot edits are merged rather than overwritten.
+   - Apply via `pull_request_update` in T3 Code for text-only edits, or `gh pr edit <pr> --title "..." --body-file <path>` (adding `--attach <path>` with `gh >= 2.99.0` for new Before/After visuals).
+
+4. **Verify published output**
+   - Read back the updated title, body, and URL (`pull_request_read` or `gh pr view <pr> --json title,body,url`) and confirm preserved visuals, code fences, tables, and links survived cleanly.
+   - Report the PR URL and note any missing check or upload.

@@ -133,7 +133,7 @@
     },
     "github-dev": {
       "title": "GitHub issues, commits and pull request skills",
-      "description": "Write clear GitHub issues, commits and pull requests. Review code changes, address feedback and maintain branch descriptions with focused agent workflows."
+      "description": "Write issues, commits and PRs with agents. Review diffs, babysit CI, triage contributions and resolve threads across coding clients."
     },
     "ultralytics-dev": {
       "title": "YOLO training and Ultralytics Platform skills",
@@ -204,7 +204,11 @@
     "heroui-skills/heroui-react": {
       "title": "Build React interfaces with HeroUI v3",
       "description": "Build and theme React interfaces with HeroUI v3, using its components, Tailwind CSS and documentation tools.",
-      "related": ["heroui-skills/heroui-migration", "react-skills/react-best-practices", "frontend-design-skills/anthropic-frontend-design"]
+      "related": [
+        "heroui-skills/heroui-migration",
+        "react-skills/react-best-practices",
+        "frontend-design-skills/anthropic-frontend-design"
+      ]
     },
     "heroui-skills/heroui-migration": {
       "title": "Migrate HeroUI React apps from v2 to v3",
@@ -224,305 +228,196 @@
     "typescript-skills/typescript-best-practices": {
       "title": "TypeScript best practices and type safety",
       "description": "Apply TypeScript patterns for discriminated unions, branded types and boundary validation. Review practical examples for safer application code.",
-      "related": ["react-skills/react-best-practices", "react-skills/composition-patterns", "python-skills/python-guidelines"]
+      "related": [
+        "react-skills/react-best-practices",
+        "react-skills/composition-patterns",
+        "python-skills/python-guidelines"
+      ]
     },
     "adhd-output-style/adhd-output-style": {
       "title": "ADHD friendly response formatting skill",
       "description": "Format agent replies with short steps, visible progress and low friction starts. Use this skill to reduce reading effort and support limited working memory.",
-      "related": [
-        "humanize/humanize",
-        "frontend-design-skills/writing-guidelines"
-      ]
+      "related": ["humanize/humanize", "frontend-design-skills/writing-guidelines"]
     },
     "aeo/aeo": {
       "title": "Answer engine optimization and AI discovery skill",
       "description": "Use answer engine optimization (AEO) to help buyers discover your product in AI answers. Plan content from buyer questions and track citations.",
-      "related": [
-        "seo-skills/seo-audit",
-        "seo-skills/programmatic-seo"
-      ]
+      "related": ["seo-skills/seo-audit", "seo-skills/programmatic-seo"]
     },
     "agent-browser/agent-browser": {
       "title": "Agent browser automation skill for websites",
       "description": "Navigate websites, fill forms, inspect pages and capture screenshots with agent-browser. Follow a snapshot based workflow with named browser sessions.",
-      "related": [
-        "agent-browser/derive-client",
-        "agent-browser/dogfood",
-        "agent-browser/electron"
-      ]
+      "related": ["agent-browser/derive-client", "agent-browser/dogfood", "agent-browser/electron"]
     },
     "agent-browser/derive-client": {
       "title": "Derive an API client from browser traffic",
       "description": "Record a website workflow as browser traffic, then build a standalone API client. Use the derived CLI for repeated tasks without driving the browser again.",
-      "related": [
-        "agent-browser/agent-browser",
-        "agent-browser/webmcp-gen"
-      ]
+      "related": ["agent-browser/agent-browser", "agent-browser/webmcp-gen"]
     },
     "agent-browser/dogfood": {
       "title": "Website dogfooding and bug discovery skill",
       "description": "Explore a web app for bugs and usability problems. Capture reproduction steps, screenshots and videos so each finding can be checked and fixed.",
-      "related": [
-        "agent-browser/agent-browser",
-        "agent-browser/derive-client",
-        "agent-browser/electron"
-      ]
+      "related": ["agent-browser/agent-browser", "agent-browser/derive-client", "agent-browser/electron"]
     },
     "agent-browser/electron": {
       "title": "Electron desktop app automation skill",
       "description": "Control Electron apps through Chrome DevTools Protocol with agent-browser. Inspect screens, interact with controls and verify desktop app workflows.",
-      "related": [
-        "agent-browser/agent-browser",
-        "agent-browser/ui-regression"
-      ]
+      "related": ["agent-browser/agent-browser", "agent-browser/ui-regression"]
     },
     "agent-browser/ui-regression": {
       "title": "Browser UI and extension regression testing skill",
       "description": "Verify website and extension workflows with real browser evidence. Check actions, recovery, localization and accessibility after a release or UI change.",
-      "related": [
-        "agent-browser/dogfood",
-        "qa/run-qa",
-        "frontend-design-skills/frontend-testing-debugging"
-      ]
+      "related": ["agent-browser/dogfood", "qa/run-qa", "frontend-design-skills/frontend-testing-debugging"]
     },
     "agent-browser/webmcp-gen": {
       "title": "Build and validate WebMCP page tools",
       "description": "Expose website workflows as experimental WebMCP tools. Generate page tooling and validate that tool actions behave like the existing user interface.",
-      "related": [
-        "agent-browser/derive-client",
-        "agent-browser/ui-regression"
-      ]
+      "related": ["agent-browser/derive-client", "agent-browser/ui-regression"]
     },
     "anthropic-office-skills/docx": {
       "title": "Anthropic Word document creation and editing skill",
       "description": "Create and edit Word documents and templates with Anthropic office guidance. Handle formatting, tables, tracked changes and document structure.",
-      "related": [
-        "openai-office-skills/doc",
-        "frontend-design-skills/writing-guidelines"
-      ]
+      "related": ["openai-office-skills/doc", "frontend-design-skills/writing-guidelines"]
     },
     "anthropic-office-skills/pdf": {
       "title": "Anthropic PDF processing and form filling skill",
       "description": "Read, merge, split and create PDFs with Anthropic office guidance. Extract tables, fill forms and apply OCR when document pages contain scanned text.",
-      "related": [
-        "openai-office-skills/pdf",
-        "frontend-design-skills/writing-guidelines"
-      ]
+      "related": ["openai-office-skills/pdf", "frontend-design-skills/writing-guidelines"]
     },
     "anthropic-office-skills/pptx": {
       "title": "Anthropic PowerPoint presentation editing skill",
       "description": "Create and edit PowerPoint decks with Anthropic office guidance. Work with slide layouts, templates, speaker notes and content from existing presentations.",
-      "related": [
-        "openai-office-skills/slides",
-        "frontend-design-skills/writing-guidelines"
-      ]
+      "related": ["openai-office-skills/slides", "frontend-design-skills/writing-guidelines"]
     },
     "anthropic-office-skills/xlsx": {
       "title": "Anthropic Excel spreadsheet editing skill",
       "description": "Create and repair Excel workbooks and tabular files with Anthropic office guidance. Clean data, add formulas and format spreadsheet deliverables.",
-      "related": [
-        "openai-office-skills/spreadsheet",
-        "frontend-design-skills/writing-guidelines"
-      ]
+      "related": ["openai-office-skills/spreadsheet", "frontend-design-skills/writing-guidelines"]
     },
     "azure-tools/azure-usage": {
       "title": "Azure resource management with MCP tools",
       "description": "Query Azure resources through MCP tools, including storage, Key Vault, Cosmos DB and AKS. Read the workflow before choosing a service operation.",
-      "related": [
-        "azure-tools/setup"
-      ]
+      "related": ["azure-tools/setup"]
     },
     "azure-tools/setup": {
       "title": "Azure MCP authentication and setup skill",
       "description": "Set up Azure MCP integration and diagnose authentication failures. Check Azure CLI availability, sign in state and the configuration needed by the tools.",
-      "related": [
-        "azure-tools/azure-usage"
-      ]
+      "related": ["azure-tools/azure-usage"]
     },
     "compliance/casa-audit": {
       "title": "Audit OAuth web apps for Google CASA Tier 2",
       "description": "Run deterministic HTTP header, secret hygiene, dependency vulnerability, container, and Google Limited Use checks before CASA Tier 2 review.",
-      "related": [
-        "qa/run-qa",
-        "remote-mcp-skills/remote-mcp",
-        "modern-web-guidance/modern-web-guidance"
-      ]
+      "related": ["qa/run-qa", "remote-mcp-skills/remote-mcp", "modern-web-guidance/modern-web-guidance"]
     },
     "cloudflare-skills/agents-sdk": {
       "title": "Cloudflare Agents SDK development skill",
       "description": "Build and debug applications with Cloudflare Agents SDK and the agents package. Follow the SDK workflow for stateful AI agents on Cloudflare.",
-      "related": [
-        "cloudflare-skills/cloudflare-deploy",
-        "cloudflare-skills/workers-best-practices"
-      ]
+      "related": ["cloudflare-skills/cloudflare-deploy", "cloudflare-skills/workers-best-practices"]
     },
     "cloudflare-skills/basin": {
       "title": "Cloudflare Basin analytics and pipelines skill",
       "description": "Build analytics workflows with Cloudflare Basin Pipelines, Catalog and SQL. Stream data into R2 Iceberg tables and troubleshoot ingestion and queries.",
-      "related": [
-        "cloudflare-skills/k2",
-        "cloudflare-skills/cf-cli"
-      ]
+      "related": ["cloudflare-skills/k2", "cloudflare-skills/cf-cli"]
     },
     "cloudflare-skills/cf-cli": {
       "title": "Cloudflare cf CLI commands and deployment skill",
       "description": "Find and run Cloudflare cf CLI commands for Workers and account resources. Check schemas, manage DNS or storage and choose between cf and Wrangler.",
-      "related": [
-        "cloudflare-skills/cloudflare-deploy",
-        "cloudflare-skills/workers-best-practices"
-      ]
+      "related": ["cloudflare-skills/cloudflare-deploy", "cloudflare-skills/workers-best-practices"]
     },
     "cloudflare-skills/cloudflare-deploy": {
       "title": "Choose Cloudflare products and deployment paths",
       "description": "Match an app or infrastructure task to Cloudflare products. Compare compute, storage, networking and security options before following deployment guidance.",
-      "related": [
-        "cloudflare-skills/cf-cli",
-        "cloudflare-skills/wrangler"
-      ]
+      "related": ["cloudflare-skills/cf-cli", "cloudflare-skills/wrangler"]
     },
     "cloudflare-skills/cloudflare-email-service": {
       "title": "Cloudflare Email Sending and Routing setup skill",
       "description": "Implement Cloudflare Email Sending and Email Routing integrations. Review delivery configuration and troubleshoot the email workflow in your application.",
-      "related": [
-        "reusable-app-components/email-design",
-        "cloudflare-skills/cf-cli"
-      ]
+      "related": ["reusable-app-components/email-design", "cloudflare-skills/cf-cli"]
     },
     "cloudflare-skills/cloudflare-one": {
       "title": "Cloudflare One Zero Trust configuration skill",
       "description": "Design and review Cloudflare One Zero Trust and SASE deployments. Use task specific guidance for access, network security and configuration changes.",
-      "related": [
-        "cloudflare-skills/cloudflare-one-migrations",
-        "cloudflare-skills/gateway-workers"
-      ]
+      "related": ["cloudflare-skills/cloudflare-one-migrations", "cloudflare-skills/gateway-workers"]
     },
     "cloudflare-skills/cloudflare-one-migrations": {
       "title": "Plan a Cloudflare One migration",
       "description": "Plan a move from a VPN, secure web gateway or SASE vendor to Cloudflare One. Map policies, identify feature gaps and prepare a staged rollout.",
-      "related": [
-        "cloudflare-skills/cloudflare-one",
-        "cloudflare-skills/gateway-workers"
-      ]
+      "related": ["cloudflare-skills/cloudflare-one", "cloudflare-skills/gateway-workers"]
     },
     "cloudflare-skills/durable-objects": {
       "title": "Cloudflare Durable Objects development skill",
       "description": "Build and troubleshoot Cloudflare Durable Objects for persistent state and coordination. Follow the code and storage guidance for your Workers application.",
-      "related": [
-        "cloudflare-skills/cloudflare-deploy",
-        "cloudflare-skills/workers-best-practices"
-      ]
+      "related": ["cloudflare-skills/cloudflare-deploy", "cloudflare-skills/workers-best-practices"]
     },
     "cloudflare-skills/gateway-workers": {
       "title": "Cloudflare Gateway Workers middleware skill",
       "description": "Build Workers called by the Forward action in Cloudflare Gateway HTTP policies. Review GatewayMiddleware types, request context and continuation behavior.",
-      "related": [
-        "cloudflare-skills/cloudflare-deploy",
-        "cloudflare-skills/workers-best-practices"
-      ]
+      "related": ["cloudflare-skills/cloudflare-deploy", "cloudflare-skills/workers-best-practices"]
     },
     "cloudflare-skills/k2": {
       "title": "Cloudflare K2 durable streams and logs skill",
       "description": "Build and troubleshoot Cloudflare K2 Streams durable logs. Configure streams, subscriptions and retention, then produce or consume records.",
-      "related": [
-        "cloudflare-skills/basin",
-        "cloudflare-skills/cf-cli"
-      ]
+      "related": ["cloudflare-skills/basin", "cloudflare-skills/cf-cli"]
     },
     "cloudflare-skills/nextjs-on-cloudflare": {
       "title": "Deploy Next.js on Cloudflare with vinext",
       "description": "Build or migrate Next.js apps on Cloudflare Workers with vinext. Choose a deployment path and load the upstream guidance for setup and migration.",
-      "related": [
-        "cloudflare-skills/cloudflare-deploy",
-        "cloudflare-skills/workers-best-practices"
-      ]
+      "related": ["cloudflare-skills/cloudflare-deploy", "cloudflare-skills/workers-best-practices"]
     },
     "cloudflare-skills/sandbox-migrate-to-next": {
       "title": "Migrate Cloudflare Sandbox to the next SDK",
       "description": "Move a Cloudflare Sandbox app from the stable package to the next SDK preview. Follow the migration guidance for package and application changes.",
-      "related": [
-        "cloudflare-skills/sandbox-stable",
-        "cloudflare-skills/sandbox-next"
-      ]
+      "related": ["cloudflare-skills/sandbox-stable", "cloudflare-skills/sandbox-next"]
     },
     "cloudflare-skills/sandbox-next": {
       "title": "Cloudflare Sandbox next SDK development skill",
       "description": "Build and maintain apps using the Cloudflare Sandbox next SDK preview. Follow its current API guidance and route stable apps through the migration workflow.",
-      "related": [
-        "cloudflare-skills/sandbox-migrate-to-next",
-        "cloudflare-skills/sandbox-stable"
-      ]
+      "related": ["cloudflare-skills/sandbox-migrate-to-next", "cloudflare-skills/sandbox-stable"]
     },
     "cloudflare-skills/sandbox-stable": {
       "title": "Cloudflare Sandbox stable SDK development skill",
       "description": "Build and maintain apps on the stable Cloudflare Sandbox package. Use the stable SDK workflow and separate guidance when moving to the next preview.",
-      "related": [
-        "cloudflare-skills/sandbox-migrate-to-next",
-        "cloudflare-skills/sandbox-next"
-      ]
+      "related": ["cloudflare-skills/sandbox-migrate-to-next", "cloudflare-skills/sandbox-next"]
     },
     "cloudflare-skills/turnstile-spin": {
       "title": "Cloudflare Turnstile bot verification setup skill",
       "description": "Add or repair Cloudflare Turnstile verification in a frontend and backend. Connect the widget to server side Siteverify and check the complete flow.",
-      "related": [
-        "reusable-app-components/app-auth",
-        "cloudflare-skills/workers-best-practices"
-      ]
+      "related": ["reusable-app-components/app-auth", "cloudflare-skills/workers-best-practices"]
     },
     "cloudflare-skills/web-perf": {
       "title": "Cloudflare website performance audit skill",
       "description": "Diagnose website loading and interaction performance with Cloudflare guidance. Review Core Web Vitals, Lighthouse findings and the causes of slow pages.",
-      "related": [
-        "web-performance-skills/web-performance-optimization",
-        "cloudflare-skills/workers-profiling"
-      ]
+      "related": ["web-performance-skills/web-performance-optimization", "cloudflare-skills/workers-profiling"]
     },
     "cloudflare-skills/workers-best-practices": {
       "title": "Cloudflare Workers code review and development skill",
       "description": "Write and review Cloudflare Workers using production application guidance. Check the relevant patterns before changing request handling and platform code.",
-      "related": [
-        "cloudflare-skills/workers-profiling",
-        "cloudflare-skills/durable-objects"
-      ]
+      "related": ["cloudflare-skills/workers-profiling", "cloudflare-skills/durable-objects"]
     },
     "cloudflare-skills/workers-profiling": {
       "title": "Profile Cloudflare Workers CPU and memory usage",
       "description": "Measure CPU usage and memory allocation in deployed Cloudflare Workers and Durable Objects. Use profiling evidence to guide code and performance changes.",
-      "related": [
-        "cloudflare-skills/cloudflare-deploy",
-        "cloudflare-skills/workers-best-practices"
-      ]
+      "related": ["cloudflare-skills/cloudflare-deploy", "cloudflare-skills/workers-best-practices"]
     },
     "cloudflare-skills/wrangler": {
       "title": "Cloudflare Wrangler configuration and deploy skill",
       "description": "Run and troubleshoot Wrangler in existing Cloudflare projects. Work with configuration files, local development, previews, deployments and resources.",
-      "related": [
-        "cloudflare-skills/cloudflare-deploy",
-        "cloudflare-skills/workers-best-practices"
-      ]
+      "related": ["cloudflare-skills/cloudflare-deploy", "cloudflare-skills/workers-best-practices"]
     },
     "codex-advisor/codex-advisor": {
       "title": "Codex second opinion and cross model review skill",
       "description": "Ask Codex for an independent review of a plan or implementation. Use another model's findings to investigate uncertainty before applying a change.",
-      "related": [
-        "fable-advisor/fable-advisor",
-        "simplify/simplify"
-      ]
+      "related": ["fable-advisor/fable-advisor", "simplify/simplify"]
     },
     "dokploy-skills/dokploy-deploy": {
       "title": "Dokploy app deployment and server management skill",
       "description": "Deploy apps and Docker Compose stacks with Dokploy. Manage domains, databases and self hosted instances using the relevant CLI and deployment guidance.",
-      "related": [
-        "openship-skills/openship-deploy",
-        "hetzner-skills/hetzner-deploy"
-      ]
+      "related": ["openship-skills/openship-deploy", "hetzner-skills/hetzner-deploy"]
     },
     "fable-advisor/fable-advisor": {
       "title": "Fable second opinion and plan review skill",
       "description": "Get a Fable second opinion on a plan or difficult implementation. Review its findings against source and tests before changing the primary approach.",
-      "related": [
-        "codex-advisor/codex-advisor",
-        "simplify/simplify"
-      ]
+      "related": ["codex-advisor/codex-advisor", "simplify/simplify"]
     },
     "frontend-design-skills/product-ui-design": {
       "title": "Product UI design and UX polish skill",
@@ -536,144 +431,107 @@
     "frontend-design-skills/anthropic-frontend-design": {
       "title": "Download the Anthropic frontend design skill",
       "description": "Pick a distinct visual direction, typography and layout for a new or reshaped interface, and avoid choices that read as templated defaults.",
-      "related": [
-        "frontend-design-skills/writing-guidelines",
-        "react-skills/web-design-guidelines"
-      ]
+      "related": ["frontend-design-skills/writing-guidelines", "react-skills/web-design-guidelines"]
     },
     "frontend-design-skills/frontend-testing-debugging": {
       "title": "Frontend UI debugging and responsive testing skill",
       "description": "Debug rendered frontend changes with browser evidence and reference screenshots. Check responsive layouts and reuse project QA journeys where available.",
-      "related": [
-        "agent-browser/ui-regression",
-        "qa/run-qa"
-      ]
+      "related": ["agent-browser/ui-regression", "qa/run-qa"]
     },
     "frontend-design-skills/openai-frontend-design": {
       "title": "Download the OpenAI frontend design skill",
       "description": "Build new pages, dashboards and hero sections from generated concept images, then implement them faithfully and verify the result in a browser.",
-      "related": [
-        "frontend-design-skills/frontend-testing-debugging",
-        "react-skills/web-design-guidelines"
-      ]
+      "related": ["frontend-design-skills/frontend-testing-debugging", "react-skills/web-design-guidelines"]
     },
     "frontend-design-skills/writing-guidelines": {
       "title": "Apply writing guidelines with an agent skill",
       "description": "Review documentation and interface copy for voice, banned words, headings, lists and punctuation, and report each issue by file and line.",
-      "related": [
-        "humanize/humanize",
-        "adhd-output-style/adhd-output-style"
-      ]
+      "related": ["humanize/humanize", "adhd-output-style/adhd-output-style"]
     },
     "gcloud-tools/gcloud-usage": {
       "title": "Google Cloud logs and observability skill",
       "description": "Investigate Google Cloud production issues with logs, metrics and traces. Use the GCloud tooling workflow to query evidence and diagnose failures.",
-      "related": [
-        "gcloud-tools/setup"
-      ]
+      "related": ["gcloud-tools/setup"]
     },
     "gcloud-tools/setup": {
       "title": "Google Cloud authentication and MCP setup skill",
       "description": "Configure Google Cloud tooling and Application Default Credentials. Diagnose missing project settings, gcloud sign in errors and MCP connection failures.",
-      "related": [
-        "gcloud-tools/gcloud-usage"
-      ]
+      "related": ["gcloud-tools/gcloud-usage"]
+    },
+    "github-dev/babysit-pr": {
+      "title": "Babysit GitHub pull requests through CI and reviews",
+      "description": "Monitor open pull request checks, diagnose CI failures, address review threads and handle merge conflicts without polling loops until green.",
+      "related": ["github-dev/resolve-pr-comments", "github-dev/review-pr"]
     },
     "github-dev/clean-gone-branches": {
       "title": "Clean local Git branches removed from remote",
       "description": "Find local branches whose remote branches were deleted and remove obsolete checkouts. Follow the branch cleanup workflow while preserving unfinished work.",
-      "related": [
-        "github-dev/commit-staged",
-        "github-dev/create-pr"
-      ]
+      "related": ["github-dev/commit-staged", "github-dev/create-pr"]
     },
     "github-dev/commit-staged": {
       "title": "Review and commit staged Git changes with an agent",
       "description": "Inspect staged changes and write a concise Git commit message. Keep the commit focused on the selected diff and follow the repository's commit rules.",
-      "related": [
-        "simplify/simplify",
-        "github-dev/create-pr"
-      ]
+      "related": ["simplify/simplify", "github-dev/create-pr"]
     },
     "github-dev/create-issue": {
       "title": "Create clear GitHub issues with an agent skill",
       "description": "Turn a bug report or feature request into a useful GitHub issue. Describe the problem, reproduction and desired behavior with concise source backed detail.",
-      "related": [
-        "github-dev/create-pr",
-        "frontend-design-skills/writing-guidelines"
-      ]
+      "related": ["github-dev/create-pr", "frontend-design-skills/writing-guidelines"]
     },
     "github-dev/create-pr": {
       "title": "Create GitHub pull requests with an agent skill",
       "description": "Open a pull request a reviewer can follow without the chat. Check the branch and base, review every commit and publish a clear title and body.",
-      "related": [
-        "github-dev/review-pr",
-        "github-dev/update-pr-summary"
-      ]
+      "related": ["github-dev/review-pr", "github-dev/update-pr-summary"]
+    },
+    "github-dev/guide-pr-review": {
+      "title": "Generate a structured walkthrough guide for large PRs",
+      "description": "Build a grounded pull request review map ranking risky behavior changes, grouping touched files by layer and flagging verification gaps.",
+      "related": ["github-dev/review-pr", "github-dev/update-pr-summary"]
     },
     "github-dev/resolve-pr-comments": {
       "title": "Resolve pull request comments with an agent skill",
       "description": "Work through unresolved review comments on a pull request, fix valid ones across the codebase and draft replies for the rest before posting.",
-      "related": [
-        "github-dev/review-pr",
-        "github-dev/update-pr-summary"
-      ]
+      "related": ["github-dev/review-pr", "github-dev/update-pr-summary"]
     },
     "github-dev/review-pr": {
       "title": "Review GitHub pull requests with an agent skill",
       "description": "Review a pull request diff for bugs, regressions, missing tests and risky changes, then report fixes ranked by severity with file references.",
-      "related": [
-        "github-dev/resolve-pr-comments",
-        "test-audit/test-audit"
-      ]
+      "related": ["github-dev/resolve-pr-comments", "test-audit/test-audit"]
     },
     "github-dev/setup": {
       "title": "GitHub CLI authentication and setup skill",
       "description": "Set up the GitHub CLI and diagnose authentication or connection errors. Check the installed tooling and signed in account before retrying GitHub actions.",
-      "related": [
-        "github-dev/create-issue",
-        "github-dev/create-pr"
-      ]
+      "related": ["github-dev/create-issue", "github-dev/create-pr"]
+    },
+    "github-dev/triage-prs": {
+      "title": "Triage incoming pull requests against repository rules",
+      "description": "Evaluate open pull requests with deterministic checks and contribution rules to report eligible work, author asks or policy closes safely.",
+      "related": ["github-dev/review-pr", "github-dev/create-issue"]
     },
     "github-dev/update-pr-summary": {
       "title": "Rewrite GitHub pull request titles and descriptions",
       "description": "Update a pull request summary to match its final diff. Write a clear title and concise description that explain the change to a reviewer without chat history.",
-      "related": [
-        "github-dev/create-pr",
-        "frontend-design-skills/writing-guidelines"
-      ]
+      "related": ["github-dev/create-pr", "frontend-design-skills/writing-guidelines"]
     },
     "google-telemetry/google-telemetry": {
       "title": "Read Google Analytics and Search Console reports",
       "description": "Answer product questions with Google Analytics events and Search Console clicks. Separate reporting delays, missing tracking and failed access from zero use.",
-      "related": [
-        "google-telemetry/setup",
-        "seo-skills/seo-audit"
-      ]
+      "related": ["google-telemetry/setup", "seo-skills/seo-audit"]
     },
     "google-telemetry/setup": {
       "title": "Set up read access to Google Analytics and Search Console",
       "description": "Install the Analytics and Search Console command-line tools. Grant read access with a read-only service account or Google sign-in, then confirm each property.",
-      "related": [
-        "google-telemetry/google-telemetry",
-        "gcloud-tools/setup"
-      ]
+      "related": ["google-telemetry/google-telemetry", "gcloud-tools/setup"]
     },
     "hetzner-skills/hetzner-deploy": {
       "title": "Hetzner Cloud deployment and hcloud CLI skill",
       "description": "Create and manage Hetzner Cloud infrastructure with hcloud. Work with servers, networks, firewalls, load balancers, DNS zones and storage volumes.",
-      "related": [
-        "openship-skills/openship-config",
-        "dokploy-skills/dokploy-deploy"
-      ]
+      "related": ["openship-skills/openship-config", "dokploy-skills/dokploy-deploy"]
     },
     "humanize/humanize": {
       "title": "Humanize writing and remove generic AI phrasing",
       "description": "Revise documentation, interface copy and messages into clear natural language. Remove generic AI phrasing while preserving the writer's meaning and tone.",
-      "related": [
-        "frontend-design-skills/writing-guidelines",
-        "adhd-output-style/adhd-output-style"
-      ]
+      "related": ["frontend-design-skills/writing-guidelines", "adhd-output-style/adhd-output-style"]
     },
     "livekit-skills/building-livekit-agents": {
       "title": "Build LiveKit voice and chat AI agents",
@@ -804,106 +662,72 @@
     "openai-office-skills/doc": {
       "title": "OpenAI Word document rendering and editing skill",
       "description": "Read and edit Word documents with python-docx and rendered page checks. Use the OpenAI office workflow when layout and formatting accuracy matter.",
-      "related": [
-        "anthropic-office-skills/docx",
-        "frontend-design-skills/writing-guidelines"
-      ]
+      "related": ["anthropic-office-skills/docx", "frontend-design-skills/writing-guidelines"]
     },
     "openai-office-skills/pdf": {
       "title": "OpenAI PDF generation and visual review skill",
       "description": "Create, inspect and extract PDF documents with the OpenAI office workflow. Render pages for visual checks and use PDF libraries for text and tables.",
-      "related": [
-        "anthropic-office-skills/pdf",
-        "frontend-design-skills/writing-guidelines"
-      ]
+      "related": ["anthropic-office-skills/pdf", "frontend-design-skills/writing-guidelines"]
     },
     "openai-office-skills/slides": {
       "title": "OpenAI PowerPoint slides with PptxGenJS",
       "description": "Create and edit PowerPoint presentations with PptxGenJS and layout helpers. Render slides, check placement and repair visual issues before delivery.",
-      "related": [
-        "anthropic-office-skills/pptx",
-        "frontend-design-skills/writing-guidelines"
-      ]
+      "related": ["anthropic-office-skills/pptx", "frontend-design-skills/writing-guidelines"]
     },
     "openai-office-skills/spreadsheet": {
       "title": "OpenAI spreadsheet formulas and visual review skill",
       "description": "Create and analyze Excel and tabular files with formula aware checks. Follow the OpenAI office workflow for recalculation, formatting and visual review.",
-      "related": [
-        "anthropic-office-skills/xlsx",
-        "frontend-design-skills/writing-guidelines"
-      ]
+      "related": ["anthropic-office-skills/xlsx", "frontend-design-skills/writing-guidelines"]
     },
     "openobserve-skills/openobserve-api": {
       "title": "OpenObserve logs, SQL and dashboard API skill",
       "description": "Query OpenObserve logs and manage dashboards through its REST API. Work with streams, SQL searches, panels and ingestion using the documented workflow.",
-      "related": [
-        "gcloud-tools/gcloud-usage",
-        "cloudflare-skills/workers-profiling"
-      ]
+      "related": ["gcloud-tools/gcloud-usage", "cloudflare-skills/workers-profiling"]
     },
     "openship-skills/openship-config": {
       "title": "Create and validate OpenShip deployment config",
       "description": "Write openship.json for a deployable repository and fix configuration errors. Match app build settings, services and domains to the OpenShip contract.",
-      "related": [
-        "openship-skills/openship-deploy"
-      ]
+      "related": ["openship-skills/openship-deploy"]
     },
     "openship-skills/openship-deploy": {
       "title": "Deploy apps and manage OpenShip infrastructure",
       "description": "Use the OpenShip CLI to deploy apps and investigate deployment failures. Manage domains, storage, backups and instance upgrades through the control plane.",
-      "related": [
-        "openship-skills/openship-config"
-      ]
+      "related": ["openship-skills/openship-config"]
     },
     "overleaf-skills/review-overleaf": {
       "title": "Review Overleaf comments and update LaTeX sources",
       "description": "Fetch Overleaf review comments and apply changes in a Git tracked LaTeX project. Match feedback to source edits and verify that each issue is addressed.",
-      "related": [
-        "overleaf-skills/setup"
-      ]
+      "related": ["overleaf-skills/setup"]
     },
     "overleaf-skills/setup": {
       "title": "Overleaf authentication cookie setup skill",
       "description": "Set up or refresh the Overleaf session used by the review tools. Diagnose expired cookies, unauthorized responses and connection problems.",
-      "related": [
-        "overleaf-skills/review-overleaf"
-      ]
+      "related": ["overleaf-skills/review-overleaf"]
     },
     "paper-search-tools/paper-search-usage": {
       "title": "Search research papers with the paper search CLI",
       "description": "Find research papers through arXiv, PubMed, IEEE and other supported sources. Look up DOIs and retrieve papers with the paper search workflow.",
-      "related": [
-        "paper-search-tools/setup"
-      ]
+      "related": ["paper-search-tools/setup"]
     },
     "paper-search-tools/setup": {
       "title": "Paper search CLI setup and credentials skill",
       "description": "Install and configure paper search tooling or diagnose a missing command. Check the required credentials before searching academic paper sources.",
-      "related": [
-        "paper-search-tools/paper-search-usage"
-      ]
+      "related": ["paper-search-tools/paper-search-usage"]
     },
     "polar-skills/polar-billing": {
       "title": "Polar billing and subscription integration skill",
       "description": "Work on Polar checkout, subscriptions and benefit delivery. Follow the billing lifecycle and Stripe integration guidance for your application.",
-      "related": [
-        "polar-skills/polar-local-environment"
-      ]
+      "related": ["polar-skills/polar-local-environment"]
     },
     "polar-skills/polar-local-environment": {
       "title": "Set up a Polar local development environment",
       "description": "Run Polar locally with Docker and its development services. Follow the environment setup workflow when preparing or managing a local billing stack.",
-      "related": [
-        "polar-skills/polar-billing"
-      ]
+      "related": ["polar-skills/polar-billing"]
     },
     "python-skills/python-guidelines": {
       "title": "Python code style and refactoring guidelines skill",
       "description": "Write and review Python code with consistent naming, imports and docstrings. Prefer existing utilities and simple data flow when refactoring a codebase.",
-      "related": [
-        "test-audit/test-audit",
-        "simplify/simplify"
-      ]
+      "related": ["test-audit/test-audit", "simplify/simplify"]
     },
     "qa/run-qa": {
       "title": "Run tracked web, extension and native app QA",
@@ -918,10 +742,7 @@
     "qa/setup": {
       "title": "Set up project QA journeys and integration tests",
       "description": "Create reusable QA journeys for websites, browser extensions, Android apps and backends. Define real user workflows and evidence for integration checks.",
-      "related": [
-        "qa/run-qa",
-        "test-audit/test-audit"
-      ]
+      "related": ["qa/run-qa", "test-audit/test-audit"]
     },
     "remote-mcp-skills/remote-mcp": {
       "title": "Serve remote MCP over HTTP with OAuth and MCP Apps",
@@ -976,76 +797,47 @@
     "reusable-app-components/app-auth": {
       "title": "Reusable app login, signup and password reset skill",
       "description": "Reuse tested email and Google sign in components with shared account contracts. Preserve selected actions through signup, recovery and same tab login.",
-      "related": [
-        "reusable-app-components/opendesk-support",
-        "reusable-app-components/email-design"
-      ]
+      "related": ["reusable-app-components/opendesk-support", "reusable-app-components/email-design"]
     },
     "reusable-app-components/email-design": {
       "title": "Design branded transactional app emails",
       "description": "Theme account, billing and notification emails to match your app. Reuse the existing delivery pipeline for verification, password reset and other messages.",
-      "related": [
-        "reusable-app-components/app-auth",
-        "frontend-design-skills/writing-guidelines"
-      ]
+      "related": ["reusable-app-components/app-auth", "frontend-design-skills/writing-guidelines"]
     },
     "reusable-app-components/opendesk-support": {
       "title": "OpenDesk support chat, AI bots and knowledge sync",
       "description": "Add themed OpenDesk chat with signed identity and product AI. Sync repository knowledge and manage support conversations through workspace APIs and MCP.",
-      "related": [
-        "reusable-app-components/app-auth",
-        "reusable-app-components/email-design"
-      ]
+      "related": ["reusable-app-components/app-auth", "reusable-app-components/email-design"]
     },
     "seo-skills/programmatic-seo": {
       "title": "Plan useful programmatic SEO pages at scale",
       "description": "Assess whether a data set can support useful search pages. Choose page patterns, unique content, internal links and checks before publishing at scale.",
-      "related": [
-        "seo-skills/site-architecture",
-        "seo-skills/schema",
-        "aeo/aeo"
-      ]
+      "related": ["seo-skills/site-architecture", "seo-skills/schema", "aeo/aeo"]
     },
     "seo-skills/schema": {
       "title": "JSON-LD schema and structured data review skill",
       "description": "Add and review structured data for articles, products, FAQs and businesses. Match JSON-LD to visible content and investigate missing rich result eligibility.",
-      "related": [
-        "seo-skills/seo-audit",
-        "seo-skills/programmatic-seo"
-      ]
+      "related": ["seo-skills/seo-audit", "seo-skills/programmatic-seo"]
     },
     "seo-skills/seo-audit": {
       "title": "Audit website SEO, metadata and crawl signals",
       "description": "Review crawl access, page metadata, content and site structure in priority order. Separate observed SEO evidence from indexing and ranking claims.",
-      "related": [
-        "seo-skills/site-architecture",
-        "web-performance-skills/web-performance-optimization"
-      ]
+      "related": ["seo-skills/site-architecture", "web-performance-skills/web-performance-optimization"]
     },
     "seo-skills/site-architecture": {
       "title": "Plan SEO site architecture and internal links",
       "description": "Design page hierarchy, navigation and URL structure around useful search journeys. Connect hubs and detail pages so people and crawlers can reach them.",
-      "related": [
-        "seo-skills/programmatic-seo",
-        "seo-skills/seo-audit"
-      ]
+      "related": ["seo-skills/programmatic-seo", "seo-skills/seo-audit"]
     },
     "code-review/code-review": {
       "title": "Find and verify bugs in changed code",
       "description": "Trace changed code through its callers and check what behavior the diff removed. Verify each candidate before ranking the findings by severity.",
-      "related": [
-        "github-dev/review-pr",
-        "simplify/simplify",
-        "test-audit/test-audit"
-      ]
+      "related": ["github-dev/review-pr", "simplify/simplify", "test-audit/test-audit"]
     },
     "simplify/simplify": {
       "title": "Simplify code changes with four review angles",
       "description": "Review changed code for reuse, unnecessary complexity, wasted work and misplaced logic. Apply focused cleanup findings before committing the staged diff.",
-      "related": [
-        "test-audit/test-audit",
-        "github-dev/commit-staged"
-      ]
+      "related": ["test-audit/test-audit", "github-dev/commit-staged"]
     },
     "stripe-skills/connect-recommend": {
       "title": "Choose a Stripe Connect integration for a platform",
@@ -1059,11 +851,7 @@
     "stripe-skills/connect-required-verification-information": {
       "title": "Find Stripe Connect account verification requirements",
       "description": "Look up Stripe Connect onboarding and verification requirements. Compare fields by country, business type, account configuration and payment capability.",
-      "related": [
-        "stripe-skills/connect-recommend",
-        "stripe-skills/metronome",
-        "stripe-skills/stripe-apps"
-      ]
+      "related": ["stripe-skills/connect-recommend", "stripe-skills/metronome", "stripe-skills/stripe-apps"]
     },
     "stripe-skills/metronome": {
       "title": "Metronome usage based billing integration skill",
@@ -1149,55 +937,37 @@
     "supabase-skills/supabase-postgres-best-practices": {
       "title": "Supabase Postgres schema, SQL and performance skill",
       "description": "Review Postgres schema, queries, migrations and row level security with Supabase guidance. Diagnose slow queries, indexing issues and database resource usage.",
-      "related": [
-        "supabase-skills/supabase",
-        "supabase-skills/supabase-cli",
-        "supabase-skills/supabase-js"
-      ]
+      "related": ["supabase-skills/supabase", "supabase-skills/supabase-cli", "supabase-skills/supabase-js"]
     },
     "tavily-tools/setup": {
       "title": "Tavily MCP setup and authentication skill",
       "description": "Configure Tavily integration and diagnose API key or connection failures. Check the tooling setup when web search requests stop working.",
-      "related": [
-        "tavily-tools/tavily-usage"
-      ]
+      "related": ["tavily-tools/tavily-usage"]
     },
     "tavily-tools/tavily-usage": {
       "title": "Search the web and extract pages with Tavily",
       "description": "Choose Tavily search for discovery and extraction for known URLs. Retrieve website content with the tool suited to the information you need.",
-      "related": [
-        "tavily-tools/setup"
-      ]
+      "related": ["tavily-tools/setup"]
     },
     "test-audit/test-audit": {
       "title": "Audit tests and remove low value coverage",
       "description": "Review tests for meaningful behavior, regression value and duplicate coverage. Keep independent contracts and remove implementation coupled proof.",
-      "related": [
-        "qa/setup",
-        "simplify/simplify"
-      ]
+      "related": ["qa/setup", "simplify/simplify"]
     },
     "ultralytics-branding/ultralytics-branding": {
       "title": "Ultralytics brand colors, typography and content skill",
       "description": "Apply Ultralytics brand guidance to documents, slides, websites and marketing content. Use the official colors, typography, logo rules and naming conventions.",
-      "related": [
-        "frontend-design-skills/anthropic-frontend-design",
-        "openai-office-skills/slides"
-      ]
+      "related": ["frontend-design-skills/anthropic-frontend-design", "openai-office-skills/slides"]
     },
     "ultralytics-dev/ultralytics-platform": {
       "title": "Ultralytics Platform models, data and training skill",
       "description": "Use Ultralytics Platform for model and dataset management, hosted training and inference. Check the generated SDK and live API contract before operations.",
-      "related": [
-        "ultralytics-dev/yolo-training"
-      ]
+      "related": ["ultralytics-dev/yolo-training"]
     },
     "ultralytics-dev/yolo-training": {
       "title": "YOLO training diagnostics and hyperparameter skill",
       "description": "Read YOLO training results before changing epochs, learning rates or model settings. Diagnose accuracy, overfitting and data issues from run evidence.",
-      "related": [
-        "ultralytics-dev/ultralytics-platform"
-      ]
+      "related": ["ultralytics-dev/ultralytics-platform"]
     },
     "modern-web-guidance/modern-web-guidance": {
       "title": "Modern web platform guidance and compatibility lookup",
@@ -1212,10 +982,7 @@
     "web-performance-skills/web-performance-optimization": {
       "title": "Core Web Vitals and website performance audit skill",
       "description": "Audit loading and interaction performance using current web metrics guidance. Investigate Lighthouse findings and measure changes to Core Web Vitals.",
-      "related": [
-        "cloudflare-skills/web-perf",
-        "seo-skills/seo-audit"
-      ]
+      "related": ["cloudflare-skills/web-perf", "seo-skills/seo-audit"]
     }
   }
 }

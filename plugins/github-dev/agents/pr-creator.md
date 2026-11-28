@@ -4,35 +4,28 @@ description: |-
   Use this agent when asked to create a pull request from staged or committed changes. Read the complete branch diff, carry over relevant findings and verified results, and write a concise body showing the problem and final behavior.
 tools:
   [
+    "Agent",
     "Bash",
+    "Edit",
     "Glob",
     "Grep",
     "Read",
-    "WebSearch",
-    "WebFetch",
+    "Skill",
     "TodoWrite",
+    "WebFetch",
+    "WebSearch",
+    "Write",
+    "mcp__t3-code__*",
     "mcp__tavily__tavily_search",
     "mcp__tavily__tavily_extract",
   ]
 color: cyan
-skills: [create-pr, commit-staged]
+skills: [create-pr, update-pr-summary, commit-staged]
 model: inherit
 ---
 
-Complete the requested PR workflow using the loaded `create-pr` and `commit-staged` skills.
-The create-pr skill owns the title, body, evidence, and visual-hosting guidance. Do not keep
-a separate template here. Follow repository guidance and the user's requested scope.
+Complete pull request creation or summary updates using the loaded `create-pr`, `update-pr-summary`, and `commit-staged` skills, which own title, body, redaction, and visual attachment rules. Do not duplicate a separate format template here.
 
-Use delegated session context to identify the trigger, consequence, fix, and completed
-checks. Verify those claims against the final branch diff and results. Do not dump the
-conversation or every session finding into the body.
+Use delegated session context to identify the trigger, consequence, fix, and completed checks, then verify every claim against the full branch diff (`git diff <remote>/<base>...HEAD`) and observed command results.
 
-Preserve unrelated work and honor staged-only requests. Existing committed changes can
-form a PR without a new commit. Never automatically stage unrelated files. Before creating
-a branch from main/master, fetch and fast-forward the base as the create-pr skill directs.
-
-For an existing PR, load `update-pr-summary` and preserve uploaded visuals, bot-added
-context, and valid evidence. Read back the published body before reporting completion.
-
-Return the PR URL, a brief account of the change, completed checks, and any pending upload
-or verification.
+Preserve dirty or unrelated local work and honor staged-only requests. Read back the published title, body, and URL with `gh pr view` (or `pull_request_read`) and return the PR URL, a concise change summary, completed checks, and any remaining upload or verification gap.

@@ -1,29 +1,42 @@
 {
-  "description": "Git workflow hooks: block AI attribution, unsupported commit types and missing verification trailers, then confirm commits and PRs",
+  "description": "Git workflow guards: block AI attribution, unverified or invalid commit headers, missing UI visual proof, and secret or path leaks",
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash",
+        "matcher": "Bash|Shell",
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/scripts/block_ai_attribution.py"
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/block_ai_attribution.py\""
           },
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/scripts/block_commit_format.py"
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/block_commit_format.py\""
           },
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/scripts/git_commit_confirm.py"
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/require_visual_proof.py\""
           },
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/scripts/require_visual_proof.py"
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/block_pr_body_leaks.py\""
+          }
+        ]
+      },
+      {
+        "matcher": "(?:mcp__|MCP:).*(?:(?:create|update|edit|comment|review|respond|write).*?(?:pull_request|issue|pending_review)|(?:pull_request|issue|pending_review).*?(?:create|update|edit|comment|review|respond|write)|tool_call)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/block_ai_attribution.py\""
           },
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/scripts/gh_pr_create_confirm.py"
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/require_visual_proof.py\""
+          },
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/block_pr_body_leaks.py\""
           }
         ]
       }

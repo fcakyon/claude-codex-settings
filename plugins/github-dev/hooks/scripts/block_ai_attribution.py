@@ -1,29 +1,71 @@
 #!/usr/bin/env python3
-"""PreToolUse hook: block git commit and gh commands that carry AI-attribution trailers.
+"""PreToolUse hook: block AI-attribution trailers across git commits, gh CLI, and MCP calls."""
 
-Denies the command when its message or body contains a footer such as "Claude-Session:",
-"Co-Authored-By: <assistant>", "Generated with Claude Code", or a claude.ai/code/session link, and
-tells the caller to re-issue it without that line.
-"""
+from __future__ import annotations
+
 import json
 import re
 import sys
 
+from gh_command import (
+    deny,
+    gh_actions,
+    gh_actions_from_commands,
+    is_mcp_tool,
+    strip_fenced_code,
+)
+
 ATTRIBUTION = re.compile(
     r"Claude-Session:"
-    r"|Co-Authored-By:[ \t]*(?:Claude|Codex|ChatGPT|OpenAI|Gemini|Cursor|Copilot)"
-    r"|Generated with[^\n]*Claude Code"
+    r"|Co-Authored-By:[ \t]*(?:Claude|Codex|ChatGPT|OpenAI|Gemini|Cursor|Copilot|Anthropic|Antigravity)"
+    r"|Generated with[^\n]*(?:Claude Code|Codex|Cursor|Copilot|Antigravity)"
     r"|https?://claude\.ai/code/session",
     re.IGNORECASE,
 )
 
-command = (json.load(sys.stdin).get("tool_input") or {}).get("command", "")
+REASON = (
+    "This command carries an AI-attribution trailer (Claude-Session, Co-Authored-By an AI assistant, "
+    "'Generated with Claude Code', or a claude.ai/code/session link). Re-issue it with that line removed "
+    "from the commit message, PR body, issue body, or comment."
+)
 
-# deny only when it is a git commit or gh command that carries an attribution trailer
-if re.search(r"\bgit\b[^|&]*\bcommit\b|\bgh\b", command) and ATTRIBUTION.search(command):
-    reason = (
-        "This command carries an AI-attribution trailer (Claude-Session, Co-Authored-By an AI assistant, "
-        "'Generated with Claude Code', or a claude.ai/code/session link). Re-issue it with that line removed "
-        "from the commit message or PR body."
-    )
-    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}))
+
+def _has_attribution(text: str) -> bool:
+    """Return True when attribution lines appear outside fenced or backtick code."""
+    return bool(ATTRIBUTION.search(text) and ATTRIBUTION.search(strip_fenced_code(text)))
+
+
+def main() -> None:
+    """Inspect commit messages and PR/issue texts for AI attribution lines."""
+    data = json.load(sys.stdin)
+    tool_name = data.get("tool_name") or ""
+    command = (data.get("tool_input") or {}).get("command") or ""
+    has_commit = "commit" in command
+    has_gh = "gh" in command
+    mcp = is_mcp_tool(tool_name)
+
+    if not mcp and not has_commit and not has_gh:
+        return
+
+    actions = []
+    if has_commit or has_gh:
+        from commit_message import commit_calls_from_commands, shell_commands
+
+        names = {"git", "gh"} if (has_commit and has_gh) else ({"git"} if has_commit else {"gh"})
+        entries = shell_commands(command, data.get("cwd") or ".", names=names)
+        if has_commit:
+            for call in commit_calls_from_commands(entries):
+                candidate = "\n".join([call.message, *call.trailers])
+                if _has_attribution(candidate):
+                    deny(REASON)
+        actions = gh_actions(data, commands=entries) if mcp else gh_actions_from_commands(entries)
+    elif mcp:
+        actions = gh_actions(data, commands=[])
+
+    for action in actions:
+        if _has_attribution(f"{action.title}\n{action.body or ''}"):
+            deny(REASON)
+
+
+if __name__ == "__main__":
+    main()
