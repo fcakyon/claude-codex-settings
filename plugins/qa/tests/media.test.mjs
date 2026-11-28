@@ -137,16 +137,83 @@ test('assertRangeSupport validates headers before reading body and rejects non-2
 test('assertPlaybackStability handles synced unmute, short loops, dynamic play actions, and rejects regressions', {skip: !process.env.QA_BROWSER_EXECUTABLE || !hasMediaTools}, async t => {
   const dir = await mkdtemp(path.join(tmpdir(), 'qa-media-stability-'));
   t.after(() => rm(dir, {recursive: true, force: true}));
-  const pageHtml = script => `<!doctype html>
+  const pageHtml = (script, init = '') => `<!doctype html>
     <video id="a" src="/good.mp4" autoplay muted loop playsinline></video>
     <video id="b" src="/good.mp4" autoplay muted loop playsinline></video>
     <button id="unmute">Unmute</button>
     <script>
       const [a, b] = [document.getElementById('a'), document.getElementById('b')];
+      ${init}
       document.getElementById('unmute').onclick = () => { ${script} };
     </script>`;
+  const healthyInit = `
+    a.pause();
+    b.pause();
+    let started = false;
+    let alignState = 'idle';
+    let alignTimer = null;
+    const stopAlign = () => {
+      if (alignTimer !== null) {
+        clearTimeout(alignTimer);
+        alignTimer = null;
+      }
+      if (alignState === 'aligning') alignState = 'idle';
+    };
+    const alignWhenPlaying = () => {
+      if (alignState !== 'idle' || b.muted) return;
+      alignState = 'aligning';
+      let sampleMs = performance.now();
+      let sampleTime = b.currentTime;
+      let steady = 0;
+      let attempts = 0;
+      const sample = () => {
+        alignTimer = null;
+        if (b.muted || b.paused || ++attempts > 25) {
+          stopAlign();
+          return;
+        }
+        const now = performance.now();
+        const cur = b.currentTime;
+        const elapsedSec = (now - sampleMs) / 1000;
+        if (elapsedSec >= 0.06) {
+          const delta = cur - sampleTime;
+          steady = delta >= 0 && delta / elapsedSec >= 0.75 ? steady + 1 : 0;
+          sampleMs = now;
+          sampleTime = cur;
+          if (steady >= 2) {
+            alignState = 'aligned';
+            const raw = Math.abs(a.currentTime - cur);
+            const dur = Number.isFinite(b.duration) && b.duration > 0 ? b.duration : 0;
+            const drift = dur > 0 ? Math.min(raw, Math.abs(dur - raw)) : raw;
+            if (drift > 0.05) a.currentTime = cur;
+            return;
+          }
+        }
+        alignTimer = setTimeout(sample, 60);
+      };
+      alignTimer = setTimeout(sample, 60);
+    };
+    b.addEventListener('pause', stopAlign);
+    b.addEventListener('volumechange', () => {
+      if (b.muted) stopAlign();
+      else if (started) alignWhenPlaying();
+    });
+    const startSynced = () => {
+      if (started || a.readyState < 3 || b.readyState < 3) return;
+      started = true;
+      a.removeEventListener('canplay', startSynced);
+      b.removeEventListener('canplay', startSynced);
+      if (a.currentTime) a.currentTime = 0;
+      if (b.currentTime) b.currentTime = 0;
+      a.play();
+      b.play();
+      alignWhenPlaying();
+    };
+    a.addEventListener('canplay', startSynced);
+    b.addEventListener('canplay', startSynced);
+    startSynced();`;
   const base = await startMediaServer(t, {
-    '/healthy': pageHtml('b.muted = false;'),
+    '/healthy': pageHtml('b.muted = false;', healthyInit),
     '/short-loop': `<!doctype html><video src="/short.mp4" autoplay muted loop playsinline></video>`,
     '/lazy-start': `<!doctype html><video id="v" src="/good.mp4" preload="none" muted playsinline></video><button id="play" onclick="document.getElementById('v').play()">Play</button>`,
     '/seek-storm': pageHtml('b.muted = false; setInterval(() => { b.currentTime = a.currentTime; }, 180);'),
@@ -159,6 +226,7 @@ test('assertPlaybackStability handles synced unmute, short loops, dynamic play a
   const media = createMediaChecks();
 
   await page.goto(`${base}/healthy`);
+  await page.waitForFunction(() => [...document.querySelectorAll('video')].every(v => v.readyState >= 3 && !v.paused));
   const healthy = await media.assertPlaybackStability(page, {
     expectedCount: 2, durationMs: 1200, minAdvanceSec: 0.5,
     action: () => page.click('#unmute'),
