@@ -69,34 +69,39 @@ For full Python guidelines, install and enable the `python-skills` plugin (`pyth
 ### Commit Messages
 
 - Run the `/simplify` skill on the staged diff before every commit, docs-only commits included, as four parallel review agents, never inline. Before pushing to or merging into `main`, also run `/code-review --fix` on all commits not yet on `main` (`git diff origin/main...HEAD`). Local and branch commits don't need it.
-- Format: `{type}: brief description` (max 50 chars first line)
+- Format: `{type}: brief description` or `{type}(scope): brief description` (aim for <= 50 chars header)
 - Optional second line: 1 sentence with findings/motivation
-- Types: `feat`, `fix`, `refactor`, `docs`, `style`, `test`, `build`
-- Simple terms, no jargon
+- Types: `feat`, `fix`, `refactor`, `docs`, `style`, `test`, `build`, `chore`, `perf`, `ci`, `revert`
+- Simple terms, no jargon, no `--no-verify`, never stage `.github/pr-assets/`
 - ONLY analyze staged files (`git diff --cached`), ignore unstaged
 - End with `verification: <checks run and results>` or `verification: none (<reason>)`, never future test plans
 
 ### Pull Requests
 
-- PR titles: use a Conventional Commits prefix (`fix: ...`) only when the repo squash-merges, since the title becomes the single commit. Otherwise no type prefix: start with capital letter + verb
+- PR titles: start with a capitalized verb and name concrete behavior, adding a Conventional Commits prefix (`fix: ...`) only when the repo squash-merges
 - Analyze ALL commits with `git diff <base-branch>...HEAD`, not just latest
-- PR body: concise trigger, actual/expected behavior, fix, and verified results. Use short bullets, readable before/after examples, and small sections when useful
-- Include completed checks and material limits, not future test plans or changed file lists. Preserve uploaded visuals, bot context, and valid evidence when editing
+- PR body: concise trigger, actual/expected behavior, fix, and verified results written via `--body-file`. Strip template HTML comments and redact tokens, `file://` URIs, and personal home paths
+- Include completed checks and material limits, not future test plans or changed file lists. Attach Before/After visuals via `gh --attach` (`gh >= 2.99.0`), never committed assets or release uploads, and preserve existing media and bot context when editing
 - Self-assign with `-a @me`
 - Find reviewers: `gh pr list --repo <owner>/<repo> --author @me --limit 5`
 
 ### PR Comments and Reviews
 
-- Create pending reviews only, never auto-submit
-- Comment style: start lowercase, no em-dashes, simple terms, no end punctuation, max 1 sentence
-- Bot comment responses: few words is enough
-- Real person responses: polite, concise
+- Review comments posted to GitHub: pending reviews pinned to `headRefOid` only, never auto-submit
+- Check GraphQL `reviewThreads` (resolved/outdated state) and verify every bot or human claim against source before fixing or replying
+- Bot comment responses: one direct factual sentence, no pleasantries, resolve fixed threads via `resolveReviewThread`
+- Real person responses: polite, concise, factual
 
 ### Commands
 
-- `/github-dev:commit-staged` - commit staged changes
+- `/github-dev:commit-staged` - commit staged changes autonomously
 - `/github-dev:create-pr` - create pull request
-- `/github-dev:resolve-pr-comments` - analyze and address unresolved PR review comments
+- `/github-dev:update-pr-summary` - refresh PR title and body
+- `/github-dev:review-pr` - review a pull request
+- `/github-dev:guide-pr-review` - generate a structured PR walkthrough guide
+- `/github-dev:resolve-pr-comments` - analyze, fix, reply to, and resolve PR comments
+- `/github-dev:babysit-pr` - monitor PR checks, bot reviews, and merge readiness
+- `/github-dev:triage-prs` - triage incoming PRs against repo rules (dry-run default)
 
 Ask yourself: "Would someone unfamiliar with this repo understand this commit message?"
 

@@ -14,10 +14,10 @@ HOOK = REPO_ROOT / "plugins" / "github-dev" / "hooks" / "scripts" / "require_vis
 
 
 class RequireVisualProofTest(unittest.TestCase):
-    """Test visual-proof behavior."""
+    """Test visual-proof enforcement across inline bodies, --body-file, --attach, and MCP."""
 
     def setUp(self) -> None:
-        """Create a repository whose integration branch contains a design change."""
+        """Create a repository whose integration branch contains a UI change."""
         self.temp_dir = tempfile.TemporaryDirectory()
         self.repo = Path(self.temp_dir.name)
         subprocess.run(["git", "init", "-q", "-b", "main", str(self.repo)], check=True)
@@ -46,16 +46,13 @@ class RequireVisualProofTest(unittest.TestCase):
         """Remove the temporary repository."""
         self.temp_dir.cleanup()
 
-    def run_hook(self, command: str) -> dict | None:
-        """Run the hook with a shell command.
-
-        Args:
-            command (str): Command supplied to the hook.
-
-        Returns:
-            (dict | None): Hook response when the command is denied.
-        """
-        payload = {"cwd": str(self.repo), "tool_input": {"command": command}}
+    def run_hook(self, command: str = "", *, tool_name: str = "Bash", tool_input: dict | None = None) -> dict | None:
+        """Run the hook with a shell command or MCP tool payload."""
+        payload = {
+            "cwd": str(self.repo),
+            "tool_name": tool_name,
+            "tool_input": tool_input if tool_input is not None else {"command": command},
+        }
         result = subprocess.run(
             ["python3", str(HOOK)],
             input=json.dumps(payload),
@@ -78,6 +75,71 @@ class RequireVisualProofTest(unittest.TestCase):
         """Ignore base-like text inside the PR body."""
         output = self.run_hook('gh pr create --body "mentions --base missing"')
         self.assertEqual(output["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertIn("--attach", output["hookSpecificOutput"]["permissionDecisionReason"])
+
+    def test_body_file_and_attach_handling(self) -> None:
+        """Deny --body-file missing visuals on UI branches and allow matching --attach uploads."""
+        body_file = self.repo / "pr-body.md"
+        body_file.write_text("Plain summary without screenshots.\n")
+        output = self.run_hook(f"gh pr create --body-file {body_file}")
+        self.assertEqual(output["hookSpecificOutput"]["permissionDecision"], "deny")
+
+        body_file.write_text("| Before | After |\n|---|---|\n| ![Before](./before.png) | ![After](./after.png) |\n")
+        unattached = self.run_hook(f"gh pr create --body-file {body_file}")
+        self.assertEqual(unattached["hookSpecificOutput"]["permissionDecision"], "deny")
+
+        attached = self.run_hook(f"gh pr create --body-file {body_file} --attach ./before.png --attach ./after.png")
+        self.assertIsNone(attached)
+
+        # Basename-only collision across unrelated directories must still be rejected
+        body_file.write_text(
+            "| Before | After |\n|---|---|\n| ![Before](./other/before.png) | ![After](./other/after.png) |\n"
+        )
+        mismatch = self.run_hook(f"gh pr create --body-file {body_file} --attach ./before.png --attach ./after.png")
+        self.assertEqual(mismatch["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_edit_flags_and_mcp_url_targets(self) -> None:
+        """Ignore edit label values as targets and honor MCP url targets."""
+        label_edit = self.run_hook('gh pr edit --add-label 123 --body "Plain update"')
+        self.assertEqual(label_edit["hookSpecificOutput"]["permissionDecision"], "deny")
+
+        mcp_url_edit = self.run_hook(
+            tool_name="mcp__t3-code__pull_request_update",
+            tool_input={"url": "https://github.com/o/r/pull/12", "body": "Updated text"},
+        )
+        self.assertIsNone(mcp_url_edit)
+
+    def test_forbidden_image_hosts_and_mcp_payload(self) -> None:
+        """Block raw.githubusercontent, releases/download, .github/pr-assets, and unvisualized MCP UI PRs."""
+        for command in (
+            'gh pr create --body "![b](https://raw.githubusercontent.com/o/r/main/b.png)"',
+            'gh pr create --body "![b](https://github.com/o/r/releases/download/v1/b.png)"',
+            'gh pr create --body "![b](.github/pr-assets/b.png)"',
+        ):
+            with self.subTest(command=command):
+                output = self.run_hook(command)
+                self.assertEqual(output["hookSpecificOutput"]["permissionDecision"], "deny")
+
+        mcp_denied = self.run_hook(
+            tool_name="mcp__t3-code__pull_request_create",
+            tool_input={"title": "Update styles", "body": "Changed button spacing"},
+        )
+        self.assertEqual(mcp_denied["hookSpecificOutput"]["permissionDecision"], "deny")
+
+        # TSX change requires visual proof, while .test.tsx alone does not
+        subprocess.run(["git", "switch", "-qc", "tsx-branch", "main"], cwd=self.repo, check=True)
+        (self.repo / "Button.test.tsx").write_text("test('ok', () => {})\n")
+        subprocess.run(["git", "add", "Button.test.tsx"], cwd=self.repo, check=True)
+        subprocess.run(["git", "commit", "-qm", "test only"], cwd=self.repo, check=True)
+        self.assertIsNone(self.run_hook('gh pr create --body "plain test PR"'))
+
+        (self.repo / "Button.tsx").write_text("export const Button = () => <button />\n")
+        subprocess.run(["git", "add", "Button.tsx"], cwd=self.repo, check=True)
+        subprocess.run(["git", "commit", "-qm", "component"], cwd=self.repo, check=True)
+        self.assertEqual(
+            self.run_hook('gh pr create --body "plain component PR"')["hookSpecificOutput"]["permissionDecision"],
+            "deny",
+        )
 
 
 if __name__ == "__main__":

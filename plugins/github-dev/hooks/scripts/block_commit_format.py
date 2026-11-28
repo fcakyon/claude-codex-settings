@@ -1,48 +1,86 @@
 #!/usr/bin/env python3
-"""PreToolUse hook: block commit messages without an allowed type or a verification trailer, as commit-staged lists."""
+"""PreToolUse hook: enforce commit format, verification trailers, hook integrity, and clean PR assets."""
+
+from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
 
-from commit_message import git_commits
+from gh_command import deny
 
-TYPES = ("feat", "fix", "refactor", "docs", "style", "test", "build")
-
-data = json.load(sys.stdin)
-for args, message in git_commits((data.get("tool_input") or {}).get("command", ""), data.get("cwd") or "."):
-    subject = next((line.strip() for line in message.splitlines() if line.strip()), "")
-    if not subject:
-        continue
-    if not re.match(rf"^(?:{'|'.join(TYPES)}): \S", subject):
-        reason = (
-            f'"{subject.split(":", 1)[0][:20]}" is not an allowed commit type. Use one of {", ".join(TYPES)}, '
-            "written as type then a colon then a brief description. Pick the type that fits and commit again."
-        )
-        break
-    # git writes each --trailer as key: value into the closing paragraph, which must follow the subject paragraph
-    trailers = [value for flag, value in zip(args, args[1:]) if flag == "--trailer"]
-    trailers += [arg.removeprefix("--trailer=") for arg in args if arg.startswith("--trailer=")]
-    closing = re.split(r"\n\s*\n", message.strip())[1:][-1:] + [
-        re.sub(r"\s*[=:]\s*", ": ", t, count=1) for t in trailers
-    ]
-    if not re.search(r"^verification: \S", "\n".join(closing), re.MULTILINE):
-        reason = (
-            "End the commit message with a lowercase verification: trailer after a blank line, naming the checks "
-            "that ran on these changes and their results. If none ran, write verification: none (<reason>)."
-        )
-        break
-else:
-    sys.exit(0)
-
-print(
-    json.dumps(
-        {
-            "hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
-                "permissionDecision": "deny",
-                "permissionDecisionReason": reason,
-            }
-        }
-    )
+TYPES = (
+    "feat",
+    "fix",
+    "refactor",
+    "docs",
+    "style",
+    "test",
+    "build",
+    "chore",
+    "perf",
+    "ci",
+    "revert",
 )
+SUBJECT_RE = re.compile(rf"^(?:{'|'.join(TYPES)})(?:\([A-Za-z0-9._/-]+\))?!?: \S")
+PR_ASSETS_RE = re.compile(r"(?:^|/)\.github/pr-assets(?:/|$)")
+
+
+def _staged_pr_assets(repo_cwd: str) -> list[str]:
+    """Return staged paths under .github/pr-assets/, ignoring non-git test dirs."""
+    try:
+        proc = subprocess.run(
+            ["git", "-C", repo_cwd or ".", "diff", "--cached", "--name-only", "--diff-filter=d"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if proc.returncode != 0:
+        return []
+    return [p for p in proc.stdout.splitlines() if PR_ASSETS_RE.search(p)]
+
+
+def main() -> None:
+    """Validate every git commit invocation inside the shell command."""
+    data = json.load(sys.stdin)
+    command = (data.get("tool_input") or {}).get("command", "")
+    if "commit" not in command:
+        return
+
+    from commit_message import git_commit_calls
+
+    for call in git_commit_calls(command, data.get("cwd") or "."):
+        if call.no_verify:
+            deny("Do not pass --no-verify (-n) to skip repository git hooks. Fix the failing hook or check instead.")
+
+        subject = next((line.strip() for line in call.message.splitlines() if line.strip()), "")
+        if subject:
+            if not SUBJECT_RE.match(subject):
+                prefix = subject.split(":", 1)[0][:24]
+                deny(
+                    f'"{prefix}" is not an allowed Conventional Commit header. Use one of {", ".join(TYPES)} '
+                    "written as `type: description` or `type(scope): description`. Fix the header and commit again."
+                )
+
+            closing = re.split(r"\n\s*\n", call.message.strip())[1:][-1:] + [
+                re.sub(r"\s*[=:]\s*", ": ", t, count=1) for t in call.trailers
+            ]
+            if not re.search(r"^verification: \S", "\n".join(closing), re.MULTILINE):
+                deny(
+                    "End the commit message with a lowercase verification: trailer after a blank line, naming the checks "
+                    "that ran on these changes and their results. If none ran, write verification: none (<reason>)."
+                )
+
+        assets = _staged_pr_assets(call.repo_cwd)
+        if assets:
+            deny(
+                f"Staged files include PR asset paths ({', '.join(assets[:3])}). "
+                "Never commit PR screenshots or assets into the branch. Unstage them and upload with `gh --attach` instead."
+            )
+
+
+if __name__ == "__main__":
+    main()

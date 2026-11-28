@@ -5,77 +5,52 @@ description: This skill should be used when user asks to "commit these changes",
 
 # Commit Staged
 
-Complete workflow for creating commits following project standards.
+Complete autonomous workflow for committing staged changes cleanly once deterministic checks pass.
 
-When explicitly invoked with extra text, treat that text as additional context about the
-changes and include it in commit planning and commit messages.
-When session history includes findings, motivation, or rationale, include the strongest
-points in the commit message body instead of relying on the diff alone.
+When invoked with extra text, treat that text as additional context about why the change exists
+and reflect the strongest findings in the commit body. Commit hooks enforce format, verification
+trailers, hook integrity, and attribution rules without interactive confirmation pauses.
 
 ## Process
 
-**First, run the `/simplify` skill on the staged diff and apply its findings before committing, docs-only commits included.**
+**First, run `/simplify` on the staged diff before every commit (docs-only commits included) as four parallel review agents, and apply confirmed improvements before committing.**
 
 1. **Preferred execution**
-   - If subagents are available, use `github-dev:commit-creator` for the full workflow.
-   - Pass along any extra invocation text as additional context.
-   - Otherwise follow the manual steps below.
+   - If subagents are available, delegate to `github-dev:commit-creator` and pass any extra context.
+   - Otherwise run the steps below directly.
 
-2. **Analyze staged files only**
-   - Check all staged files: `git diff --cached --name-only`
-   - Read diffs: `git diff --cached`
-   - When a relevant check could pick up unstaged or untracked code, use the bundled `scripts/verify-staged COMMAND [ARG...]` from the repository. It runs the command in a temporary export of the staged tree and prints its Git tree ID on success. Supply a command that builds or starts its own candidate there. Dependencies, ignored files, submodule checkouts and Git history are outside the export. Confirm a previously tested tree still matches `git write-tree` before reusing its result.
-   - Completely ignore unstaged changes
+2. **Analyze staged changes only**
+   - List staged files: `git diff --cached --name-only`
+   - Read the staged diff: `git diff --cached`
+   - Ignore unstaged edits completely. Never run `git add -A` on unrelated work.
+   - Never stage files under `.github/pr-assets/` and never pass `--no-verify` or `-n`.
+   - When a check could pick up unstaged or untracked files, run the bundled `scripts/verify-staged COMMAND [ARG...]` script against an isolated export of the Git index, and confirm `git write-tree` still matches before citing that tree ID.
 
-3. **Commit message format**
-   - First line: `{type}: brief description` (max 50 chars)
-   - Types: `feat`, `fix`, `refactor`, `docs`, `style`, `test`, `build`
-   - Use plain language. Avoid jargon, buzzwords, and repo shorthand unless an exact command or tool name is needed.
-   - Use findings and motivation from session history when available.
-   - Focus on 'why' not 'what'
-   - 1 sentence conventional style + 1-2 short motivation/findings sentences if possible
-   - For complex changes, add bullet points after blank line
-   - End with the required verification trailer from step 4
+3. **Write a clear Conventional Commit message**
+   - Header format: `type: brief description` or `type(scope): brief description` (append `!` before `:` only for breaking changes). Keep the header concise (aim for <= 50 chars).
+   - Allowed types: `feat`, `fix`, `refactor`, `docs`, `style`, `test`, `build`, `chore`, `perf`, `ci`, `revert`.
+   - Use plain language and explain _why_ in an optional short paragraph or bullet list when the diff alone does not show motivation.
+   - Never add AI-attribution trailers (`Claude-Session`, `Co-Authored-By` for an assistant, `Generated with ...`, or session URLs).
 
-4. **Verification trailer (required in every commit)**
-   - After a blank line, end the message with one lowercase `verification:` line. The github-dev commit hook blocks any commit message without it.
-   - Name the relevant checks actually completed for the staged changes and their results.
-   - If none ran, write `verification: none (<reason>)` so unverified commits stay searchable.
-   - Include a material failure or blocker without claiming it passed. Keep future checks out of the trailer.
-   - If the project uses `project-qa`, its `run --verification` output supplies case IDs and observed statuses. For a journey, include the environment and observed behavior, for example `verification: local Chrome mailbox refresh kept one sync request and manual sync started a second`.
-   - [Source](https://claude.dev/blog/how-the-claude-code-team-thinks-about-verification)
+4. **Require a `verification:` trailer**
+   - After a blank line at the end of the commit message, include one lowercase `verification:` line.
+   - State the actual checks run against this staged state and their observed results, plus any material limitation or skipped scope.
+   - If nothing runnable applied, write `verification: none (<reason>)`. Never put future test plans in the trailer.
 
-5. **Message examples**
+5. **Commit cleanly**
+   - Update existing docs only when the staged changes make documented guidance wrong.
+   - Pass multiline messages cleanly with `-m ... -m ...`, `-F - <<'EOF'`, or `--trailer`.
 
-   ```text
-   fix: stop duplicate jobs on save
+## Examples
 
-   verification: save regression test passed 20 consecutive runs
-   ```
+```text
+fix(web): stop duplicate jobs on save
 
-   ```text
-   docs: add skills install snippets
+verification: save regression test passed 20 consecutive runs
+```
 
-   verification: none (docs only, no runnable checks)
-   ```
+```text
+docs: add skills install snippets
 
-6. **Documentation update**
-   - Check README.md for:
-     - New features that should be documented
-     - Outdated descriptions no longer matching implementation
-     - Missing setup instructions for new dependencies
-   - Update as needed based on staged changes
-
-7. **Execution**
-   - Commit uses HEREDOC syntax for proper formatting
-   - Verify commit message has correct format
-
-## Best Practices
-
-- Analyze staged files before writing message
-- Keep first line under 50 chars
-- Use active voice in message
-- Use simple words that still stay accurate
-- Prefer session findings over repeating raw diff details
-- One logical change per commit
-- Ensure README reflects implementation
+verification: none (docs only, no runnable checks)
+```

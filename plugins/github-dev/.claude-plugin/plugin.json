@@ -1,7 +1,7 @@
 {
   "name": "github-dev",
-  "version": "2.10.0",
-  "description": "Write clear issues, commits, and PRs, review code, and resolve feedback.",
+  "version": "2.11.0",
+  "description": "Write clear issues, commits, and PRs, review code, babysit CI, triage contributions, and resolve feedback.",
   "author": {
     "name": "Fatih C. Akyon"
   },

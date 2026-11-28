@@ -44,12 +44,12 @@ claude-settings/
 
 Claude Code metadata is the source of truth. Codex and Cursor keep compatibility manifests; plugins with skills or MCP servers also have generated Antigravity metadata.
 
-| Tool        | Path                                     | Format                                                                  |
-| ----------- | ---------------------------------------- | ----------------------------------------------------------------------- |
-| Claude Code | `.claude-plugin/plugin.json`             | JSON: name, version, description, author, homepage, repository, license |
-| Codex CLI   | `.codex-plugin/plugin.json`              | JSON: same fields as Claude Code                                        |
-| Cursor      | `.cursor-plugin/plugin.json`             | JSON: same fields as Claude Code                                        |
-| Antigravity CLI  | `.antigravity-plugin/plugin.json` | JSON: native schema and shared metadata                                   |
+| Tool            | Path                              | Format                                                                  |
+| --------------- | --------------------------------- | ----------------------------------------------------------------------- |
+| Claude Code     | `.claude-plugin/plugin.json`      | JSON: name, version, description, author, homepage, repository, license |
+| Codex CLI       | `.codex-plugin/plugin.json`       | JSON: same fields as Claude Code                                        |
+| Cursor          | `.cursor-plugin/plugin.json`      | JSON: same fields as Claude Code                                        |
+| Antigravity CLI | `.antigravity-plugin/plugin.json` | JSON: native schema and shared metadata                                 |
 
 Docs:
 
@@ -63,12 +63,12 @@ Docs:
 
 ### Root Marketplace Files
 
-| Tool        | Path                               | Notes                                                                           |
-| ----------- | ---------------------------------- | ------------------------------------------------------------------------------- |
-| Claude Code | `.claude-plugin/marketplace.json`  | local sources only (use sync scripts for external repos)                        |
-| Codex CLI   | `.agents/plugins/marketplace.json` | local sources only; use `./`-prefixed `source.path` plus plugin `policy` fields |
-| Cursor      | `.cursor-plugin/marketplace.json`  | needs top-level `name`, `owner`, and `plugins`, entries need `name` and use local `source` paths |
-| Antigravity CLI  | none                               | per-plugin install: `uv run .github/scripts/antigravity.py install <name>`         |
+| Tool            | Path                               | Notes                                                                                            |
+| --------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Claude Code     | `.claude-plugin/marketplace.json`  | local sources only (use sync scripts for external repos)                                         |
+| Codex CLI       | `.agents/plugins/marketplace.json` | local sources only; use `./`-prefixed `source.path` plus plugin `policy` fields                  |
+| Cursor          | `.cursor-plugin/marketplace.json`  | needs top-level `name`, `owner`, and `plugins`, entries need `name` and use local `source` paths |
+| Antigravity CLI | none                               | per-plugin install: `uv run .github/scripts/antigravity.py install <name>`                       |
 
 #### Claude Code marketplace entry
 
@@ -275,13 +275,13 @@ Commands work in Claude Code and Cursor, which reads only `name` and `descriptio
 
 ### Component Portability
 
-| Component                         | Claude Code | Codex CLI   | Antigravity CLI  | Cursor  |
-| --------------------------------- | ----------- | ----------- | ----------- | ------- |
-| Skills (`skills/<name>/SKILL.md`) | native      | native      | native      | native  |
-| Agents (`agents/<name>.md`)       | native      | `.codex/agents/<name>.toml` | excluded    | native  |
-| Hooks (`hooks/hooks.json`)        | native      | native      | converted   | partial |
-| Commands (`commands/<name>.md`)   | native (MD) | no          | no          | native  |
-| Output styles (`output-styles/`)  | native      | no          | no          | no      |
+| Component                         | Claude Code | Codex CLI                   | Antigravity CLI | Cursor  |
+| --------------------------------- | ----------- | --------------------------- | --------------- | ------- |
+| Skills (`skills/<name>/SKILL.md`) | native      | native                      | native          | native  |
+| Agents (`agents/<name>.md`)       | native      | `.codex/agents/<name>.toml` | excluded        | native  |
+| Hooks (`hooks/hooks.json`)        | native      | native                      | converted       | partial |
+| Commands (`commands/<name>.md`)   | native (MD) | no                          | no              | native  |
+| Output styles (`output-styles/`)  | native      | no                          | no              | no      |
 
 ### Installation
 
@@ -302,7 +302,7 @@ Native validation and hook behavior were checked with Antigravity CLI 1.5.14. It
 - Commands run in the installed plugin folder, so use `./hooks/...`. `${CLAUDE_PLUGIN_ROOT}` is unset, and strict validation warns on `${PLUGIN_ROOT}` because older versions lack it.
 - Input has `hookEventName`, `cwd` (the workspace), and `toolCall.name`/`toolCall.args`. Models call `write_file` and `edit_file` while the docs list `write_to_file`, `replace_file_content`, and `multi_replace_file_content`, so the adapter's `TOOLS` table maps both sets.
 - PreToolUse answers `{"decision": "deny" | "ask" | "allow", "reason": "..."}` with exit 0. Version 1.5.14 blocks the call on any non-zero exit, although the docs say it fails open, so never signal through exit codes. PostToolUse answers `{}` and gets no tool output.
-- `.github/scripts/antigravity_hook.py` runs every command of a converted group. It rewrites the input to Claude's `tool_name`, `tool_input`, and `cwd`, drops the `CLAUDECODE` that agy inherits when started inside Claude Code, and returns the strictest Claude deny, ask, or exit 2 as `decision`, so each hook script keeps one source for all tools. Hooks gated on `CLAUDECODE` (the commit and PR confirmations, the simplify guard) stay inert under Antigravity.
+- `.github/scripts/antigravity_hook.py` runs every command of a converted group. It rewrites the input to Claude's `tool_name`, `tool_input`, and `cwd`, drops the `CLAUDECODE` that agy inherits when started inside Claude Code, and returns the strictest Claude deny, ask, or exit 2 as `decision`, so each hook script keeps one source for all tools. The simplify guard still checks `CLAUDECODE` and stays inert under Antigravity, while `github-dev` hooks enforce deterministic format, attribution, visual proof, and leak checks across every tool.
 - For a live check without a global install, put the converted groups in a scratch workspace's `.agents/hooks.json` with absolute `cd <bundle> &&` prefixes and run `agy -p`.
 
 Codex and Cursor both support portable Agent Plugins (`plugin.json` and `mcp.json`) as well as their compatibility layouts. Keep `.mcp.json` in the `{"mcpServers": {...}}` form that all four tools read, and set `"mcpServers": "./.mcp.json"` in `.cursor-plugin/plugin.json`, because Cursor otherwise only looks for `mcp.json`. Keep the current compatibility manifests for existing hooks and agents. Share source metadata and skills, but retain separate marketplace adapters: Codex uses `.agents/plugins/marketplace.json` with structured `source` and `policy`. Cursor uses `.cursor-plugin/marketplace.json` with its own entry fields. `agy plugin install` takes a local folder, a GitHub repo URL, or `<name>@antigravity-plugins-official`, and accepts no other marketplace name. On a raw Claude Code plugin it maps hook matchers but leaves hook inputs and outputs unconverted, so keep the bundler.
@@ -411,7 +411,7 @@ This repo contains config files (JSON settings, allowlist rules, hooks) rather t
 - Always name the concrete object you're acting on. "fix: add license fields" is useless (to what?). "fix: add license field to plugin manifests" tells the next reader exactly what changed
 - Keep PR bodies short: lead with why, short scannable bullets (one point each), a diff or snippet, numbers over adjectives
 - PR titles and bodies must read standalone months later: never reference session shorthand ("PR-cf", "the last orphan content PR"), only real PR numbers (`#176`)
-- Site design changes need before/after visuals in the PR body, never a text description of the change. Never commit visuals into the repo: upload with `gh release upload <tag> shot.png` and link the `releases/download/<tag>/shot.png` URL
+- Site design changes need before/after visuals in the PR body, never a text description of the change. Never commit visuals into the repo and never upload them to release assets: pass local paths via `gh pr create|edit --body-file ... --attach before.png --attach after.png` (`gh >= 2.99.0`) referencing them inline in the body table so `gh` uploads them to GitHub `user-attachments`.
 
 ## Validation
 

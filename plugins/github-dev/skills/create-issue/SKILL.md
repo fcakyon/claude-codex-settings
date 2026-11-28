@@ -3,60 +3,46 @@ name: create-issue
 description: This skill should be used when the user asks to "create an issue", "file a bug", "report a problem", "rewrite an issue", or "improve an issue title or body".
 ---
 
-# Create or revise an issue
+# Create or Revise an Issue
 
-An issue describes a problem or missing capability. A PR describes a proposed change.
-Keep their writing rules separate. For PRs, use [create-pr](../create-pr/SKILL.md).
+Describe a concrete problem or missing capability clearly enough for a maintainer to reproduce and act on. Keep issue writing separate from PR descriptions (use [create-pr](../create-pr/SKILL.md) for PRs).
 
 ## Title
 
-Use a concise statement of the problem, naming the affected behavior. Do not use an
-imperative change request such as "Fix", "Add", "Enable", or "Keep" as the default.
+Write a short factual statement of the broken or missing behavior rather than a task command ("Fix...", "Add...", "Enable...").
 
-- "Visitor country is unavailable to upstream apps"
-- "GeoIP data becomes stale on running installations"
-- "Login returns to the wrong page after checkout"
+- `"Session paste drops newlines on multi-line shell commands"`
+- `"GeoIP cache stops refreshing after server restart"`
+- `"OAuth callback ignores redirect path after sign-in"`
 
 ## Body
 
-Follow the repository's issue template and the user's requested format. Otherwise use:
+Search for duplicates (`gh issue list --search ...`) and read `.github/ISSUE_TEMPLATE/` and `CONTRIBUTING.md` first. When no repository template applies, keep to this structure:
 
 ```markdown
 ## Problem
-One or two sentences naming the failure and its effect.
+
+One or two sentences stating what fails and what breaks as a result.
 
 ## Reproduction
-1. The relevant setup or version.
-2. The smallest steps that demonstrate the problem.
+
+1. Exact version, commit, or setup conditions.
+2. Minimal steps needed to trigger the behavior.
 
 ## Current behavior
-What was observed, with a short error or result when useful.
+
+What actually happened, including the short error message or output.
 
 ## Desired behavior
-The outcome the reporter needs.
+
+What should happen instead.
 ```
 
-For a missing feature, reproduce the current workflow that exposes the gap. If the
-problem was not reproduced, say so instead of inventing steps or results. Add environment
-details, evidence, or a proposed approach only when they help a maintainer act. Keep a
-possible implementation separate from the desired outcome.
+For missing features, document the workflow step that exposes the gap. If reproduction did not run locally, say so directly instead of inventing steps or outputs. Omit repetitive background, conversation history, raw setup logs, and unverified guesses.
 
-Remove repeated explanations, promotional claims, conversation history, full diagnostic
-dumps, and details that do not help reproduce or resolve the issue. A few useful sections
-are better than a long narrative or a checklist of every investigation step.
+## Redaction and Publishing
 
-## Publish or update
-
-Inspect repository guidance and templates, search for an existing issue, and verify the
-claims before publishing. When revising, read the current issue and preserve useful
-attachments, links, and user edits. Do not expand an issue's scope without user direction.
-
-Use `gh issue create` or `gh issue edit` with `--title` and `--body-file`. To attach
-figures, charts, or screenshots directly without a Gist, pass `--attach <path>` (requires
-**`gh` >= 2.99.0** and write/push access; up to 50 files per command). Reference local
-paths inline in `--body-file` (for example `![Results](./chart.png)`) so `gh` uploads
-them to `user-attachments` and rewrites the links in place, or pass `--attach './chart.png#Alt text'`
-to append with alt text. Check `gh --version` and upgrade if `--attach` is unavailable.
-
-Read back the published title and body. Link related PRs, but use a closing reference
-only when the PR addresses the issue's complete desired outcome.
+1. **Sanitize before publishing**: Scrub tokens, API keys, passwords, `Bearer` headers, `file://` URIs, and personal home directories (`/Users/<name>/`, `/home/<name>/`) to `~/` or `<repo>/`, including inside stack traces. Strip unused `<!-- ... -->` HTML template comments on create.
+2. **Attach visuals cleanly**: Verify `gh --version >= 2.99.0` (upgrade `gh` if older). Pass screenshots, plots, or recordings via `gh issue create|edit --body-file <path> --attach <img1>` (up to 50 files per command) and reference the exact local path inline (for example `![Failure](./shot.png)`) so `gh` uploads to `user-attachments`. Never commit screenshots or upload them to releases.
+3. **Cross-client support**: When working in T3 Code, use `create_issue` + `link_issue` for text-only issues, or run `gh issue create --body-file ... --attach ...` followed by `link_issue` when attaching visual proof.
+4. **Verify after publishing**: Read back `gh issue view <n> --json title,body,url`. When revising an existing issue, preserve valid user attachments, links, and recent edits. Use closing keywords (`Fixes #N`) in PRs only when the PR resolves the complete issue.

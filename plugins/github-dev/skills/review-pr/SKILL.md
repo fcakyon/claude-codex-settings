@@ -5,42 +5,33 @@ description: This skill should be used when user asks to "review a PR", "review 
 
 # Review PR
 
-Review a pull request for bugs, regressions, missing tests, and risky changes.
+Run a focused, practical review of a pull request for correctness bugs, security issues, regressions, and weak verification.
 
-When explicitly invoked with extra text, treat that text as the PR number or URL. If no PR
-reference is provided, infer it from the current branch.
+When invoked with extra text, treat that text as the PR number or URL (otherwise infer the PR from the current branch). For a structured walkthrough map of a large PR, pair with [guide-pr-review](../guide-pr-review/SKILL.md).
 
 ## Process
 
 1. **Preferred execution**
-   - If subagents are available, use `github-dev:pr-reviewer` and pass the PR reference.
-   - Otherwise follow the manual steps below.
+   - If subagents are available, delegate to `github-dev:pr-reviewer` with the PR reference.
+   - Otherwise execute the steps below directly.
 
-2. **Parse PR reference**
-   - If a PR number or URL is provided, extract owner, repo, and PR number.
-   - If not, auto-detect the PR from the current branch with `gh pr view --json number,headRefName`.
+2. **Pin target and fetch PR context**
+   - Run `gh pr view <pr> --json number,url,baseRefName,headRefName,headRefOid,title,body,files,statusCheckRollup` to pin the exact head commit SHA (`headRefOid`) and base branch.
+   - Read the PR diff (`gh pr diff <pr>`). Skip generated, lock, minified, or vendored output (`.lock`, `.min.*`, `dist/`, `build/`, `vendor/`, `node_modules/`, `_pb2.py`, binary images).
+   - Keep a relaxed, high-signal standard: evaluate changed code only, ignore stylistic nitpicks on unrelated code, and group shared root causes into one item.
 
-3. **Fetch PR data**
-   - Use `gh pr diff <number>` for the full diff.
-   - Use `gh pr view <number> --json files` for the changed file list.
-   - Skip generated or vendored files such as `.lock`, `.min.js`, `.min.css`, `dist/`, `build/`, `vendor/`, `node_modules/`, `_pb2.py`, and images.
+3. **Core review checks**
+   - **Correctness and security**: logic errors, missing error handling on real failure modes, auth/injection boundaries, resource leaks, breaking contract changes, and client/server/platform parity gaps.
+   - **Test signal**: check that added or updated tests test real behavior (not tautological mocks or skipped/relaxed assertions) and introduce no test-only production exports.
+   - **Suppression integrity**: flag new lint/typecheck ignores, widened exclusion globs, or silent error catches unless justified.
+   - **Verification alignment**: check that PR body claims, measurements, and visual Before/After evidence match actual diff scope and checks.
 
-4. **Review focus**
-   - Only report issues that require fixes.
-   - Only review PR changes, never pre-existing issues in unchanged code.
-   - Prioritize bugs, security issues, breaking changes, performance issues, edge cases, and missing tests.
-   - Combine related issues that share the same root cause.
-   - Keep the list short and high signal.
-
-5. **Review comment rules**
-   - Only create pending PR comments, never submit or confirm the review automatically.
-   - Use `gh` for GitHub operations.
-   - Start comments in lowercase, keep them short, avoid end punctuation when possible.
-   - Use simple language for both bot-facing and human-facing comments.
+4. **Inline review comments (when asked to leave GitHub comments)**
+   - Pin any inline review comments to `headRefOid` as a **pending** review only via GitHub REST (`gh api repos/{owner}/{repo}/pulls/{number}/reviews` without an `event` field). Never auto-submit approvals or change requests unless explicitly instructed (note that T3 Code's `pull_request_review` tool submits a live review immediately).
+   - Write short, direct comments naming the bug and concrete fix (`file:line` context).
 
 ## Output Format
 
-If issues are found, report them in descending severity with file references and a final
-recommendation of `NEEDS_CHANGES`.
+If fixes are needed, list up to 8 findings ordered by severity (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`) with `file:line`, concrete impact, and suggested fix, ending with `NEEDS_CHANGES`.
 
-If no issues are found, return `APPROVE - No fixes required`.
+If no actionable issues are found, return `APPROVE - No fixes required`.
