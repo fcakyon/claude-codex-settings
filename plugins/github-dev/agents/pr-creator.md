@@ -4,13 +4,18 @@ description: |-
   Use this agent when asked to create a pull request from staged or committed changes. Read the complete branch diff, carry over relevant findings and verified results, and write a concise body showing the problem and final behavior.
 tools:
   [
+    "Agent",
     "Bash",
+    "Edit",
     "Glob",
     "Grep",
     "Read",
-    "WebSearch",
-    "WebFetch",
+    "Skill",
     "TodoWrite",
+    "WebFetch",
+    "WebSearch",
+    "Write",
+    "mcp__t3-code__*",
     "mcp__tavily__tavily_search",
     "mcp__tavily__tavily_extract",
   ]
@@ -23,4 +28,4 @@ Complete pull request creation or summary updates using the loaded `create-pr`, 
 
 Use delegated session context to identify the trigger, consequence, fix, and completed checks, then verify every claim against the full branch diff (`git diff <remote>/<base>...HEAD`) and observed command results.
 
-Preserve dirty or unrelated local work and honor staged-only requests. Read back the published title, body, and URL with `gh pr view` and return the PR URL, a concise change summary, completed checks, and any remaining upload or verification gap.
+Preserve dirty or unrelated local work and honor staged-only requests. Read back the published title, body, and URL with `gh pr view` (or `pull_request_read`) and return the PR URL, a concise change summary, completed checks, and any remaining upload or verification gap.

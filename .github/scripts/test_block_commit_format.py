@@ -22,7 +22,7 @@ class BlockCommitFormatTest(unittest.TestCase):
         for name in ("msg.txt", "my msg.txt"):
             (Path(self.cwd) / name).write_text("wip: bump\n")
 
-    def run_hook(self, command: str, cwd: str | None = None) -> dict | None:
+    def run_hook(self, command: str | None, cwd: str | None = None) -> dict | None:
         """Run the hook with a shell command.
 
         Args:
@@ -59,6 +59,9 @@ class BlockCommitFormatTest(unittest.TestCase):
             "zsh <<'EOF'\ngit commit -m 'wip: bump'\nEOF",
             "bash <<'EOF'\ngit commit -F - <<'MSG'\nwip: bump\nMSG\nEOF",
             "bash -lc \"git commit -am 'wip: bump'\"",
+            "bash -lc -- \"git commit -m 'wip: double dash script'\"",
+            "env GIT_AUTHOR_NAME=Alice git commit -m 'wip: wrapped bad'",
+            "git --config-env user.name=U commit -m 'wip: config-env bad'",
             'git commit -sm "wip: bump"',
             'git commit -vam "wip: bump"',
             'git commit -am"wip: bump"',
@@ -122,7 +125,7 @@ class BlockCommitFormatTest(unittest.TestCase):
                 self.assertEqual(output["hookSpecificOutput"]["permissionDecision"], "deny")
                 self.assertIn(".github/pr-assets", output["hookSpecificOutput"]["permissionDecisionReason"])
 
-        # Deleting legacy pr-assets must be allowed so repos can migrate cleanly
+        # Deleting legacy pr-assets must be allowed while non-ASCII screenshot names must be blocked
         subprocess.run(["git", "-C", str(repo), "config", "user.email", "test@example.com"], check=True)
         subprocess.run(["git", "-C", str(repo), "config", "user.name", "Test"], check=True)
         subprocess.run(["git", "-C", str(repo), "commit", "-qnm", "chore: seed legacy asset"], check=True)
@@ -130,6 +133,14 @@ class BlockCommitFormatTest(unittest.TestCase):
         self.assertIsNone(
             self.run_hook('git commit -m "chore: remove legacy pr-assets" -m "verification: cleanup"', cwd=str(repo))
         )
+
+        assets.mkdir(parents=True, exist_ok=True)
+        macos_shot = assets / "Screenshot 2026-11-28 at 9.30.00\u202fPM.png"
+        macos_shot.write_bytes(b"png")
+        subprocess.run(["git", "-C", str(repo), "add", str(macos_shot.relative_to(repo))], check=True)
+        unicode_out = self.run_hook('git commit -m "docs: shot" -m "verification: none"', cwd=str(repo))
+        self.assertEqual(unicode_out["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertIn(".github/pr-assets", unicode_out["hookSpecificOutput"]["permissionDecisionReason"])
 
     def test_allowed_types_scopes_and_verification_pass(self) -> None:
         """Allow Conventional Commit types, optional scopes, breaking markers, and trailers."""
@@ -148,6 +159,10 @@ class BlockCommitFormatTest(unittest.TestCase):
             "cat > msg.txt <<'EOF'\nfix: tidy\n\nverification: lint passed\nEOF\ngit commit -F msg.txt",
             "cat > redir.txt <<'EOF' 2>&1\nfix: tidy\n\nverification: lint passed\nEOF\ngit commit -F redir.txt",
             'GIT_AUTHOR_NAME=Alice git commit -m "fix: env prefix" -m "verification: ok"',
+            "(cd sub && echo ok)\ncat > root.txt <<'EOF'\nfix: subshell pop\n\nverification: ok\nEOF\ngit commit -F root.txt",
+            "sh -c 'cd sub && echo ok' && cat > root2.txt <<'EOF'\nfix: child shell cwd\n\nverification: ok\nEOF\ngit commit -F root2.txt",
+            "git commit -m $'fix: ansi\\x2dc quote don\\'t break\\n\\nverification: ok'",
+            "env VAR=1 command git --config-env user.name=U commit -m 'fix: wrapped' -m 'verification: ok'",
             'cat > "my msg.txt" <<\'EOF\'\nfix: tidy\n\nverification: lint passed\nEOF\ngit commit -F "my msg.txt"',
             "cd sub && git commit -F scoped.txt",
             "git -C sub commit -F scoped.txt",
@@ -175,9 +190,11 @@ class BlockCommitFormatTest(unittest.TestCase):
             'git stash push -m "wip" && git commit -m "fix: tidy" -m "verification: none (typo)"',
             "python3 - <<'EOF'\ncases = ['a && git commit -m x']\nEOF",
             "cat > run.sh <<'EOF'\ngit commit -m 'wip: bump'\nEOF",
+            f"git commit -F {'x' * 300}",
         ):
             with self.subTest(command=command):
                 self.assertIsNone(self.run_hook(command))
+        self.assertIsNone(self.run_hook(None))
 
 
 if __name__ == "__main__":

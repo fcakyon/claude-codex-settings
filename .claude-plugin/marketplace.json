@@ -14,17 +14,9 @@
       "description": "Build and migrate polished interfaces with HeroUI for React and React Native.",
       "version": "1.0.0",
       "license": "Apache-2.0",
-      "keywords": [
-        "react",
-        "components",
-        "interface"
-      ],
+      "keywords": ["react", "components", "interface"],
       "category": "development",
-      "tags": [
-        "frontend",
-        "react",
-        "design"
-      ]
+      "tags": ["frontend", "react", "design"]
     },
     {
       "name": "swift-skills",
@@ -42,16 +34,9 @@
       "description": "Write and review TypeScript with type safety and validation guidance.",
       "license": "MIT",
       "source": "./plugins/typescript-skills",
-      "keywords": [
-        "typescript",
-        "types",
-        "code-review"
-      ],
+      "keywords": ["typescript", "types", "code-review"],
       "category": "development",
-      "tags": [
-        "typescript",
-        "coding"
-      ]
+      "tags": ["typescript", "coding"]
     },
     {
       "name": "aeo",
@@ -64,9 +49,9 @@
       "repository": "https://github.com/fcakyon/claude-codex-settings",
       "license": "Apache-2.0",
       "source": "./plugins/aeo",
-      "keywords": ["aeo","geo","ai-search","content-strategy","citations"],
+      "keywords": ["aeo", "geo", "ai-search", "content-strategy", "citations"],
       "category": "marketing",
-      "tags": ["search","content","analytics"]
+      "tags": ["search", "content", "analytics"]
     },
     {
       "name": "code-review",
@@ -74,16 +59,9 @@
       "description": "Find bugs in code changes, with optional local fixes and review comments.",
       "version": "1.0.0",
       "license": "Apache-2.0",
-      "keywords": [
-        "code-review",
-        "bugs",
-        "diff"
-      ],
+      "keywords": ["code-review", "bugs", "diff"],
       "category": "developer-tools",
-      "tags": [
-        "review",
-        "correctness"
-      ]
+      "tags": ["review", "correctness"]
     },
     {
       "name": "simplify",
@@ -448,7 +426,7 @@
     {
       "name": "github-dev",
       "source": "./plugins/github-dev",
-      "description": "Write clear issues, commits, and PRs, review code, and resolve feedback.",
+      "description": "Create issues, commits, and PRs, review diffs, babysit CI, and triage feedback.",
       "version": "2.11.0",
       "author": {
         "name": "Fatih C. Akyon"
@@ -621,18 +599,9 @@
       "repository": "https://github.com/fcakyon/claude-codex-settings",
       "license": "Apache-2.0",
       "source": "./plugins/google-telemetry",
-      "keywords": [
-        "analytics",
-        "telemetry",
-        "search",
-        "traffic",
-        "releases"
-      ],
+      "keywords": ["analytics", "telemetry", "search", "traffic", "releases"],
       "category": "productivity",
-      "tags": [
-        "analytics",
-        "seo"
-      ]
+      "tags": ["analytics", "seo"]
     },
     {
       "name": "qa",
@@ -640,17 +609,9 @@
       "description": "Test real app journeys with saved sessions and clear failure evidence.",
       "version": "1.14.0",
       "license": "Apache-2.0",
-      "keywords": [
-        "qa",
-        "testing",
-        "browser",
-        "integration"
-      ],
+      "keywords": ["qa", "testing", "browser", "integration"],
       "category": "development",
-      "tags": [
-        "testing",
-        "quality"
-      ]
+      "tags": ["testing", "quality"]
     },
     {
       "name": "remote-mcp-skills",
@@ -678,16 +639,9 @@
       "description": "Reuse tested app journeys with code, design and integration checks.",
       "version": "1.5.0",
       "license": "Apache-2.0",
-      "keywords": [
-        "components",
-        "authentication",
-        "user-journeys"
-      ],
+      "keywords": ["components", "authentication", "user-journeys"],
       "category": "development",
-      "tags": [
-        "components",
-        "testing"
-      ]
+      "tags": ["components", "testing"]
     }
   ]
 }

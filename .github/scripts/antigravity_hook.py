@@ -29,7 +29,7 @@ def tool_input(tool: str, args: dict) -> dict:
         (dict): Claude Code tool_input with command, file_path, content, old_string, new_string or edits.
     """
     if tool == "Bash":
-        return {"command": args.get("CommandLine", "")}
+        return {"command": args.get("CommandLine") or ""}
     path = args.get("Path") or args.get("TargetFile", "")
     if tool == "Write":
         return {"file_path": path, "content": args.get("Content", args.get("CodeContent", ""))}

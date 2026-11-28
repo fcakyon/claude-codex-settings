@@ -19,7 +19,7 @@ These rules apply to pull requests. For problem reports, use [create-issue](../c
    - Never push commits directly to the default branch. Keep each PR focused on one coherent change.
 
 2. **Finish and verify the branch**
-   - Run `/simplify` before committing (follow [commit-staged](../commit-staged/SKILL.md)) and run a practical pre-push check (`/code-review`) across `git diff <remote>/<base>...HEAD`.
+   - Commit staged work per [commit-staged](../commit-staged/SKILL.md). When `/code-review` is installed and you are pushing to or targeting the default branch (or repo rules require it), run `/code-review --fix` across `git diff <remote>/<base>...HEAD`. Feature-branch commits do not require it.
    - Update docs only when the branch changes documented behavior or setup.
    - Run the repository's relevant checks (such as `check:changed`, targeted unit tests, typecheck, or build) and record exact observed results. Never extrapolate a partial run as a full suite pass.
 
@@ -30,8 +30,8 @@ These rules apply to pull requests. For problem reports, use [create-issue](../c
 
 4. **Publish across supported clients**
    - Push the branch, then create with an explicit base, `--title`, `--body-file`, and `-a @me`. Check reviewer conventions (`gh pr list --author @me --limit 5 --json reviewRequests`) before tagging reviewers.
-   - In T3 Code or MCP environments without binary `--attach`, use `gh pr create --body-file ... --attach ...` whenever screenshots or videos are attached, then call `link_pull_request` with the resulting URL. Otherwise `pull_request_create` works directly for text-only PRs.
-   - Read back `gh pr view <pr> --json title,body,url` after creation to confirm links, fenced code, tables, and uploaded media rendered properly.
+   - In T3 Code, use `pull_request_create` and `link_pull_request` for text-only PRs. Whenever screenshots or videos are attached, create or update with `gh pr create|edit --body-file ... --attach ...` and call `link_pull_request` with the resulting URL.
+   - Read back the published PR with `pull_request_read` or `gh pr view <pr> --json title,body,url` to confirm links, fenced code, tables, and uploaded media rendered properly.
 
 ## Title and Body Rules
 
@@ -45,7 +45,8 @@ These rules apply to pull requests. For problem reports, use [create-issue](../c
 
 - UI, layout, stylesheet, or plot changes need Before/After images or short video/GIF recordings in a two-column `| Before | After |` table using matching viewports and scenarios.
 - **Never commit screenshots or assets into the repo** (including `.github/pr-assets/`) and **never upload visuals to GitHub releases (`releases/download/`)**.
-- Verify `gh --version` is `2.99.0` or newer (upgrade `gh` first if older). Pass local image or video paths via `--attach <path>` (up to 50 files per command) and reference the exact local path inline in `--body-file` (such as `![Before](./before.png)`). `gh` uploads them to GitHub `user-attachments` and rewrites the links automatically.
+- Verify `gh --version` is `2.99.0` or newer (upgrade `gh` first when possible). Pass local image or video paths via `--attach <path>` (up to 50 files per command) and reference the exact local path inline in `--body-file` (such as `![Before](./before.png)`) so `gh` uploads them to GitHub `user-attachments`.
+- If `gh >= 2.99.0` cannot be installed in this environment, write access is missing, or `--attach` fails, omit unuploaded local image paths from the published PR body, never invent attachment URLs, and return the local paths plus the Markdown table to the user for manual upload.
 
 ## Example
 

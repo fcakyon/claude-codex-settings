@@ -3,7 +3,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash",
+        "matcher": "Bash|Shell",
         "hooks": [
           {
             "type": "command",
@@ -24,7 +24,7 @@
         ]
       },
       {
-        "matcher": "mcp__.*(?:(?:create|update|edit|comment|review|respond|write).*?(?:pull_request|issue|pending_review)|(?:pull_request|issue|pending_review).*?(?:create|update|edit|comment|review|respond|write)|tool_call)",
+        "matcher": "(?:mcp__|MCP:).*(?:(?:create|update|edit|comment|review|respond|write).*?(?:pull_request|issue|pending_review)|(?:pull_request|issue|pending_review).*?(?:create|update|edit|comment|review|respond|write)|tool_call)",
         "hooks": [
           {
             "type": "command",

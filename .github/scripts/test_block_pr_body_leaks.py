@@ -67,9 +67,11 @@ class BlockPrBodyLeaksTest(unittest.TestCase):
         clean_body.write_text(
             "## Problem\nTrace points to `<repo>/src/index.ts` and `/home/runner/work/app`.\n\n"
             f"![Before](/Users/alice/before.png)\n![Rel]({self.cwd}/after.png)\n"
+            "![Space](/Users/alice/Desktop/Screenshot 2026-11-28 at 9.30.00 PM.png)\n"
+            "![Win](C:\\Users\\alice\\shot.png)\n"
         )
         for command in (
-            f"gh pr create --title 'Fix parser' --body-file {clean_body} --attach /Users/alice/before.png --attach ./after.png",
+            f'gh pr create --title "Fix parser" --body-file {clean_body} --attach /Users/alice/before.png --attach ./after.png --attach "/Users/alice/Desktop/Screenshot 2026-11-28 at 9.30.00 PM.png" --attach "C:\\Users\\alice\\shot.png"',
             'gh pr edit 12 --body "<!-- macroscope:start -->\nSummary\n"',
             'gh pr create --title "Fix links" --body "Strip `file://` URLs before posting."',
             'gh issue create --title "Route" --body "Navigate to /home/dashboard and container /home/node/app"',

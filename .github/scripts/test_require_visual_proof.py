@@ -109,6 +109,24 @@ class RequireVisualProofTest(unittest.TestCase):
         )
         self.assertIsNone(mcp_url_edit)
 
+        mcp_num_edit = self.run_hook(
+            tool_name="mcp__t3-code__pull_request_update",
+            tool_input={"number": 12, "body": "Updated text"},
+        )
+        self.assertIsNone(mcp_num_edit)
+
+        # Spaces in attached filenames and Cursor Shell / quoted --attach paths must work
+        space_body = self.repo / "space-pr.md"
+        space_body.write_text(
+            "| Before | After |\n|---|---|\n| ![Before](./Screenshot before.png) | ![After](./Screenshot after.png) |\n"
+        )
+        self.assertIsNone(
+            self.run_hook(
+                f'gh pr create --body-file {space_body} --attach "./Screenshot before.png" --attach "./Screenshot after.png"',
+                tool_name="Shell",
+            )
+        )
+
     def test_forbidden_image_hosts_and_mcp_payload(self) -> None:
         """Block raw.githubusercontent, releases/download, .github/pr-assets, and unvisualized MCP UI PRs."""
         for command in (
@@ -137,7 +155,17 @@ class RequireVisualProofTest(unittest.TestCase):
         subprocess.run(["git", "add", "Button.tsx"], cwd=self.repo, check=True)
         subprocess.run(["git", "commit", "-qm", "component"], cwd=self.repo, check=True)
         self.assertEqual(
-            self.run_hook('gh pr create --body "plain component PR"')["hookSpecificOutput"]["permissionDecision"],
+            self.run_hook('gh pr create -db "plain component PR"')["hookSpecificOutput"]["permissionDecision"],
+            "deny",
+        )
+
+        # Missing refs/remotes/origin/HEAD should still catch UI diffs via origin/main fallback
+        subprocess.run(["git", "symbolic-ref", "-d", "refs/remotes/origin/HEAD"], cwd=self.repo, check=True)
+        (self.repo / "café space.tsx").write_text("export const X = () => null\n")
+        subprocess.run(["git", "add", "café space.tsx"], cwd=self.repo, check=True)
+        subprocess.run(["git", "commit", "-qm", "unicode ui"], cwd=self.repo, check=True)
+        self.assertEqual(
+            self.run_hook('gh pr create --body "plain unicode PR"')["hookSpecificOutput"]["permissionDecision"],
             "deny",
         )
 

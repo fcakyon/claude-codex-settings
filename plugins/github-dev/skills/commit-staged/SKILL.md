@@ -13,18 +13,18 @@ trailers, hook integrity, and attribution rules without interactive confirmation
 
 ## Process
 
-**First, run `/simplify` on the staged diff before every commit (docs-only commits included) as four parallel review agents, and apply confirmed improvements before committing.**
+**First, when `/simplify` is available in this client, run `/simplify` on the staged diff (docs-only commits included) as four parallel review agents and apply improvements before committing. On standalone skill installs without `/simplify`, do a brief inline cleanup pass over the staged diff.**
 
 1. **Preferred execution**
-   - If subagents are available, delegate to `github-dev:commit-creator` and pass any extra context.
-   - Otherwise run the steps below directly.
+   - Only when the custom `github-dev:commit-creator` agent is registered (Claude Code plugin installs), delegate to it with any extra context.
+   - In all other clients (Codex CLI, Antigravity CLI, Cursor, T3 Code, or standalone skill installs), follow steps 2 to 5 directly.
 
 2. **Analyze staged changes only**
    - List staged files: `git diff --cached --name-only`
    - Read the staged diff: `git diff --cached`
    - Ignore unstaged edits completely. Never run `git add -A` on unrelated work.
    - Never stage files under `.github/pr-assets/` and never pass `--no-verify` or `-n`.
-   - When a check could pick up unstaged or untracked files, run the bundled `scripts/verify-staged COMMAND [ARG...]` script against an isolated export of the Git index, and confirm `git write-tree` still matches before citing that tree ID.
+   - When a check could pick up unstaged or untracked files, invoke the `scripts/verify-staged` script from the installed `commit-staged` skill directory (using its resolved path while keeping your shell `cwd` inside the target repository root), and confirm `git write-tree` still matches before citing that tree ID.
 
 3. **Write a clear Conventional Commit message**
    - Header format: `type: brief description` or `type(scope): brief description` (append `!` before `:` only for breaking changes). Keep the header concise (aim for <= 50 chars).

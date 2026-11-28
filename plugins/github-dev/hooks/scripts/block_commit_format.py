@@ -28,10 +28,20 @@ PR_ASSETS_RE = re.compile(r"(?:^|/)\.github/pr-assets(?:/|$)")
 
 
 def _staged_pr_assets(repo_cwd: str) -> list[str]:
-    """Return staged paths under .github/pr-assets/, ignoring non-git test dirs."""
+    """Return non-deleted staged paths under .github/pr-assets/, ignoring non-git test dirs."""
     try:
         proc = subprocess.run(
-            ["git", "-C", repo_cwd or ".", "diff", "--cached", "--name-only", "--diff-filter=d"],
+            [
+                "git",
+                "-C",
+                repo_cwd or ".",
+                "-c",
+                "core.quotePath=false",
+                "diff",
+                "--cached",
+                "--name-only",
+                "--diff-filter=d",
+            ],
             capture_output=True,
             text=True,
             timeout=5,
@@ -46,7 +56,7 @@ def _staged_pr_assets(repo_cwd: str) -> list[str]:
 def main() -> None:
     """Validate every git commit invocation inside the shell command."""
     data = json.load(sys.stdin)
-    command = (data.get("tool_input") or {}).get("command", "")
+    command = (data.get("tool_input") or {}).get("command") or ""
     if "commit" not in command:
         return
 

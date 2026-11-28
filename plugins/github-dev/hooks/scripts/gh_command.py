@@ -8,6 +8,12 @@ import re
 import sys
 from dataclasses import dataclass, field
 
+_IMAGE_TARGET = re.compile(
+    r'!\[[^\]]*\]\(\s*(?:<([^>\n]+)>|([^)\n]*?)(?:\s+["\'][^"\']*["\'])?)\s*\)'
+    r'|<img\b[^>]*\bsrc=["\']([^"\']+)["\']',
+    re.IGNORECASE,
+)
+
 _SHARED_VALUE_FLAGS = {
     "-b",
     "--body",
@@ -47,7 +53,6 @@ _EDIT_VALUE_FLAGS = {
     "--remove-reviewer",
 }
 
-# Maps subcommand -> value flags to exclude when flag is boolean on that verb (e.g. pr review -a/-r)
 _SUBCOMMAND_BOOLEAN_FLAGS = {
     ("pr", "review"): {"-a", "--approve", "-r", "--request-changes", "-c", "--comment"},
     ("pr", "merge"): {"-r", "--rebase", "-m", "--merge", "-s", "--squash", "-d", "--delete-branch", "-a", "--auto"},
@@ -67,6 +72,7 @@ _MCP_TOOL_SPECS = {
     "pull_request_respond": ("pr", "comment"),
     "create_pull_request_review": ("pr", "comment"),
     "add_comment_to_pending_review": ("pr", "comment"),
+    "add_reply_to_pull_request_comment": ("pr", "comment"),
     "pull_request_review_write": ("pr", "comment"),
     "create_issue": ("issue", "create"),
     "update_issue": ("issue", "edit"),
@@ -74,6 +80,11 @@ _MCP_TOOL_SPECS = {
     "comment_on_issue": ("issue", "comment"),
     "add_issue_comment": ("issue", "comment"),
 }
+
+
+def _extract_image_target(match: re.Match[str]) -> str:
+    """Return the URL or path matched by _IMAGE_TARGET."""
+    return (match.group(1) or match.group(2) or match.group(3) or "").strip()
 
 
 @dataclass
@@ -89,36 +100,90 @@ class GhAction:
     target: str | None
     cwd: str
     body_dir: str | None = field(default=None, repr=False)
+    _attached_direct: set[str] | None = field(default=None, init=False, repr=False)
+    _attached_real: set[str] | None = field(default=None, init=False, repr=False)
 
-    def attached_paths(self) -> set[str]:
-        """Return normalized forms of attached local paths resolved against cwd."""
+    def _ensure_attach_cache(self) -> tuple[set[str], set[str]]:
+        """Build cached normalized and symlink-resolved attach sets lazily."""
+        if self._attached_direct is not None and self._attached_real is not None:
+            return self._attached_direct, self._attached_real
+
         from commit_message import join_dir
 
-        paths: set[str] = set()
+        direct: set[str] = set()
+        resolved_roots: set[str] = set()
         for raw in self.attaches:
             cleaned = raw.strip()
             if not cleaned:
                 continue
-            paths.add(cleaned)
-            paths.add(os.path.normpath(cleaned))
-            paths.add(join_dir(self.cwd, cleaned))
-        return paths
+            expanded = os.path.expanduser(cleaned) if cleaned.startswith("~") else cleaned
+            direct.add(cleaned)
+            direct.add(os.path.normpath(expanded))
+            joined = join_dir(self.cwd, cleaned)
+            direct.add(joined)
+            resolved_roots.add(expanded if os.path.isabs(expanded) else joined)
+
+        real = {os.path.realpath(p) for p in resolved_roots}
+        self._attached_direct = direct
+        self._attached_real = direct | real
+        return self._attached_direct, self._attached_real
 
     def matches_attach(self, ref: str) -> bool:
         """Return True when a body image or link reference resolves to a passed --attach file."""
+        if not self.attaches:
+            return False
+        cleaned = ref.strip()
+        if not cleaned:
+            return False
+
         from commit_message import join_dir
 
-        attached = self.attached_paths()
-        if not attached:
-            return False
-        base_dir = self.body_dir or self.cwd
-        candidates = {
-            ref,
-            os.path.normpath(ref),
-            join_dir(base_dir, ref),
-            join_dir(self.cwd, ref),
-        }
-        return not attached.isdisjoint(candidates)
+        direct, with_real = self._ensure_attach_cache()
+        expanded = os.path.expanduser(cleaned) if cleaned.startswith("~") else cleaned
+        norm = os.path.normpath(expanded)
+        if cleaned in direct or norm in direct:
+            return True
+
+        probe_paths = []
+        if not os.path.isabs(expanded):
+            joined = join_dir(self.cwd, cleaned)
+            if joined in direct:
+                return True
+            probe_paths.append(joined)
+            if self.body_dir and self.body_dir != self.cwd:
+                bjoined = join_dir(self.body_dir, cleaned)
+                if bjoined in direct:
+                    return True
+                probe_paths.append(bjoined)
+        else:
+            probe_paths.append(norm)
+
+        return any(os.path.realpath(p) in with_real for p in probe_paths)
+
+    def unattached_local_images(self, visible_body: str) -> list[str]:
+        """Return local image references in the PR body not backed by --attach."""
+        missing: list[str] = []
+        for m in _IMAGE_TARGET.finditer(visible_body):
+            target = _extract_image_target(m)
+            if not target or target.startswith(("http://", "https://", "data:")):
+                continue
+            if not self.matches_attach(target):
+                missing.append(target)
+        return missing
+
+    def mask_attached_images(self, text: str) -> str:
+        """Blank out local image tags backed by --attach so spaces inside paths do not fragment."""
+        if not self.attaches:
+            return text
+
+        def replace_match(m: re.Match[str]) -> str:
+            """Erase image syntax when its non-URL target resolves to an attached path."""
+            target = _extract_image_target(m)
+            if not target or target.startswith(("http://", "https://", "data:")):
+                return m.group(0)
+            return "" if self.matches_attach(target) else m.group(0)
+
+        return _IMAGE_TARGET.sub(replace_match, text)
 
 
 def deny(reason: str) -> None:
@@ -138,7 +203,7 @@ def deny(reason: str) -> None:
 
 
 def strip_fenced_code(text: str) -> str:
-    """Mask fenced code blocks and inline backtick spans while keeping line structure."""
+    """Mask CommonMark fenced code blocks and inline backtick spans while keeping line structure."""
     if not text or ("`" not in text and "~" not in text):
         return text
     lines = text.splitlines(keepends=True)
@@ -199,7 +264,7 @@ def _split_long_flag(arg: str) -> tuple[str, str | None]:
 
 
 def _parse_cli_flags(entry: dict, kind: str, verb: str, rest: list[str]) -> GhAction:
-    """Parse gh pr/issue flags respecting subcommand option specs and option terminators."""
+    """Parse gh pr/issue flags respecting subcommand option specs and clustered short flags."""
     from commit_message import expand_heredocs, join_dir, read_input_source
 
     title = ""
@@ -208,6 +273,7 @@ def _parse_cli_flags(entry: dict, kind: str, verb: str, rest: list[str]) -> GhAc
     base: str | None = None
     target: str | None = None
     body_dir: str | None = None
+    bodies = entry["bodies"]
 
     booleans = _SUBCOMMAND_BOOLEAN_FLAGS.get((kind, verb), set())
     if verb in ("merge", "close"):
@@ -219,6 +285,22 @@ def _parse_cli_flags(entry: dict, kind: str, verb: str, rest: list[str]) -> GhAc
     i = 0
     after_double_dash = False
 
+    def apply_flag(flag: str, val: str) -> None:
+        """Apply one resolved flag value onto parsed PR/issue fields."""
+        nonlocal title, body, base, body_dir
+        if flag in ("-t", "--title", "--subject"):
+            title = expand_heredocs(val, bodies)
+        elif flag in ("-b", "--body") or (flag in ("-c", "--comment") and verb in ("merge", "close")):
+            body = expand_heredocs(val, bodies)
+        elif flag in ("-F", "--body-file"):
+            if val != "-":
+                body_dir = os.path.dirname(join_dir(entry["cwd"], val))
+            body = read_input_source(val, entry["cwd"], entry["files"], entry["stdin"])
+        elif flag in ("-B", "--base"):
+            base = val
+        elif flag == "--attach":
+            attaches.append(val.split("#", 1)[0])
+
     while i < len(rest):
         arg = rest[i]
         if not after_double_dash and arg == "--":
@@ -226,35 +308,30 @@ def _parse_cli_flags(entry: dict, kind: str, verb: str, rest: list[str]) -> GhAc
             i += 1
             continue
 
-        if not after_double_dash and arg.startswith("-"):
+        if not after_double_dash and arg.startswith("--"):
             flag, eq_val = _split_long_flag(arg)
-            val: str | None = None
-            step = 1
-
             if flag in value_flags:
                 val = eq_val if eq_val is not None else (rest[i + 1] if i + 1 < len(rest) else "")
-                step = 1 if eq_val is not None else 2
-            elif not arg.startswith("--") and len(arg) > 2 and arg[1] in short_value_chars:
-                flag = f"-{arg[1]}"
-                val = arg[3:] if arg[2] == "=" else arg[2:]
+                apply_flag(flag, val)
+                i += 1 if eq_val is not None else 2
+            else:
+                i += 1
+            continue
 
-            if val is not None:
-                if flag in ("-t", "--title", "--subject"):
-                    title = expand_heredocs(val, entry["bodies"])
-                elif flag in ("-b", "--body") or (flag in ("-c", "--comment") and verb in ("merge", "close")):
-                    body = expand_heredocs(val, entry["bodies"])
-                elif flag in ("-F", "--body-file"):
-                    if val != "-":
-                        body_dir = os.path.dirname(join_dir(entry["cwd"], val))
-                    body = read_input_source(val, entry["cwd"], entry["files"], entry["stdin"])
-                elif flag in ("-B", "--base"):
-                    base = val
-                elif flag == "--attach":
-                    attaches.append(val.split("#", 1)[0])
-                i += step
-                continue
-
-            i += 1
+        if not after_double_dash and arg.startswith("-") and len(arg) > 1:
+            chars = arg[1:]
+            step = 1
+            for idx, ch in enumerate(chars):
+                if ch in short_value_chars:
+                    remainder = chars[idx + 1 :]
+                    if remainder:
+                        val = remainder[1:] if remainder.startswith("=") else remainder
+                    else:
+                        val = rest[i + 1] if i + 1 < len(rest) else ""
+                        step = 2
+                    apply_flag(f"-{ch}", val)
+                    break
+            i += step
             continue
 
         if target is None and verb in ("edit", "comment", "review", "merge", "close"):
@@ -274,12 +351,30 @@ def _parse_cli_flags(entry: dict, kind: str, verb: str, rest: list[str]) -> GhAc
     )
 
 
+def _collect_json_texts(obj: object, out: list[str]) -> None:
+    """Extract PR/issue body/title/comment strings from gh api --input JSON objects safely."""
+    if not isinstance(obj, dict):
+        return
+    for key in ("body", "title", "comment", "text"):
+        val = obj.get(key)
+        if isinstance(val, str):
+            out.append(val)
+    comments = obj.get("comments")
+    if isinstance(comments, list):
+        for item in comments:
+            if isinstance(item, dict) and isinstance(item.get("body"), str):
+                out.append(item["body"])
+    for key in ("variables", "input"):
+        _collect_json_texts(obj.get(key), out)
+
+
 def _parse_api_flags(entry: dict, rest: list[str]) -> GhAction | None:
-    """Extract body payloads passed to gh api REST endpoints or JSON --input files."""
+    """Extract body payloads passed to gh api REST or GraphQL endpoints and JSON --input files."""
     from commit_message import expand_heredocs, read_input_source
 
     endpoint = ""
     body_parts: list[str] = []
+    bodies = entry["bodies"]
     i = 0
     while i < len(rest):
         arg = rest[i]
@@ -293,7 +388,7 @@ def _parse_api_flags(entry: dict, rest: list[str]) -> GhAction | None:
             if val.startswith("body=@"):
                 body_parts.append(read_input_source(val[6:], entry["cwd"], entry["files"], entry["stdin"]))
             elif val.startswith("body="):
-                body_parts.append(expand_heredocs(val[5:], entry["bodies"]))
+                body_parts.append(expand_heredocs(val[5:], bodies))
             i += 1 if eq_val is not None else 2
             continue
         if flag == "--input":
@@ -301,21 +396,14 @@ def _parse_api_flags(entry: dict, rest: list[str]) -> GhAction | None:
             raw_json = read_input_source(val, entry["cwd"], entry["files"], entry["stdin"])
             if raw_json:
                 try:
-                    parsed = json.loads(raw_json)
-                    if isinstance(parsed, dict):
-                        for key in ("body", "title"):
-                            if isinstance(parsed.get(key), str):
-                                body_parts.append(parsed[key])
-                        for item in parsed.get("comments") or []:
-                            if isinstance(item, dict) and isinstance(item.get("body"), str):
-                                body_parts.append(item["body"])
+                    _collect_json_texts(json.loads(raw_json), body_parts)
                 except json.JSONDecodeError:
                     pass
             i += 1 if eq_val is not None else 2
             continue
         i += 2 if flag in ("-X", "--method", "-H", "--header", "--hostname") and eq_val is None else 1
 
-    if not body_parts or "/graphql" in endpoint or endpoint == "graphql":
+    if not body_parts:
         return None
     kind = "issue" if "/issues" in endpoint else "pr"
     return GhAction(
@@ -332,7 +420,7 @@ def _parse_api_flags(entry: dict, rest: list[str]) -> GhAction | None:
 
 def _mcp_target(args: dict) -> str | None:
     """Resolve PR or issue target identifier from common MCP payload fields."""
-    for key in ("url", "number", "pullRequest", "pull_number", "issue_number", "key"):
+    for key in ("url", "number", "pullRequest", "pullNumber", "pull_number", "issue_number", "key"):
         val = args.get(key)
         if val is not None and val != "":
             return str(val)
@@ -347,21 +435,33 @@ def _mcp_body(args: dict, verb: str) -> str | None:
         return str(args["comment"]) if "comment" in args and args.get("comment") is not None else None
 
     parts = [str(args[k]) for k in ("body", "comment", "reply") if isinstance(args.get(k), str)]
-    for item in args.get("comments") or args.get("replies") or []:
-        if isinstance(item, dict) and isinstance(item.get("body"), str):
-            parts.append(item["body"])
+    for key in ("comments", "replies"):
+        items = args.get(key)
+        if isinstance(items, list):
+            for item in items:
+                if isinstance(item, dict) and isinstance(item.get("body"), str):
+                    parts.append(item["body"])
     return "\n\n".join(parts) if parts else None
 
 
+def is_mcp_tool(tool_name: str) -> bool:
+    """Return True for Claude/Codex mcp__* tools and Cursor MCP:* tools."""
+    return tool_name.startswith(("mcp__", "MCP:"))
+
+
 def _mcp_actions(data: dict) -> list[GhAction]:
-    """Parse T3 Code, Codex app, or GitHub MCP tool payloads into GhAction records."""
+    """Parse T3 Code, Codex app, Cursor, or GitHub MCP tool payloads into GhAction records."""
     tool_name = data.get("tool_name") or ""
-    if not tool_name.startswith("mcp__"):
+    if not is_mcp_tool(tool_name):
         return []
     tool_input = data.get("tool_input") or {}
     cwd = data.get("cwd") or "."
 
-    inner_name = tool_name.rsplit("__", 1)[-1]
+    if tool_name.startswith("MCP:"):
+        inner_name = tool_name[4:]
+    else:
+        inner_name = tool_name.rsplit("__", 1)[-1]
+
     if inner_name == "tool_call" and isinstance(tool_input.get("name"), str):
         inner_name = tool_input["name"]
         raw_args = tool_input.get("arguments") or {}
@@ -434,7 +534,7 @@ def gh_actions(data: dict, commands: list[dict] | None = None) -> list[GhAction]
         (list[GhAction]): Parsed PR or issue actions.
     """
     actions = _mcp_actions(data)
-    command = (data.get("tool_input") or {}).get("command", "")
+    command = (data.get("tool_input") or {}).get("command") or ""
     if not command or "gh" not in command:
         return actions
 

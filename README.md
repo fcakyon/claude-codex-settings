@@ -850,11 +850,11 @@ Lab Rat, the ML research toolkit from [fcakyon/labrat](https://github.com/fcakyo
 </details>
 
 <details>
-<summary><strong>github-dev</strong> - Git workflow agents + skills</summary>
+<summary><strong>github-dev</strong> - Create issues, commits, and PRs, review diffs, babysit CI, and triage feedback.</summary>
 
-| Claude Code                                        | Codex CLI                                     | Antigravity CLI                                            |
-| -------------------------------------------------- | --------------------------------------------- | ---------------------------------------------------------- |
-| `claude plugin install github-dev@claude-settings` | `codex plugin add github-dev@claude-settings` | `uv run .github/scripts/antigravity.py install github-dev` |
+| Claude Code                                        | Codex CLI                                     | Cursor                                            | Antigravity CLI                                            |
+| -------------------------------------------------- | --------------------------------------------- | ------------------------------------------------- | ---------------------------------------------------------- |
+| `claude plugin install github-dev@claude-settings` | `codex plugin add github-dev@claude-settings` | Run `agent`, enter `/plugin`, and install by name | `uv run .github/scripts/antigravity.py install github-dev` |
 
 **Skills CLI**
 
@@ -862,14 +862,14 @@ Lab Rat, the ML research toolkit from [fcakyon/labrat](https://github.com/fcakyo
 npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/github-dev --skill '*'
 ```
 
-Git and GitHub automation. Run the `setup` skill after install.
+Git and GitHub automation across commits, issues, PRs, reviews, CI checks, and triage. Run the `setup` skill after install.
 
 **Agents:**
 
-- [`commit-creator`](./plugins/github-dev/agents/commit-creator.md) - Intelligent commit workflow
-- [`pr-creator`](./plugins/github-dev/agents/pr-creator.md) - Pull request creation
-- [`pr-reviewer`](./plugins/github-dev/agents/pr-reviewer.md) - Code review agent
-- [`pr-comment-resolver`](./plugins/github-dev/agents/pr-comment-resolver.md) - PR comment resolution
+- [`commit-creator`](./plugins/github-dev/agents/commit-creator.md) - Staged commit planning, splitting, and execution with `commit-staged`
+- [`pr-creator`](./plugins/github-dev/agents/pr-creator.md) - PR creation and summary updates with `create-pr`, `update-pr-summary`, and `commit-staged`
+- [`pr-reviewer`](./plugins/github-dev/agents/pr-reviewer.md) - Pinned PR diff review with `review-pr`
+- [`pr-comment-resolver`](./plugins/github-dev/agents/pr-comment-resolver.md) - GraphQL review-thread verification and resolution with `resolve-pr-comments`
 
 **Skills:**
 
@@ -887,7 +887,7 @@ Git and GitHub automation. Run the `setup` skill after install.
 
 **Hooks:**
 
-- [`block_ai_attribution.py`](./plugins/github-dev/hooks/scripts/block_ai_attribution.py) - Block AI attribution lines in commits, `gh` CLI calls, and MCP PR/issue writes
+- [`block_ai_attribution.py`](./plugins/github-dev/hooks/scripts/block_ai_attribution.py) - Block AI attribution lines in shell commits, `gh` calls, and MCP PR/issue writes
 - [`block_commit_format.py`](./plugins/github-dev/hooks/scripts/block_commit_format.py) - Enforce Conventional Commit headers, `verification:` trailers, `--no-verify` protection, and clean staged assets
 - [`require_visual_proof.py`](./plugins/github-dev/hooks/scripts/require_visual_proof.py) - Require `gh --attach` Before/After visuals on UI PRs and block repo/release image URLs
 - [`block_pr_body_leaks.py`](./plugins/github-dev/hooks/scripts/block_pr_body_leaks.py) - Block secrets, `file://` URIs, personal home paths, and unstripped template comments in PR/issue writes

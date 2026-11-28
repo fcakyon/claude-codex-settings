@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import sys
 
@@ -36,7 +35,7 @@ SECRET_PATTERNS = (
 
 HOME_PATH_RE = re.compile(
     r"(?<![A-Za-z0-9_])/(?:Users|home)/([A-Za-z0-9._-]+)/[^\s)`\"']+"
-    r"|\b[A-Za-z]:\\Users\\([A-Za-z0-9._-]+)\\[^\s`\"']+"
+    r"|\b[A-Za-z]:\\Users\\([A-Za-z0-9._-]+)\\[^\s)`\"']+"
 )
 FILE_URI_RE = re.compile(r"file:///\S+")
 HTML_COMMENT_RE = re.compile(r"<!--[\s\S]*?-->")
@@ -72,19 +71,18 @@ def _check_action(action: GhAction) -> None:
                 f"Detected a potential {label} in the PR or issue text. Remove or redact credentials before publishing."
             )
 
-    if HOME_PATH_RE.search(raw_text):
-        attached = action.attached_paths()
-        for m in HOME_PATH_RE.finditer(raw_text):
-            match_str = m.group(0)
-            if match_str in attached or os.path.normpath(match_str) in attached or action.matches_attach(match_str):
-                continue
-            username = (m.group(1) or m.group(2) or "").lower()
-            if username in PLACEHOLDER_USERS:
-                continue
-            deny(
-                f"Detected a personal machine path (`{match_str}`) in the PR or issue text. "
-                "Redact home directories to `~/` or `<repo>/` before publishing."
-            )
+    scan_text = action.mask_attached_images(raw_text) if action.attaches else raw_text
+    for m in HOME_PATH_RE.finditer(scan_text):
+        match_str = m.group(0)
+        if action.attaches and action.matches_attach(match_str):
+            continue
+        username = (m.group(1) or m.group(2) or "").lower()
+        if username in PLACEHOLDER_USERS:
+            continue
+        deny(
+            f"Detected a personal machine path (`{match_str}`) in the PR or issue text. "
+            "Redact home directories to `~/` or `<repo>/` before publishing."
+        )
 
     need_file_check = bool(FILE_URI_RE.search(raw_text))
     need_comment_check = action.verb == "create" and bool(HTML_COMMENT_RE.search(raw_text))
@@ -107,11 +105,6 @@ def _check_action(action: GhAction) -> None:
 def main() -> None:
     """Inspect all gh CLI and MCP PR/issue writes in the hook payload."""
     data = json.load(sys.stdin)
-    tool_name = data.get("tool_name") or ""
-    command = (data.get("tool_input") or {}).get("command", "")
-    if not tool_name.startswith("mcp__") and "gh" not in command:
-        return
-
     for action in gh_actions(data):
         _check_action(action)
 

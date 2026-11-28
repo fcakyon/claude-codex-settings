@@ -13,8 +13,15 @@ from gh_command import GhAction, deny, gh_actions, strip_fenced_code
 DESIGN = re.compile(r"\.(?:astro|css|scss|sass|less|html|vue|svelte|tsx|jsx|swift)$")
 TEST_OR_STORY = re.compile(r"(?:\.test\.|\.spec\.|\.stories\.|_test\.)")
 IMAGE = re.compile(r"!\[|<img\b", re.IGNORECASE)
-IMAGE_TARGET = re.compile(r'!\[[^\]]*\]\(([^)\s]+)|<img\b[^>]*\bsrc=["\']([^"\']+)', re.IGNORECASE)
 EDIT_TARGET_NUM_OR_URL = re.compile(r"^\d+$|^https?://")
+
+_DEFAULT_BASE_CANDIDATES = (
+    "refs/remotes/origin/HEAD",
+    "refs/remotes/origin/main",
+    "refs/remotes/origin/master",
+    "refs/heads/main",
+    "refs/heads/master",
+)
 
 ATTACH_RECIPE = (
     "Pass local screenshots directly via `--attach` (for example `gh pr create --body-file /tmp/pr.md "
@@ -39,24 +46,33 @@ _FORBIDDEN_HOST_CHECKS = (
 )
 
 
-def _unattached_local_images(visible_body: str, action: GhAction) -> list[str]:
-    """Return local image references in the PR body not backed by --attach."""
-    missing: list[str] = []
-    for m in IMAGE_TARGET.finditer(visible_body):
-        target = (m.group(1) or m.group(2) or "").strip()
-        if not target or target.startswith(("http://", "https://", "data:")):
-            continue
-        if not action.matches_attach(target):
-            missing.append(target)
-    return missing
+def _resolve_base_ref(action: GhAction) -> str | None:
+    """Resolve explicit base ref or fall back through origin/HEAD and standard default branches."""
+    if action.base:
+        return f"origin/{action.base.removeprefix('origin/')}"
+    try:
+        proc = subprocess.run(
+            ["git", "-C", action.cwd or ".", "for-each-ref", "--format=%(refname)", *_DEFAULT_BASE_CANDIDATES],
+            capture_output=True,
+            text=True,
+            timeout=3,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    present = set(proc.stdout.splitlines())
+    return next((ref for ref in _DEFAULT_BASE_CANDIDATES if ref in present), None)
 
 
 def _changed_design_files(action: GhAction) -> list[str]:
     """Return UI files changed between the target base ref and HEAD."""
-    base_ref = f"origin/{action.base.removeprefix('origin/') if action.base else 'HEAD'}"
+    base_ref = _resolve_base_ref(action)
+    if not base_ref:
+        return []
     try:
         proc = subprocess.run(
-            ["git", "-C", action.cwd or ".", "diff", "--name-only", f"{base_ref}...HEAD"],
+            ["git", "-C", action.cwd or ".", "-c", "core.quotePath=false", "diff", "--name-only", f"{base_ref}...HEAD"],
             capture_output=True,
             text=True,
             timeout=5,
@@ -65,17 +81,12 @@ def _changed_design_files(action: GhAction) -> list[str]:
         return []
     if proc.returncode != 0:
         return []
-    return [path for path in proc.stdout.split() if DESIGN.search(path) and not TEST_OR_STORY.search(path)]
+    return [path for path in proc.stdout.splitlines() if DESIGN.search(path) and not TEST_OR_STORY.search(path)]
 
 
 def main() -> None:
     """Inspect gh PR create/edit and MCP PR create/update payloads for valid visual evidence."""
     data = json.load(sys.stdin)
-    tool_name = data.get("tool_name") or ""
-    command = (data.get("tool_input") or {}).get("command", "")
-    if not tool_name.startswith("mcp__") and "gh" not in command:
-        return
-
     for action in gh_actions(data):
         if action.kind != "pr" or action.verb not in ("create", "edit"):
             continue
@@ -89,7 +100,7 @@ def main() -> None:
                 if pattern.search(visible_body):
                     deny(f"{msg} {ATTACH_RECIPE}")
 
-            unattached = _unattached_local_images(visible_body, action)
+            unattached = action.unattached_local_images(visible_body)
             if unattached:
                 deny(
                     f"PR body references unattached local image paths ({', '.join(unattached[:3])}) "

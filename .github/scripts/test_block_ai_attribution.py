@@ -48,6 +48,8 @@ class BlockAiAttributionTest(unittest.TestCase):
         api_body.write_text("Looks off\n\nCo-Authored-By: Claude\n")
         review_json = Path(self.cwd) / "review.json"
         review_json.write_text(json.dumps({"comments": [{"path": "a.py", "line": 1, "body": "Co-Authored-By: Codex"}]}))
+        gql_json = Path(self.cwd) / "gql.json"
+        gql_json.write_text(json.dumps({"variables": {"input": {"body": "Co-Authored-By: Claude"}}, "comments": 123}))
 
         cases = [
             {"command": 'git commit -m "fix: a" -m "Claude-Session: abc" -m "verification: ok"'},
@@ -55,11 +57,14 @@ class BlockAiAttributionTest(unittest.TestCase):
             {"command": 'git commit -m "fix: a" --trailer "Co-Authored-By: Codex" -m "verification: ok"'},
             {"command": f"gh pr create --title 'Fix bug' --body-file {pr_body}"},
             {"command": 'gh issue comment 12 --body "See https://claude.ai/code/session/123"'},
-            {"command": 'gh pr review 12 -a -b "Co-Authored-By: Claude"'},
-            {"command": 'gh pr merge 12 -s -b "Generated with Claude Code"'},
-            {"command": 'gh pr close 12 --comment "Co-Authored-By: Claude"'},
+            {"command": 'gh pr review 12 -ab "Co-Authored-By: Claude"'},
+            {"command": 'gh pr merge 12 -sb "Generated with Claude Code"'},
+            {"command": 'gh pr close 12 -dc "Co-Authored-By: Claude"'},
             {"command": f"gh api repos/o/r/pulls/1/comments -F body=@{api_body}"},
             {"command": f"gh api repos/o/r/pulls/1/reviews --input {review_json}"},
+            {"command": 'gh api graphql -f query="mutation{x}" -f body="Co-Authored-By: Claude"'},
+            {"command": f"gh api graphql --input {gql_json}"},
+            {"command": "gh pr create --title 'Doc' --body 'example:\n<<EOF\nCo-Authored-By: Claude\nEOF\ntrail'"},
             {"command": "GH_REPO=o/r gh pr create --title 'Bug' --body '```inline```\n\nCo-Authored-By: Claude'"},
         ]
         for tool_input in cases:
@@ -67,14 +72,24 @@ class BlockAiAttributionTest(unittest.TestCase):
                 out = self.run_hook(tool_input=tool_input)
                 self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
 
-        mcp_out = self.run_hook(
-            tool_name="mcp__t3-code__tool_call",
-            tool_input={
-                "name": "create_issue",
-                "arguments": json.dumps({"title": "Bug", "body": "Co-Authored-By: Gemini"}),
-            },
+        # Valid commit/PR lines plus # comment with apostrophe before $'...' must stay safe
+        clean_heredoc_and_comment = "git commit -m 'docs: show EOF\n<<EOF\nhello\nEOF\n' -m $'verification: ok'"
+        self.assertIsNone(self.run_hook(clean_heredoc_and_comment))
+        self.assertIsNone(
+            self.run_hook("# don't break next line\ngit commit -m $'fix: don\\'t break\\n\\nverification: ok'")
         )
-        self.assertEqual(mcp_out["hookSpecificOutput"]["permissionDecision"], "deny")
+
+        for tool_name, tool_input in (
+            (
+                "mcp__t3-code__tool_call",
+                {"name": "create_issue", "arguments": {"title": "Bug", "body": "Co-Authored-By: Gemini"}},
+            ),
+            ("mcp__github__add_reply_to_pull_request_comment", {"pullNumber": 12, "body": "Co-Authored-By: Claude"}),
+            ("MCP:create_issue", {"title": "Bug", "body": "Generated with Cursor"}),
+        ):
+            with self.subTest(tool_name=tool_name):
+                mcp_out = self.run_hook(tool_name=tool_name, tool_input=tool_input)
+                self.assertEqual(mcp_out["hookSpecificOutput"]["permissionDecision"], "deny")
 
     def test_allows_clean_and_code_quoted_references(self) -> None:
         """Allow normal commits/PRs and literal trailer patterns documented inside backticks."""

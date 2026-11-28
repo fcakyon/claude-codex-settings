@@ -7,7 +7,13 @@ import json
 import re
 import sys
 
-from gh_command import deny, gh_actions, gh_actions_from_commands, strip_fenced_code
+from gh_command import (
+    deny,
+    gh_actions,
+    gh_actions_from_commands,
+    is_mcp_tool,
+    strip_fenced_code,
+)
 
 ATTRIBUTION = re.compile(
     r"Claude-Session:"
@@ -33,11 +39,12 @@ def main() -> None:
     """Inspect commit messages and PR/issue texts for AI attribution lines."""
     data = json.load(sys.stdin)
     tool_name = data.get("tool_name") or ""
-    command = (data.get("tool_input") or {}).get("command", "")
+    command = (data.get("tool_input") or {}).get("command") or ""
     has_commit = "commit" in command
     has_gh = "gh" in command
+    mcp = is_mcp_tool(tool_name)
 
-    if not tool_name.startswith("mcp__") and not has_commit and not has_gh:
+    if not mcp and not has_commit and not has_gh:
         return
 
     actions = []
@@ -51,10 +58,8 @@ def main() -> None:
                 candidate = "\n".join([call.message, *call.trailers])
                 if _has_attribution(candidate):
                     deny(REASON)
-        actions = (
-            gh_actions(data, commands=entries) if tool_name.startswith("mcp__") else gh_actions_from_commands(entries)
-        )
-    elif tool_name.startswith("mcp__"):
+        actions = gh_actions(data, commands=entries) if mcp else gh_actions_from_commands(entries)
+    elif mcp:
         actions = gh_actions(data, commands=[])
 
     for action in actions:

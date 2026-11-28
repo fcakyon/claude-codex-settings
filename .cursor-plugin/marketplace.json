@@ -216,7 +216,7 @@
     {
       "name": "github-dev",
       "source": "./plugins/github-dev",
-      "description": "Write clear issues, commits, and PRs, review code, and resolve feedback.",
+      "description": "Create issues, commits, and PRs, review diffs, babysit CI, and triage feedback.",
       "version": "2.11.0",
       "license": "Apache-2.0"
     },

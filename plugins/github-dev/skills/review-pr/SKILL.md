@@ -12,12 +12,13 @@ When invoked with extra text, treat that text as the PR number or URL (otherwise
 ## Process
 
 1. **Preferred execution**
-   - If subagents are available, delegate to `github-dev:pr-reviewer` with the PR reference.
+   - Only when the custom `github-dev:pr-reviewer` agent is registered (Claude Code plugin installs), delegate to it with the PR reference.
    - Otherwise execute the steps below directly.
 
 2. **Pin target and fetch PR context**
-   - Run `gh pr view <pr> --json number,url,baseRefName,headRefName,headRefOid,title,body,files,statusCheckRollup` to pin the exact head commit SHA (`headRefOid`) and base branch.
-   - Read the PR diff (`gh pr diff <pr>`). Skip generated, lock, minified, or vendored output (`.lock`, `.min.*`, `dist/`, `build/`, `vendor/`, `node_modules/`, `_pb2.py`, binary images).
+   - In T3 Code, call `pull_request_read` (`include: ["diff", "checks", "threads"]`) to pin `headSha`, base branch, diff, and checks.
+   - In CLI clients, run `gh pr view <pr> --json number,url,baseRefName,headRefName,headRefOid,title,body,files,statusCheckRollup` and `gh pr diff <pr>` to pin `headRefOid` and inspect changes.
+   - Skip generated, lock, minified, or vendored output (`.lock`, `.min.*`, `dist/`, `build/`, `vendor/`, `node_modules/`, `_pb2.py`, binary images).
    - Keep a relaxed, high-signal standard: evaluate changed code only, ignore stylistic nitpicks on unrelated code, and group shared root causes into one item.
 
 3. **Core review checks**
@@ -27,7 +28,7 @@ When invoked with extra text, treat that text as the PR number or URL (otherwise
    - **Verification alignment**: check that PR body claims, measurements, and visual Before/After evidence match actual diff scope and checks.
 
 4. **Inline review comments (when asked to leave GitHub comments)**
-   - Pin any inline review comments to `headRefOid` as a **pending** review only via GitHub REST (`gh api repos/{owner}/{repo}/pulls/{number}/reviews` without an `event` field). Never auto-submit approvals or change requests unless explicitly instructed (note that T3 Code's `pull_request_review` tool submits a live review immediately).
+   - Pin any inline review comments to `headRefOid` (`headSha`) as a **pending** review only via GitHub REST (`gh api repos/{owner}/{repo}/pulls/{number}/reviews` without an `event` field). Never auto-submit approvals or change requests unless explicitly instructed (note that T3 Code's `pull_request_review` tool submits a live review immediately).
    - Write short, direct comments naming the bug and concrete fix (`file:line` context).
 
 ## Output Format
