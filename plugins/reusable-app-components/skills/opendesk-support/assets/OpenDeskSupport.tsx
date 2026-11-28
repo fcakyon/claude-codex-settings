@@ -20,18 +20,24 @@ export function OpenDeskSupport({
 }) {
   const context = useRef({ accountKey, language, hidden, identityUrl });
   const prevAccountKey = useRef(accountKey);
+  const prevIdentityUrl = useRef(identityUrl);
   const chat = useRef<ReturnType<typeof supportWidget> | null>(null);
   useEffect(() => {
     context.current = { accountKey, language, hidden, identityUrl };
     if (prevAccountKey.current !== accountKey) {
       prevAccountKey.current = accountKey;
+      prevIdentityUrl.current = identityUrl;
       chat.current?.sync(true);
+    } else if (prevIdentityUrl.current !== identityUrl) {
+      prevIdentityUrl.current = identityUrl;
+      chat.current?.sync(false);
     } else {
       chat.current?.visibility();
     }
   }, [accountKey, language, hidden, identityUrl]);
   useEffect(() => {
     prevAccountKey.current = context.current.accountKey;
+    prevIdentityUrl.current = context.current.identityUrl;
     chat.current = supportWidget({
       key: widgetKey,
       url,

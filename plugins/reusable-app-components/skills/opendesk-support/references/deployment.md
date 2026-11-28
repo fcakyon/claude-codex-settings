@@ -8,7 +8,7 @@ The current Akyon Labs installation uses `fcakyon/opendesk`, branch `fatih/opens
 
 OpenDesk has a Go application with embedded NATS, an Elixir/Phoenix realtime gateway, and PostgreSQL with pgvector. Its upstream `compose.external-proxy.yml` is an override, not a standalone deployment file. The OpenShip fork has a dedicated standalone Compose file to avoid importing optional upstream profiles unintentionally.
 
-Route `/socket` and `/socket/*` to realtime port 4000 and other requests to the app port 8080. The small proxy exposes port 80 to OpenShip, which owns public TLS and Cloudflare DNS. Preserve the trusted proxy chain and verify visitor IP handling against the actual topology. Do not copy `TRUSTED_PROXY_HOPS` blindly to a different chain.
+Route `/socket` and `/socket/*` to realtime port 4000 and other requests to the app port 8080. External proxies in front of self-hosted instances must forward `/v1/whatsapp/hooks/` (when WhatsApp is enabled) and `/v1/public/chat-verification*` alongside widget and API paths, and strip `hub.verify_token` from proxy access logs. The small proxy exposes port 80 to OpenShip, which owns public TLS and Cloudflare DNS. Preserve the trusted proxy chain and verify visitor IP handling against the actual topology. Do not copy `TRUSTED_PROXY_HOPS` blindly to a different chain. Set `INBOUND_AUTHSERV_ID` accurately when using trusted receiving relays for DMARC and ARC verification.
 
 Keep database credentials, `AUTH_SECRET`, `CREDENTIALS_KEY`, NATS credentials, realtime secrets and provider keys in server secrets. Back up `CREDENTIALS_KEY` with PostgreSQL and retained uploads. Losing it can make stored credentials unreadable. Pass the AI key only to the backend service that calls the provider.
 

@@ -8,7 +8,7 @@ import { build } from 'esbuild'
 import { chromium } from 'playwright'
 
 const root = path.dirname(path.dirname(new URL(import.meta.url).pathname))
-let temporary, server, browser, origin, identityStarted, releaseIdentity, failNextIdentity, holdNextIdentity, delayNextScript, scriptStarted, releaseScript
+let temporary, server, browser, origin, identityStarted, releaseIdentity, failNextIdentity, holdNextIdentity, delayNextScript, failNextScript, scriptStarted, releaseScript
 // This SDK fixture models identify's merge, on('open') events, and shutdown's teardown, not server authentication.
 const sdk = `(() => {
   const pending = window.opendesk.q
@@ -32,11 +32,12 @@ const sdk = `(() => {
   host.append(visitor, transcript, input, send, open)
   document.body.append(host)
   window.opendesk = (command, value, arg) => {
-    if (command === 'identify') { Object.assign(account, value) }
+    if (command === 'identify' || command === 'update') { Object.assign(account, value) }
     if (command === 'locale') { host.lang = value }
     if (command === 'on' && typeof arg === 'function') { (listeners[value] ??= []).push(arg) }
     if (command === 'open') { for (const fn of listeners.open || []) fn() }
     if (command === 'shutdown') { host.remove() }
+    host.dataset.fields = JSON.stringify(account.fields || {})
     visitor.textContent = account.name || 'Guest'
   }
   for (const args of pending) window.opendesk(...args)
@@ -63,6 +64,11 @@ before(async () => {
         scriptStarted?.()
         await releaseScript
       }
+      if (url.pathname === '/widget/v1.js' && failNextScript) {
+        failNextScript = false
+        res.writeHead(500).end('script load failed')
+        return
+      }
       res.setHeader('content-type', 'text/javascript')
       res.end(url.pathname === '/widget/v1.js' ? sdk : await readFile(path.join(temporary, url.pathname.slice(1))))
       return
@@ -74,6 +80,7 @@ before(async () => {
     }
     if (url.pathname === '/identity') {
       const account = /fixture-account=([ab])/.exec(req.headers.cookie || '')?.[1]
+      const plan = /fixture-plan=([a-z]+)/.exec(req.headers.cookie || '')?.[1]
       if (holdNextIdentity) {
         holdNextIdentity = false
         identityStarted?.()
@@ -93,7 +100,7 @@ before(async () => {
         res.writeHead(204).end()
         return
       }
-      res.end(JSON.stringify({ user_id: account, user_hash: 'fixture-signature', name: `Account ${account.toUpperCase()}` }))
+      res.end(JSON.stringify({ user_id: account, user_hash: 'fixture-signature', name: `Account ${account.toUpperCase()}`, ...(plan ? { fields: { widget_plan: plan } } : {}) }))
       return
     }
     res.setHeader('content-type', 'text/html')
@@ -111,6 +118,39 @@ after(async () => {
   }
   if (temporary) await rm(temporary, { recursive: true, force: true })
 })
+
+async function installFakeClock(page) {
+  await page.addInitScript(() => {
+    let shift = 0
+    const realNow = Date.now
+    Date.now = () => realNow() + shift
+    window.__advanceTime = ms => { shift += ms }
+  })
+}
+
+function trackIdentityCalls(page) {
+  const calls = []
+  page.on('request', req => { if (new URL(req.url()).pathname === '/identity') calls.push(req.url()) })
+  return calls
+}
+
+async function mountWidgetOnly(page, { account = 'a', globalName = '__chat', wait = true } = {}) {
+  await page.goto(`${origin}/widget-only`)
+  await page.evaluate(({ acct, key }) => {
+    document.cookie = `fixture-account=${acct}`
+    window[key] = window.supportWidget({
+      key: 'public-fixture-key',
+      url: location.origin,
+      identityUrl: () => '/identity',
+      context: () => ({ accountKey: acct, language: 'en', hidden: false }),
+    })
+  }, { acct: account, key: globalName })
+  if (wait) await page.getByRole('status').filter({ hasText: `Account ${account.toUpperCase()}` }).waitFor()
+}
+
+async function waitForWidgetDetached(page) {
+  await page.locator('[data-opendesk-widget]').waitFor({ state: 'detached' })
+}
 
 test('account changes clear old conversations and preserve locale and route visibility', async () => {
   const page = await browser.newPage()
@@ -139,14 +179,8 @@ test('account changes clear old conversations and preserve locale and route visi
 
 test('guests skip identity on mount and focus, while signed-in mounts once and throttles focus', async () => {
   const page = await browser.newPage()
-  const identityCalls = []
-  page.on('request', req => { if (new URL(req.url()).pathname === '/identity') identityCalls.push(req.url()) })
-  await page.addInitScript(() => {
-    let shift = 0
-    const realNow = Date.now
-    Date.now = () => realNow() + shift
-    window.__advanceTime = ms => { shift += ms }
-  })
+  const identityCalls = trackIdentityCalls(page)
+  await installFakeClock(page)
   try {
     await page.goto(origin)
     await page.getByRole('status').filter({ hasText: 'Guest' }).waitFor()
@@ -163,19 +197,19 @@ test('guests skip identity on mount and focus, while signed-in mounts once and t
     await page.waitForTimeout(100)
     assert.equal(identityCalls.length, 1, 'Focus within 30s must be throttled')
 
+    const refreshDone = page.waitForResponse(res => new URL(res.url()).pathname === '/identity' && res.status() === 200)
     await page.evaluate(() => {
       window.__advanceTime(30_000)
       window.dispatchEvent(new Event('focus'))
     })
-    await page.waitForTimeout(100)
+    await refreshDone
     assert.equal(identityCalls.length, 2, 'Signed-in focus after >= 30s must refresh identity')
   } finally { await page.close() }
 })
 
 test('opening chat forces cross-tab identity verification for login, account switch, and logout', async () => {
   const page = await browser.newPage()
-  const identityCalls = []
-  page.on('request', req => { if (new URL(req.url()).pathname === '/identity') identityCalls.push(req.url()) })
+  const identityCalls = trackIdentityCalls(page)
   try {
     await page.goto(origin)
     await page.getByRole('status').filter({ hasText: 'Guest' }).waitFor()
@@ -235,19 +269,9 @@ test('identity errors expose no backend details or partially identified widget',
   } finally { await page.close() }
 })
 
-async function installFakeClock(page) {
-  await page.addInitScript(() => {
-    let shift = 0
-    const realNow = Date.now
-    Date.now = () => realNow() + shift
-    window.__advanceTime = ms => { shift += ms }
-  })
-}
-
 test('guest cross-tab login followed by focus detects cross-tab logout after 30s', async () => {
   const page = await browser.newPage()
-  const identityCalls = []
-  page.on('request', req => { if (new URL(req.url()).pathname === '/identity') identityCalls.push(req.url()) })
+  const identityCalls = trackIdentityCalls(page)
   await installFakeClock(page)
   try {
     await page.goto(origin)
@@ -276,41 +300,99 @@ test('guest cross-tab login followed by focus detects cross-tab logout after 30s
   } finally { await page.close() }
 })
 
-test('initial identity 503 recovers on focus after 30s and throttles rapid focus bursts while in flight', async () => {
+test('initial identity 503 and script load errors recover immediately on focus, throttle after success, and dedupe bursts', async () => {
   const page = await browser.newPage()
-  const identityCalls = []
-  page.on('request', req => { if (new URL(req.url()).pathname === '/identity') identityCalls.push(req.url()) })
+  const identityCalls = trackIdentityCalls(page)
   await installFakeClock(page)
   failNextIdentity = true
   try {
+    const failedBoot = page.waitForEvent('console', msg => msg.type() === 'error' && msg.text() === 'Support chat could not connect.')
     await page.goto(`${origin}/?account=a`)
-    await page.waitForFunction(() => document.querySelector('main'))
-    await page.waitForTimeout(150)
+    await failedBoot
     assert.equal(identityCalls.length, 1)
     assert.equal(await page.locator('[data-opendesk-widget]').count(), 0)
+    assert.equal(await page.evaluate(() => window.opendesk), undefined)
+
+    await page.evaluate(() => { window.dispatchEvent(new Event('focus')) })
+    await page.getByRole('status').filter({ hasText: 'Account A' }).waitFor()
+    assert.equal(identityCalls.length, 2, 'Focus after unmounted failure must recover immediately')
 
     await page.evaluate(() => { window.dispatchEvent(new Event('focus')) })
     await page.waitForTimeout(100)
-    assert.equal(identityCalls.length, 1, 'Focus within 30s after failed fetch must stay throttled')
+    assert.equal(identityCalls.length, 2, 'Focus within 30s after successful signed-in identity check must stay throttled')
 
-    await page.evaluate(() => {
-      window.__advanceTime(30_000)
-      window.dispatchEvent(new Event('focus'))
-    })
+    failNextScript = true
+    const scriptError = page.waitForEvent('console', msg => msg.type() === 'error' && msg.text() === 'Support chat could not connect.')
+    await page.goto(`${origin}/?account=a`)
+    await scriptError
+    assert.equal(await page.locator('script[data-key]').count(), 0)
+    assert.equal(await page.evaluate(() => window.opendesk), undefined)
+    await page.evaluate(() => { window.dispatchEvent(new Event('focus')) })
     await page.getByRole('status').filter({ hasText: 'Account A' }).waitFor()
-    assert.equal(identityCalls.length, 2)
 
     await page.goto(`${origin}/?account=a&delay`)
     await page.getByRole('status').filter({ hasText: 'Account A' }).waitFor()
     const beforeBurst = identityCalls.length
+    const burstDone = page.waitForResponse(res => new URL(res.url()).pathname === '/identity' && res.status() === 200)
     await page.evaluate(() => {
       window.__advanceTime(30_000)
       window.dispatchEvent(new Event('focus'))
       window.dispatchEvent(new Event('focus'))
       window.dispatchEvent(new Event('focus'))
     })
-    await page.waitForTimeout(350)
+    await burstDone
+    await page.waitForTimeout(50)
     assert.equal(identityCalls.length, beforeBurst + 1, 'Rapid focus burst while fetch is in flight must send only 1 request')
+  } finally {
+    failNextIdentity = false
+    failNextScript = false
+    await page.close()
+  }
+})
+
+test('destroy, sync reset, and verified field updates preserve isolation and clear stale globals', async () => {
+  const page = await browser.newPage()
+  const identityCalls = trackIdentityCalls(page)
+  await installFakeClock(page)
+  try {
+    await mountWidgetOnly(page, { account: 'a' })
+    assert.equal(identityCalls.length, 1)
+    assert.equal(await page.evaluate(() => typeof window.opendesk), 'function')
+
+    await page.getByLabel('Message', { exact: true }).fill('Keep active transcript')
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    assert.equal(await page.getByRole('log').innerText(), 'Keep active transcript')
+
+    await page.evaluate(() => {
+      document.cookie = 'fixture-plan=pro'
+      window.__advanceTime(30_000)
+      window.dispatchEvent(new Event('focus'))
+    })
+    await page.waitForFunction(() => document.querySelector('[data-opendesk-widget]')?.dataset.fields === '{"widget_plan":"pro"}')
+    assert.equal(await page.getByRole('log').innerText(), 'Keep active transcript', 'Same verified user_id attribute update must use update in place without clearing chat')
+
+    failNextIdentity = true
+    const syncFailed = page.waitForEvent('console', msg => msg.type() === 'error' && msg.text() === 'Support chat could not connect.')
+    await page.evaluate(() => { window.__chat.sync(true) })
+    await waitForWidgetDetached(page)
+    await syncFailed
+    assert.equal(identityCalls.length, 3)
+    assert.equal(await page.evaluate(() => window.opendesk), undefined)
+
+    await page.evaluate(() => { window.dispatchEvent(new Event('focus')) })
+    await page.getByRole('status').filter({ hasText: 'Account A' }).waitFor()
+    assert.equal(identityCalls.length, 4, 'Reset cleared previous throttle timestamp so focus recovers immediately')
+
+    await page.evaluate(() => { window.__chat.destroy() })
+    await waitForWidgetDetached(page)
+    await page.waitForFunction(() => window.opendesk === undefined)
+
+    await page.evaluate(() => {
+      window.__advanceTime(30_000)
+      window.dispatchEvent(new Event('focus'))
+    })
+    await page.waitForTimeout(100)
+    assert.equal(identityCalls.length, 4, 'Destroyed widget must not respond to subsequent focus events')
   } finally {
     failNextIdentity = false
     await page.close()
@@ -320,17 +402,7 @@ test('initial identity 503 recovers on focus after 30s and throttles rapid focus
 test('queued sync(true) aborted by sync(false) preserves reset', async () => {
   const page = await browser.newPage()
   try {
-    await page.goto(`${origin}/widget-only`)
-    await page.evaluate(() => {
-      document.cookie = 'fixture-account=a'
-      window.__chat = window.supportWidget({
-        key: 'public-fixture-key',
-        url: location.origin,
-        identityUrl: () => '/identity',
-        context: () => ({ accountKey: 'a', language: 'en', hidden: false }),
-      })
-    })
-    await page.getByRole('status').filter({ hasText: 'Account A' }).waitFor()
+    await mountWidgetOnly(page, { account: 'a' })
     await page.getByLabel('Message', { exact: true }).fill('Private A draft')
     await page.getByRole('button', { name: 'Send', exact: true }).click()
     assert.equal(await page.getByRole('log').innerText(), 'Private A draft')
@@ -358,7 +430,7 @@ test('queued sync(true) aborted by sync(false) preserves reset', async () => {
   }
 })
 
-test('destroy mid-script-load removes script without mounting widget', async () => {
+test('destroy mid-script-load removes script without errors and settles cleanly before next mount', async () => {
   const page = await browser.newPage()
   delayNextScript = true
   const scriptLoading = new Promise(resolve => { scriptStarted = resolve })
@@ -366,16 +438,22 @@ test('destroy mid-script-load removes script without mounting widget', async () 
   releaseScript = new Promise(resolve => { finishScript = resolve })
   const errors = []
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
+  page.on('pageerror', error => { errors.push(error.message) })
   try {
-    const nav = page.goto(`${origin}/?account=a`)
+    await mountWidgetOnly(page, { account: 'a', globalName: '__first', wait: false })
     await scriptLoading
-    await nav
     assert.equal(await page.locator('script[data-key]').count(), 1)
-    await page.getByRole('button', { name: 'Unmount chat', exact: true }).click()
+    const settledScript = page.waitForResponse(res => new URL(res.url()).pathname === '/widget/v1.js' && res.status() === 200)
+    await page.evaluate(() => { window.__first.destroy() })
     finishScript()
-    await page.waitForTimeout(150)
-    assert.equal(await page.locator('script[data-key]').count(), 0)
+    await settledScript
+    await page.waitForFunction(() => window.opendesk === undefined && !document.querySelector('script[data-key]'))
     assert.equal(await page.locator('[data-opendesk-widget]').count(), 0)
+
+    await mountWidgetOnly(page, { account: 'a', globalName: '__second' })
+    await page.evaluate(() => { window.__second.destroy() })
+    await waitForWidgetDetached(page)
+    await page.waitForFunction(() => window.opendesk === undefined)
     assert.deepEqual(errors, [])
   } finally {
     delayNextScript = false

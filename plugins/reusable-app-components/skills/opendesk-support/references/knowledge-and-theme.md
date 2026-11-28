@@ -17,13 +17,15 @@ Inspect `GET /ai/config` and the instance environment first. An instance can pro
 
 For workspace-specific credentials, `POST /ai/provider/test` tests a provider and `PUT /ai/provider` saves `{kind:"anthropic",api_key,model,fast_model}`. These routes can return `404 ai_disabled` when the instance has no AI enabled. Read the deployed version's contract before changing its provider ownership.
 
-`PATCH /ai/settings` controls `model`, `fast_model`, `widget_model`, `widget_answers`, `widget_max_replies`, `widget_collect_email` and `reply_language`. For direct human handoff without collecting an email first, set `widget_collect_email:false`. Set `reply_language:"customer"` for multilingual replies.
+`PATCH /ai/settings` controls `model`, `fast_model`, `widget_model`, `widget_answers`, `widget_max_replies`, `widget_collect_email` and `reply_language`. For direct human handoff without collecting an email first, set `widget_collect_email:false`. Set `reply_language:"customer"` for multilingual replies. Ticket summary language rules live with `POST /v1/tickets/{id}/ai/summary` in [operations.md](operations.md).
 
 Akyon Labs currently uses the owner's shared Anthropic key and `claude-haiku-5-5` on the OpenDesk backend. Follow the user's credential choice. Key presence and a successful answer do not prove subscription credit eligibility or a remaining credit balance. Do not change billing or enable automatic top-ups as part of setup.
 
 ## Repository knowledge
 
-Store public product facts, supported workflows and limits in `support/knowledge.txt`. Keep `support/instructions.txt` short and focused on product-specific facts, localized URLs and domain boundaries rather than duplicating generic AI tone or prompt-injection rules handled by OpenDesk's base prompt (`agentSystem`). Never write `"I can't do that"`, `"I can't see..."`, `"Our guide says..."`, or `"Claim a transfer only after that succeeds"` in instructions or knowledge examples — instruct the bot to forward feedback, bug reports, limit complaints or unresolvable requests straight to `handoff_to_human` with one warm confirmation line, and never repeat a link the visitor already knows about or called limited/unhelpful.
+Store public product facts, supported workflows and limits in `support/knowledge.txt`. Keep `support/instructions.txt` short and focused on product-specific facts, localized URLs and domain boundaries rather than duplicating generic AI tone or prompt-injection rules handled by OpenDesk's base prompt (`agentSystem`). Never write `"I can't do that"`, `"I can't see..."`, `"Our guide says..."`, or `"Claim a transfer only after that succeeds"` in instructions or knowledge examples. Instruct the bot to forward feedback, bug reports, limit complaints or unresolvable requests straight to `handoff_to_human` with one warm confirmation line, and never repeat a link the visitor already knows about or called limited/unhelpful.
+
+When tuning prompts, triage rules, or Collab AI drafting rules, inspect ticket `Why?` activities (`ai_handoff`, `ai_skipped`) or Collab `ai_skips` and clear skipped mail conversations using the routes in [operations.md](operations.md).
 
 `support/opendesk.json` supports an optional `handoffMessage` field synced to `personality.handoff_message`:
 
@@ -41,18 +43,26 @@ Store public product facts, supported workflows and limits in `support/knowledge
 
 The bundled sync command uploads a content-hashed TXT source to `/ai/knowledge/files`, waits for `ready`, patches the bot instructions, then removes older sources bearing its `Repository knowledge ` prefix. Reserve that prefix for this publisher, with one publisher per workspace. Other knowledge sources are untouched. A failed indexing job keeps the previous source. Run only one sync at a time per workspace to avoid competing updates.
 
-For automatic updates, copy `scripts/sync-support.mjs` into `scripts/` and install [support-openship.yml](../assets/support-openship.yml) as `.openship/workflows/support.yml` (or [support-github.yml](../assets/support-github.yml) as `.github/workflows/support.yml`). Isolating support sync from PR CI keeps `OPENDESK_API_KEY` (`settings:read`, `settings:write`) off untrusted pull requests and avoids full app builds on docs changes. Register `.openship/workflows/support.yml` with `OPENDESK_API_KEY` on OpenShip (or Actions secrets on GitHub), serialize per-workspace runs without cancelling in-flight uploads, keep runtime secrets out of container build arguments, and fail nonzero on sync errors. A tracked file or manual sync alone does not establish automatic updates.
+For automatic updates, copy `scripts/sync-support.mjs` into `scripts/` and install [support-openship.yml](../assets/support-openship.yml) as `.openship/workflows/support.yml` (or [support-github.yml](../assets/support-github.yml) as `.github/workflows/support.yml`). Isolating support sync from PR CI keeps `OPENDESK_API_KEY` (`settings:read`, `settings:write`) off untrusted pull requests and avoids full app builds on docs changes. Register `.openship/workflows/support.yml` with `OPENDESK_API_KEY` on OpenShip (or Actions secrets on GitHub), serialize per-workspace runs without cancelling in-flight uploads, keep runtime secrets out of container build arguments, and fail nonzero on sync errors. A tracked file or manual sync alone does not set up automatic updates.
 
 Use `support/questions.json` entries with either a single `question` or a multi-turn `messages` array (`role`: `"visitor"` or `"agent"`):
 
 ```json
 [
-  {"id":"wrong-product","question":"Can this app filter movies?","expected":"Explain this product's scope without borrowing another product's features."},
-  {"id":"known-link-limit","messages":[{"role":"visitor","text":"I already tried /requests and it is limited. Expand it."}],"expected":"Handoff to team warmly without saying I can't or repeating /requests."}
+  {
+    "id": "wrong-product",
+    "question": "Can this app filter movies?",
+    "expected": "Explain this product's scope without borrowing another product's features."
+  },
+  {
+    "id": "known-link-limit",
+    "messages": [{ "role": "visitor", "text": "I already tried /requests and it is limited. Expand it." }],
+    "expected": "Handoff to team warmly without saying I can't or repeating /requests."
+  }
 ]
 ```
 
-Review each returned answer, citations and `handoff` against the rubric. Include real facts, unsupported pricing or live-data claims, several languages, private data, injection, UX feedback, and multi-turn escalations after a visitor dismisses a page or limit. Keep questions synthetic. The playground runs actual model calls with `{settings:{bot_id},messages}` at `/ai/agent/playground`, limited to 30 per user per minute.
+Review each returned answer, `sources` and `handoff` against the rubric. Include real facts, unsupported pricing or live-data claims, several languages, private data, injection, UX feedback, and multi-turn escalations after a visitor dismisses a page or limit. Keep questions synthetic. The playground runs actual model calls with `{settings:{bot_id},messages}` at `/ai/agent/playground`, limited to 30 per user per minute.
 
 ## Website sources and help center
 

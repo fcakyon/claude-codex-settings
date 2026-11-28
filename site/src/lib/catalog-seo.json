@@ -197,7 +197,7 @@
     },
     "reusable-app-components": {
       "title": "Reusable app authentication, emails and support chat",
-      "description": "Reuse app login, signup, transactional emails and Tawk support chat. Share tested components and account contracts while keeping each product's theme."
+      "description": "Reuse app login, signup, transactional emails and OpenDesk support chat. Share tested components and account contracts while keeping each product's theme."
     }
   },
   "skills": {
@@ -806,7 +806,7 @@
     },
     "reusable-app-components/opendesk-support": {
       "title": "OpenDesk support chat, AI bots and knowledge sync",
-      "description": "Add themed OpenDesk chat with signed identity and product AI. Sync repository knowledge and manage support conversations through workspace APIs and MCP.",
+      "description": "Add themed OpenDesk chat with signed identity, verified email and ticket panels. Sync AI knowledge and manage support across channels via API or MCP.",
       "related": ["reusable-app-components/app-auth", "reusable-app-components/email-design"]
     },
     "seo-skills/programmatic-seo": {
