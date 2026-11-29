@@ -86,7 +86,7 @@ jobs:
           node --test .github/scripts/test_seo_audit.mjs
 
       - name: Test test-audit surfacing and compliance audits
-        run: node --test plugins/test-audit/tests/*.test.mjs plugins/compliance/tests/*.test.mjs
+        run: node --test plugins/test-audit/tests/*.test.mjs plugins/compliance/tests/*.test.mjs plugins/remote-mcp-skills/tests/*.test.mjs
 
       - name: Test OAuth parity across app-auth and qa
         run: node --test .github/scripts/test_oauth_parity.mjs

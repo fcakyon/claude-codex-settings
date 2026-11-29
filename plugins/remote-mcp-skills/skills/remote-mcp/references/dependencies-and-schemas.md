@@ -1,96 +1,99 @@
 # Dependencies and schemas
 
-These exact versions come from the reference implementations' Go modules and npm lockfile. Check SDK changes before upgrading the set.
+Verified pins from the official Go and TypeScript SDKs and MCP Apps ecosystem. Verify changelog notes before bumping across major versions.
 
-| Dependency | Pin | Use |
-| --- | --- | --- |
-| `github.com/modelcontextprotocol/go-sdk` | `v1.8.0` | `/mcp` for the server, tools and resources, `/auth` for bearer middleware and token context, `/oauthex` for OAuth metadata and challenge helpers |
-| `github.com/google/jsonschema-go` | `v0.4.3` | `/jsonschema` for typed tool schemas |
-| `@modelcontextprotocol/ext-apps` | `2.0.4` | App bridge and React hooks |
-| `@modelcontextprotocol/client` | `2.4.0` | Peer dependency for ext-apps 2.x and remote test clients |
-| `vite-plugin-singlefile` | `2.3.4` | Inline the build into the view's HTML |
-
-Install into the Go module and Vite app respectively. Resolve the React, Vite and Zod peer ranges against the app's own lockfile. ext-apps 2.x uses Zod 4.2 or newer.
+| Dependency                               | Pin      | Use                                                                                |
+| ---------------------------------------- | -------- | ---------------------------------------------------------------------------------- |
+| `github.com/modelcontextprotocol/go-sdk` | `v1.8.0` | `/mcp` server, tools, resources, `/auth` bearer middleware, `/oauthex` metadata    |
+| `github.com/google/jsonschema-go`        | `v0.4.3` | `/jsonschema` typed tool input and output schemas                                  |
+| `@modelcontextprotocol/server`           | `2.4.0`  | TypeScript v2 server SDK (`McpServer`, `WebStandardStreamableHTTPServerTransport`) |
+| `@modelcontextprotocol/client`           | `2.4.0`  | TypeScript v2 client SDK and `ext-apps` peer dependency                            |
+| `@modelcontextprotocol/ext-apps`         | `2.1.0`  | MCP Apps bridge, React hooks, `registerAppTool`, WebMCP interop                    |
+| `vite-plugin-singlefile`                 | `2.3.4`  | Inline JS and CSS into one HTML view artifact                                      |
 
 ```sh
 go get github.com/modelcontextprotocol/go-sdk@v1.8.0 github.com/google/jsonschema-go@v0.4.3
-npm install --save-exact @modelcontextprotocol/ext-apps@2.0.4 @modelcontextprotocol/client@2.4.0
+npm install --save-exact @modelcontextprotocol/server@2.4.0 @modelcontextprotocol/client@2.4.0 @modelcontextprotocol/ext-apps@2.1.0
 npm install --save-dev --save-exact vite-plugin-singlefile@2.3.4
 ```
 
-## Go server
+Avoid the deprecated monolithic `@modelcontextprotocol/sdk` v1.x package on new TypeScript services. Resolve React, Vite, and Zod v4.2+ peer versions against the app's lockfile.
 
-Given a server and OAuth verifier, mount the same handler at the canonical and legacy paths. The verifier checks the grant before returning `auth.TokenInfo` with its scopes and expiration. Use `auth.TokenInfoFromContext(ctx)` in tool handlers. Keep the SDK's localhost protection unless the proxy topology needs the override described in the [transport guide](protocol-and-transport.md).
+## Go stateless server
+
+Mount the same origin-checked and bearer-authenticated handler at `/mcp` and any retained migration alias. Use `auth.TokenInfoFromContext(ctx)` inside handlers and configure `ServerOptions.SetCacheable` only for public metadata.
 
 ```go
-// Imports: net/http, github.com/modelcontextprotocol/go-sdk/auth,
-// github.com/modelcontextprotocol/go-sdk/mcp.
 func mountMCP(mux *http.ServeMux, server *mcp.Server, verify auth.TokenVerifier, publicOrigin string) {
-    transport := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
-        return server
-    }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
-    protected := auth.RequireBearerToken(verify, &auth.RequireBearerTokenOptions{
-        ResourceMetadataURL: publicOrigin + "/.well-known/oauth-protected-resource/mcp",
-    })(transport)
+	transport := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server {
+		return server
+	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	protected := auth.RequireBearerToken(verify, &auth.RequireBearerTokenOptions{
+		ResourceMetadataURL: publicOrigin + "/.well-known/oauth-protected-resource/mcp",
+	})(transport)
 
-    handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-        origins := r.Header.Values("Origin")
-        if len(origins) > 1 || (len(origins) == 1 && origins[0] != publicOrigin) {
-            http.Error(w, "Forbidden origin", http.StatusForbidden)
-            return
-        }
-        protected.ServeHTTP(w, r)
-    })
-    for _, path := range []string{"/mcp", "/legacy/mcp"} {
-        mux.Handle(path, handler)
-    }
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origins := r.Header.Values("Origin")
+		if len(origins) > 1 || (len(origins) == 1 && origins[0] != publicOrigin) {
+			http.Error(w, "Forbidden origin", http.StatusForbidden)
+			return
+		}
+		protected.ServeHTTP(w, r)
+	})
+	for _, path := range []string{"/mcp", "/legacy/mcp"} {
+		mux.Handle(path, handler)
+	}
 }
 ```
 
-Create typed data with `jsonschema.For[Profile](nil)` from `github.com/google/jsonschema-go/jsonschema`. Handle schema generation errors when constructing the server. Use the schema as `mcp.Tool.OutputSchema` and publish the corresponding object in `mcp.CallToolResult.StructuredContent`. For profile data, return the stable account ID derived from grant context:
+## TypeScript v2 stateless server (Web Standards)
 
-```json
-{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "type": "object",
-  "properties": {
-    "id": {"type": "string", "minLength": 1, "pattern": "\\S"},
-    "name": {"type": "string"},
-    "email": {"type": "string"},
-    "nickname": {"type": "string"}
-  },
-  "required": ["id"],
-  "additionalProperties": false
-}
-```
-
-Use `auth.ProtectedResourceMetadataHandler` with `oauthex.ProtectedResourceMetadata` for the fields supported by the pinned SDK. Add standards fields absent from the SDK through your metadata response type. `oauthex.AuthServerMeta` models the authorization server document. The authorization server owns consent, client registration and token persistence.
-
-## Vite widget
-
-Use a small `widget.html` entry pointing at the widget's React module, then run `vite build --config vite.widget.config.ts` and package `dist-widget/widget.html` with the server.
+`WebStandardStreamableHTTPServerTransport` runs on Node 22+, Cloudflare Workers, Deno, and Bun. Guard `Origin` (403), enforce OAuth bearer verification (401 + PRM `WWW-Authenticate`), reject non-POST methods (`405 Allow: POST`), then handle each POST statelessly:
 
 ```ts
-import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
-import { viteSingleFile } from 'vite-plugin-singlefile'
+import { McpServer, WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
+import { z } from "zod";
+
+export async function handleStatelessMcpPost(req: Request): Promise<Response> {
+  const server = new McpServer({ name: "acme-app", version: "1.1.0" });
+  server.registerTool(
+    "acme_search_items",
+    {
+      title: "Search items",
+      description: "Search workspace items by query and optional status filter.",
+      inputSchema: z.object({ query: z.string().min(1), status: z.enum(["open", "closed"]).optional() }),
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    },
+    async ({ query, status }) => ({ content: [{ type: "text", text: `Searched ${query} (${status ?? "all"})` }] }),
+  );
+
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true,
+  });
+  await server.connect(transport);
+  return transport.handleRequest(req);
+}
+```
+
+## Vite MCP App widget and nested metadata
+
+```ts
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
+import { viteSingleFile } from "vite-plugin-singlefile";
 
 export default defineConfig({
   plugins: [react(), viteSingleFile()],
   publicDir: false,
-  build: { outDir: 'dist-widget', rollupOptions: { input: 'widget.html' } },
-})
+  build: { outDir: "dist-widget", rollupOptions: { input: "widget.html" } },
+});
 ```
 
-Set the tool and resource metadata in their respective wire objects:
+Publish nested `_meta.ui` on tools and `resources/read` content using `@modelcontextprotocol/ext-apps/server`:
 
 ```json
-{
-  "_meta": {
-    "ui": {"resourceUri": "ui://example/report-a1b2.html"},
-    "ui/resourceUri": "ui://example/report-a1b2.html"
-  }
-}
+{ "_meta": { "ui": { "resourceUri": "ui://example/report-a1b2.html", "visibility": ["model", "app"] } } }
 ```
 
 ```json
@@ -98,10 +101,59 @@ Set the tool and resource metadata in their respective wire objects:
   "uri": "ui://example/report-a1b2.html",
   "mimeType": "text/html;profile=mcp-app",
   "text": "<!doctype html><title>Report</title>",
-  "_meta": {
-    "ui": {
-      "csp": {"connectDomains": [], "resourceDomains": []},
-      "prefersBorder": true
+  "_meta": { "ui": { "csp": { "connectDomains": [], "resourceDomains": [] }, "prefersBorder": true } }
+}
+```
+
+## Profile JSON schema, Server Card, and MRTR payloads
+
+Profile (`whoami`) `outputSchema`:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "id": { "type": "string", "minLength": 1, "pattern": "\\S" },
+    "name": { "type": "string" },
+    "email": { "type": "string" },
+    "nickname": { "type": "string" }
+  },
+  "required": ["id"],
+  "additionalProperties": false
+}
+```
+
+Static `<endpoint>/server-card` and stateless MRTR `input_required` response:
+
+```json
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
+  "name": "com.example/acme",
+  "title": "Acme Workspace",
+  "version": "1.1.0",
+  "description": "Manage projects and approvals over stateless remote MCP.",
+  "websiteUrl": "https://example.com",
+  "remotes": [{ "type": "streamable-http", "url": "https://example.com/mcp" }]
+}
+```
+
+```json
+{
+  "resultType": "input_required",
+  "requestState": "AEAD-sealed-state-token",
+  "inputRequests": {
+    "confirm-delete": {
+      "method": "elicitation/create",
+      "params": {
+        "mode": "form",
+        "message": "Type DELETE to permanently remove archive workspace-12.",
+        "requestedSchema": {
+          "type": "object",
+          "properties": { "confirm": { "type": "string" } },
+          "required": ["confirm"]
+        }
+      }
     }
   }
 }
