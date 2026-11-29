@@ -57,9 +57,10 @@ async function startFixture(t, fault = "") {
       return json({ error: "not found" }, 404);
     }
     if ([PRM_BASE, `${PRM_BASE}/`, `${PRM_BASE}/mcp`].includes(url.pathname)) {
+      const wrongIssuer = fault === "alias-issuer" && url.pathname === PRM_BASE;
       return json({
         resource: `${base}/mcp`,
-        authorization_servers: [`${base}/oauth`],
+        authorization_servers: [wrongIssuer ? `${base}/wrong-oauth` : `${base}/oauth`],
         bearer_methods_supported: ["header"],
       });
     }
@@ -96,6 +97,12 @@ async function startFixture(t, fault = "") {
     let raw = "";
     for await (const chunk of req) raw += chunk;
 
+    if (url.pathname === "/register") {
+      const { redirect_uris: uris } = JSON.parse(raw);
+      return uris.every((uri) => new URL(uri).protocol === "https:" && !new URL(uri).hash)
+        ? json({ client_id: "registered" }, 201)
+        : json({ error: "invalid_redirect_uri" }, 400);
+    }
     if (url.pathname === "/authorize") {
       if (fault === "open-redirect") res.setHeader("Location", url.searchParams.get("redirect_uri"));
       res.writeHead(fault === "open-redirect" ? 302 : 400).end();
@@ -152,13 +159,19 @@ async function startFixture(t, fault = "") {
       title: "Acme",
       version: "1.1.0",
       description: "Manage projects over remote MCP.",
-      websiteUrl: "https://example.com",
-      icons: [{ src: `${base}/icon.png`, mimeType: "image/png" }],
+      websiteUrl: fault === "http-website" ? "http://example.com" : "https://example.com",
+      icons:
+        fault === "cross-origin-icons"
+          ? [{ src: "https://cdn.example.invalid/icon.png", mimeType: "image/png" }]
+          : fault === "malformed-icon"
+            ? [{ src: "http://[bad" }]
+            : [{ src: `${base}/icon.png`, mimeType: "image/png" }],
     };
     const instructions = `${fault === "long-instructions" ? "x".repeat(520) : "Manage Acme workspace items."}\n\nDetails follow.`;
 
     switch (method) {
       case "server/discover":
+        if (fault === "legacy-only") return rpcErr(-32601, "Method not found");
         return ok({
           capabilities,
           instructions,
@@ -181,7 +194,9 @@ async function startFixture(t, fault = "") {
                 annotations:
                   fault === "bad-annotations" ? { readOnlyHint: true, destructiveHint: true } : { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
                 execution: { taskSupport: "optional" },
-                _meta: fault === "flat-ui-only" ? { "ui/resourceUri": UI_URI } : { ui: { resourceUri: UI_URI, visibility: ["model", "app"] } },
+                ...(fault === "stripped-ui"
+                  ? {}
+                  : { _meta: fault === "flat-ui-only" ? { "ui/resourceUri": UI_URI } : { ui: { resourceUri: UI_URI, visibility: ["model", "app"] } } }),
               },
             ],
           });
@@ -192,6 +207,7 @@ async function startFixture(t, fault = "") {
               name: "whoami",
               title: "Who am I",
               description: "Return the authenticated Acme profile identifier and display name.",
+              inputSchema: { type: "object", properties: {}, additionalProperties: false },
               outputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
               annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
               _meta: { "openai/profile": true },
@@ -203,6 +219,7 @@ async function startFixture(t, fault = "") {
         if (params.name === "whoami") return ok({ content: [{ type: "text", text: '{"id":"acct-123"}' }], structuredContent: { id: "acct-123" } });
         return rpcErr(-32602, "Unknown tool");
       case "resources/read":
+        if (fault === "bad-contents") return ok({ contents: {} });
         if (params.uri === SKILL_URI) return ok({ contents: [{ uri: SKILL_URI, mimeType: "text/markdown", text: SKILL_MD }] });
         if (params.uri === UI_URI) {
           const text =
@@ -275,6 +292,7 @@ for (const [fault, findingId, expectedStatus, expectedSeverity] of [
   ["no-challenge", "oauth-challenge", "FAIL", "high"],
   ["pkce", "oauth-asm", "FAIL", "high"],
   ["dcr-only", "oauth-client-registration", "WARN", "medium"],
+  ["alias-issuer", "oauth-prm", "FAIL", "high"],
   ["oidc-mismatch", "oauth-oidc-parity", "FAIL", "medium"],
   ["preflight", "oauth-preflight", "FAIL", "medium"],
   ["removed-present", "oauth-removed-paths", "FAIL", "medium"],
@@ -286,12 +304,17 @@ for (const [fault, findingId, expectedStatus, expectedSeverity] of [
   ["stateful-get", "transport-stateless-verbs", "FAIL", "high"],
   ["session-id", "stateless-no-session-id", "FAIL", "high"],
   ["icon-html", "server-icons", "FAIL", "medium"],
+  ["malformed-icon", "server-icons", "FAIL", "medium"],
+  ["cross-origin-icons", "server-icons", "SKIP", "none"],
+  ["http-website", "server-website", "FAIL", "medium"],
   ["long-instructions", "instructions-budget", "FAIL", "medium"],
   ["deprecated-caps", "deprecated-capabilities", "WARN", "low"],
   ["bad-annotations", "tool-annotation-contradiction", "FAIL", "high"],
   ["weak-tool", "tool-namespacing", "WARN", "low"],
   ["weak-tool", "tool-descriptions", "WARN", "medium"],
   ["flat-ui-only", "mcp-apps-deprecated-flat-uri", "WARN", "medium"],
+  ["stripped-ui", "mcp-apps-hash-acme_open_report", "FAIL", "high"],
+  ["bad-contents", `mcp-apps-read-${UI_URI}`, "FAIL", "high"],
   [`external-bundle`, `mcp-apps-inline-${UI_URI}`, "FAIL", "high"],
   [`dev-url`, `mcp-apps-dev-url-${UI_URI}`, "FAIL", "high"],
   [`skill-digest`, `skills-digest-triage-invoices`, "FAIL", "high"],
@@ -303,13 +326,14 @@ for (const [fault, findingId, expectedStatus, expectedSeverity] of [
       ...baseOpts,
       url: endpoint,
       expectedIssuer: `${base}/oauth`,
-      expectedAppHashes: fault === "external-bundle" || fault === "dev-url" ? {} : baseOpts.expectedAppHashes,
+      expectedAppHashes: ["external-bundle", "dev-url", "bad-contents"].includes(fault) ? {} : baseOpts.expectedAppHashes,
       requiredTools: fault === "weak-tool" ? [] : baseOpts.requiredTools,
     });
     const found = report.findings.find((f) => f.id === findingId);
     assert.ok(found, `Expected finding ${findingId}`);
     assert.equal(found.status, expectedStatus);
     assert.equal(found.severity, expectedSeverity);
+    if (fault === "dcr-only") assert.equal(report.counts.fail, 0);
   });
 }
 
@@ -381,4 +405,67 @@ test("CLI outputs markdown and json cleanly, gates failures, and redacts token e
     removedPaths: ["/api/mcp"],
   });
   assert.equal(skipOauthReport.findings.find((f) => f.id === "oauth-removed-paths")?.status, "FAIL");
+
+  const unsetEnvRun = await runCli(["--url", endpoint, "--token-env", "UNSET_AUDIT_TOKEN_VAR", "--json"], process.env);
+  assert.equal(unsetEnvRun.status, 1);
+  assert.ok(JSON.parse(unsetEnvRun.stdout).findings.some((f) => f.id === "token-env-unset" && f.status === "FAIL"));
+
+  const badIntRun = await runCli(["--repo", ".", "--max-tools", "10abc"], process.env);
+  assert.equal(badIntRun.status, 2);
+});
+
+test("handles query URLs and legacy --protocol both fallback", async (t) => {
+  const { endpoint } = await startFixture(t);
+  const queryReport = await runRemoteMcpAudit({ url: `${endpoint}?tenant=acme`, token: TOKEN });
+  assert.equal(queryReport.findings.find((f) => f.id === "server-card")?.status, "PASS");
+
+  const legacyServer = await startFixture(t, "legacy-only");
+  const fallbackReport = await runRemoteMcpAudit({
+    url: legacyServer.endpoint,
+    token: TOKEN,
+    protocol: "both",
+    requiredTools: ["acme_open_report"],
+  });
+  assert.equal(fallbackReport.findings.find((f) => f.id === "discover-2026")?.status, "FAIL");
+  assert.equal(fallbackReport.findings.find((f) => f.id === "legacy-2025-compat")?.status, "PASS");
+  assert.equal(fallbackReport.findings.find((f) => f.id === "tools-list")?.status, "PASS");
+});
+
+test("audits unreachable targets cleanly and preserves URL strings in Origin check", async (t) => {
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), "tests-parent-"));
+  const repoDir = path.join(rootDir, "tests/my-app");
+  t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(repoDir, "skills/triage-item"), { recursive: true });
+  fs.writeFileSync(
+    path.join(repoDir, "package.json"),
+    JSON.stringify({ dependencies: { "@modelcontextprotocol/server": "workspace:*", "@modelcontextprotocol/ext-apps": "^2" } }),
+  );
+  fs.writeFileSync(
+    path.join(repoDir, "mcp.ts"),
+    'const docs = "https://example.com/docs"; export function check(h) { return h.Origin ? new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined }) : 403; }',
+  );
+  const singleSkillFile = path.join(repoDir, "skills/triage-item/SKILL.md");
+  fs.writeFileSync(
+    singleSkillFile,
+    "---\nname: triage-item\ndescription: >\n  Review pending items and escalate\n  high-risk requests.\n---\n\n# Triage Item\n",
+  );
+
+  const deadReport = await runRemoteMcpAudit({
+    url: "http://127.0.0.1:1/mcp",
+    token: TOKEN,
+    repo: repoDir,
+    skillsDir: path.join(repoDir, "skills"),
+  });
+  assert.equal(deadReport.passed, false);
+  assert.equal(deadReport.findings.find((f) => f.id === "oauth-challenge")?.status, "FAIL");
+  assert.equal(deadReport.findings.find((f) => f.id === "transport-unauth")?.status, "FAIL");
+  assert.equal(deadReport.findings.find((f) => f.id === "transport-origin")?.status, "FAIL");
+  assert.equal(deadReport.findings.find((f) => f.id === "discover-2026")?.status, "FAIL");
+  assert.equal(deadReport.findings.find((f) => f.id === "repo-ts-sdk")?.status, "PASS");
+  assert.equal(deadReport.findings.find((f) => f.id === "repo-ext-apps")?.status, "PASS");
+  assert.equal(deadReport.findings.find((f) => f.id === "repo-origin-guard")?.status, "PASS");
+  assert.equal(deadReport.findings.find((f) => f.id === "skills-dir")?.status, "PASS");
+
+  const singleSkillFindings = auditRepoConfig({ skillsDir: singleSkillFile });
+  assert.equal(singleSkillFindings.find((f) => f.id === "skills-dir")?.status, "PASS");
 });

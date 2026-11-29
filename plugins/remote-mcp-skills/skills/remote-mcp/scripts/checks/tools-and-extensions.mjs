@@ -1,13 +1,14 @@
-import { createHash } from "node:crypto";
 import {
   DEFAULT_LIMITS,
   DEFAULT_VERSION,
   inspectWidgetHtml,
   isNonEmpty,
   isObject,
+  jsonPayloadChars,
   makeFinding,
   mcpRpc,
   paginateRpc,
+  sha256Hex,
 } from "./common.mjs";
 
 const UI_MIME = "text/html;profile=mcp-app";
@@ -49,13 +50,16 @@ export async function auditToolsAndExtensions(endpointUrl, discovery, opts = {})
         "FAIL",
         "high",
         listPage.cursorLoop ? "tools/list cursor loop detected" : "tools/list failed",
-        `Collected ${listPage.items.length} tool(s) before error (HTTP ${listPage.lastResponse?.status}).`,
+        listPage.lastResponse?.networkError || `Collected ${listPage.items.length} tool(s) before error (HTTP ${listPage.lastResponse?.status}).`,
       ),
     );
     return findings;
   }
 
   const tools = listPage.items;
+  if (listPage.truncated) {
+    findings.push(makeFinding("tools-list-truncated", "tools", "WARN", "medium", "tools/list hit pagination cap", `Stopped after ${tools.length} tool(s). Remaining tools were not audited.`));
+  }
   findings.push(makeFinding("tools-list", "tools", "PASS", "none", "tools/list paginated cleanly", `${tools.length} tool(s), ${listPage.totalChars} serialized chars.`));
 
   for (const required of opts.requiredTools || []) {
@@ -153,28 +157,44 @@ async function evaluateProfileTool(endpointUrl, tools, { token, protocolVersion,
     return [makeFinding("profile-tool", "branding", "FAIL", "medium", `Profile tool ${profile.name} missing readOnlyHint or outputSchema`, "Mark readOnlyHint: true and declare outputSchema.")];
   }
   const callRes = await mcpRpc(endpointUrl, { token, method: "tools/call", params: { name: profile.name, arguments: {} }, protocolVersion, timeoutMs });
-  const ok = callRes.status === 200 && !callRes.error && callRes.result?.isError !== true && callRes.chars <= maxResultChars && isNonEmpty(callRes.result?.structuredContent?.id);
+  const chars = jsonPayloadChars(callRes);
+  const ok = !callRes.networkError && callRes.status === 200 && !callRes.error && callRes.result?.isError !== true && chars <= maxResultChars && isNonEmpty(callRes.result?.structuredContent?.id);
   return [
     ok
-      ? makeFinding("profile-tool", "branding", "PASS", "none", `Profile tool ${profile.name} verified`, `Returned stable non-empty structuredContent.id (${callRes.chars} chars).`)
-      : makeFinding("profile-tool", "branding", "FAIL", "high", `Profile tool ${profile.name} call failed`, `HTTP ${callRes.status}, chars=${callRes.chars}, missing structuredContent.id.`),
+      ? makeFinding("profile-tool", "branding", "PASS", "none", `Profile tool ${profile.name} verified`, `Returned stable non-empty structuredContent.id (${chars} chars).`)
+      : makeFinding("profile-tool", "branding", "FAIL", "high", `Profile tool ${profile.name} call failed`, callRes.networkError || `HTTP ${callRes.status}, chars=${chars}, missing structuredContent.id.`),
   ];
+}
+
+function findReadText(res, uri, mimeType) {
+  if (res.networkError || res.status !== 200) return { item: null, error: res.networkError || `HTTP ${res.status}.` };
+  const contents = Array.isArray(res.result?.contents) ? res.result.contents : [];
+  const item = contents.find((c) => c?.uri === uri && (!mimeType || c?.mimeType === mimeType));
+  if (!isNonEmpty(item?.text)) return { item: null, error: mimeType ? `Expected ${mimeType} HTML payload.` : `HTTP ${res.status}.` };
+  return { item, error: "" };
+}
+
+function resolveToolUiUri(tool) {
+  const nested = tool?._meta?.ui?.resourceUri;
+  const flat = tool?._meta?.["ui/resourceUri"];
+  const chosen = isNonEmpty(nested) ? nested : flat;
+  return { nested, flat, chosen };
 }
 
 async function evaluateMcpApps(endpointUrl, tools, { token, protocolVersion, maxWidgetBytes, expectedAppHashes, timeoutMs }) {
   const findings = [];
+  const expectedEntries = Object.entries(expectedAppHashes || {});
   const appTools = tools.filter((t) => t?._meta?.ui?.resourceUri !== undefined || t?._meta?.["ui/resourceUri"] !== undefined);
-  if (appTools.length === 0) return findings;
 
   const deprecatedFlat = [];
+  const mismatchedUris = [];
   const invalidUris = [];
   const viewByUri = new Map();
 
   for (const tool of appTools) {
-    const nested = tool?._meta?.ui?.resourceUri;
-    const flat = tool?._meta?.["ui/resourceUri"];
-    if (isNonEmpty(flat)) deprecatedFlat.push({ name: tool.name, alone: !nested });
-    const chosen = nested ?? flat;
+    const { nested, flat, chosen } = resolveToolUiUri(tool);
+    if (isNonEmpty(flat)) deprecatedFlat.push({ name: tool.name, alone: !isNonEmpty(nested) });
+    if (isNonEmpty(nested) && isNonEmpty(flat) && nested !== flat) mismatchedUris.push(tool.name);
     if (!isNonEmpty(chosen) || !chosen.startsWith("ui://")) {
       invalidUris.push(tool.name);
       continue;
@@ -195,32 +215,41 @@ async function evaluateMcpApps(endpointUrl, tools, { token, protocolVersion, max
       ),
     );
   }
+  if (mismatchedUris.length > 0) {
+    findings.push(makeFinding("mcp-apps-uri-mismatch", "ui", "FAIL", "medium", "Conflicting ui.resourceUri and ui/resourceUri", mismatchedUris.join(", ")));
+  }
   if (invalidUris.length > 0) {
     findings.push(makeFinding("mcp-apps-uri", "ui", "FAIL", "high", "Invalid ui:// resource URI", invalidUris.join(", ")));
   }
 
-  const uris = [...viewByUri.keys()];
-  const reads = await Promise.all(
-    uris.map((uri) => mcpRpc(endpointUrl, { token, method: "resources/read", params: { uri }, protocolVersion, timeoutMs }).then((res) => ({ uri, res }))),
-  );
+  if (viewByUri.size > 0) {
+    const uris = [...viewByUri.keys()];
+    const reads = await Promise.all(
+      uris.map((uri) =>
+        mcpRpc(endpointUrl, { token, method: "resources/read", params: { uri }, protocolVersion, timeoutMs }).then((res) => ({ uri, res })),
+      ),
+    );
 
-  for (const { uri, res } of reads) {
-    const view = res.result?.contents?.find((c) => c.uri === uri && c.mimeType === UI_MIME);
-    if (res.status !== 200 || !isNonEmpty(view?.text)) {
-      findings.push(makeFinding(`mcp-apps-read-${uri}`, "ui", "FAIL", "high", `MCP App resource unreadable: ${uri}`, `Expected ${UI_MIME} HTML payload.`));
-      continue;
+    for (const { uri, res } of reads) {
+      const { item: view, error: readErr } = findReadText(res, uri, UI_MIME);
+      if (!view) {
+        findings.push(
+          makeFinding(`mcp-apps-read-${uri}`, "ui", "FAIL", "high", `MCP App resource unreadable: ${uri}`, readErr),
+        );
+        continue;
+      }
+      const hasCsp = isObject(view?._meta?.ui?.csp);
+      if (!hasCsp) {
+        findings.push(makeFinding(`mcp-apps-csp-${uri}`, "ui", "FAIL", "medium", `MCP App missing _meta.ui.csp: ${uri}`, "Declare explicit csp.connectDomains and csp.resourceDomains."));
+      }
+      inspectWidgetHtml(findings, { html: view.text, key: uri, category: "ui", prefix: "mcp-apps", maxWidgetBytes, cspOk: hasCsp });
+      viewByUri.set(uri, sha256Hex(view.text));
     }
-    const hasCsp = isObject(view?._meta?.ui?.csp);
-    if (!hasCsp) {
-      findings.push(makeFinding(`mcp-apps-csp-${uri}`, "ui", "FAIL", "medium", `MCP App missing _meta.ui.csp: ${uri}`, "Declare explicit csp.connectDomains and csp.resourceDomains."));
-    }
-    inspectWidgetHtml(findings, { html: view.text, key: uri, category: "ui", prefix: "mcp-apps", maxWidgetBytes, cspOk: hasCsp });
-    viewByUri.set(uri, createHash("sha256").update(view.text, "utf8").digest("hex"));
   }
 
-  for (const [toolName, expectedHash] of Object.entries(expectedAppHashes)) {
+  for (const [toolName, expectedHash] of expectedEntries) {
     const tool = tools.find((t) => t.name === toolName);
-    const uri = tool?._meta?.ui?.resourceUri ?? tool?._meta?.["ui/resourceUri"];
+    const uri = tool ? resolveToolUiUri(tool).chosen : "";
     const actualHash = uri ? viewByUri.get(uri) || "" : "";
     findings.push(
       actualHash && actualHash === expectedHash
@@ -235,16 +264,32 @@ async function evaluateSkillsExtension(endpointUrl, { token, protocolVersion, ti
   const findings = [];
   const skillPage = await paginateRpc(endpointUrl, { token, protocolVersion, timeoutMs }, "skills/list", "skills");
   if (!skillPage.ok) {
-    findings.push(makeFinding("skills-list", "extensions", "FAIL", "high", "skills/list failed", `HTTP ${skillPage.lastResponse?.status || "unknown"}.`));
+    findings.push(
+      makeFinding(
+        "skills-list",
+        "extensions",
+        "FAIL",
+        "high",
+        skillPage.cursorLoop ? "skills/list cursor loop detected" : "skills/list failed",
+        skillPage.lastResponse?.networkError || `HTTP ${skillPage.lastResponse?.status || "unknown"}.`,
+      ),
+    );
     return findings;
   }
 
   const skills = skillPage.items;
+  if (skillPage.truncated) {
+    findings.push(makeFinding("skills-list-truncated", "extensions", "WARN", "medium", "skills/list hit pagination cap", `Stopped after ${skills.length} skill(s).`));
+  }
+
   const schemaErrors = [];
+  const validSkills = [];
   for (const skill of skills) {
-    if (!isNonEmpty(skill?.uri) || !skill.uri.startsWith("skill://")) schemaErrors.push(`${skill?.uri || "<no-uri>"} invalid uri`);
+    const hasUri = isNonEmpty(skill?.uri) && skill.uri.startsWith("skill://");
+    if (!hasUri) schemaErrors.push(`${skill?.uri || "<no-uri>"} invalid uri`);
     if (!isNonEmpty(skill?.frontmatter?.name) || !isNonEmpty(skill?.frontmatter?.description)) schemaErrors.push(`${skill?.uri || "<skill>"} missing frontmatter name or description`);
     if (skill?.resources !== "dynamic" && !Array.isArray(skill?.resources)) schemaErrors.push(`${skill?.uri || "<skill>"} resources must be array or "dynamic"`);
+    if (hasUri) validSkills.push(skill);
   }
   findings.push(
     schemaErrors.length === 0
@@ -253,7 +298,7 @@ async function evaluateSkillsExtension(endpointUrl, { token, protocolVersion, ti
   );
 
   const sampled = await Promise.all(
-    skills.slice(0, 5).map(async (skill) => {
+    validSkills.slice(0, 5).map(async (skill) => {
       const [getRes, readRes] = await Promise.all([
         mcpRpc(endpointUrl, { token, method: "skills/get", params: { uri: skill.uri }, protocolVersion, timeoutMs }),
         mcpRpc(endpointUrl, { token, method: "resources/read", params: { uri: skill.uri }, protocolVersion, timeoutMs }),
@@ -264,18 +309,18 @@ async function evaluateSkillsExtension(endpointUrl, { token, protocolVersion, ti
 
   for (const { skill, getRes, readRes } of sampled) {
     const label = skill.frontmatter?.name || skill.uri;
-    if (getRes.status !== 200 || getRes.error || getRes.result?.skill?.uri !== skill.uri) {
-      findings.push(makeFinding(`skills-get-${label}`, "extensions", "FAIL", "medium", `skills/get failed for ${skill.uri}`, `HTTP ${getRes.status}.`));
+    if (getRes.networkError || getRes.status !== 200 || getRes.error || getRes.result?.skill?.uri !== skill.uri) {
+      findings.push(makeFinding(`skills-get-${label}`, "extensions", "FAIL", "medium", `skills/get failed for ${skill.uri}`, getRes.networkError || `HTTP ${getRes.status}.`));
     }
-    const item = readRes.result?.contents?.find((c) => c.uri === skill.uri);
-    if (readRes.status !== 200 || !isNonEmpty(item?.text)) {
-      findings.push(makeFinding(`skills-read-${label}`, "extensions", "FAIL", "high", `Skill SKILL.md unreadable: ${skill.uri}`, `HTTP ${readRes.status}.`));
+    const { item, error: readErr } = findReadText(readRes, skill.uri);
+    if (!item) {
+      findings.push(makeFinding(`skills-read-${label}`, "extensions", "FAIL", "high", `Skill SKILL.md unreadable: ${skill.uri}`, readErr));
       continue;
     }
-    const staticEntry = Array.isArray(skill.resources) ? skill.resources.find((r) => r.uri === skill.uri && isNonEmpty(r.digest)) : null;
+    const staticEntry = Array.isArray(skill.resources) ? skill.resources.find((r) => r?.uri === skill.uri && isNonEmpty(r.digest)) : null;
     if (staticEntry?.digest?.startsWith("sha256:")) {
       const expectedHex = staticEntry.digest.slice("sha256:".length).toLowerCase();
-      const actualHex = createHash("sha256").update(item.text, "utf8").digest("hex");
+      const actualHex = sha256Hex(item.text);
       findings.push(
         actualHex === expectedHex
           ? makeFinding(`skills-digest-${label}`, "extensions", "PASS", "none", `Skill digest verified: ${label}`, expectedHex.slice(0, 12))
@@ -294,11 +339,11 @@ async function evaluateTasksExtension(endpointUrl, { token, protocolVersion, tim
     protocolVersion,
     timeoutMs,
   });
-  const msg = String(probe.error?.message || (typeof probe.body === "string" ? probe.body : ""));
-  const leaksTrace = /\bat\s+\S+\s+\(|goroutine\s+\d+|panic:|Traceback \(most recent call/i.test(msg);
-  if (probe.status >= 500 || leaksTrace || !isObject(probe.error)) {
+  const detailText = [probe.error?.message, probe.error?.data, typeof probe.body === "string" ? probe.body : ""].filter(Boolean).join(" ");
+  const leaksTrace = /\bat\s+\S+\s+\(|goroutine\s+\d+|panic:|Traceback \(most recent call/i.test(detailText);
+  if (probe.networkError || probe.status >= 500 || leaksTrace || !isObject(probe.error)) {
     return [
-      makeFinding("tasks-unknown-id", "extensions", "FAIL", "high", "tasks/get mishandled unknown taskId", `HTTP ${probe.status}, leaksTrace=${leaksTrace}, error=${msg.slice(0, 120) || "missing JSON-RPC error"}.`),
+      makeFinding("tasks-unknown-id", "extensions", "FAIL", "high", "tasks/get mishandled unknown taskId", probe.networkError || `HTTP ${probe.status}, leaksTrace=${leaksTrace}, error=${detailText.slice(0, 120) || "missing JSON-RPC error"}.`),
     ];
   }
   return [makeFinding("tasks-unknown-id", "extensions", "PASS", "none", "tasks/get unknown ID probe", `Returned clean JSON-RPC error (${probe.error.code}).`)];

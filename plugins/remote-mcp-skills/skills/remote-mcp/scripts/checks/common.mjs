@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 export const SEVERITY_RANK = { high: 3, medium: 2, low: 1, none: 0 };
 export const DEFAULT_VERSION = "2026-07-28";
 export const LEGACY_VERSION = "2025-11-25";
@@ -28,6 +30,33 @@ export function isLoopbackHost(hostname) {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" || hostname === "[::1]";
 }
 
+/** Parse a URL string safely, returning null instead of throwing on invalid input. */
+export function safeUrl(raw, base) {
+  if (!isNonEmpty(raw)) return null;
+  try {
+    return base ? new URL(raw, base) : new URL(raw);
+  } catch {
+    return null;
+  }
+}
+
+/** Parse an HTTP(S) URL safely, returning null on invalid input or non-HTTP schemes. */
+export function safeHttpUrl(raw, base) {
+  const parsed = safeUrl(raw, base);
+  return parsed && (parsed.protocol === "https:" || parsed.protocol === "http:") ? parsed : null;
+}
+
+/** Parse a URL relative to an origin and verify it stays on the same origin. */
+export function safeSameOriginUrl(raw, origin) {
+  const parsed = safeUrl(raw, origin);
+  return parsed && parsed.origin === origin ? parsed : null;
+}
+
+/** Compute the lowercase SHA-256 hex digest of UTF-8 text. */
+export function sha256Hex(text) {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
 /** Build a normalized audit finding object. */
 export function makeFinding(id, category, status, severity, title, detail) {
   return { id, category, status, severity, title, detail };
@@ -42,7 +71,18 @@ export function fetchManual(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_MS) {
   });
 }
 
-/** Read a JSON body safely without throwing on malformed payloads. */
+/** Perform a manual fetch without throwing on network errors and optionally cancel the response body. */
+export async function probeManual(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_MS, { cancelBody = true } = {}) {
+  try {
+    const response = await fetchManual(url, options, timeoutMs);
+    if (cancelBody) await response.body?.cancel();
+    return { ok: response.ok, status: response.status, headers: response.headers, response, error: "" };
+  } catch (err) {
+    return { ok: false, status: 0, headers: new Headers(), response: null, error: err.message };
+  }
+}
+
+/** Read a JSON body safely without throwing on malformed payloads or stream errors. */
 export async function readJsonSafe(response) {
   try {
     return await response.json();
@@ -51,7 +91,7 @@ export async function readJsonSafe(response) {
   }
 }
 
-/** Fetch a JSON object document without following redirects. */
+/** Fetch a JSON object document without following redirects or throwing on network failures. */
 export async function fetchJsonDoc(url, timeoutMs = DEFAULT_TIMEOUT_MS) {
   try {
     const res = await fetchManual(url, { headers: { accept: "application/json" } }, timeoutMs);
@@ -125,7 +165,13 @@ export function inspectWidgetHtml(
   return { bytes, clean: !hasExternal && !hasDevUrl && cspOk };
 }
 
-/** Send one JSON-RPC POST request using 2026-07-28 routing headers and _meta or 2025-11-25 headers. */
+/** Measure serialized character length of an RPC result or error payload. */
+export function jsonPayloadChars(res) {
+  const payload = res?.result ?? res?.error;
+  return payload === undefined ? 0 : JSON.stringify(payload).length;
+}
+
+/** Send one JSON-RPC POST request without throwing on network errors. */
 export async function mcpRpc(
   endpoint,
   { token, method, params = {}, protocolVersion = DEFAULT_VERSION, headers, timeoutMs = DEFAULT_TIMEOUT_MS } = {},
@@ -164,32 +210,39 @@ export async function mcpRpc(
     }
   }
 
-  const response = await fetchManual(
-    endpoint,
-    {
-      method: "POST",
-      headers: requestHeaders,
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: requestParams }),
-    },
-    timeoutMs,
-  );
+  let response;
+  try {
+    response = await fetchManual(
+      endpoint,
+      {
+        method: "POST",
+        headers: requestHeaders,
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: requestParams }),
+      },
+      timeoutMs,
+    );
+  } catch (err) {
+    return { status: 0, headers: new Headers(), sse: false, body: null, result: undefined, error: undefined, networkError: err.message };
+  }
 
   const contentType = response.headers.get("content-type") || "";
   const isSse = /^text\/event-stream\s*(?:;|$)/i.test(contentType);
   const isJson = /^application\/json\s*(?:;|$)/i.test(contentType);
   let body = null;
-  if (isSse) {
-    await response.body?.cancel();
-  } else if (isJson) {
-    body = await readJsonSafe(response);
-  } else {
-    body = await response.text();
+  try {
+    if (isSse) {
+      await response.body?.cancel();
+    } else if (isJson) {
+      body = await readJsonSafe(response);
+    } else {
+      body = await response.text();
+    }
+  } catch {
+    body = null;
   }
 
   const { result, error } = isObject(body) ? body : {};
-  const payload = result ?? error;
-  const chars = payload === undefined ? 0 : JSON.stringify(payload).length;
-  return { status: response.status, headers: response.headers, sse: isSse, body, result, error, chars };
+  return { status: response.status, headers: response.headers, sse: isSse, body, result, error, networkError: "" };
 }
 
 /** Collect all pages from a cursor-paginated MCP list method while guarding against cursor loops. */
@@ -203,14 +256,14 @@ export async function paginateRpc(endpoint, rpcOpts, method, itemKey, { maxPages
   do {
     const res = await mcpRpc(endpoint, { ...rpcOpts, method, params: cursor ? { cursor } : {} });
     pages += 1;
-    totalChars += res.chars;
-    if (res.status !== 200 || res.error || !isObject(res.result) || !Array.isArray(res.result[itemKey])) {
-      return { ok: false, items, totalChars, cursorLoop: false, lastResponse: res };
+    totalChars += jsonPayloadChars(res);
+    if (res.networkError || res.status !== 200 || res.error || !isObject(res.result) || !Array.isArray(res.result[itemKey])) {
+      return { ok: false, items, totalChars, cursorLoop: false, truncated: false, lastResponse: res };
     }
     items.push(...res.result[itemKey]);
     cursor = res.result.nextCursor || undefined;
     if (cursor && seenCursors.has(cursor)) {
-      return { ok: false, items, totalChars, cursorLoop: true, lastResponse: res };
+      return { ok: false, items, totalChars, cursorLoop: true, truncated: false, lastResponse: res };
     }
     if (cursor) seenCursors.add(cursor);
   } while (cursor && pages < maxPages);

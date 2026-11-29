@@ -2,11 +2,14 @@ import {
   UNTRUSTED_ORIGIN,
   checkBearerChallenge,
   fetchJsonDoc,
-  fetchManual,
   isLoopbackHost,
   isNonEmpty,
   makeFinding,
+  probeManual,
   readJsonSafe,
+  safeHttpUrl,
+  safeSameOriginUrl,
+  safeUrl,
 } from "./common.mjs";
 
 /** Audit HTTPS transport, OAuth 2.1 discovery, CIMD vs DCR policy, preflights, and negative boundaries. */
@@ -28,12 +31,9 @@ export async function auditOAuth(endpointUrl, opts = {}) {
     return { findings, protectedResource: null, authorizationServer: null };
   }
 
-  let challengeRes;
-  try {
-    challengeRes = await fetchManual(parsed.href, { method: "GET" }, timeoutMs);
-    await challengeRes.body?.cancel();
-  } catch (err) {
-    findings.push(makeFinding("oauth-challenge", "oauth", "FAIL", "high", "Endpoint unreachable for OAuth probe", `${parsed.href}: ${err.message}`));
+  const challengeRes = await probeManual(parsed.href, { method: "GET" }, timeoutMs);
+  if (challengeRes.error) {
+    findings.push(makeFinding("oauth-challenge", "oauth", "FAIL", "high", "Endpoint unreachable for OAuth probe", `${parsed.href}: ${challengeRes.error}`));
     return { findings, protectedResource: null, authorizationServer: null };
   }
 
@@ -52,10 +52,8 @@ export async function auditOAuth(endpointUrl, opts = {}) {
     return { findings, protectedResource: null, authorizationServer: null };
   }
 
-  let prmUrl;
-  try {
-    prmUrl = new URL(bearer.resourceMetadata, parsed);
-  } catch {
+  const prmUrl = safeUrl(bearer.resourceMetadata, parsed);
+  if (!prmUrl) {
     findings.push(makeFinding("oauth-challenge", "oauth", "FAIL", "high", "Invalid resource_metadata URL", `Challenge advertised invalid URL "${bearer.resourceMetadata}".`));
     return { findings, protectedResource: null, authorizationServer: null };
   }
@@ -67,21 +65,33 @@ export async function auditOAuth(endpointUrl, opts = {}) {
   );
 
   const expectedResource = opts.expectedResource || parsed.href;
-  const prmTargets = [prmUrl.href, ...(opts.extraProtectedResourcePaths || []).map((p) => new URL(p, parsed.origin).href)];
+  const prmFailures = [];
+  const prmTargets = [prmUrl.href];
+  for (const extra of opts.extraProtectedResourcePaths || []) {
+    const extraUrl = safeSameOriginUrl(extra, parsed.origin);
+    if (!extraUrl) {
+      prmFailures.push(`invalid or cross-origin PRM path "${extra}"`);
+    } else {
+      prmTargets.push(extraUrl.href);
+    }
+  }
+
   const prmDocs = await Promise.all([...new Set(prmTargets)].map((u) => fetchJsonDoc(u, timeoutMs).then((r) => ({ u, ...r }))));
   const primaryPrm = prmDocs[0]?.doc;
 
-  const prmFailures = [];
   for (const item of prmDocs) {
+    const label = new URL(item.u).pathname;
     if (!item.ok || !item.doc) {
-      prmFailures.push(`${new URL(item.u).pathname} returned HTTP ${item.status} or non-JSON`);
+      prmFailures.push(`${label} returned HTTP ${item.status} or non-JSON`);
       continue;
     }
     if (item.doc.resource !== expectedResource) {
-      prmFailures.push(`${new URL(item.u).pathname} resource="${item.doc.resource}" != "${expectedResource}"`);
+      prmFailures.push(`${label} resource="${item.doc.resource}" != "${expectedResource}"`);
     }
     if (!Array.isArray(item.doc.authorization_servers) || !item.doc.authorization_servers.some(isNonEmpty)) {
-      prmFailures.push(`${new URL(item.u).pathname} missing authorization_servers`);
+      prmFailures.push(`${label} missing authorization_servers`);
+    } else if (opts.expectedIssuer && !item.doc.authorization_servers.includes(opts.expectedIssuer)) {
+      prmFailures.push(`${label} missing expected issuer ${opts.expectedIssuer}`);
     }
   }
 
@@ -95,16 +105,19 @@ export async function auditOAuth(endpointUrl, opts = {}) {
     findings.push(makeFinding("oauth-prm-header", "oauth", "WARN", "low", "PRM omits bearer_methods_supported header", 'Include "bearer_methods_supported": ["header"] in RFC 9728 metadata.'));
   }
 
-  const issuer = opts.expectedIssuer || primaryPrm?.authorization_servers?.[0];
+  const fallbackIssuer = prmDocs.find((item) => Array.isArray(item.doc?.authorization_servers) && item.doc.authorization_servers.some(isNonEmpty))?.doc.authorization_servers[0];
+  const issuer = opts.expectedIssuer || primaryPrm?.authorization_servers?.[0] || fallbackIssuer;
   if (!isNonEmpty(issuer)) {
     findings.push(makeFinding("oauth-asm", "oauth", "FAIL", "high", "No authorization server issuer", "PRM did not name an authorization server."));
     return { findings, protectedResource: primaryPrm, authorizationServer: null };
   }
-  if (opts.expectedIssuer && Array.isArray(primaryPrm?.authorization_servers) && !primaryPrm.authorization_servers.includes(opts.expectedIssuer)) {
-    findings.push(makeFinding("oauth-issuer-match", "oauth", "FAIL", "high", "PRM issuer mismatch", `Expected ${opts.expectedIssuer} in authorization_servers.`));
+
+  const issuerUrl = safeHttpUrl(issuer);
+  if (!issuerUrl) {
+    findings.push(makeFinding("oauth-asm", "oauth", "FAIL", "high", "Invalid authorization server issuer URL", `Issuer "${issuer}" is not a valid HTTP(S) URL.`));
+    return { findings, protectedResource: primaryPrm, authorizationServer: null };
   }
 
-  const issuerUrl = new URL(issuer);
   const asmUrl = new URL(`/.well-known/oauth-authorization-server${issuerUrl.pathname.replace(/\/$/, "")}`, issuerUrl);
   const oidcUrl = opts.checkOpenIDConfig
     ? new URL(`${issuerUrl.pathname.replace(/\/$/, "")}/.well-known/openid-configuration`, issuerUrl)
@@ -116,7 +129,7 @@ export async function auditOAuth(endpointUrl, opts = {}) {
   ]);
 
   if (!asmRes.ok || !asmRes.doc) {
-    findings.push(makeFinding("oauth-asm", "oauth", "FAIL", "high", "RFC 8414 metadata unavailable", `${asmUrl.href} returned HTTP ${asmRes.status}.`));
+    findings.push(makeFinding("oauth-asm", "oauth", "FAIL", "high", "RFC 8414 metadata unavailable", `${asmUrl.href} returned HTTP ${asmRes.status}${asmRes.error ? ` (${asmRes.error})` : ""}.`));
     return { findings, protectedResource: primaryPrm, authorizationServer: null };
   }
   const asm = asmRes.doc;
@@ -193,10 +206,11 @@ function evaluateClientRegistration(findings, asm) {
 async function checkCorsPreflights(findings, targets, origin, timeoutMs) {
   const results = await Promise.all(
     targets.map(async (target) => {
-      const pre = await fetchManual(target, { method: "OPTIONS", headers: { origin, "access-control-request-method": "GET" } }, timeoutMs);
-      await pre.body?.cancel();
+      const label = new URL(target).pathname;
+      const pre = await probeManual(target, { method: "OPTIONS", headers: { origin, "access-control-request-method": "GET" } }, timeoutMs);
+      if (pre.error) return `${label} error=${pre.error}`;
       const allowed = pre.headers.get("access-control-allow-origin");
-      return pre.ok && ["*", origin].includes(allowed) ? "" : `${new URL(target).pathname} status=${pre.status} acao=${allowed || "none"}`;
+      return pre.ok && ["*", origin].includes(allowed) ? "" : `${label} status=${pre.status} acao=${allowed || "none"}`;
     }),
   );
   const failures = results.filter(Boolean);
@@ -207,68 +221,86 @@ async function checkCorsPreflights(findings, targets, origin, timeoutMs) {
   );
 }
 
-async function runNegativeOAuthChecks(findings, parsed, prm, asm, timeoutMs) {
-  const resource = prm?.resource || parsed.href;
-  const authUrl = new URL(asm.authorization_endpoint, parsed.origin);
+async function probeNegativeDcr(regEndpoint, origin, timeoutMs) {
+  if (!isNonEmpty(regEndpoint)) return null;
+  const regUrl = safeHttpUrl(regEndpoint, origin);
+  if (!regUrl) return { error: `invalid URL "${regEndpoint}"` };
+  const probe = await probeManual(
+    regUrl.href,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ client_name: "Remote MCP Audit Invalid", redirect_uris: [`${UNTRUSTED_ORIGIN}/callback#fragment`] }),
+    },
+    timeoutMs,
+    { cancelBody: false },
+  );
+  if (probe.error) return { error: probe.error };
+  return { status: probe.status, body: await readJsonSafe(probe.response) };
+}
+
+async function probeNegativeAuth(authEndpoint, resource, origin, timeoutMs) {
+  const authUrl = safeHttpUrl(authEndpoint, origin);
+  if (!authUrl) return { error: `invalid URL "${authEndpoint || ""}"` };
   authUrl.searchParams.set("response_type", "code");
   authUrl.searchParams.set("client_id", "remote-mcp-audit-invalid");
   authUrl.searchParams.set("redirect_uri", `${UNTRUSTED_ORIGIN}/callback`);
   authUrl.searchParams.set("resource", resource);
+  const probe = await probeManual(authUrl.href, { method: "GET" }, timeoutMs);
+  if (probe.error) return { error: probe.error };
+  return { status: probe.status, location: probe.headers.get("location") || "" };
+}
 
-  const dcrPromise = isNonEmpty(asm.registration_endpoint)
-    ? fetchManual(
-        new URL(asm.registration_endpoint, parsed.origin).href,
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ client_name: "Remote MCP Audit Invalid", redirect_uris: [`${UNTRUSTED_ORIGIN}/callback#fragment`] }),
-        },
-        timeoutMs,
-      ).then(async (res) => ({ status: res.status, body: await readJsonSafe(res) }))
-    : Promise.resolve(null);
-
-  const authPromise = fetchManual(authUrl.href, { method: "GET" }, timeoutMs).then(async (res) => {
-    await res.body?.cancel();
-    return { status: res.status, location: res.headers.get("location") || "" };
-  });
-
+async function probeNegativeTokens(tokenEndpoint, resource, origin, timeoutMs) {
+  const tokenUrl = safeHttpUrl(tokenEndpoint, origin);
+  if (!tokenUrl) return [`invalid token_endpoint "${tokenEndpoint || ""}"`];
   const grantSpecs = [
-    ["password", {}, "unsupported_grant_type"],
-    ["authorization_code", { code: "audit-invalid-code" }, "invalid_grant"],
-    ["refresh_token", { refresh_token: "audit-invalid-refresh" }, "invalid_grant"],
+    ["password", {}, ["unsupported_grant_type"]],
+    ["authorization_code", { code: "audit-invalid-code" }, ["invalid_grant", "invalid_request"]],
+    ["refresh_token", { refresh_token: "audit-invalid-refresh" }, ["invalid_grant"]],
   ];
-  const tokenPromise = Promise.all(
-    grantSpecs.map(async ([grant, extra, expectedErr]) => {
-      const res = await fetchManual(
-        new URL(asm.token_endpoint, parsed.origin).href,
+  return Promise.all(
+    grantSpecs.map(async ([grant, extra, expectedErrors]) => {
+      const probe = await probeManual(
+        tokenUrl.href,
         {
           method: "POST",
           headers: { "content-type": "application/x-www-form-urlencoded" },
           body: new URLSearchParams({ grant_type: grant, client_id: "remote-mcp-audit-invalid", resource, ...extra }),
         },
         timeoutMs,
+        { cancelBody: false },
       );
-      const body = (await readJsonSafe(res)) || {};
-      const ok = [400, 401].includes(res.status) && !body.access_token && !body.refresh_token && ["invalid_client", expectedErr].includes(body.error);
-      return ok ? "" : `${grant}->${res.status}:${body.error || "no-error"}`;
+      if (probe.error) return `${grant}->error:${probe.error}`;
+      const body = (await readJsonSafe(probe.response)) || {};
+      const allowedErrors = ["invalid_client", ...expectedErrors];
+      const ok = [400, 401].includes(probe.status) && !body.access_token && !body.refresh_token && allowedErrors.includes(body.error);
+      return ok ? "" : `${grant}->${probe.status}:${body.error || "no-error"}`;
     }),
   );
+}
 
-  const [dcrRes, authRes, tokenResults] = await Promise.all([dcrPromise, authPromise, tokenPromise]);
+async function runNegativeOAuthChecks(findings, parsed, prm, asm, timeoutMs) {
+  const resource = prm?.resource || parsed.href;
+  const [dcrRes, authRes, tokenResults] = await Promise.all([
+    probeNegativeDcr(asm.registration_endpoint, parsed.origin, timeoutMs),
+    probeNegativeAuth(asm.authorization_endpoint, resource, parsed.origin, timeoutMs),
+    probeNegativeTokens(asm.token_endpoint, resource, parsed.origin, timeoutMs),
+  ]);
 
   if (dcrRes) {
     const regErr = dcrRes.body?.error || "";
     findings.push(
-      dcrRes.status === 400 && regErr === "invalid_redirect_uri"
+      !dcrRes.error && dcrRes.status === 400 && regErr === "invalid_redirect_uri"
         ? makeFinding("oauth-negative-dcr", "oauth", "PASS", "none", "DCR rejects unsafe redirect URI", "Returned 400 invalid_redirect_uri.")
-        : makeFinding("oauth-negative-dcr", "oauth", "FAIL", "medium", "DCR accepted or mishandled invalid redirect", `HTTP ${dcrRes.status} error="${regErr}".`),
+        : makeFinding("oauth-negative-dcr", "oauth", "FAIL", "medium", "DCR accepted or mishandled invalid redirect", dcrRes.error || `HTTP ${dcrRes.status} error="${regErr}".`),
     );
   }
 
   findings.push(
-    authRes.status === 400 && !authRes.location
+    !authRes.error && authRes.status === 400 && !authRes.location
       ? makeFinding("oauth-negative-authorize", "oauth", "PASS", "none", "Authorization blocks unknown client redirect", "Returned HTTP 400 without Location.")
-      : makeFinding("oauth-negative-authorize", "oauth", "FAIL", "high", "Authorization endpoint redirected or failed wrong", `HTTP ${authRes.status} location=${authRes.location || "none"}.`),
+      : makeFinding("oauth-negative-authorize", "oauth", "FAIL", "high", "Authorization endpoint redirected or failed wrong", authRes.error || `HTTP ${authRes.status} location=${authRes.location || "none"}.`),
   );
 
   const tokenFailures = tokenResults.filter(Boolean);

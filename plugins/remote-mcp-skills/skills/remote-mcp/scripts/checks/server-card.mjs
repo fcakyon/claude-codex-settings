@@ -8,7 +8,8 @@ export async function auditServerCard(endpointUrl, opts = {}) {
   const parsed = new URL(endpointUrl);
   const timeoutMs = opts.timeoutMs;
   const [missStatus, missSeverity] = opts.requireServerCard ? ["FAIL", "medium"] : ["WARN", "low"];
-  const cardUrl = `${parsed.href.replace(/\/$/, "")}/server-card`;
+
+  const cardUrl = `${parsed.origin}${parsed.pathname.replace(/\/$/, "")}/server-card`;
   const catalogUrl = new URL("/.well-known/ai-catalog.json", parsed.origin).href;
 
   const [cardRes, catRes] = await Promise.all([

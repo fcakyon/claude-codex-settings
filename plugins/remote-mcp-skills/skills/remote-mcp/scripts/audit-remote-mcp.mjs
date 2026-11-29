@@ -5,7 +5,7 @@
 
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_LIMITS, DEFAULT_TIMEOUT_MS, DEFAULT_VERSION, SEVERITY_RANK, makeFinding } from "./checks/common.mjs";
+import { DEFAULT_LIMITS, DEFAULT_TIMEOUT_MS, DEFAULT_VERSION, SEVERITY_RANK, makeFinding, safeHttpUrl } from "./checks/common.mjs";
 import { auditOAuth } from "./checks/oauth.mjs";
 import { auditProtocol, auditRemovedPaths } from "./checks/protocol.mjs";
 import { auditRepoConfig } from "./checks/repo.mjs";
@@ -63,8 +63,9 @@ function nextArg(argv, index, flag) {
 }
 
 function parseIntOpt(value, flag) {
+  if (!/^\d+$/.test(value)) throw new Error(`Invalid integer for ${flag}: ${value}`);
   const num = Number.parseInt(value, 10);
-  if (!Number.isFinite(num) || num < 0) throw new Error(`Invalid integer for ${flag}: ${value}`);
+  if (flag === "--timeout-ms" && num < 1) throw new Error(`Invalid positive integer for ${flag}: ${value}`);
   return num;
 }
 
@@ -129,26 +130,52 @@ function parseArgs(argv) {
   return opts;
 }
 
+async function auditEndpoint(opts, effectiveOpts, findings) {
+  const endpoint = safeHttpUrl(opts.url);
+  if (!endpoint) {
+    findings.push(makeFinding("audit-url-invalid", "oauth", "FAIL", "high", "Invalid --url target", `Expected http(s) URL, got "${opts.url}".`));
+    return;
+  }
+  const [oauthRes, cardRes, protoRes, removedFindings] = await Promise.all([
+    auditOAuth(endpoint, effectiveOpts),
+    auditServerCard(endpoint, effectiveOpts),
+    auditProtocol(endpoint, effectiveOpts),
+    auditRemovedPaths(endpoint, opts.removedPaths || [], opts.timeoutMs),
+  ]);
+  findings.push(...oauthRes.findings, ...removedFindings, ...cardRes.findings, ...protoRes.findings);
+
+  if (protoRes.discovery) {
+    findings.push(
+      ...(await auditToolsAndExtensions(endpoint, protoRes.discovery, {
+        ...effectiveOpts,
+        protocol: protoRes.activeProtocol || effectiveOpts.protocol,
+      })),
+    );
+  }
+}
+
 /** Run live remote MCP checks and static repository checks and summarize counts. */
 export async function runRemoteMcpAudit(opts) {
-  const token = opts.token || (opts.tokenEnv ? process.env[opts.tokenEnv] || "" : "");
-  const effectiveOpts = { ...opts, token };
   const findings = [];
-
-  if (opts.url) {
-    const endpoint = new URL(opts.url);
-    const [oauthRes, cardRes, protoRes, removedFindings] = await Promise.all([
-      auditOAuth(endpoint, effectiveOpts),
-      auditServerCard(endpoint, effectiveOpts),
-      auditProtocol(endpoint, effectiveOpts),
-      auditRemovedPaths(endpoint, opts.removedPaths || [], opts.timeoutMs),
-    ]);
-    findings.push(...oauthRes.findings, ...removedFindings, ...cardRes.findings, ...protoRes.findings);
-
-    if (protoRes.discovery) {
-      findings.push(...(await auditToolsAndExtensions(endpoint, protoRes.discovery, effectiveOpts)));
+  let token = opts.token || "";
+  if (!token && opts.tokenEnv) {
+    token = (process.env[opts.tokenEnv] || "").trim();
+    if (!token) {
+      findings.push(
+        makeFinding(
+          "token-env-unset",
+          "oauth",
+          "FAIL",
+          "high",
+          `Environment variable ${opts.tokenEnv} is unset or empty`,
+          `Export ${opts.tokenEnv} before running authenticated remote MCP checks.`,
+        ),
+      );
     }
   }
+  const effectiveOpts = { ...opts, token };
+
+  if (opts.url) await auditEndpoint(opts, effectiveOpts, findings);
 
   if (opts.repo || opts.widgetFiles?.length || opts.skillsDir) {
     findings.push(
