@@ -806,7 +806,7 @@
     },
     "reusable-app-components/opendesk-support": {
       "title": "OpenDesk support chat, AI bots and knowledge sync",
-      "description": "Add themed OpenDesk chat with signed identity, verified email and ticket panels. Sync AI knowledge and manage support across channels via API or MCP.",
+      "description": "Add themed OpenDesk chat with signed identity and ticket panels. Inspect chats, reply to tickets, update settings and sync AI knowledge via CLI, API or MCP.",
       "related": ["reusable-app-components/app-auth", "reusable-app-components/email-design"]
     },
     "seo-skills/programmatic-seo": {
