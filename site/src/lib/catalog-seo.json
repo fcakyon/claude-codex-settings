@@ -198,6 +198,10 @@
     "reusable-app-components": {
       "title": "Reusable app authentication, emails and support chat",
       "description": "Reuse app login, signup, transactional emails and OpenDesk support chat. Share tested components and account contracts while keeping each product's theme."
+    },
+    "designmd-skills": {
+      "title": "Create, extract and audit DESIGN.md design systems",
+      "description": "Author and validate Google-spec DESIGN.md files, extract design tokens from existing apps or live URLs, and enforce contrast and cross-surface UI rules."
     }
   },
   "skills": {
@@ -983,6 +987,24 @@
       "title": "Core Web Vitals and website performance audit skill",
       "description": "Audit loading and interaction performance using current web metrics guidance. Investigate Lighthouse findings and measure changes to Core Web Vitals.",
       "related": ["cloudflare-skills/web-perf", "seo-skills/seo-audit"]
+    },
+    "designmd-skills/design-md": {
+      "title": "Author and audit DESIGN.md design systems",
+      "description": "Write Google-spec DESIGN.md files with structured color, type, and component tokens. Audit repos for contrast ratios, orphaned tokens, and layout rules.",
+      "related": [
+        "designmd-skills/extract-design-md",
+        "frontend-design-skills/product-ui-design",
+        "frontend-design-skills/anthropic-frontend-design"
+      ]
+    },
+    "designmd-skills/extract-design-md": {
+      "title": "Extract design tokens and DESIGN.md from code or URLs",
+      "description": "Analyze frontend source files or rendered web pages to extract color, typography, spacing, and component tokens into a structured DESIGN.md file.",
+      "related": [
+        "designmd-skills/design-md",
+        "frontend-design-skills/product-ui-design",
+        "frontend-design-skills/frontend-testing-debugging"
+      ]
     }
   }
 }

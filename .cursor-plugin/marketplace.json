@@ -331,6 +331,13 @@
       "description": "Reuse tested app journeys with code, design and integration checks.",
       "version": "1.6.0",
       "license": "Apache-2.0"
+    },
+    {
+      "name": "designmd-skills",
+      "source": "./plugins/designmd-skills",
+      "description": "Create, extract, and audit structured DESIGN.md design systems across repos.",
+      "version": "1.0.0",
+      "license": "Apache-2.0"
     }
   ]
 }

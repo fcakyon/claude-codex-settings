@@ -481,7 +481,7 @@ Frontend design, testing, and writing skills from [anthropics/claude-plugins-off
 | [`anthropic-frontend-design`](./plugins/frontend-design-skills/skills/anthropic-frontend-design/SKILL.md)   | Bold aesthetic direction, distinctive typography, anti-generic AI aesthetics      | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/anthropic-frontend-design.zip)  |
 | [`writing-guidelines`](./plugins/frontend-design-skills/skills/writing-guidelines/SKILL.md)                 | Review interface copy and text for clear, consistent writing                      | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/writing-guidelines.zip)         |
 
-Pairs naturally with `reusable-app-components`.
+Pairs naturally with `designmd-skills` and `reusable-app-components`.
 
 </details>
 
@@ -1352,6 +1352,33 @@ The test review playbook from [openclaw/openclaw](https://github.com/openclaw/op
 | Skill                                                           | Description                                          | ZIP                                                                                                                                                               |
 | --------------------------------------------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`test-audit`](./plugins/test-audit/skills/test-audit/SKILL.md) | Gate new tests and prune low-value or duplicate ones | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/test-audit.zip) |
+
+</details>
+
+<details>
+<summary><strong>designmd-skills</strong> - Create, extract, and audit structured DESIGN.md design systems across repos</summary>
+
+| Claude Code                                             | Codex CLI                                          | Cursor                                            | Antigravity CLI                                                 |
+| ------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------------------- |
+| `claude plugin install designmd-skills@claude-settings` | `codex plugin add designmd-skills@claude-settings` | Run `agent`, enter `/plugin`, and install by name | `uv run .github/scripts/antigravity.py install designmd-skills` |
+
+**Skills CLI**
+
+```bash
+npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/designmd-skills --skill '*'
+```
+
+Keep visual tokens, typography, contrast ratios, and component rules in a single Google-spec `DESIGN.md` contract across repositories.
+
+- [`design-md`](./plugins/designmd-skills/skills/design-md/SKILL.md): Author and maintain Google-format `DESIGN.md` specs (`version: alpha`) and run the bundled zero-dependency `audit-design-md.mjs` checker across repos.
+- [`extract-design-md`](./plugins/designmd-skills/skills/extract-design-md/SKILL.md): Synced from [google-labs-code/stitch-skills](https://github.com/google-labs-code/stitch-skills) to extract design tokens and `DESIGN.md` specs from frontend codebases or live URLs.
+
+| Skill                                                                              | Description                                                         | ZIP                                                                                                                                                                      |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [`design-md`](./plugins/designmd-skills/skills/design-md/SKILL.md)                 | Author, align, and audit Google-spec `DESIGN.md` design systems     | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/design-md.zip)         |
+| [`extract-design-md`](./plugins/designmd-skills/skills/extract-design-md/SKILL.md) | Extract `DESIGN.md` design tokens from source code or rendered URLs | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/extract-design-md.zip) |
+
+Pairs naturally with `frontend-design-skills`.
 
 </details>
 
