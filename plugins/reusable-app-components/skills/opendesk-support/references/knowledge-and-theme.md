@@ -11,6 +11,18 @@ Discover existing resources before creating duplicates. Under `/v1`, list `/bran
 
 Choose offsets against the actual mobile footer, cookie banner and main action. Avoid copying a desktop offset to every app. Use native translated greetings when possible. Test keyboard focus, contrast, light/dark mode, language switching and RTL layout.
 
+### CLI settings updates
+
+Inspect and update workspace, AI, brand, widget, and bot configuration directly through `opendesk`:
+
+```sh
+opendesk settings get all --app muvisafe
+opendesk settings get widget --app muvisafe
+opendesk settings set widget --app muvisafe --patch '{"settings":{"show_team":false}}' --dry-run
+opendesk settings set bot --app muvisafe --patch '{"personality":{"handoff_message":"..."}}' --dry-run
+opendesk settings set ai --app muvisafe --patch '{"widget_max_replies":5}' --dry-run
+```
+
 ## AI provider
 
 Inspect `GET /ai/config` and the instance environment first. An instance can provide Anthropic through server-held `ANTHROPIC_API_KEY`, `AI_PROVIDER=anthropic`, `AI_MODEL` and `AI_FAST_MODEL`. Verify the chosen model with the provider and a real playground response.
@@ -43,7 +55,7 @@ When tuning prompts, triage rules, or Collab AI drafting rules, inspect ticket `
 
 The bundled sync command uploads a content-hashed TXT source to `/ai/knowledge/files`, waits for `ready`, patches the bot instructions, then removes older sources bearing its `Repository knowledge ` prefix. Reserve that prefix for this publisher, with one publisher per workspace. Other knowledge sources are untouched. A failed indexing job keeps the previous source. Run only one sync at a time per workspace to avoid competing updates.
 
-For automatic updates, copy `scripts/sync-support.mjs` into `scripts/` and install [support-openship.yml](../assets/support-openship.yml) as `.openship/workflows/support.yml` (or [support-github.yml](../assets/support-github.yml) as `.github/workflows/support.yml`). Isolating support sync from PR CI keeps `OPENDESK_API_KEY` (`settings:read`, `settings:write`) off untrusted pull requests and avoids full app builds on docs changes. Register `.openship/workflows/support.yml` with `OPENDESK_API_KEY` on OpenShip (or Actions secrets on GitHub), serialize per-workspace runs without cancelling in-flight uploads, keep runtime secrets out of container build arguments, and fail nonzero on sync errors. A tracked file or manual sync alone does not set up automatic updates.
+For automatic updates, copy `scripts/sync-support.mjs` into `scripts/` and install [support-openship.yml](../assets/support-openship.yml) as `.openship/workflows/support.yml` (or [support-github.yml](../assets/support-github.yml) as `.github/workflows/support.yml`). Isolating support sync from PR CI keeps `OPENDESK_API_KEY` (at minimum `settings:read`, `settings:write`, plus ticket/KB scopes where operators manage chats via CLI) off untrusted pull requests and avoids full app builds on docs changes. Register `.openship/workflows/support.yml` with `OPENDESK_API_KEY` on OpenShip (or Actions secrets on GitHub), serialize per-workspace runs without cancelling in-flight uploads, keep runtime secrets out of container build arguments, and fail nonzero on sync errors. A tracked file or manual sync alone does not set up automatic updates.
 
 Use `support/questions.json` entries with either a single `question` or a multi-turn `messages` array (`role`: `"visitor"` or `"agent"`):
 
