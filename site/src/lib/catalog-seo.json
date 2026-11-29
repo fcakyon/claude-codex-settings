@@ -188,8 +188,8 @@
       "description": "Set up and run tracked QA journeys for websites, browser extensions, Android apps and backends. Verify user workflows with saved sessions and failure evidence."
     },
     "remote-mcp-skills": {
-      "title": "Build remote MCP connectors and interactive apps",
-      "description": "Ship a remote MCP connector with account sign-in, reliable HTTP transport and interactive views. Check compatibility across chat hosts."
+      "title": "Build and audit MCP-native remote servers and apps",
+      "description": "Design MCP-native web apps with stateless HTTP, OAuth 2.1, Skills over MCP, async tasks, elicitation, and interactive views. Run deterministic audits."
     },
     "compliance": {
       "title": "Security, privacy, and Google CASA Tier 2 compliance audits",
@@ -745,9 +745,9 @@
       "related": ["qa/run-qa", "test-audit/test-audit"]
     },
     "remote-mcp-skills/remote-mcp": {
-      "title": "Serve remote MCP over HTTP with OAuth and MCP Apps",
-      "description": "Set up stateless MCP 2026-07-28, OAuth discovery and scoped tokens. Serve portable widget builds and verify tool metadata before testing in chat.",
-      "related": ["qa/run-qa", "qa/setup"]
+      "title": "Build and audit MCP-native web apps over stateless HTTP",
+      "description": "Add MCP 2026-07-28, OAuth 2.1 with CIMD, Skills over MCP, async tasks, elicitation, subscriptions, and MCP Apps to web apps, then audit live endpoints.",
+      "related": ["qa/run-qa", "qa/setup", "compliance/casa-audit"]
     },
     "react-skills/composition-patterns": {
       "title": "React component composition patterns skill",

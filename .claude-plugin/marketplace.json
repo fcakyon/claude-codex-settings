@@ -616,12 +616,22 @@
     {
       "name": "remote-mcp-skills",
       "source": "./plugins/remote-mcp-skills",
-      "description": "Build remote MCP servers with account sign-in and interactive views.",
-      "version": "1.0.1",
+      "description": "Build and audit remote MCP servers with OAuth, skills, tasks, and app views.",
+      "version": "1.1.0",
       "license": "Apache-2.0",
-      "keywords": ["mcp", "oauth2", "remote-mcp", "mcp-apps", "streamable-http", "pkce"],
+      "keywords": [
+        "mcp",
+        "oauth2",
+        "remote-mcp",
+        "mcp-apps",
+        "streamable-http",
+        "pkce",
+        "mcp-tasks",
+        "elicitation",
+        "server-card"
+      ],
       "category": "development",
-      "tags": ["mcp", "oauth2", "remote-mcp", "mcp-apps", "streamable-http", "pkce"]
+      "tags": ["mcp", "oauth2", "remote-mcp", "mcp-apps", "streamable-http", "audit"]
     },
     {
       "name": "compliance",

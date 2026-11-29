@@ -1,23 +1,27 @@
 # Branding and host UX
 
-Set `serverInfo.name` to a stable machine identifier and `title` to the product name. Give it a one-sentence `description`, a semver `version` and a public HTTPS `websiteUrl`. Serve `icons` with explicit `src`, `mimeType` and `sizes`. Supply PNGs at 180, 192 and 512 pixels plus an SVG with size `any`. Use URLs the host can fetch without a session and preserve a favicon at the site root. [MCP server discovery](https://modelcontextprotocol.io/specification/2026-07-28/server/discover)
+Set `serverInfo.name` to a stable machine identifier and `title` to the product name. Give it a one-sentence `description`, a semver `version`, and a public HTTPS `websiteUrl`. Serve `icons` with explicit `src`, `mimeType`, and `sizes` (PNGs at 180, 192, and 512 pixels plus an SVG with size `any`) from unauthenticated image URLs that never fall back to an HTML SPA shell, and keep a root favicon as fallback. [MCP server discovery](https://modelcontextprotocol.io/specification/2026-07-28/server/discover)
 
-Keep the first paragraph of `instructions` at or below 512 characters and make it stand on its own. State what the connector does and the first tool that helps the user get there. Put less common workflows and tool-specific behavior in later paragraphs and tool descriptions.
+Keep the Server Card (`<endpoint>/server-card`) identity fields (`title`, `version`, `description`, `websiteUrl`, `icons`) consistent with `server/discover` while using reverse-DNS format (`com.example/app`) for the Server Card's `name`.
 
-## Profile and intent
+Keep the first paragraph of `instructions` at or below 512 characters and make it stand on its own: state what the connector does and which workflow tool to try first. Move multi-step playbooks into **Skills over MCP** (`io.modelcontextprotocol/skills`, appearing in Claude Code menus as `server:skill`) instead of bloating `instructions`.
 
-- Expose an authenticated read-only `whoami` (or equivalent) with an empty input object, an `outputSchema`, and `_meta["openai/profile"] = true`. Return a stable opaque profile ID in `structuredContent.id` with optional `name`, `email` or `nickname` for display. Include the same JSON as a text content item for older clients. Check two distinct test accounts and verify that reconnecting the same account returns the same ID. Host display also depends on feature availability. [OpenAI profile tool requirements](https://developers.openai.com/plugins/build/auth)
-- Give each tool a human-readable `title`, a precise description and explicit `readOnlyHint`, `destructiveHint` and `openWorldHint` annotations. Set `readOnlyHint` for reads, `destructiveHint` for changes that can erase or replace existing data, and `openWorldHint` for operations that reach beyond the service's closed domain. Publish `securitySchemes` for hosts that use them and mirror them in `_meta.securitySchemes` for older readers. Enforce authentication and access on the server. [MCP tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)
+## Profile, annotations, and security schemes
+
+- Expose one authenticated read-only `whoami` (or equivalent) tool with an empty input object, an `outputSchema`, and `_meta["openai/profile"] = true`. Return a stable opaque profile ID in `structuredContent.id` with optional display `name`, `email`, or `nickname`, plus the same JSON in a text content block for older clients. Verify with two distinct test accounts and confirm reconnecting the same account returns the identical ID. [OpenAI profile tool requirements](https://developers.openai.com/plugins/build/auth)
+- Give every tool a human-readable `title`, a clear description (> 8 words covering purpose, alternatives, and input examples), and accurate `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint` annotations. Never mark a tool both `readOnlyHint: true` and `destructiveHint: true`.
+- Publish `securitySchemes` on tools when hosts read them, and always enforce scopes server-side inside every tool handler. [MCP tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)
 
 ## Host compatibility checks
 
-These are deployment observations to verify on your current host build.
+Verify these deployment behaviors on your target chat hosts.
 
-| Symptom | Check |
-| --- | --- |
-| ChatGPT lists a custom developer-mode connector under `Category: Other` | The custom connector category has been assigned by the host. Changing the MCP title or description should be tested independently of category. |
-| ChatGPT's connector editor has no icon edit control after creation | Check the icon at creation time, then compare a fresh test registration with the existing connection. Preserve users' existing installs when testing. |
-| Claude shows a text result and hides the interactive view | A deployment observed this near 150,000 serialized result characters. Retest with the small result size in the [UI guide](mcp-apps-ui.md) and verify `resources/read` separately. |
-| Claude displays the website favicon | Check the `serverInfo.icons` URLs and MIME types and keep the favicon reachable as a fallback. |
+| Symptom                                                                 | Check                                                                                                                                                                    |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| ChatGPT lists a custom developer-mode connector under `Category: Other` | Custom categories are host-assigned. Test MCP title and description updates independently.                                                                               |
+| ChatGPT connector editor lacks an icon edit control after creation      | Verify icon URLs and MIME types before initial registration, then test edits against a fresh connection without breaking user installs.                                  |
+| Claude falls back to plain text and hides an MCP App view               | Check serialized tool output size (deployments can degrade near 150,000 chars). Keep payloads under 100,000 chars and verify `resources/read` and `_meta.ui` separately. |
+| Claude displays the site favicon instead of `serverInfo.icons`          | Verify unauthenticated `HTTP 200` and exact `image/*` MIME types on every icon URL and keep the root favicon reachable.                                                  |
+| Client rejects or hangs on tool response                                | Verify stateless JSON (`no Mcp-Session-Id`), clean `isError: true` format, and `taskSupport` / MRTR capability detection before emitting extensions.                     |
 
-Capture the host, build, protocol revision and result size when reporting a compatibility issue. [Claude custom connectors](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
+Capture host name, build, protocol revision, and serialized response size when diagnosing host issues. [Claude custom connectors](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)

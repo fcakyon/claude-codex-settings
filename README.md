@@ -1272,7 +1272,7 @@ Pairs naturally with `remote-mcp-skills`.
 </details>
 
 <details>
-<summary><strong>remote-mcp-skills</strong> - Build remote MCP servers with account sign-in and interactive views</summary>
+<summary><strong>remote-mcp-skills</strong> - Build and audit remote MCP servers with OAuth, skills, tasks, and app views</summary>
 
 | Claude Code                                               | Codex CLI                                            | Cursor                                            | Antigravity CLI                                                   |
 | --------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------- | ----------------------------------------------------------------- |
@@ -1284,17 +1284,18 @@ Pairs naturally with `remote-mcp-skills`.
 npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/remote-mcp-skills --skill '*'
 ```
 
-Build a connector that works across chat hosts and keeps users connected through deploys.
+Design web apps natively for AI connectors over stateless HTTP and verify every protocol and view requirement before launch.
 
-- Serve MCP tools over stateless HTTP and keep older connector URLs working.
-- Add account sign-in with OAuth and show which account is connected.
-- Package interactive views and diagnose when a host falls back to text.
+- Build workflow-oriented tools on top of your app's domain layer over stateless HTTP without session lock-in.
+- Add OAuth 2.1 account sign-in with client metadata discovery, pre-connection server cards, and browser WebMCP bridging.
+- Ship on-demand Skills over MCP playbooks, background Tasks, user confirmation prompts, live change streams, and inline interactive views.
+- Run the zero-dependency audit CLI against live endpoints, built widgets, and repos before checking chat hosts.
 
-| Skill                                                                  | Purpose                                                  | ZIP                                                                                                                                                               |
-| ---------------------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`remote-mcp`](./plugins/remote-mcp-skills/skills/remote-mcp/SKILL.md) | Remote transport, OAuth, connector branding and MCP Apps | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/remote-mcp.zip) |
+| Skill                                                                  | Purpose                                                                | ZIP                                                                                                                                                               |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`remote-mcp`](./plugins/remote-mcp-skills/skills/remote-mcp/SKILL.md) | MCP-native web apps, 2026-07-28 HTTP, OAuth, extensions, and audit CLI | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/remote-mcp.zip) |
 
-Pairs naturally with `qa`.
+Pairs naturally with `qa` and `compliance`.
 
 </details>
 
