@@ -342,3 +342,55 @@ test('keyboard activation survives an added tab stop and flags an unreachable co
   await page.setContent('<button disabled>Save</button>');
   await assert.rejects(tabTo(save, {timeout: 300}), /Tab did not reach/);
 });
+
+test('browser timeouts capture visible controls with secret scrubbing and missing extension path fails clearly', {skip: !process.env.QA_BROWSER_EXECUTABLE}, async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'qa-timeout-controls-'));
+  const previousExt = process.env.QA_EXTENSION_DIST;
+  const longSecret = 'tok_' + 'x'.repeat(80) + '_end';
+  const html = `<!doctype html><title>fixture</title><button>Violence 4 scenes</button><a href="/home">Home</a><button style="display:none">Hidden Control</button><button aria-label="Token my-super-secret-value">Secret Action</button><button aria-label="Bearer ${longSecret} action">Long Secret</button>`;
+  const server = createServer((req, res) => res.end(html));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    delete process.env.QA_EXTENSION_DIST;
+    await mkdir(path.join(root, '.agents/qa'), {recursive: true});
+    await writeFile(path.join(root, '.agents/qa/config.json'), JSON.stringify({name: 'timeout-controls', baseUrl: base, browser: {actionDelayMs: 0}}));
+    await writeFile(path.join(root, '.agents/qa/suite.mjs'), `export const cases = [{id: 'drift', surface: 'website', async run(qa) {
+      await qa.secret('QA_FIXTURE_SECRET');
+      await qa.secret('QA_LONG_SECRET');
+      const page = await (await qa.browser()).newPage();
+      await page.goto(qa.config.baseUrl + '/title');
+      await page.getByRole('button', {name: 'Watch on Netflix'}).click({timeout: 100});
+    }}];`);
+    const childEnv = {...process.env, QA_STATE_DIR: path.join(root, 'private'), QA_FIXTURE_SECRET: 'my-super-secret-value', QA_LONG_SECRET: longSecret};
+    delete childEnv.QA_EXTENSION_DIST;
+    const result = await command(
+      process.execPath,
+      [new URL('../scripts/qa.mjs', import.meta.url).pathname, 'run', '--root', root, '--output', path.join(root, 'results')],
+      {env: childEnv},
+    );
+    assert.equal(result.code, 1, result.stdout);
+    const report = JSON.parse(await readFile(path.join(root, 'results/report.json'), 'utf8'));
+    const controls = report.results[0].pages[0].visibleControls;
+    assert.deepEqual(controls, ['Violence 4 scenes', 'Home', 'Token [hidden]', 'Bearer [hidden] action']);
+    assert.ok(!result.stdout.includes('my-super-secret-value'));
+    assert.ok(!result.stdout.includes(longSecret));
+    assert.match(result.stdout, /  controls: Violence 4 scenes \| Home \| Token \[hidden\] \| Bearer \[hidden\] action/);
+
+    await assert.rejects(
+      openBrowser({root, browser: {actionDelayMs: 0}, extension: 'does-not-exist'}, root, []),
+      /Extension directory not found: .*does-not-exist/,
+    );
+    await mkdir(path.join(root, 'env-ext'), {recursive: true});
+    process.env.QA_EXTENSION_DIST = 'env-ext';
+    await assert.rejects(
+      openBrowser({root, browser: {actionDelayMs: 0}}, root, [], 'cli-override-missing'),
+      /Extension directory not found: .*cli-override-missing/,
+    );
+  } finally {
+    if (previousExt === undefined) delete process.env.QA_EXTENSION_DIST;
+    else process.env.QA_EXTENSION_DIST = previousExt;
+    await new Promise(resolve => server.close(resolve));
+    await rm(root, {recursive: true, force: true});
+  }
+});

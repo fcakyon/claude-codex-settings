@@ -5,7 +5,7 @@ import {mkdtemp, mkdir, writeFile, readFile, rm} from 'node:fs/promises';
 import path from 'node:path';
 import {tmpdir} from 'node:os';
 import {setup, discover} from '../scripts/setup.mjs';
-import {command, resolveBrowserExecutable} from '../scripts/runtime.mjs';
+import {command, resolveBrowserExecutable, resolveExtensionPath} from '../scripts/runtime.mjs';
 import {sqliteQuery} from '../scripts/native.mjs';
 
 test('setup detects components, keeps project edits and reports blocked coverage', async () => {
@@ -211,6 +211,80 @@ test('resolveBrowserExecutable prefers env/config overrides over automatic fallb
   } finally {
     if (previous === undefined) delete process.env.QA_BROWSER_EXECUTABLE;
     else process.env.QA_BROWSER_EXECUTABLE = previous;
+    await rm(root, {recursive: true, force: true});
+  }
+});
+
+test('resolveExtensionPath, doctor extension check, and --exclude/--read-only/nestedSuites metadata', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'qa-hygiene-contract-'));
+  const previousExt = process.env.QA_EXTENSION_DIST;
+  const cli = new URL('../scripts/qa.mjs', import.meta.url).pathname;
+  try {
+    delete process.env.QA_EXTENSION_DIST;
+    assert.equal(resolveExtensionPath(root, {extension: 'dist'}), path.join(root, 'dist'));
+    process.env.QA_EXTENSION_DIST = 'env-dist';
+    assert.equal(resolveExtensionPath(root, {extension: 'dist'}), path.join(root, 'env-dist'));
+    assert.equal(resolveExtensionPath(root, {extension: 'dist'}, 'cli-dist'), path.join(root, 'cli-dist'));
+    delete process.env.QA_EXTENSION_DIST;
+
+    await mkdir(path.join(root, '.agents/qa'), {recursive: true});
+    await mkdir(path.join(root, 'extension/.agents/qa'), {recursive: true});
+    await mkdir(path.join(root, 'apps/extension/.agents/qa'), {recursive: true});
+    await mkdir(path.join(root, 'gitignored-agent/.agents/qa'), {recursive: true});
+    await mkdir(path.join(root, 'node_modules/pkg/.agents/qa'), {recursive: true});
+    await mkdir(path.join(root, 'ignored-sub/.agents/qa'), {recursive: true});
+    await writeFile(path.join(root, '.gitignore'), 'ignored-sub/\ngitignored-agent/.agents/\n');
+    await command('git', ['init', '-q'], {cwd: root});
+    await writeFile(path.join(root, 'extension/.agents/qa/config.json'), JSON.stringify({name: 'top-ext'}));
+    await writeFile(path.join(root, 'apps/extension/.agents/qa/config.json'), JSON.stringify({name: 'nested-ext'}));
+    await writeFile(path.join(root, 'gitignored-agent/.agents/qa/config.json'), JSON.stringify({name: 'ignored-agent'}));
+    await writeFile(path.join(root, 'node_modules/pkg/.agents/qa/config.json'), JSON.stringify({name: 'ignored-nm'}));
+    await writeFile(path.join(root, 'ignored-sub/.agents/qa/config.json'), JSON.stringify({name: 'ignored-git'}));
+
+    const configText = JSON.stringify({name: 'hygiene-contract', extension: 'missing-dist'});
+    await writeFile(path.join(root, '.agents/qa/config.json'), configText);
+    await writeFile(path.join(root, '.agents/qa/suite.mjs'), [
+      'export const cases = [',
+      "  {id: 'safe.read', surface: 'website', prerequisites: ['seed'], async run(qa) { qa.assert.ok(true); }},",
+      "  {id: 'write.connect', surface: 'provider', mutates: true, async run(qa) { qa.assert.ok(true); }},",
+      "  {id: 'safe.after-write', surface: 'provider', requires: ['write.connect'], async run(qa) { qa.assert.ok(true); }},",
+      "  {id: 'skip.me', surface: 'website', async run(qa) { qa.assert.ok(true); }},",
+      '];',
+    ].join('\n'));
+
+    const discovered = await discover(root, {loadSuite: true});
+    assert.deepEqual(discovered.nestedSuites, ['apps/extension', 'extension']);
+    assert.equal(discovered.suite.declaredCases.find(item => item.id === 'write.connect').mutates, true);
+    assert.deepEqual(discovered.suite.declaredCases.find(item => item.id === 'safe.read').prerequisites, ['seed']);
+
+    const docMissing = await command(process.execPath, [cli, 'doctor', '--root', root]);
+    assert.equal(docMissing.code, 0);
+    assert.match(docMissing.stdout, /^extension: missing$/m);
+
+    await mkdir(path.join(root, 'alt-dist'), {recursive: true});
+    await writeFile(path.join(root, 'alt-dist/manifest.json'), JSON.stringify({manifest_version: 3, name: 'Demo', version: '1.4.0'}));
+    const docOverride = await command(process.execPath, [cli, 'doctor', '--root', root, '--extension', 'alt-dist'], {env: {...process.env, QA_EXTENSION_DIST: 'missing-env-dist'}});
+    assert.equal(docOverride.code, 0);
+    assert.match(docOverride.stdout, /^extension: ok \(1\.4\.0\)$/m);
+
+    const result = await command(
+      process.execPath,
+      [cli, 'run', '--root', root, '--read-only', '--exclude', 'skip.me', '--extension', 'alt-dist', '--output', path.join(root, 'results')],
+      {env: {...process.env, QA_STATE_DIR: path.join(root, 'private')}},
+    );
+    assert.equal(result.code, 2, result.stdout);
+    const report = JSON.parse(await readFile(path.join(root, 'results/report.json'), 'utf8'));
+    assert.deepEqual(report.selected, ['safe.read', 'safe.after-write']);
+    assert.deepEqual(report.omitted, ['write.connect', 'skip.me']);
+    assert.deepEqual(report.omittedDetails, [{id: 'write.connect', reason: 'mutates'}, {id: 'skip.me', reason: 'excluded'}]);
+    assert.equal(report.results.find(item => item.id === 'safe.read').status, 'pass');
+    const blockedDep = report.results.find(item => item.id === 'safe.after-write');
+    assert.equal(blockedDep.status, 'blocked');
+    assert.match(blockedDep.reason, /^Required journey did not pass: write\.connect \(omitted: write\.connect \(mutates\)\)$/);
+    assert.equal(await readFile(path.join(root, '.agents/qa/config.json'), 'utf8'), configText);
+  } finally {
+    if (previousExt === undefined) delete process.env.QA_EXTENSION_DIST;
+    else process.env.QA_EXTENSION_DIST = previousExt;
     await rm(root, {recursive: true, force: true});
   }
 });

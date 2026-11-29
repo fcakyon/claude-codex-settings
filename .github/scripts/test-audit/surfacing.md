@@ -25,6 +25,8 @@ unsupported languages and unreadable files.
 | `envGatedOrSkippedTests`      | Test blocks that skip or read the environment                                                                                                               | Find the job that runs them before calling them dead                             |
 | `qaSuiteOverlap`              | Unit tests that mock a route a QA journey exercises                                                                                                         | Compare with the journey before keeping the mock                                 |
 | `unauthenticatedAuthFixtures` | Local test servers returning static 200 user payloads on `/profile`, `/session`, `/identity`, or `/me` without checking `cookie` or `authorization` headers | Require session cookies or bearer headers so cookie-free regressions do not pass |
+| `qaConfigPortability`         | Tracked `.agents/qa/config.json` fields pointing to hardcoded personal home directories (`/Users/...`, `/home/...`, `C:\Users\...`)                         | Replace personal machine paths with repo-relative paths or env overrides         |
+| `staleQaSelectors`            | Exact string literals in `getByText` or `getByRole(..., { name })` inside QA suites that no longer appear in non-test source, dictionary, or template files | Confirm whether UI copy drifted or the tested flow was intentionally retired     |
 
 The detectors match words and simple patterns, not syntax trees. Dynamic
 dispatch, reflection, re-exports and generated code cause false positives and
@@ -49,7 +51,10 @@ false negatives. An empty list is no signal, not proof.
 
 The sibling `qa` plugin owns the `.agents/qa/suite.mjs` coverage contract,
 where each exported case has an `id`, a `surface` and the real routes it
-drives. `qa` finds missing user journeys. `test-audit` prunes redundant tests
-and flags unit tests that mock a route a QA journey already exercises for real.
-Keep pure algorithm tests with meaningful edge cases. Remove a mocked transport
-test only after the journey proves the same contract.
+drives. Discovery automatically loads all nested `**/.agents/qa/suite.mjs` files
+(`qaSuites`) alongside the root suite and keeps them out of production token
+counts. `qa` finds missing user journeys. `test-audit` prunes redundant tests
+and flags unit tests that mock a route a QA journey already exercises for real,
+as well as non-portable QA config paths and selector strings missing from app
+sources. Keep pure algorithm tests with meaningful edge cases. Remove a mocked
+transport test only after the journey proves the same contract.
