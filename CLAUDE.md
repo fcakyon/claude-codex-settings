@@ -457,6 +457,7 @@ bash .github/scripts/sync-modern-web-guidance.sh
 bash .github/scripts/sync-swift-skills.sh
 bash .github/scripts/sync-typescript-skills.sh
 bash .github/scripts/sync-frontend-skills.sh
+bash .github/scripts/sync-designmd-skills.sh
 bash .github/scripts/sync-seo-skills.sh
 bash .github/scripts/sync-agent-browser-skills.sh
 bash .github/scripts/sync-anthropic-office-skills.sh

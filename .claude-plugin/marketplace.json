@@ -652,6 +652,16 @@
       "keywords": ["components", "authentication", "user-journeys"],
       "category": "development",
       "tags": ["components", "testing"]
+    },
+    {
+      "name": "designmd-skills",
+      "source": "./plugins/designmd-skills",
+      "description": "Create, extract, and audit structured DESIGN.md design systems across repos.",
+      "version": "1.0.0",
+      "license": "Apache-2.0",
+      "keywords": ["design-system", "design-md", "design-tokens", "contrast"],
+      "category": "design",
+      "tags": ["design-system", "tokens", "accessibility"]
     }
   ]
 }
