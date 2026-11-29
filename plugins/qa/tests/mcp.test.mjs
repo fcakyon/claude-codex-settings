@@ -13,6 +13,9 @@ const qa = createMcpChecks();
 const prm = '/.well-known/oauth-protected-resource';
 const ui = 'ui://example/report-a1b2.html';
 const appHTML = '<!doctype html><title>Report</title>';
+const skillUri = 'skill://triage-invoices/SKILL.md';
+const skillMD = '---\nname: triage-invoices\ndescription: Review invoices.\n---\n\n# Triage\n';
+const skillHash = createHash('sha256').update(skillMD, 'utf8').digest('hex');
 const png1x1 = Buffer.from(
   '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
   'hex',
@@ -59,9 +62,40 @@ async function fixture(t, fault) {
         issuer: base + (fault === 'issuer' || mismatch ? '/other' : '/oauth'),
         authorization_endpoint: base + '/authorize',
         token_endpoint: base + '/token',
-        registration_endpoint: base + '/register',
+        ...(fault !== 'cimd-only' && {registration_endpoint: base + '/register'}),
+        ...(fault !== 'no-cimd' && {client_id_metadata_document_supported: true}),
+        ...(fault !== 'missing-rfc9207' && {authorization_response_iss_parameter_supported: true}),
         code_challenge_methods_supported: [fault === 'pkce' ? 'plain' : 'S256'],
       });
+    }
+    if (url.pathname === '/mcp/server-card') {
+      return json({
+        $schema: 'https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json',
+        name: fault === 'card-bad-name' ? 'invalid_name' : 'com.example/acme',
+        title: 'Acme',
+        version: '1.0.0',
+        description: 'Manage reports.',
+        remotes: [{type: 'streamable-http', url: fault === 'card-http-remote' ? 'http://public.example.test/mcp' : `${base}/mcp`}],
+        ...(fault === 'card-leaked-tools' && {tools: [{name: 'open_report'}]}),
+      });
+    }
+    if (url.pathname === '/.well-known/ai-catalog.json') {
+      const entry = fault === 'catalog-inline-ok'
+        ? {
+            identifier: 'urn:air:example:mcp:acme',
+            type: 'application/mcp-server-card+json',
+            data: {$schema: 'https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json', name: 'com.example/acme'},
+          }
+        : fault === 'catalog-inline-empty'
+          ? {identifier: 'urn:air:example:mcp:acme', type: 'application/mcp-server-card+json', data: {}}
+          : {
+              identifier: 'urn:air:example:mcp:acme',
+              type: 'application/mcp-server-card+json',
+              url: fault === 'catalog-relative-url'
+                ? '/mcp/server-card'
+                : `${base}${fault === 'catalog-mismatch' ? '/wrong/server-card' : '/mcp/server-card'}`,
+            };
+      return json({specVersion: '1.0', entries: [entry]});
     }
     let raw = '';
     for await (const chunk of req) raw += chunk;
@@ -105,17 +139,29 @@ async function fixture(t, fault) {
     if (protocol === '2026-07-28') {
       if (req.headers['mcp-method'] !== method || params._meta?.['io.modelcontextprotocol/protocolVersion'] !== protocol)
         return rpcError('Missing MCP method or protocol metadata');
-      if (['tools/call', 'resources/read'].includes(method) && req.headers['mcp-name'] !== (params.name ?? params.uri))
+      if (['tools/call', 'resources/read', 'skills/get'].includes(method) && req.headers['mcp-name'] !== (params.name ?? params.uri))
         return rpcError('Missing MCP name');
     } else if (protocol !== '2025-11-25') return rpcError('Unsupported version');
 
     const discovery = {
-      capabilities: {tools: {}, resources: {}},
+      capabilities: {tools: {}, resources: {}, ...(fault === 'deprecated-caps' && {roots: {}, sampling: {}})},
+      ...(fault === 'bad-cache'
+        ? {ttlMs: -1, cacheScope: 'invalid'}
+        : fault === 'ttl-only-cache'
+          ? {ttlMs: 60_000}
+          : {ttlMs: 300_000, cacheScope: 'public'}),
       instructions: (fault === 'instructions' ? 'a'.repeat(513) : 'Find reports.') + '\r\n \r\n' + 'b'.repeat(600),
     };
     const info = {
       name: 'example', title: 'Example', version: '1.0.0', description: 'Find your reports.',
-      websiteUrl: 'https://example.test', icons: [{src: base + '/icon.png', mimeType: 'image/png'}],
+      websiteUrl: fault === 'http-website'
+        ? 'http://public.example.test'
+        : fault === 'bad-website'
+          ? 'example.test'
+          : fault === 'loopback-website'
+            ? 'http://127.0.0.1:8080'
+            : 'https://example.test',
+      icons: [{src: base + '/icon.png', mimeType: 'image/png'}],
     };
     const serverInfo = {...info, ...(fault === 'icons' && {icons: []})};
     switch (method) {
@@ -126,8 +172,17 @@ async function fixture(t, fault) {
       case 'tools/list':
         if (params.cursor === 'next') return result({tools: [{
           name: 'open_report',
-          ...(fault !== 'missing-annotations' && {annotations: {readOnlyHint: true}}),
-          _meta: {ui: {resourceUri: ui}, ...(fault !== 'flat resource URI' && {'ui/resourceUri': ui})},
+          annotations: fault === 'missing-annotations'
+            ? undefined
+            : fault === 'bad-annotations'
+              ? {readOnlyHint: true, destructiveHint: true}
+              : {readOnlyHint: true},
+          ...(fault === 'bad-task-support' ? {execution: {taskSupport: 'always'}} : {execution: {taskSupport: 'optional'}}),
+          _meta: {
+            ...(fault !== 'flat-only' && {ui: {resourceUri: ui}}),
+            ...((fault === 'flat resource URI' || fault === 'flat-only') && {'ui/resourceUri': ui}),
+            ...(fault === 'flat-mismatch' && {'ui/resourceUri': 'ui://example/other.html'}),
+          },
         }]});
         return result({tools: [{
           name: 'whoami', outputSchema: {type: 'object', properties: {id: {type: 'string'}}, required: ['id']},
@@ -139,25 +194,64 @@ async function fixture(t, fault) {
         if (!params.arguments?.id) return result({isError: true, content: [{type: 'text', text: 'Choose a report'}]});
         return result({content: [{type: 'text', text: fault === 'result size' ? 'x'.repeat(100_001) : params.arguments.id}]});
       case 'resources/read':
+        if (params.uri === skillUri) {
+          return result({contents: [{uri: skillUri, mimeType: 'text/markdown', text: fault === 'skill-digest' ? '# modified\n' : skillMD}]});
+        }
         return result({contents: [{
           uri: params.uri, mimeType: 'text/html;profile=mcp-app',
           text: fault === 'fallback app'
             ? '<!doctype html><title>Fallback</title>'
             : fault === 'external-bundle'
               ? '<!doctype html><script src="/assets/bundle.js"></script><title>Report</title>'
-              : appHTML,
+              : fault === 'dev-url'
+                ? '<!doctype html><script>fetch("http://localhost:5173/api")</script>'
+                : fault === 'data-src-ok'
+                  ? '<!doctype html><script data-src="x">window.ok=1;</script>'
+                  : appHTML,
           _meta: {ui: fault === 'csp' ? {} : {csp: {}}},
         }]});
+      case 'skills/list':
+        if (fault === 'skill-bad-uri') {
+          return result({skills: [{uri: 'https://example.com/skill.md', frontmatter: {name: 's', description: 'd'}, resources: 'dynamic'}]});
+        }
+        return result({
+          skills: [{
+            uri: skillUri,
+            frontmatter: fault === 'skill-no-desc' ? {name: 'triage-invoices'} : {name: 'triage-invoices', description: 'Review invoices.'},
+            resources: fault === 'skill-dynamic'
+              ? 'dynamic'
+              : [{uri: skillUri, digest: fault === 'skill-md5' ? `md5:${skillHash}` : `sha256:${skillHash}`, size: skillMD.length}],
+          }],
+        });
+      case 'skills/get':
+        return result({skill: {uri: params.uri}});
+      case 'tasks/get':
+        if (fault === 'task-500') return json({error: 'internal error'}, 500);
+        if (fault === 'task-not-rpc') return json({error: 'unknown taskId'}, 400);
+        if (fault === 'task-trace') return rpcError('goroutine 1 running at server.go:42');
+        if (fault === 'task-frameless-trace') return rpcError('failed at file:///app/server.mjs:18:4');
+        if (fault === 'task-data-trace') return json({jsonrpc: '2.0', id, error: {code: -32602, message: 'Bad params', data: {stack: 'Error\n at handler (server.ts:42:9)'}}}, 400);
+        return rpcError('Unknown taskId');
       default: return rpcError('Unexpected method');
     }
   });
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
-  t.after(() => {
+  const close = () => {
     server.closeAllConnections();
     return new Promise(resolve => server.close(resolve));
-  });
+  };
+  if (t) t.after(close);
   base = 'http://127.0.0.1:' + server.address().port;
-  return {base, endpoint: base + '/mcp'};
+  return {base, endpoint: base + '/mcp', close};
+}
+
+async function withFixture(fault, fn) {
+  const ctx = await fixture(null, fault);
+  try {
+    return await fn(ctx);
+  } finally {
+    await ctx.close();
+  }
 }
 
 const authorization = {
@@ -220,18 +314,90 @@ for (const [fault, message] of [
   ['icons', /serverInfo contains icons/],
   ['icon-html', /serves an image content-type/],
   ['missing-annotations', /declares safety annotations/],
+  ['bad-annotations', /annotations do not contradict/],
+  ['bad-task-support', /declares valid taskSupport/],
   ['external-bundle', /inlines scripts and stylesheets/],
+  ['dev-url', /omits dev-server URLs/],
   ['stateful', /Authenticated MCP GET is disabled/],
   ['instructions', /first paragraph exceeds 512/],
   ['origin', /rejects a foreign Origin/],
-  ['flat resource URI', /declares matching ui.resourceUri and ui\/resourceUri/],
+  ['flat resource URI', /omits deprecated flat ui\/resourceUri/],
+  ['flat-only', /declares a valid nested ui\.resourceUri/],
   ['csp', /resource declares ui.csp/],
+  ['deprecated-caps', /omits deprecated capability roots/],
+  ['bad-cache', /ttlMs is a non-negative integer/],
+  ['http-website', /websiteUrl uses HTTPS/],
+  ['bad-website', /websiteUrl is a valid URL/],
 ]) {
   test('fails the MCP contract for ' + fault, async t => {
     const {endpoint} = await fixture(t, fault);
     await assert.rejects(qa.assertServerContract(endpoint, options), message);
   });
 }
+
+test('verifies CIMD-only discovery, Server Card, Skills over MCP, Tasks, tool budgets, and transition behaviors', async t => {
+  const {endpoint} = await fixture(t, 'cimd-only');
+  await qa.discoverOAuth(endpoint, {requireCimd: true, disallowDcr: true, requireRfc9207: true});
+
+  const {serverCard} = await qa.assertServerCard(endpoint, {requireCatalog: true});
+  assert.equal(serverCard.name, 'com.example/acme');
+  await qa.assertServerContract(endpoint, {...options, maxTools: 10, maxToolListChars: 10_000, timeoutMs: 5_000});
+
+  const {skills} = await qa.assertSkillsExtension(endpoint, {token: options.token, timeoutMs: 5_000});
+  assert.equal(skills.length, 1);
+  await qa.assertTasksExtension(endpoint, {token: options.token, timeoutMs: 5_000});
+
+  await assert.rejects(qa.assertServerContract(endpoint, {...options, maxTools: 1}), /tool count 2 exceeds limit 1/);
+  await assert.rejects(qa.assertServerContract(endpoint, {...options, maxToolListChars: 10}), /tools\/list size .* exceeds limit 10/);
+
+  await Promise.all([
+    withFixture('catalog-relative-url', ({endpoint: u}) => qa.assertServerCard(u, {requireCatalog: true})),
+    withFixture('catalog-inline-ok', ({endpoint: u}) => qa.assertServerCard(u, {requireCatalog: true})),
+    withFixture('ttl-only-cache', ({endpoint: u}) => qa.assertServerContract(u, options)),
+    withFixture('loopback-website', ({endpoint: u}) => qa.assertServerContract(u, options)),
+    withFixture('data-src-ok', ({endpoint: u}) => qa.assertServerContract(u, options)),
+    withFixture('skill-dynamic', ({endpoint: u}) => qa.assertSkillsExtension(u, {token: options.token})),
+    withFixture('flat resource URI', async ({endpoint: u}) => {
+      await qa.assertServerContract(u, {...options, protocolVersion: '2025-11-25'});
+      await qa.assertServerContract(u, {...options, allowFlatUiUri: true});
+    }),
+    withFixture('flat-mismatch', ({endpoint: u}) =>
+      assert.rejects(qa.assertServerContract(u, {...options, allowFlatUiUri: true}), /declares matching ui.resourceUri and ui\/resourceUri/),
+    ),
+    withFixture('', ({endpoint: u}) => assert.rejects(qa.discoverOAuth(u, {disallowDcr: true}), /omits deprecated DCR/)),
+    ...['no-cimd', 'missing-rfc9207'].map((fault, i) =>
+      withFixture(fault, ({endpoint: u}) =>
+        assert.rejects(qa.discoverOAuth(u, {requireCimd: true, requireRfc9207: true}), i === 0 ? /advertises CIMD/ : /advertises RFC 9207/),
+      ),
+    ),
+    ...[
+      ['card-bad-name', /reverse-DNS name/],
+      ['card-leaked-tools', /omits per-user tools/],
+      ['card-http-remote', /remote URL uses HTTPS/],
+      ['catalog-mismatch', /links or embeds the MCP Server Card/],
+      ['catalog-inline-empty', /links or embeds the MCP Server Card/],
+    ].map(([fault, msg]) =>
+      withFixture(fault, ({endpoint: u}) => assert.rejects(qa.assertServerCard(u, {requireCatalog: true}), msg)),
+    ),
+    ...[
+      ['skill-digest', /matches SHA-256 digest/],
+      ['skill-md5', /uses sha256: digest/],
+      ['skill-bad-uri', /declares a skill:\/\/ URI/],
+      ['skill-no-desc', /declares frontmatter name and description/],
+    ].map(([fault, msg]) =>
+      withFixture(fault, ({endpoint: u}) => assert.rejects(qa.assertSkillsExtension(u, {token: options.token}), msg)),
+    ),
+    ...[
+      ['task-500', /returns an MCP response/],
+      ['task-not-rpc', /matched JSON-RPC envelope/],
+      ['task-trace', /omits stack traces/],
+      ['task-frameless-trace', /omits stack traces/],
+      ['task-data-trace', /omits stack traces/],
+    ].map(([fault, msg]) =>
+      withFixture(fault, ({endpoint: u}) => assert.rejects(qa.assertTasksExtension(u, {token: options.token}), msg)),
+    ),
+  ]);
+});
 
 test('checks the app returned for a tool against the built HTML hash', async t => {
   const {endpoint} = await fixture(t);

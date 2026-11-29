@@ -1,10 +1,10 @@
 # Web app integration
 
-Design new web apps and existing backends so `/mcp` is a native surface rather than an afterthought bolted onto REST endpoints.
+Design new web apps and existing backends so `/mcp` is a native surface instead of an afterthought bolted onto REST endpoints.
 
 ## MCP-native web app architecture
 
-Mount the remote MCP handler directly inside the application backend rather than proxying self-HTTP calls through browser-oriented REST controllers.
+Mount the remote MCP handler directly inside the application backend instead of proxying self-HTTP calls through browser-oriented REST controllers.
 
 - **Shared domain core**: Call the same domain services, permission checks, validation schemas, and background job tables used by web routes and API handlers.
 - **Stateless horizontal scaling**: Configure the `2026-07-28` stateless JSON handler so any Cloud Run, serverless worker, or container replica behind a plain load balancer can serve any request without sticky sessions.
@@ -54,4 +54,4 @@ When building interactive MCP App widgets that also run in WebMCP-capable browse
 
 - **Sanitize untrusted inputs and outputs**: Mark fetched third-party text (emails, tickets, web pages) as untrusted data inside server instructions, validate URLs and IDs against the authenticated grant, and add prompt-injection filtering (such as Model Armor or allowlist checks) before running privileged side effects.
 - **Enforce egress and size caps**: Bound page sizes server-side and keep total serialized tool results well below 100,000 characters so chat hosts render views and structured responses reliably.
-- **Run tool evaluations on real prompts**: Maintain a small fixture suite testing realistic user asks against a disposable `/mcp` endpoint. Track whether an agent picks the intended tool, passes valid schema arguments on the first try, recovers from `isError: true`, and passes `audit-remote-mcp.mjs` and `qa.mcp` before every release.
+- **Run tool evaluations on real prompts**: Maintain a small fixture suite testing realistic user asks against a disposable `/mcp` endpoint. Track whether an agent picks the intended tool, passes valid schema arguments on the first try, recovers from `isError: true`, passes static `audit-remote-mcp.mjs` checks on repo/widget/skill artifacts, and passes live `qa.mcp` journeys (`qa` plugin) before every release.

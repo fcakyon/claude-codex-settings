@@ -48,46 +48,25 @@ func mountMCP(mux *http.ServeMux, server *mcp.Server, verify auth.TokenVerifier,
 
 ## TypeScript v2 stateless server (Web Standards)
 
-`WebStandardStreamableHTTPServerTransport` works across Node 22+, Cloudflare Workers, Deno, Bun, and web frameworks using standard `Request` and `Response`.
+`WebStandardStreamableHTTPServerTransport` runs on Node 22+, Cloudflare Workers, Deno, and Bun. Guard `Origin` (403), enforce OAuth bearer verification (401 + PRM `WWW-Authenticate`), reject non-POST methods (`405 Allow: POST`), then handle each POST statelessly:
 
 ```ts
-import { McpServer } from "@modelcontextprotocol/server/mcp.js";
-import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server/streamableHttp.js";
+import { McpServer, WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
-export async function handleMcpRequest(
-  req: Request,
-  verifyBearer: (token: string) => Promise<boolean>,
-  publicOrigin: string,
-): Promise<Response> {
-  const origin = req.headers.get("origin");
-  if (origin !== null && origin !== publicOrigin) {
-    return new Response("Forbidden origin", { status: 403 });
-  }
-  const token = req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
-  if (!token || !(await verifyBearer(token))) {
-    return new Response(JSON.stringify({ error: "unauthorized" }), {
-      status: 401,
-      headers: {
-        "content-type": "application/json",
-        "www-authenticate": `Bearer resource_metadata="${publicOrigin}/.well-known/oauth-protected-resource/mcp"`,
-      },
-    });
-  }
-  if (req.method !== "POST") {
-    return new Response("Method Not Allowed", { status: 405, headers: { allow: "POST" } });
-  }
+export async function handleStatelessMcpPost(req: Request): Promise<Response> {
   const server = new McpServer({ name: "acme-app", version: "1.1.0" });
   server.registerTool(
     "acme_search_items",
     {
       title: "Search items",
       description: "Search workspace items by query and optional status filter.",
-      inputSchema: { query: z.string().min(1), status: z.enum(["open", "closed"]).optional() },
+      inputSchema: z.object({ query: z.string().min(1), status: z.enum(["open", "closed"]).optional() }),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
     async ({ query, status }) => ({ content: [{ type: "text", text: `Searched ${query} (${status ?? "all"})` }] }),
   );
+
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
@@ -111,17 +90,10 @@ export default defineConfig({
 });
 ```
 
-Tool `_meta` and `resources/read` content use nested `_meta.ui` (register via `@modelcontextprotocol/ext-apps/server`):
+Publish nested `_meta.ui` on tools and `resources/read` content using `@modelcontextprotocol/ext-apps/server`:
 
 ```json
-{
-  "_meta": {
-    "ui": {
-      "resourceUri": "ui://example/report-a1b2.html",
-      "visibility": ["model", "app"]
-    }
-  }
-}
+{ "_meta": { "ui": { "resourceUri": "ui://example/report-a1b2.html", "visibility": ["model", "app"] } } }
 ```
 
 ```json
@@ -129,16 +101,13 @@ Tool `_meta` and `resources/read` content use nested `_meta.ui` (register via `@
   "uri": "ui://example/report-a1b2.html",
   "mimeType": "text/html;profile=mcp-app",
   "text": "<!doctype html><title>Report</title>",
-  "_meta": {
-    "ui": {
-      "csp": { "connectDomains": [], "resourceDomains": [] },
-      "prefersBorder": true
-    }
-  }
+  "_meta": { "ui": { "csp": { "connectDomains": [], "resourceDomains": [] }, "prefersBorder": true } }
 }
 ```
 
-## Profile JSON schema
+## Profile JSON schema, Server Card, and MRTR payloads
+
+Profile (`whoami`) `outputSchema`:
 
 ```json
 {
@@ -155,9 +124,7 @@ Tool `_meta` and `resources/read` content use nested `_meta.ui` (register via `@
 }
 ```
 
-## SEP-2127 Server Card and AI Catalog
-
-Serve `<endpoint>/server-card` and reference it from `/.well-known/ai-catalog.json`:
+Static `<endpoint>/server-card` and stateless MRTR `input_required` response:
 
 ```json
 {
@@ -170,70 +137,6 @@ Serve `<endpoint>/server-card` and reference it from `/.well-known/ai-catalog.js
   "remotes": [{ "type": "streamable-http", "url": "https://example.com/mcp" }]
 }
 ```
-
-```json
-{
-  "specVersion": "1.0",
-  "entries": [
-    {
-      "identifier": "urn:air:example.com:mcp:acme",
-      "type": "application/mcp-server-card+json",
-      "url": "https://example.com/mcp/server-card"
-    }
-  ]
-}
-```
-
-## Skills over MCP (`io.modelcontextprotocol/skills`)
-
-```json
-{
-  "skills": [
-    {
-      "uri": "skill://triage-invoices/SKILL.md",
-      "frontmatter": {
-        "name": "triage-invoices",
-        "description": "Review pending invoices, verify totals, and submit approval tasks."
-      },
-      "resources": [
-        {
-          "uri": "skill://triage-invoices/SKILL.md",
-          "digest": "sha256:d5e68369b737495721155ece826d57521e2d66141ebdc1344a400487481ea264",
-          "size": 1840
-        }
-      ]
-    }
-  ],
-  "nextCursor": null
-}
-```
-
-## Tasks (`io.modelcontextprotocol/tasks`) and MRTR Elicitation
-
-`tasks/get` working and completed inline responses:
-
-```json
-{
-  "resultType": "task",
-  "taskId": "job-7f3a9c2e",
-  "status": "working",
-  "statusMessage": "Exporting 1,200 rows...",
-  "pollIntervalMs": 3000,
-  "ttlMs": 900000
-}
-```
-
-```json
-{
-  "resultType": "complete",
-  "taskId": "job-7f3a9c2e",
-  "status": "completed",
-  "content": [{ "type": "text", "text": "Export ready: report-2026-11.csv" }],
-  "isError": false
-}
-```
-
-MRTR `input_required` response and client retry:
 
 ```json
 {
@@ -252,19 +155,6 @@ MRTR `input_required` response and client retry:
         }
       }
     }
-  }
-}
-```
-
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 9,
-  "method": "tools/call",
-  "params": { "name": "acme_delete_workspace", "arguments": { "id": "workspace-12" } },
-  "requestState": "AEAD-sealed-state-token",
-  "inputResponses": {
-    "confirm-delete": { "action": "accept", "content": { "confirm": "DELETE" } }
   }
 }
 ```

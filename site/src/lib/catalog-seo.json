@@ -189,7 +189,7 @@
     },
     "remote-mcp-skills": {
       "title": "Build and audit MCP-native remote servers and apps",
-      "description": "Design MCP-native web apps with stateless HTTP, OAuth 2.1, Skills over MCP, async tasks, elicitation, and interactive views. Run deterministic audits."
+      "description": "Design MCP-native web apps with stateless HTTP, OAuth 2.1, Skills over MCP, async tasks, elicitation, and interactive views. Run static build checks."
     },
     "compliance": {
       "title": "Security, privacy, and Google CASA Tier 2 compliance audits",
@@ -746,7 +746,7 @@
     },
     "remote-mcp-skills/remote-mcp": {
       "title": "Build and audit MCP-native web apps over stateless HTTP",
-      "description": "Add MCP 2026-07-28, OAuth 2.1 with CIMD, Skills over MCP, async tasks, elicitation, subscriptions, and MCP Apps to web apps, then audit live endpoints.",
+      "description": "Add stateless MCP servers, OAuth 2.1, async tasks, interactive views, and reusable agent playbooks to web apps, and audit build artifacts before launch.",
       "related": ["qa/run-qa", "qa/setup", "compliance/casa-audit"]
     },
     "react-skills/composition-patterns": {

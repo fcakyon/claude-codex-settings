@@ -1263,7 +1263,7 @@ Install this plugin from the marketplace after publication. For a local checkout
 | [setup](./plugins/qa/skills/setup/SKILL.md)   | Discover components and build project-specific real journeys |
 | [run-qa](./plugins/qa/skills/run-qa/SKILL.md) | Run tracked journeys and inspect evidence                    |
 
-Use `qa.mcp` to check connector sign-in metadata, tool calls and interactive view resources over HTTP.
+Use `qa` to verify connector sign-in, server discovery, tool calls, background jobs, and interactive view resources over HTTP.
 
 Pairs naturally with `reusable-app-components`.
 
@@ -1284,16 +1284,16 @@ Pairs naturally with `remote-mcp-skills`.
 npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/remote-mcp-skills --skill '*'
 ```
 
-Design web apps natively for AI connectors over stateless HTTP and verify every protocol and view requirement before launch.
+Design web apps natively for AI connectors over stateless HTTP and verify repo, widget, and skill artifacts before running live `qa` checks.
 
 - Build workflow-oriented tools on top of your app's domain layer over stateless HTTP without session lock-in.
 - Add OAuth 2.1 account sign-in with client metadata discovery, pre-connection server cards, and browser WebMCP bridging.
 - Ship on-demand Skills over MCP playbooks, background Tasks, user confirmation prompts, live change streams, and inline interactive views.
-- Run the zero-dependency audit CLI against live endpoints, built widgets, and repos before checking chat hosts.
+- Run the zero-dependency static auditor to catch outdated SDKs, stateful handlers, and broken widget bundles before testing live endpoints with `qa`.
 
-| Skill                                                                  | Purpose                                                                | ZIP                                                                                                                                                               |
-| ---------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`remote-mcp`](./plugins/remote-mcp-skills/skills/remote-mcp/SKILL.md) | MCP-native web apps, 2026-07-28 HTTP, OAuth, extensions, and audit CLI | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/remote-mcp.zip) |
+| Skill                                                                  | Purpose                                                            | ZIP                                                                                                                                                               |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`remote-mcp`](./plugins/remote-mcp-skills/skills/remote-mcp/SKILL.md) | MCP-native web apps, stateless HTTP, OAuth, views, and repo checks | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/remote-mcp.zip) |
 
 Pairs naturally with `qa` and `compliance`.
 

@@ -10,16 +10,16 @@ Design and ship MCP-native web apps and remote connectors on the `2026-07-28` sp
 1. **Design web apps MCP-natively from the domain layer**: Treat `/mcp` as a primary surface beside the web UI and HTTP APIs, sharing one domain service layer, RBAC check, typed schema source, and job store. Never wrap REST CRUD endpoints 1:1. Map each workflow to the right November 2026 primitive: synchronous workflow tools, **MCP Apps** views (`ui://`), **Skills over MCP** playbooks, async **Tasks**, stateless **Elicitation**, `subscriptions/listen` or POST-scoped progress notifications, and out-of-band file links. Decide between server-side `/mcp`, browser **WebMCP** (`document.modelContext`), or both via [Web app integration](references/web-app-integration.md).
 2. **Serve stateless `2026-07-28` HTTP with OAuth 2.1 and discovery**: Mount one stateless JSON endpoint at `/mcp`, enforce an `Origin` allowlist, and use `server/discover` plus `params._meta`, `MCP-Protocol-Version`, `Mcp-Method`, and `Mcp-Name`. Require OAuth 2.1 with S256 PKCE, RFC 8707 resource binding, and Client ID Metadata Documents (CIMD). Publish RFC 9728 protected resource metadata, RFC 8414 authorization server metadata, and a static SEP-2127 Server Card (`<endpoint>/server-card` and `/.well-known/ai-catalog.json`). Avoid removed or deprecated patterns such as sessions, `Mcp-Session-Id`, standalone GET streams, HTTP+SSE, `ping`, `resources/subscribe`, `tasks/result`, Roots, Sampling, protocol Logging, and DCR. Keep installed endpoint aliases working during migrations.
 3. **Build focused tools and modern extensions**: Namespace tools (`<app>_<verb>_<object>`), keep the active tool list compact, return structured domain context with concise text and self-correcting `isError: true` errors, set explicit safety annotations, and expose an authenticated `openai/profile` tool. Move multi-step guides into **Skills over MCP** (`io.modelcontextprotocol/skills`), run slow jobs as **Tasks** (`io.modelcontextprotocol/tasks`), gate risky or missing-input steps via stateless MRTR **Elicitation**, and serve inline **MCP Apps** using `_meta.ui.resourceUri` (`@modelcontextprotocol/ext-apps` 2.1.0).
-4. **Run the bundled audit CLI against a disposable server and repo**:
+4. **Run the pre-deploy static auditor against the repo, widgets, and skill files**:
    ```sh
    node <skill-dir>/scripts/audit-remote-mcp.mjs \
-     --url https://app.example.com/mcp \
-     --token-env MCP_QA_TOKEN \
      --repo . \
+     --widget-file dist-widget/widget.html \
+     --skills-dir ./skills \
      --markdown
    ```
-   Never print bearer tokens or secrets. Fix every High and Medium failure before shipping.
-5. **Verify across hosts and pair with QA and compliance**: Run tracked `qa.mcp` journeys (`qa` plugin) and OAuth/OWASP header and privacy checks (`compliance` plugin's `casa-audit`), then verify consent, displayed account, first rendered view, interactive action, and reconnect in each supported chat host.
+   Fix outdated SDK pins, stateful or SSE handlers, missing `Origin` checks, uninlined widget assets, and invalid skill manifests before deploying.
+5. **Verify live endpoints with `qa` and `compliance`, then test chat hosts**: Run tracked `qa.mcp` journeys (`qa` plugin: OAuth/CIMD, Server Card, stateless `2026-07-28`, tools, Skills, Tasks, and MCP Apps) and OAuth/OWASP header and privacy checks (`compliance` plugin's `casa-audit`), then verify consent, displayed account, first rendered view, interactive action, and reconnect in each supported chat host.
 
 ## References
 
