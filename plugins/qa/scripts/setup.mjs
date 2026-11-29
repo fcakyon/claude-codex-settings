@@ -24,12 +24,20 @@ const suggestedJourneyBySurface = {
   analytics: 'Telemetry capture of funnel events and parameter names without polluting prod',
 };
 
-async function filesUnder(root, gitignored, depth = 0) {
+async function filesUnder(root, dir, gitignored, depth = 0, nestedSuites = []) {
   const result = [];
-  for (const entry of await readdir(root, {withFileTypes: true})) {
-    const filename = path.join(root, entry.name);
-    if (ignored.has(entry.name) || entry.name.startsWith('.env') || gitignored.has(entry.isDirectory() ? filename + path.sep : filename)) continue;
-    if (entry.isDirectory() && depth < 5) result.push(...await filesUnder(filename, gitignored, depth + 1));
+  for (const entry of await readdir(dir, {withFileTypes: true})) {
+    const filename = path.join(dir, entry.name);
+    const ignoredEntry = gitignored.has(entry.isDirectory() ? filename + path.sep : filename);
+    if (entry.isDirectory() && entry.name === '.agents' && depth > 0 && !ignoredEntry) {
+      const qaDir = path.join(filename, 'qa');
+      const cfg = path.join(qaDir, 'config.json');
+      if (!gitignored.has(qaDir + path.sep) && !gitignored.has(cfg) && await stat(cfg).then(s => s.isFile(), () => false)) {
+        nestedSuites.push(path.relative(root, dir).split(path.sep).join('/'));
+      }
+    }
+    if (ignored.has(entry.name) || entry.name.startsWith('.env') || ignoredEntry) continue;
+    if (entry.isDirectory() && depth < 5) result.push(...await filesUnder(root, filename, gitignored, depth + 1, nestedSuites));
     else if (entry.isFile()) result.push(filename);
   }
   return result;
@@ -40,7 +48,10 @@ export async function discover(root, {loadSuite = false} = {}) {
   // Gitignored paths such as local analysis output are not project evidence, while submodules and nested repositories still count.
   // Git lists a wholly ignored folder as one entry ending in a separator, so the walk never opens it.
   const git = await command('git', ['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory'], {cwd: root});
-  const files = await filesUnder(root, new Set(git.code === 0 ? git.stdout.split('\0').filter(Boolean).map(file => path.join(root, file)) : []));
+  const gitignored = new Set(git.code === 0 ? git.stdout.split('\0').filter(Boolean).map(file => path.join(root, file)) : []);
+  const nestedSuites = [];
+  const files = await filesUnder(root, root, gitignored, 0, nestedSuites);
+  nestedSuites.sort();
   const components = [];
   for (const filename of files) {
     const relative = path.relative(root, filename);
@@ -101,14 +112,20 @@ export async function discover(root, {loadSuite = false} = {}) {
   if (suiteExists && loadSuite) {
     const {cases} = await import(pathToFileURL(suitePath));
     if (!Array.isArray(cases)) throw new Error('QA suite must export a cases array');
-    const declaredCases = cases.map(({id, surface, capabilities}) => ({id, surface, ...(capabilities && {capabilities})}));
+    const declaredCases = cases.map(({id, surface, capabilities, mutates, prerequisites}) => ({
+      id,
+      surface,
+      ...(capabilities && {capabilities}),
+      ...(mutates === true && {mutates: true}),
+      ...(Array.isArray(prerequisites) && prerequisites.length && {prerequisites}),
+    }));
     const declaredSurfaces = [...new Set(declaredCases.filter(item => typeof item.id === 'string' && !item.id.endsWith('.unconfigured'))
       .flatMap(item => [item.surface, item.capabilities].flat(2).flatMap(value => typeof value === 'string' ? value.split('/').filter(Boolean) : [])))];
     const candidateGaps = [...new Set([...components.map(item => item.kind), ...Object.keys(capabilities)])].filter(surface => !declaredSurfaces.includes(surface));
     const suggestedJourneys = candidateGaps.map(surface => ({surface, recommendation: suggestedJourneyBySurface[surface] || `Add an observed-outcome journey for ${surface}`}));
     suite = {status: 'loaded', declaredCases, declaredSurfaces, candidateGaps, suggestedJourneys};
   }
-  return {root, components, capabilities, suite, note: 'Source evidence and declared case labels identify candidates, not verified coverage.'};
+  return {root, components, capabilities, nestedSuites, suite, note: 'Source evidence and declared case labels identify candidates, not verified coverage.'};
 }
 
 export async function setup(root, options = {}) {

@@ -317,3 +317,80 @@ test("recognizes test-*.mjs and package.json scripts.test* files and flags unaut
     { testFile: "tests/multi-server-fixture.test.mjs", routes: ["/profile"], serverKind: "createServer" },
   ]);
 });
+
+test("discovers nested monorepo QA suites, flags non-portable config paths, and detects stale QA selectors", (t) => {
+  const root = fixture(t, {
+    "AGENTS.md": "Never mention Watch on Netflix or Retired popup prompt in UI.\n",
+    ".agents/skills/qa/SKILL.md": "Retired popup prompt\n",
+    "apps/web/dictionaries/en.json": JSON.stringify({ cta: "Watch filtered", label: "Violence 4 scenes", escaped: 'Click "Continue" now' }),
+    "apps/web/src/App.jsx": "export const Page = () => '<button>Continue</button>';\nconst prompt = 'Don\\'t leave';\n",
+    "apps/web/src/View.svelte": "<button>Svelte Action</button>\n",
+    "apps/extension/package.json": "{}\n",
+    "apps/extension/src/helper.mjs": "export function unusedNestedSymbol() { return 1 }\n",
+    ".agents/qa/config.json": JSON.stringify({ name: "root", baseUrl: "https://example.test" }),
+    ".agents/qa/suite.mjs": [
+      "/* unclosed comment check? no, closed */",
+      "export const cases = [",
+      "  { id: 'root.ok', surface: 'website', async run(qa) {",
+      "    await qa.page.getByText('Violence 4 scenes').click();",
+      '    await qa.page.getByText(\'Click "Continue" now\').click();',
+      '    await qa.page.getByText("Don\'t leave").click();',
+      "    await qa.page.getByRole('button', { name: 'Svelte Action' }).click();",
+      "    await qa.page.getByRole('button', { name: 'Watch on Netflix', exact: true }).click();",
+      "    await qa.page.getByText('Delete ' + item).click();",
+      "    throw new Error(\"Expected getByText('Inside error string') to appear\");",
+      "  } },",
+      "];",
+    ].join("\n"),
+    "apps/extension/.agents/qa/config.json": JSON.stringify({ name: "ext", extension: "/Users/alice/dev/app/dist", nested: { win: "C:\\Users\\alice\\dist", winSlash: "C:/Users/alice/alt", uri: "file:///Users/alice/page.html" } }),
+    "apps/extension/.agents/qa/suite.mjs": [
+      "import { unusedNestedSymbol } from '../../src/helper.mjs';",
+      "export const cases = [",
+      "  { id: 'ext.handoff', surface: 'extension', async run(qa) {",
+      "    unusedNestedSymbol();",
+      "    await qa.http('/api/ext/connect');",
+      "    await qa.page.getByText('Retired popup prompt').waitFor();",
+      "    await qa.page.getByRole('button', { name: 'Watch filtered' }).click();",
+      "  } },",
+      "];",
+    ].join("\n"),
+    "apps/extension/tests/connect.test.mjs": "const fetch = vi.fn()\ntest('connect', async () => { await load('/api/ext/connect'); expect(fetch).toHaveBeenCalled() })\n",
+  });
+
+  const report = surfaceCandidates(root);
+  assert.equal(report.qaSuite.path, ".agents/qa/suite.mjs");
+  assert.deepEqual(report.qaSuites.map((s) => s.path), [".agents/qa/suite.mjs", "apps/extension/.agents/qa/suite.mjs"]);
+  assert.deepEqual(report.qaSuiteOverlap, [{ testFile: "apps/extension/tests/connect.test.mjs", routes: ["/api/ext/connect"], mocks: ["vi.fn"] }]);
+  assert.deepEqual(report.testOnlySeams, [{ symbol: "unusedNestedSymbol", definedIn: "apps/extension/src/helper.mjs", nonTestCallers: 0, samePkgTestCallers: 2, otherPkgTestCallers: 0 }]);
+  assert.deepEqual(report.qaConfigPortability, [
+    { configFile: "apps/extension/.agents/qa/config.json", field: "extension", value: "/Users/alice/dev/app/dist" },
+    { configFile: "apps/extension/.agents/qa/config.json", field: "nested.win", value: "C:\\Users\\alice\\dist" },
+    { configFile: "apps/extension/.agents/qa/config.json", field: "nested.winSlash", value: "C:/Users/alice/alt" },
+    { configFile: "apps/extension/.agents/qa/config.json", field: "nested.uri", value: "file:///Users/alice/page.html" },
+  ]);
+  assert.deepEqual(report.staleQaSelectors, [
+    { suiteFile: ".agents/qa/suite.mjs", line: 8, selector: "getByRole", text: "Watch on Netflix" },
+    { suiteFile: "apps/extension/.agents/qa/suite.mjs", line: 6, selector: "getByText", text: "Retired popup prompt" },
+  ]);
+
+  const pkgRoot = fixture(t, {
+    "apps/web/package.json": "{}\n",
+    "apps/web/src/App.jsx": "export function prodHelper() { return '<button>Live Label</button>'; }\nexport function seamHelper() { return 1; }\n",
+    "apps/web/src/Page.jsx": "import { prodHelper } from './App.jsx'; export const page = prodHelper();\n",
+    "apps/web/custom-e2e.mjs": [
+      "import { seamHelper } from './src/App.jsx';",
+      "export const cases = [{ id: 'web.check', surface: 'website', async run(qa) {",
+      "  seamHelper();",
+      "  await qa.page.getByText('Live Label').click();",
+      "  await qa.page.getByText('Stale Web Label').click();",
+      "} }];",
+    ].join("\n"),
+  });
+  const customReport = surfaceCandidates(pkgRoot, { qaSuite: "apps/web/custom-e2e.mjs" });
+  assert.deepEqual(customReport.testOnlySeams, [
+    { symbol: "seamHelper", definedIn: "apps/web/src/App.jsx", nonTestCallers: 0, samePkgTestCallers: 2, otherPkgTestCallers: 0 },
+  ]);
+  assert.deepEqual(customReport.staleQaSelectors, [
+    { suiteFile: "apps/web/custom-e2e.mjs", line: 5, selector: "getByText", text: "Stale Web Label" },
+  ]);
+});

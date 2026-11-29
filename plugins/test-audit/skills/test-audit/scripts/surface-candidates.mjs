@@ -51,14 +51,25 @@ const TEST_NAME = new RegExp(`\\s*${STRING_LITERAL.source}`, "y");
 const isTestFile = (rel, packageTests) =>
   /\.(?:test|spec)\.\w+$|_test\.\w+$|^test_\w*\.py$|^test-[\w-]+\.[cm]?[jt]sx?$/.test(path.posix.basename(rel)) ||
   Boolean(packageTests?.has(rel));
-const isTestSupport = (rel, qaPrefix, packageTests) =>
+const isQaArtifact = (rel) => rel === ".agents/qa" || rel.startsWith(".agents/qa/") || rel.includes("/.agents/qa/");
+const isAgentPath = (rel) => rel === ".agents" || rel.startsWith(".agents/") || rel.includes("/.agents/");
+const isTestSupport = (rel, qaSuiteSet, packageTests) =>
   isTestFile(rel, packageTests) ||
   path.posix.basename(rel) === "conftest.py" ||
-  (qaPrefix !== undefined && rel.startsWith(qaPrefix)) ||
+  isQaArtifact(rel) ||
+  qaSuiteSet.has(rel) ||
   rel.split("/").slice(0, -1).some((part) => TEST_DIRS.has(part.toLowerCase()));
 const unique = (values) => [...new Set(values)].sort();
 
 const CODE_EXT = /\.(?:[cm]?[jt]sx?|py|go)$/;
+const CORPUS_EXT = /\.(?:[cm]?[jt]sx?|json|html?|vue|svelte|astro|mdx|py|go|swift|kt|xml|ya?ml|strings|xcstrings|toml)$/;
+const LOCKFILES = new Set(["package-lock.json", "pnpm-lock.yaml", "yarn.lock"]);
+const QA_SUITE_FILE = /(?:^|\/)\.agents\/qa\/suite\.mjs$/;
+const QA_CONFIG_FILE = /(?:^|\/)\.agents\/qa\/config\.json$/;
+const PERSONAL_HOME_PATH = /(?:^|[\s"'=]|file:\/\/)(?:\/Users\/[^/\s"']+|\/home\/[^/\s"']+|[A-Za-z]:[\\/]Users[\\/][^\\/\s"']+)/;
+const QA_SELECTOR_CALL_Y = /(getByText|getByRole)\s*\(/y;
+const TEXT_ARG_OPT = new RegExp(`^\\s*${STRING_LITERAL.source}(?=\\s*(?:,|$))`);
+const ROLE_NAME_OPT = new RegExp(`\\bname\\s*:\\s*${STRING_LITERAL.source}(?=\\s*(?:,|\\}|$))`);
 const LOCAL_HTTP_SERVER = /\b(?:createServer\s*\(|httptest\.New(?:TLS|Unstarted)?Server\s*\()/g;
 const AUTH_FIXTURE_ROUTE = /\/(?:profile|session|identity|me)$/;
 const SERVER_AUTH_HEADER_READ = /(?:\.headers\s*(?:\[\s*['"](?:cookie|authorization)['"]\s*\]|\.(?:cookie|authorization)\b|\.get\s*\(\s*['"](?:cookie|authorization)['"]\s*\))|\b(?:cookie|authorization)\b[^;\n=]*=\s*[\w$.]+\.headers\b|\.(?:Cookie|Cookies)\s*\(|\bHeader\.(?:Get|Values)\s*\(\s*['"](?:Cookie|Authorization)['"]\s*\)|\bHeader\s*\[\s*['"](?:Cookie|Authorization)['"]\s*\])/i;
@@ -67,10 +78,12 @@ const STATIC_USER_PAYLOAD = /["']?(?:user(?:_id|Id|name)?|email|account|authenti
 function findPackageScriptTestFiles(root, files) {
   const fileSet = new Set(files);
   const referenced = new Set();
+  const packageTexts = new Map();
   for (const pkgRel of files) {
     if (path.posix.basename(pkgRel) !== "package.json") continue;
     const raw = readText(path.join(root, pkgRel));
     if (!raw) continue;
+    packageTexts.set(pkgRel, raw);
     let pkg;
     try { pkg = JSON.parse(raw); } catch { continue; }
     if (!pkg?.scripts || typeof pkg.scripts !== "object") continue;
@@ -85,7 +98,7 @@ function findPackageScriptTestFiles(root, files) {
       }
     }
   }
-  return referenced;
+  return { referenced, packageTexts };
 }
 
 function listFiles(root) {
@@ -243,7 +256,7 @@ function definitions(file) {
 }
 
 /** Return `text` without line and block comments, skipping strings, so prose never counts as a caller. */
-function stripComments(text, family) {
+function stripComments(text, family, { preserveLines = false } = {}) {
   const line = family === "py" ? "#" : "//";
   let code = "";
   let from = 0;
@@ -251,9 +264,10 @@ function stripComments(text, family) {
     const block = family !== "py" && text.startsWith("/*", i);
     if (text[i] === '"' || text[i] === "'" || text[i] === "`") i = Math.max(i, stringEnd(text, i));
     else if (block || text.startsWith(line, i)) {
-      const end = block ? text.indexOf("*/", i + 2) + 2 : text.indexOf("\n", i);
-      code += text.slice(from, i);
-      from = end < i ? text.length : end;
+      const closeAt = block ? text.indexOf("*/", i + 2) : text.indexOf("\n", i);
+      const stop = closeAt === -1 ? text.length : block ? closeAt + 2 : closeAt;
+      code += text.slice(from, i) + (preserveLines ? text.slice(i, stop).replace(/[^\n]/g, " ") : "");
+      from = stop;
       i = from - 1;
     }
   }
@@ -282,19 +296,82 @@ function routeMatches(a, b) {
   return left.length === right.length && left.every((part, index) => part === right[index] || part === "*" || right[index] === "*");
 }
 
-function readQaSuite(root, qaSuite) {
-  const rel = qaSuite ? path.relative(root, path.resolve(root, qaSuite)).split(path.sep).join("/") : ".agents/qa/suite.mjs";
-  const text = readText(path.join(root, rel));
-  if (text === null) {
-    if (qaSuite) throw new Error(`QA suite not readable: ${qaSuite}`);
-    return null;
-  }
+function parseQaSuite(rel, text) {
   return {
     path: rel,
     caseIds: unique([...text.matchAll(CASE_ID)].map((match) => match[2] ?? match[5])),
     surfaces: unique([...text.matchAll(SURFACE)].map((match) => match[2])),
     routes: unique(routesIn(text)),
   };
+}
+
+function readQaSuites(root, files, qaSuiteOpt) {
+  if (qaSuiteOpt) {
+    const rel = path.relative(root, path.resolve(root, qaSuiteOpt)).split(path.sep).join("/");
+    const text = readText(path.join(root, rel));
+    if (text === null) throw new Error(`QA suite not readable: ${qaSuiteOpt}`);
+    return { suites: [parseQaSuite(rel, text)], texts: new Map([[rel, text]]) };
+  }
+  const suitePaths = files
+    .filter((rel) => QA_SUITE_FILE.test(rel))
+    .sort((a, b) => (a === ".agents/qa/suite.mjs" ? -1 : b === ".agents/qa/suite.mjs" ? 1 : a.localeCompare(b)));
+  const suites = [];
+  const texts = new Map();
+  for (const rel of suitePaths) {
+    const text = readText(path.join(root, rel));
+    if (text === null) continue;
+    suites.push(parseQaSuite(rel, text));
+    texts.set(rel, text);
+  }
+  return { suites, texts };
+}
+
+function findPersonalHomePaths(value, field, configFile, hits) {
+  if (typeof value === "string") {
+    if (PERSONAL_HOME_PATH.test(value)) hits.push({ configFile, field, value });
+  } else if (Array.isArray(value)) {
+    value.forEach((entry, index) => findPersonalHomePaths(entry, `${field}[${index}]`, configFile, hits));
+  } else if (value && typeof value === "object") {
+    for (const [key, entry] of Object.entries(value)) {
+      findPersonalHomePaths(entry, field ? `${field}.${key}` : key, configFile, hits);
+    }
+  }
+}
+
+function unescapeSimpleLiteral(raw) {
+  return raw.replace(/\\(['"`\\])/g, "$1");
+}
+
+function extractSelectorTexts(suiteFile, rawText) {
+  const code = stripComments(rawText, "js", { preserveLines: true });
+  const items = [];
+  let line = 1;
+  let scanned = 0;
+  for (let i = 0; i < code.length; i += 1) {
+    const ch = code[i];
+    if (ch === '"' || ch === "'" || ch === "`") {
+      const end = stringEnd(code, i);
+      if (end === -1) break;
+      i = end;
+      continue;
+    }
+    if (ch !== "g" || (i > 0 && /[\w$]/.test(code[i - 1]))) continue;
+    QA_SELECTOR_CALL_Y.lastIndex = i;
+    const match = QA_SELECTOR_CALL_Y.exec(code);
+    if (!match) continue;
+    while (scanned < i) if (code[scanned++] === "\n") line += 1;
+    const selector = match[1];
+    const open = i + match[0].length - 1;
+    const close = closingIndex(code, open);
+    if (close === -1) continue;
+    const argsText = code.slice(open + 1, close);
+    const target = selector === "getByText" ? argsText : argsText.includes(",") ? argsText.slice(argsText.indexOf(",") + 1) : null;
+    const m = target?.match(selector === "getByText" ? TEXT_ARG_OPT : ROLE_NAME_OPT);
+    if (!m || (m[1] === "`" && m[2].includes("${"))) continue;
+    const text = unescapeSimpleLiteral(m[2]);
+    if (text.length >= 4 && /\p{L}/u.test(text)) items.push({ suiteFile, line, selector, text });
+  }
+  return items;
 }
 
 /**
@@ -307,20 +384,62 @@ export function surfaceCandidates(root, opts = {}) {
   root = path.resolve(root);
   const { discovery, files, skipped } = listFiles(root);
   const manifestDirs = new Set(files.filter((rel) => MANIFESTS.has(path.posix.basename(rel))).map((rel) => path.posix.dirname(rel)));
-  const packageTests = findPackageScriptTestFiles(root, files);
+  const { referenced: packageTests, packageTexts } = findPackageScriptTestFiles(root, files);
   const buildConfigs = files.filter((rel) => BUILD_CONFIG.test(path.posix.basename(rel)));
-  const qaSuite = readQaSuite(root, opts.qaSuite);
-  const qaPrefix = qaSuite ? `${path.posix.dirname(qaSuite.path)}/` : undefined;
+  const { suites: qaSuites, texts: qaSuiteTexts } = readQaSuites(root, files, opts.qaSuite);
+  const qaSuite = qaSuites[0] ?? null;
+  const qaSuiteSet = new Set(qaSuites.map((suite) => suite.path));
+  const qaRoutes = unique(qaSuites.flatMap((suite) => suite.routes));
+  const pendingSelectors = new Map();
+  for (const [suiteFile, rawText] of qaSuiteTexts) {
+    for (const candidate of extractSelectorTexts(suiteFile, rawText)) {
+      const needle = candidate.text.toLowerCase();
+      let entry = pendingSelectors.get(needle);
+      if (!entry) {
+        entry = { candidates: [], needsUnescape: /['"`\\]/.test(needle) };
+        pendingSelectors.set(needle, entry);
+      }
+      entry.candidates.push(candidate);
+    }
+  }
+  let sawCorpusFile = false;
   const unsupported = {};
   const unreadable = [];
   const sources = [];
   for (const rel of files) {
     const ext = path.posix.extname(rel);
     if (UNSUPPORTED_CODE.has(ext)) unsupported[ext] = (unsupported[ext] ?? 0) + 1;
-    if (!FAMILY[ext] || /\.d\.[cm]?ts$/.test(rel)) continue;
-    const text = readText(path.join(root, rel));
-    if (text === null) unreadable.push(rel);
-    else sources.push({ rel, text, family: FAMILY[ext], test: isTestFile(rel, packageTests), support: isTestSupport(rel, qaPrefix, packageTests) });
+    const isDecl = /\.d\.[cm]?ts$/.test(rel);
+    const support = isTestSupport(rel, qaSuiteSet, packageTests);
+    const inFamily = Boolean(FAMILY[ext]) && !isDecl;
+    const inCorpus =
+      pendingSelectors.size > 0 &&
+      CORPUS_EXT.test(rel) &&
+      !support &&
+      !isAgentPath(rel) &&
+      !LOCKFILES.has(path.posix.basename(rel)) &&
+      !isDecl;
+    if (!inFamily && !inCorpus) continue;
+    const text = qaSuiteTexts.get(rel) ?? packageTexts.get(rel) ?? readText(path.join(root, rel));
+    if (text === null) {
+      if (inFamily) unreadable.push(rel);
+      continue;
+    }
+    if (inCorpus) {
+      sawCorpusFile = true;
+      const lower = text.toLowerCase();
+      let unescapedLower = null;
+      for (const [needle, entry] of pendingSelectors) {
+        if (lower.includes(needle)) {
+          pendingSelectors.delete(needle);
+          continue;
+        }
+        if (!entry.needsUnescape || !lower.includes("\\")) continue;
+        unescapedLower ??= unescapeSimpleLiteral(lower);
+        if (unescapedLower.includes(needle)) pendingSelectors.delete(needle);
+      }
+    }
+    if (inFamily) sources.push({ rel, text, family: FAMILY[ext], test: isTestFile(rel, packageTests), support });
   }
 
   const packageOf = (file) => {
@@ -364,13 +483,26 @@ export function surfaceCandidates(root, opts = {}) {
   const support = sources.filter((file) => file.support);
   for (const file of support) file.blocks = blocksOf(file);
   const helpers = Object.fromEntries(["go", "js", "py"].map((family) => [family, assertionHelpers(support.filter((file) => file.family === family))]));
-  const tests = sources.filter((file) => file.test && file.rel !== qaSuite?.path);
+  const tests = sources.filter((file) => file.test && !qaSuiteSet.has(file.rel));
   const undercountedScripts = [];
   const bundleGrepsWithBuildGuards = [];
   const assertionFreeTests = [];
   const envGatedOrSkippedTests = [];
   const qaSuiteOverlap = [];
   const unauthenticatedAuthFixtures = [];
+  const qaConfigPortability = [];
+  const staleQaSelectors = sawCorpusFile
+    ? [...pendingSelectors.values()].flatMap((entry) => entry.candidates)
+    : [];
+  for (const rel of files.filter((entry) => QA_CONFIG_FILE.test(entry))) {
+    const raw = readText(path.join(root, rel));
+    if (!raw) continue;
+    try {
+      findPersonalHomePaths(JSON.parse(raw), "", rel, qaConfigPortability);
+    } catch {
+      // Malformed config JSON is handled by project checks elsewhere.
+    }
+  }
   for (const file of support) {
     const routes = [];
     let serverKind = null;
@@ -412,9 +544,9 @@ export function surfaceCandidates(root, opts = {}) {
     }
 
     const mocks = unique(file.text.match(MOCK)?.map((signal) => signal.toLowerCase()) ?? []);
-    if (qaSuite && mocks.length) {
+    if (qaRoutes.length && mocks.length) {
       const testRoutes = [...routesIn(file.text)];
-      const routes = qaSuite.routes.filter((route) => testRoutes.some((testRoute) => routeMatches(route, testRoute)));
+      const routes = qaRoutes.filter((route) => testRoutes.some((testRoute) => routeMatches(route, testRoute)));
       if (routes.length) qaSuiteOverlap.push({ testFile: file.rel, routes, mocks });
     }
   }
@@ -430,7 +562,10 @@ export function surfaceCandidates(root, opts = {}) {
     envGatedOrSkippedTests,
     qaSuiteOverlap,
     unauthenticatedAuthFixtures,
+    qaConfigPortability,
+    staleQaSelectors,
     qaSuite,
+    qaSuites,
     notAudited: { skippedDirectories: unique(skipped), unsupportedLanguages: unsupported, unreadableFiles: unreadable },
   };
 }
@@ -443,6 +578,8 @@ const SECTIONS = [
   ["envGatedOrSkippedTests", "Skipped or environment-gated tests", (s) => `${s.testFile}:${s.line} ${s.name} (${s.guards.join(", ")})`],
   ["qaSuiteOverlap", "Unit mocks overlapping QA routes", (s) => `${s.testFile}: ${s.routes.join(", ")} (${s.mocks.join(", ")})`],
   ["unauthenticatedAuthFixtures", "Unauthenticated auth fixtures", (s) => `${s.testFile}: ${s.routes.join(", ")} (${s.serverKind})`],
+  ["qaConfigPortability", "Non-portable QA config paths", (s) => `${s.configFile}:${s.field} -> ${s.value}`],
+  ["staleQaSelectors", "Candidate stale QA selectors", (s) => `${s.suiteFile}:${s.line} ${s.selector} "${s.text}"`],
 ];
 
 /**
@@ -456,11 +593,12 @@ export function formatReport(report, format = "text") {
   const [heading, item] = format === "markdown" ? ["## ", "- "] : ["", "  "];
   const lines = [`${format === "markdown" ? "# " : ""}Test-audit candidates in ${report.root} (${report.filesScanned} files, ${report.discovery})`];
   for (const [key, title, describe] of SECTIONS) lines.push("", `${heading}${title} (${report[key].length})`, ...report[key].map((entry) => item + describe(entry)));
-  const { qaSuite, notAudited } = report;
+  const { qaSuite, qaSuites, notAudited } = report;
   lines.push(
     "",
     `${heading}Scope`,
     item + (qaSuite ? `QA suite ${qaSuite.path}: ${qaSuite.caseIds.length} cases, ${qaSuite.routes.length} routes, surfaces ${qaSuite.surfaces.join(", ") || "none"}` : "QA suite: none found"),
+    ...(qaSuites.length > 1 ? [`${item}All QA suites (${qaSuites.length}): ${qaSuites.map((s) => s.path).join(", ")}`] : []),
     `${item}Not audited directories: ${notAudited.skippedDirectories.join(", ") || "none"}`,
     `${item}Not audited languages: ${Object.entries(notAudited.unsupportedLanguages).map(([ext, count]) => `${ext} (${count})`).join(", ") || "none"}`,
     `${item}Unreadable files: ${notAudited.unreadableFiles.length}`,

@@ -78,10 +78,23 @@ export async function resolveBrowserExecutable(config, stateDir) {
   return null;
 }
 
-export async function openBrowser(config, stateDir, telemetry) {
+export function resolveExtensionPath(root, config, override) {
+  const raw = override || process.env.QA_EXTENSION_DIST || config?.extension;
+  return raw ? path.resolve(root, raw) : null;
+}
+
+export async function openBrowser(config, stateDir, telemetry, extensionOverride) {
   const executablePath = await resolveBrowserExecutable(config, stateDir);
   if (!executablePath) throw new Blocked(`Missing credential QA_BROWSER_EXECUTABLE. Set it in the environment, install Playwright Chromium, or add it to ${path.join(stateDir, 'credentials.json')}.`);
-  const extension = config.extension && await realpath(path.resolve(config.root, config.extension));
+  const extensionTarget = resolveExtensionPath(config.root, config, extensionOverride);
+  let extension = null;
+  if (extensionTarget) {
+    try {
+      extension = await realpath(extensionTarget);
+    } catch (error) {
+      throw new Error(`Extension directory not found: ${extensionTarget}`, {cause: error});
+    }
+  }
   const context = await chromium.launchPersistentContext('', {
     executablePath, headless: process.env.QA_HEADED !== '1', slowMo: config.browser?.actionDelayMs ?? 500,
     ignoreDefaultArgs: ['--disable-extensions', '--disable-component-update'],
@@ -171,11 +184,52 @@ export async function assertRequestBudget(page, optionsOrRun = {}, maybeRun, che
   return {totalRequests: captured.length, counts};
 }
 
-export async function runSuite(root, {filter, output, baseUrl} = {}) {
+async function captureVisibleControls(page) {
+  let timer;
+  try {
+    const labels = await Promise.race([
+      page.evaluate(() => {
+        const seen = new Set();
+        const out = [];
+        for (const el of document.querySelectorAll('button, a, [role="button"], [role="link"]')) {
+          const aria = el.getAttribute('aria-label');
+          if (!(aria || el.textContent || '').trim()) continue;
+          const style = getComputedStyle(el);
+          if (style.display === 'none' || style.visibility === 'hidden') continue;
+          const rect = el.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) continue;
+          const text = (aria || el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+          if (!text || seen.has(text)) continue;
+          seen.add(text);
+          out.push(text);
+          if (out.length >= 50) break;
+        }
+        return out;
+      }).catch(() => []),
+      new Promise(resolve => { timer = setTimeout(() => resolve([]), 2000); }),
+    ]);
+    const seen = new Set();
+    const out = [];
+    for (const raw of labels) {
+      const clipped = scrub(raw).slice(0, 60).trim();
+      if (!clipped || seen.has(clipped)) continue;
+      seen.add(clipped);
+      out.push(clipped);
+      if (out.length >= 15) break;
+    }
+    return out;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function runSuite(root, {filter = [], exclude = [], readOnly = false, output, baseUrl, extension} = {}) {
   root = await realpath(root);
   const config = JSON.parse(await readFile(path.join(root, '.agents/qa/config.json'), 'utf8'));
   config.root = root;
   config.baseUrl = baseUrl ?? config.baseUrl;
+  const effectiveExtension = resolveExtensionPath(root, config, extension);
+  if (effectiveExtension) config.extension = effectiveExtension;
   const stateDir = privateDirectory(root, config);
   await mkdir(stateDir, {recursive: true, mode: 0o700});
   const outputDir = output || path.join(stateDir, 'runs', new Date().toISOString().replaceAll(':', '-'));
@@ -183,14 +237,41 @@ export async function runSuite(root, {filter, output, baseUrl} = {}) {
   const {cases} = await import(pathToFileURL(path.join(root, '.agents/qa/suite.mjs')));
   const unmatched = filter.filter(text => !cases.some(item => item.id.includes(text)));
   if (unmatched.length) throw new Error('No QA case matches --filter ' + unmatched.join(', '));
-  const wanted = new Set(cases.filter(item => !filter.length || filter.some(text => item.id.includes(text))).map(item => item.id));
+  const excludedReason = new Map();
+  for (const item of cases) {
+    if (readOnly && item.mutates) excludedReason.set(item.id, 'mutates');
+    else if (exclude.some(text => item.id.includes(text))) excludedReason.set(item.id, 'excluded');
+  }
+  const wanted = new Set(
+    cases
+      .filter(item => !excludedReason.has(item.id) && (!filter.length || filter.some(text => item.id.includes(text))))
+      .map(item => item.id),
+  );
   for (let count = -1; count !== wanted.size;) {
     count = wanted.size;
-    for (const item of cases.filter(item => wanted.has(item.id))) for (const id of item.requires || []) wanted.add(id);
+    for (const item of cases.filter(item => wanted.has(item.id))) {
+      for (const id of item.requires || []) {
+        if (!excludedReason.has(id)) wanted.add(id);
+      }
+    }
   }
   const selected = cases.filter(item => wanted.has(item.id));
-  if (!selected.length) throw new Error('No QA cases selected. Setup must include executable cases.');
-  const report = {project: config.name, baseUrl: config.baseUrl, coverageGaps: config.coverageGaps || [], selected: selected.map(item => item.id), omitted: cases.filter(item => !selected.includes(item)).map(item => item.id), startedAt: new Date().toISOString(), root, revision: (await command('git', ['rev-parse', 'HEAD'], {cwd: root})).stdout.trim(), telemetry: {mode: 'capture', deliveryVerified: false, events: []}, results: []};
+  if (!selected.length) throw new Error('No QA cases selected. Check --filter, --exclude, --read-only, or suite setup.');
+  const omittedCases = cases.filter(item => !selected.includes(item));
+  const omittedDetails = omittedCases.map(item => ({id: item.id, reason: excludedReason.get(item.id) || 'filtered'}));
+  const report = {
+    project: config.name,
+    baseUrl: config.baseUrl,
+    coverageGaps: config.coverageGaps || [],
+    selected: selected.map(item => item.id),
+    omitted: omittedCases.map(item => item.id),
+    ...(omittedDetails.length ? {omittedDetails} : {}),
+    startedAt: new Date().toISOString(),
+    root,
+    revision: (await command('git', ['rev-parse', 'HEAD'], {cwd: root})).stdout.trim(),
+    telemetry: {mode: 'capture', deliveryVerified: false, events: []},
+    results: [],
+  };
   report.dirty = Boolean((await command('git', ['status', '--porcelain'], {cwd: root})).stdout.trim());
   let browserContext;
   // The last address of every page a case opened, so a failure names the page even after the case closed it, and its uncaught errors.
@@ -214,8 +295,8 @@ export async function runSuite(root, {filter, output, baseUrl} = {}) {
     },
     browser: async () => {
       if (!browserContext) {
-        browserContext = await openBrowser(config, stateDir, report.telemetry.events);
-        if (config.extension) report.extensionVersion = JSON.parse(await readFile(path.resolve(root, config.extension, 'manifest.json'), 'utf8')).version;
+        browserContext = await openBrowser(config, stateDir, report.telemetry.events, effectiveExtension);
+        if (effectiveExtension) report.extensionVersion = JSON.parse(await readFile(path.join(effectiveExtension, 'manifest.json'), 'utf8')).version;
         browserContext.pages().forEach(watch);
         browserContext.on('page', watch);
       }
@@ -262,7 +343,13 @@ export async function runSuite(root, {filter, output, baseUrl} = {}) {
       visited.clear();
       try {
         const missing = (item.requires || []).filter(id => !report.results.some(result => result.id === id && result.status === 'pass'));
-        if (missing.length) throw new Blocked('Required journey did not pass: ' + missing.join(', '));
+        if (missing.length) {
+          const omittedPrereqs = missing.filter(id => excludedReason.has(id)).map(id => `${id} (${excludedReason.get(id)})`);
+          throw new Blocked(
+            'Required journey did not pass: ' + missing.join(', ') +
+            (omittedPrereqs.length ? ` (omitted: ${omittedPrereqs.join(', ')})` : ''),
+          );
+        }
         await item.run(qa);
         if (qa.current.pageErrors && !item.allowPageErrors) throw Object.assign(new Error(qa.current.pageErrors[0].message), {name: 'Uncaught page error'});
         assert.ok(qa.current.assertions > 0, 'Case completed without an explicit outcome assertion');
@@ -274,7 +361,12 @@ export async function runSuite(root, {filter, output, baseUrl} = {}) {
           // A screenshot must never hang or replace the error, so a page that cannot take one keeps only its address.
           if (visited.size) qa.current.pages = await Promise.all([...visited].map(async ([page, url], index) => {
             const file = path.join(outputDir, `${item.id}-failure-${index + 1}.png`);
-            return {url, screenshot: page.isClosed() ? undefined : await page.screenshot({path: file, timeout: 5000}).then(() => file, () => undefined)};
+            if (page.isClosed()) return {url};
+            const [screenshot, visibleControls] = await Promise.all([
+              page.screenshot({path: file, timeout: 5000}).then(() => file, () => undefined),
+              error.name === 'TimeoutError' ? captureVisibleControls(page) : [],
+            ]);
+            return {url, ...(screenshot && {screenshot}), ...(visibleControls.length && {visibleControls})};
           }));
         }
       }
@@ -285,7 +377,10 @@ export async function runSuite(root, {filter, output, baseUrl} = {}) {
         `${status.toUpperCase()} ${item.id}${reason ? ': ' + reason : ''}`,
         ...at.map(line => `  at ${line}`),
         ...detail.map(line => `  ${line}`),
-        ...pages.map(page => `  page ${page.url}${page.screenshot ? ' ' + page.screenshot : ''}`),
+        ...pages.flatMap(page => [
+          `  page ${page.url}${page.screenshot ? ' ' + page.screenshot : ''}`,
+          ...(page.visibleControls?.length ? [`  controls: ${page.visibleControls.join(' | ')}`] : []),
+        ]),
         ...pageErrors.map(error => `  pageerror ${error.url} ${error.message}`),
       ];
       process.stdout.write(lines.join('\n') + '\n');
