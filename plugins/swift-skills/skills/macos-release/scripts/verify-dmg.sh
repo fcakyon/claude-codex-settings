@@ -1,8 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+expected_app=
+if [[ "${1:-}" == --bundle-name ]]; then
+  if [[ "${2:-}" != *.app || "$2" == */* ]]; then
+    echo '--bundle-name takes an app filename such as Product.app.' >&2
+    exit 2
+  fi
+  expected_app="$2"
+  shift 2
+fi
 if (( $# < 1 || $# > 2 )); then
-  printf 'Usage: %s <disk-image.dmg> [appcast.xml]\n' "${0##*/}" >&2
+  printf 'Usage: %s [--bundle-name Product.app] <disk-image.dmg> [appcast.xml]\n' "${0##*/}" >&2
   exit 2
 fi
 if [[ "$(uname -s)" != Darwin ]]; then
@@ -40,6 +49,10 @@ if (( ${#apps[@]} != 1 )) || [[ ! -d "${apps[0]}" ]]; then
   exit 1
 fi
 app="${apps[0]}"
+if [[ -n "$expected_app" && "${app##*/}" != "$expected_app" ]]; then
+  printf 'Expected %s inside the mounted disk image, found %s.\n' "$expected_app" "${app##*/}" >&2
+  exit 1
+fi
 codesign --verify --deep --strict --verbose=1 "$app"
 plist="$app/Contents/Info.plist"
 version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")"

@@ -25,10 +25,10 @@ Use the project's release script on its supported Mac runner. Direct downloads u
 Run on macOS for a DMG with one app at its top level. Run the command from this skill directory or use the script’s full path. Pass the appcast when the project uses Sparkle.
 
 ```sh
-bash scripts/verify-dmg.sh Product.dmg appcast.xml
+bash scripts/verify-dmg.sh --bundle-name Product.app Product.dmg appcast.xml
 ```
 
-The script checks the disk image signature, stapled ticket and Gatekeeper assessment. It mounts the image read-only, verifies the app signature and prints its version and architecture. With an appcast, it checks the matching full enclosure's filename, version, build, byte length and EdDSA signature against the bundled public key. Inspect the result and unmount before moving on. For packages or images with a different layout, adapt the project's existing verifier.
+The script mounts the image read-only and checks the disk image signature, stapled ticket, Gatekeeper assessment and app signature. Use `--bundle-name` for the actual app filename Finder should show. The DMG filename and display metadata can pass while the mounted app still has an old name. With an appcast, the script also checks the enclosure's filename, version, build, size and EdDSA signature. Open the mounted image on a test Mac after a layout change and check that the next action is obvious.
 
 ## Correct a public filename or rotate a key
 
