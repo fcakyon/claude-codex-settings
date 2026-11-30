@@ -9,7 +9,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { gzipSync } from 'node:zlib'
 import { auditSite } from '../../plugins/seo-skills/skills/seo-audit/scripts/audit.mjs'
-import { checkHead } from '../../plugins/seo-skills/skills/seo-audit/scripts/check_head.mjs'
+import { checkHead, snippetLengthWarnings } from '../../plugins/seo-skills/skills/seo-audit/scripts/check_head.mjs'
 import { validateDocument } from '../../plugins/seo-skills/skills/schema/scripts/validate_schema.mjs'
 
 const exec = promisify(execFile)
@@ -831,4 +831,8 @@ test('flags snippet text that will truncate or is too short, once per distinct t
   assert(messages.some((m) => m.startsWith('The meta description is 7 characters, too short')))
   assert(result.findings.some((f) => f.rule === 'page.snippet-length' && f.url === `${origin}/long` && f.evidence.startsWith('<title> is 70 characters')))
   assert.deepEqual(failures(result), [])
+})
+
+test('checks each snippet against its own limit even when the title repeats the description', () => {
+  assert.deepEqual(snippetLengthWarnings({ title: 'Acme Pricing', description: 'Acme Pricing' }), ['The meta description is 12 characters, too short to summarize the page. Google may show page text instead, so say what the page offers in one sentence.'])
 })

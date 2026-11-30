@@ -241,8 +241,9 @@ export const snippetLengthWarnings = (texts) => {
   const seen = new Set();
   return SNIPPETS.flatMap(([key, label, min, max]) => {
     const text = texts[key];
-    if (!text || seen.has(text)) return [];
-    seen.add(text);
+    const id = `${max}:${text}`;
+    if (!text || seen.has(id)) return [];
+    seen.add(id);
     const chars = length(text);
     if (chars > max)
       return `${label} is ${chars} characters. Google truncates it to the device width, which cuts long text first on phones and in link previews, so lead with the one idea that sells this page and aim for about ${max}.`;
@@ -711,7 +712,7 @@ const inspect = async ([agent, userAgent], target) => {
         width: Number(content("og:image:width")) || null,
       },
       shareImages,
-      snippets: {
+      snippets: isNoindex ? {} : {
         title,
         description,
         "og:description": content("og:description"),

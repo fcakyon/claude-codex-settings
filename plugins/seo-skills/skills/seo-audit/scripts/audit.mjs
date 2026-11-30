@@ -76,7 +76,7 @@ function pageOf(html, url, headers) {
     const key = (n.attrs.property ?? n.attrs.name ?? '').toLowerCase()
     const content = n.attrs.content ?? ''
     if (nameKey === 'robots' || nameKey === 'googlebot') robotsMetas.push(content)
-    else if (nameKey === 'description') descriptions.push(content)
+    else if (nameKey === 'description') descriptions.push(content.trim())
     if (key === 'og:url' && !ogUrl) ogUrl = content.trim() || null
     else if ((key === 'og:image' || key === 'og:image:url') && !ogImage) ogImage = content.trim() || null
     else if ((key === 'twitter:image' || key === 'twitter:image:src') && !twitterImage) twitterImage = content.trim() || null
