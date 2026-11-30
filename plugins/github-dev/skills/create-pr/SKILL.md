@@ -5,8 +5,7 @@ description: This skill should be used when user asks to "create a PR", "make a 
 
 # Create PR
 
-Open a pull request a reviewer can understand without reading the chat history. Follow target
-repository rules and verify all claims against the final branch diff.
+Open a pull request a reviewer can understand and check without reading the chat history. Follow the target repository's rules and template.
 
 These rules apply to pull requests. For problem reports, use [create-issue](../create-issue/SKILL.md).
 
@@ -14,14 +13,14 @@ These rules apply to pull requests. For problem reports, use [create-issue](../c
 
 1. **Inspect repository rules, scope, and base**
    - Read `AGENTS.md`, `CONTRIBUTING.md`, and `.github/pull_request_template.md` when present.
-   - Check `git status`, staged changes, and current branch. Honor staged-only requests and never fold unrelated changes into the branch.
+   - Check `git status`, staged changes, and the current branch. Honor staged-only requests and preserve unrelated changes.
    - Before branching from `main` or `master`, fetch the target remote and fast-forward (`git merge --ff-only <remote>/<base>`). Stop rather than discarding dirty local work.
    - Never push commits directly to the default branch. Keep each PR focused on one coherent change.
 
 2. **Finish and verify the branch**
    - Commit staged work per [commit-staged](../commit-staged/SKILL.md). When `/code-review` is installed and you are pushing to or targeting the default branch (or repo rules require it), run `/code-review --fix` across `git diff <remote>/<base>...HEAD`. Feature-branch commits do not require it.
    - Update docs only when the branch changes documented behavior or setup.
-   - Run the repository's relevant checks (such as `check:changed`, targeted unit tests, typecheck, or build) and record exact observed results. Never extrapolate a partial run as a full suite pass.
+   - Read the full diff against the intended base once the branch is ready. Run the relevant checks and record what each one actually proved.
 
 3. **Draft and sanitize the body**
    - Write the PR body to a temporary file outside the repository and pass `--body-file`. Never interpolate multi-line Markdown directly in shell flags.
@@ -35,11 +34,11 @@ These rules apply to pull requests. For problem reports, use [create-issue](../c
 
 ## Title and Body Rules
 
-- **Title**: Start with a capitalized verb naming concrete behavior (for example `Fix pasted multiline commands losing line breaks`). Add a Conventional Commit prefix (`fix(web): ...`) only when the repo squash-merges and recent merged titles use one.
-- **Lead cleanly**: State the trigger, failure consequence, or new capability in the opening sentence. Skip filler openers ("This PR...").
-- **Reproduction and evidence**: For bugs, include the minimal reproduction, actual vs expected output, and compact logs showing the failure. Show behavior with a Before/After comparison table or separate fenced blocks rather than asking reviewers to infer from raw diffs.
-- **Measurements**: Put benchmarks or size comparisons in a short table with dataset, workload, or sample counts.
-- **Checked section**: List completed commands and outcomes (and any known gap). Never include future checklists or AI attribution footers.
+- **Title** starts with a capitalized verb naming concrete behavior, such as `Fix pasted commands losing line breaks`. Use a Conventional Commit prefix when the repo squash-merges and recent merged titles use one.
+- **Motivation and change** explain what happens today, why it matters, and what the branch changes. Use the final diff and name the behavior a reviewer should see.
+- **Reproduce or try it** with the shortest steps or command and the setup that matters. For a bug, show the observed failure and the result after the fix. For a new tool or feature, show a runnable example.
+- **Evidence** matches the change. Use a focused test, code excerpt, or short runtime output for logic and data. Use matched captures for layout and video for motion or timing. Include the workload and sample count with performance numbers.
+- **Verification** names the checks actually run, the relevant environment, the observed results, and any gaps. Use the repository's format. Omit empty sections, future test plans, and AI attribution footers unless the repository requires them.
 
 ## Visual Proof
 
@@ -51,21 +50,13 @@ These rules apply to pull requests. For problem reports, use [create-issue](../c
 ## Example
 
 ````markdown
-Pasting a multiline command into a session collapses all lines onto one line.
-
-| Before                              | After                                 |
-| ----------------------------------- | ------------------------------------- |
-| `first second` executes immediately | Original newlines survive in composer |
-
-- Preserve clipboard newline characters in the composer paste handler
-- Cover multiline and single-line paste paths with regression tests
-
-**Reproduce**
+Pasting into the composer joins command lines. The paste handler now keeps the clipboard's line breaks.
 
 ```sh
 printf 'first\nsecond\n' | pbcopy
-# Paste into an open composer session.
 ```
 
-**Checked:** paste unit suite passes (`12 passed`, Chromium).
+Paste into an empty composer on macOS. The old build showed `first second`. The new build shows the words on separate lines.
+
+The focused paste test failed on the base commit and passed with the fix. A single-line paste still inserts one line.
 ````

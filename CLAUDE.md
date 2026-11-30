@@ -476,6 +476,7 @@ Adding a new vendor: create `sync-<name>-skills.sh`, source `_helpers.sh`, list 
 Modern Web Guidance syncs both GoogleChrome skills from the npm release pinned in the web skill’s scripts/package-lock.json. Update its exact dependency and lock together, then run the sync. It preserves the local web entry point and launcher.
 
 `frontend-testing-debugging` is maintained locally. The frontend sync packages it without replacing it from upstream.
+`writing-guidelines/SKILL.md` is regenerated from the Vercel import by `frontend-design-skills/patch-writing-guidelines.mjs`. Keep custom writing rules in its repo-owned `references/` directory, which the sync never replaces. `test_frontend_skills_sync.mjs` runs the sync twice against local fixture upstreams and fails if custom content changes.
 OpenClaw test-audit keeps its detailed checklist in `references/audit.md`. Sync it alongside `SKILL.md` and `CAMPAIGN.md`, and adapt repository-specific workflow links in both the skill and checklist.
 
 #### When a sync script fails

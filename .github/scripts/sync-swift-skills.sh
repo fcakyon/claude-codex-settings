@@ -15,4 +15,9 @@ sed -i.bak 's|SwiftUI Pro|SwiftUI Best Practices|; s|\$swiftui-pro|\$swiftui-bes
 rm "$SRC/swiftui-pro/SKILL.md.bak" "$SRC/swiftui-pro/agents/openai.yaml.bak"
 sync_skill "$SRC/swiftui-pro" "plugins/swift-skills/skills/swiftui-best-practices" MIT
 
+# Package the local auditing and release skills without replacing their files.
+for skill in swiftui-audit macos-release; do
+  create_zip "plugins/swift-skills/skills/$skill"
+done
+
 echo "Done syncing swift-skills."

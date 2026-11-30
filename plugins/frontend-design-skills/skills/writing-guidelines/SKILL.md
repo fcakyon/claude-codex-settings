@@ -1,6 +1,6 @@
 ---
 name: writing-guidelines
-description: This skill should be used when the user asks to "review writing", "check documentation style", "audit interface copy", or "apply writing guidelines".
+description: This skill should be used when the user asks to "review writing", "check documentation style", "audit interface copy", "review landing page copy", or "apply writing guidelines".
 metadata:
   argument-hint: <file-or-pattern>
 license: MIT
@@ -9,6 +9,8 @@ license: MIT
 # Writing Guidelines
 
 Review the files or patterns provided by the user for compliance.
+
+For landing pages, marketing sections and product docs, also apply [product pages and docs](references/product-pages.md).
 
 Read files, check against rules below. Output concise but comprehensive: sacrifice grammar for brevity. High signal-to-noise.
 
