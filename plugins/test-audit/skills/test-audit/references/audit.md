@@ -11,6 +11,7 @@ contract. Audit existing matches:
 - Unauthenticated auth fixtures (`createServer` or `httptest.NewServer`) serving static 200 user payloads on `/profile`, `/session`, `/identity`, or `/me` without validating `Cookie` or `Authorization` headers (so cookie-free regressions pass in tests while failing in production).
 - Unbounded retry-storm fault tests that only assert an initial failure or mocked success without proving bounded retry attempts, backoff, and single user-facing error output on sustained 404, 429, or 5xx responses.
 - Stale QA journeys asserting retired product flows or drifted UI copy, and non-portable personal home paths in tracked `.agents/qa/config.json` files.
+- Journeys that check only whether a control appears and miss the result, such as a download's saved filename or the page sign-in returns to.
 - Assertion-free probes, self-comparisons, identity copiers, subject-generated
   expected values.
 - Copied inventories/manifests/export lists; exact source/import/string greps.
