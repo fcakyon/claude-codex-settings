@@ -816,3 +816,19 @@ test('reports generated social image probe HTTP errors and rate-limit blocks', a
   assert(rateImg && rateImg.status === 'unchecked')
   assert.match(rateImg.evidence, /shared SSR IP rate limits/i)
 })
+
+test('flags snippet text that will truncate or is too short, once per distinct text', async (t) => {
+  const long = 'a'.repeat(170)
+  const { origin } = await serve(t, (u) => {
+    if (u.pathname === '/robots.txt') return { type: 'text/plain', body: 'User-agent: *\nAllow: /' }
+    if (u.pathname === '/') return { body: html(u.origin, '/', `<meta property="og:description" content="${long}"><meta name="twitter:description" content="${long}">`, '<a href="/long">Long</a>') }
+    if (u.pathname === '/long') return { body: html(u.origin, u.pathname, '', '', 'b'.repeat(70)) }
+  })
+  const result = await auditSite(origin)
+  const messages = result.findings.filter((f) => f.rule === 'head.warning').map((f) => f.evidence.message)
+  assert(messages.some((m) => m.startsWith('og:description is 170 characters')))
+  assert(!messages.some((m) => m.startsWith('twitter:description')))
+  assert(messages.some((m) => m.startsWith('The meta description is 7 characters, too short')))
+  assert(result.findings.some((f) => f.rule === 'page.snippet-length' && f.url === `${origin}/long` && f.evidence.startsWith('<title> is 70 characters')))
+  assert.deepEqual(failures(result), [])
+})

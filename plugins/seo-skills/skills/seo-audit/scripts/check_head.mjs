@@ -229,6 +229,29 @@ export const describeSetCookies = (cookieNames) => {
 export const describeSlowTtfb = (ttfbMs) =>
   `Unauthenticated HTML response took ${ttfbMs} ms to first byte (> ${SLOW_TTFB_MS} ms). Un-gated SSR auth or profile fetches on public routes often inflate TTFB and turn backend/DNS blips into public 500s.`;
 
+// Google sets no length limit and truncates snippets to the device width, so these are truncation and clarity cues, not ranking rules.
+const SNIPPETS = [
+  ["title", "<title>", 0, 60],
+  ["description", "The meta description", 50, 120],
+  ["og:description", "og:description", 50, 120],
+  ["twitter:description", "twitter:description", 50, 120],
+];
+
+export const snippetLengthWarnings = (texts) => {
+  const seen = new Set();
+  return SNIPPETS.flatMap(([key, label, min, max]) => {
+    const text = texts[key];
+    if (!text || seen.has(text)) return [];
+    seen.add(text);
+    const chars = length(text);
+    if (chars > max)
+      return `${label} is ${chars} characters. Google truncates it to the device width, which cuts long text first on phones and in link previews, so lead with the one idea that sells this page and aim for about ${max}.`;
+    if (chars < min)
+      return `${label} is ${chars} characters, too short to summarize the page. Google may show page text instead, so say what the page offers in one sentence.`;
+    return [];
+  });
+};
+
 export const formatRateLimitMessage = (prefix = "HTTP 429") =>
   `${prefix} (rate-limited). Check for shared SSR IP rate limits caused by un-gated auth or profile lookups on public routes.`;
 
@@ -688,6 +711,12 @@ const inspect = async ([agent, userAgent], target) => {
         width: Number(content("og:image:width")) || null,
       },
       shareImages,
+      snippets: {
+        title,
+        description,
+        "og:description": content("og:description"),
+        "twitter:description": content("twitter:description"),
+      },
     },
   };
 };
@@ -1111,6 +1140,7 @@ const checkSite = async ({ site, url }) => {
       warnings.push(`og:image is ${(width / height).toFixed(2)}:1. Meta and LinkedIn crop to about 1.91:1.`);
   }
   const share = shares.find((image) => image.label === "og:image" && image.size);
+  warnings.push(...snippetLengthWarnings(site.snippets));
   const meta = site.shareImageMeta;
   if (site.shareImages.length && (!meta.width || !meta.height))
     warnings.push("og:image has no og:image:width and og:image:height, so Meta and Discord download it before rendering.");
