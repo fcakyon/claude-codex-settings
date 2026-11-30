@@ -280,7 +280,7 @@
       "name": "seo-skills",
       "source": "./plugins/seo-skills",
       "description": "Audit SEO, plan scalable pages, validate schema, and improve site architecture.",
-      "version": "1.7.0",
+      "version": "1.8.0",
       "license": "MIT"
     },
     {

@@ -23,6 +23,7 @@ import {
   inspectJsonLd,
   isGeneratedImageRoute,
   isLoopbackHost,
+  snippetLengthWarnings,
 } from './check_head.mjs'
 
 setDefaultResultOrder('ipv4first')
@@ -67,7 +68,7 @@ function pageOf(html, url, headers) {
   const metaNodes = []
   const robotsMetas = []
   const descriptions = []
-  let ogUrl = null, ogImage = null, twitterImage = null
+  let ogUrl = null, ogImage = null, twitterImage = null, ogDescription = null, twitterDescription = null
   for (const n of nodes) {
     if (n.tag !== 'meta') continue
     metaNodes.push({ name: n.tag, attributes: n.attrs })
@@ -75,10 +76,12 @@ function pageOf(html, url, headers) {
     const key = (n.attrs.property ?? n.attrs.name ?? '').toLowerCase()
     const content = n.attrs.content ?? ''
     if (nameKey === 'robots' || nameKey === 'googlebot') robotsMetas.push(content)
-    else if (nameKey === 'description') descriptions.push(content)
+    else if (nameKey === 'description') descriptions.push(content.trim())
     if (key === 'og:url' && !ogUrl) ogUrl = content.trim() || null
     else if ((key === 'og:image' || key === 'og:image:url') && !ogImage) ogImage = content.trim() || null
     else if ((key === 'twitter:image' || key === 'twitter:image:src') && !twitterImage) twitterImage = content.trim() || null
+    else if (key === 'og:description' && !ogDescription) ogDescription = content.trim() || null
+    else if (key === 'twitter:description' && !twitterDescription) twitterDescription = content.trim() || null
   }
   const rules = googleRules(robotsMetas, headers.get('x-robots-tag') ?? '')
   const canonical = links.filter((l) => hasRel(l, 'canonical')).map((l) => ({ raw: l.href, url: l.href?.trim() ? urlOf(l.href, base) : null }))
@@ -90,6 +93,8 @@ function pageOf(html, url, headers) {
     ogUrl,
     ogImage,
     twitterImage,
+    ogDescription,
+    twitterDescription,
     metaAttrMismatches: findMetaAttributeMismatches(metaNodes),
     noindex: hasNoindexRules(rules),
     nofollow: rules.some((r) => /^(nofollow|none)$/i.test(r)),
@@ -441,6 +446,8 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false }
           if (!page.maxImagePreviewLarge) add('page.max-image-preview', 'review', requested, 'No robots rule sets max-image-preview:large, which Google recommends for Discover.', 'indexing')
           if (page.ogImage && !/^https?:\/\//i.test(page.ogImage)) add('page.og-image', 'review', requested, `og:image is not an absolute URL: "${page.ogImage}".`)
           for (const mismatch of page.metaAttrMismatches) add('page.meta-attribute', 'review', requested, mismatch)
+          const snippets = { title: page.titles[0], description: page.descriptions[0], 'og:description': page.ogDescription, 'twitter:description': page.twitterDescription }
+          for (const message of snippetLengthWarnings(snippets)) add('page.snippet-length', 'review', requested, message)
         }
         for (const imgVal of [page.ogImage, page.twitterImage].filter(Boolean)) {
           const parsedImg = URL.parse(imgVal, res.url)
