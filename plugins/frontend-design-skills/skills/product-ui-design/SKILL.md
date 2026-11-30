@@ -39,6 +39,14 @@ Remove hints, captions and tooltips that restate a visible label, title or actio
 
 Keep text that adds a decision: real status, a failure reason with a recovery action, a non-obvious destructive or external consequence, or a disclosure about data access, retention or sharing. Keep each fact once at the relevant decision. Delete feature explainers and internal mechanics the user cannot act on. Check the actual state and neighboring controls before cutting text. A missing snapshot must not become No changes, and a hidden placeholder cannot replace necessary recovery guidance.
 
+## Show value on landing pages and keep docs findable
+
+A consumer landing page shows the product doing its job before asking for an account. Lead with the reader's goal, then a real product example. Offer one primary action that leads to the real artifact, such as the app download, the store listing or the working app, and keep every other action visibly secondary. When sign-in is secondary, a header action can open the account choices. Keep the account flow that fits the product.
+
+Use the shipping components and sample content to demonstrate what the product does. When motion helps explain a behavior, use a short original example and give it a still frame with the same meaning under `prefers-reduced-motion`. Size and place art on purpose so no container crops it at any supported width.
+
+For a general audience, a single Docs link can lead to specialist pages such as API and self-hosting guides. Offer direct access when those guides are a primary task. Organize the docs navigation by distinct user tasks. The `writing-guidelines` product pages reference owns landing and docs wording, including proof claims, action labels, quoted settings labels, screenshots and canonical instructions.
+
 ## Let native setup and updates do the work
 
 For OS permissions, prefer the native prompt when it already lists the app and only a switch is needed. When the user must add the app to a System Settings list, dock a guide beside that window with an animated pointer and a draggable app row. Never put System Settings steps into page text.
@@ -69,4 +77,4 @@ Inspect and show the affected interface at desktop and mobile widths and in ever
 
 Prefer screenshots of the actual implementation at matching states and viewports. If a recreation is necessary, label it clearly, use the real assets and styling, and state what remains unverified. Never substitute an approximate preview for acceptance of the running UI. Display evidence inline using the host's supported visual tools, rather than handing back file paths alone.
 
-Exercise the main interaction and inspect the result after it changes. Check hierarchy, density, contrast, focus, clipping, wrapping, scrolling and mobile reachability. Verify that a larger collection does not push unrelated settings out of reach and that recovery retains the user's work. Reuse existing test and QA owners for observable behavior rather than testing CSS classes or copying implementation inventories. A passing build or small fixture does not prove usable composition. Report specific remaining limitations without claiming uninspected views passed.
+Exercise the main interaction and inspect the result after it changes. Check hierarchy, density, contrast, focus, clipping, wrapping, scrolling and mobile reachability. Verify that a larger collection does not push unrelated settings out of reach and that recovery retains the user's work. Reuse existing test and QA owners for observable behavior rather than testing CSS classes or copying implementation inventories. A passing build or small fixture does not prove usable composition. Report specific remaining limitations without claiming uninspected views passed. For landing pages and docs, also run the landing and docs checks in `frontend-testing-debugging`.

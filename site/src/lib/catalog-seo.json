@@ -5,8 +5,8 @@
       "description": "Build and theme HeroUI interfaces for web and mobile, and migrate existing React applications from HeroUI v2 to v3."
     },
     "swift-skills": {
-      "title": "SwiftUI practices for iOS and macOS apps",
-      "description": "Write, review and refactor SwiftUI apps with guidance on data flow, accessibility, navigation, performance and modern APIs."
+      "title": "SwiftUI review, source audits and Mac release checks",
+      "description": "Review SwiftUI design and source, catch focused API and identity issues, and verify macOS releases with Developer ID, notarization and Sparkle."
     },
     "typescript-skills": {
       "title": "TypeScript type safety and coding practices",
@@ -205,6 +205,16 @@
     }
   },
   "skills": {
+    "swift-skills/macos-release": {
+      "title": "Sign, notarize and verify macOS releases",
+      "description": "Verify Developer ID and stapled notarization, match a downloaded DMG to its Sparkle feed, and publish a Mac release with the right filename.",
+      "related": ["swift-skills/swiftui-audit", "swift-skills/swiftui-best-practices"]
+    },
+    "swift-skills/swiftui-audit": {
+      "title": "Find specific SwiftUI problems in source code",
+      "description": "Scan SwiftUI source for reviewable issues, see the affected files and lines, and get a practical fix direction for each finding.",
+      "related": ["swift-skills/swiftui-best-practices", "swift-skills/macos-release"]
+    },
     "heroui-skills/heroui-react": {
       "title": "Build React interfaces with HeroUI v3",
       "description": "Build and theme React interfaces with HeroUI v3, using its components, Tailwind CSS and documentation tools.",
@@ -227,7 +237,7 @@
     "swift-skills/swiftui-best-practices": {
       "title": "SwiftUI code review and development practices",
       "description": "Review SwiftUI views, state, navigation and accessibility for iOS and macOS. Find guidance for modern APIs and performance.",
-      "related": ["react-skills/react-native-skills", "react-skills/react-best-practices"]
+      "related": ["swift-skills/swiftui-audit", "swift-skills/macos-release"]
     },
     "typescript-skills/typescript-best-practices": {
       "title": "TypeScript best practices and type safety",

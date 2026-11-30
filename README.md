@@ -347,9 +347,9 @@ Python coding guidelines grounded in authoritative sources: PEP 8, PEP 20 (Zen o
 </details>
 
 <details>
-<summary><strong>swift-skills</strong> - SwiftUI practices for iOS and macOS</summary>
+<summary><strong>swift-skills</strong> - Review SwiftUI code and verify signed, notarized Mac app releases.</summary>
 
-Write and review SwiftUI apps with guidance on accessibility, data flow, navigation and performance.
+Review and audit SwiftUI changes, then verify Developer ID, notarization and Sparkle updates for Mac releases.
 
 | Claude Code                                          | Codex CLI                                       | Antigravity CLI                                              |
 | ---------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------ |
@@ -358,6 +358,8 @@ Write and review SwiftUI apps with guidance on accessibility, data flow, navigat
 | Skill                                                                                     | What it does                            | Download                                                                                                    |
 | ----------------------------------------------------------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | [`swiftui-best-practices`](./plugins/swift-skills/skills/swiftui-best-practices/SKILL.md) | SwiftUI development and review guidance | [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/swiftui-best-practices.zip) |
+| [`swiftui-audit`](./plugins/swift-skills/skills/swiftui-audit/SKILL.md) | Find SwiftUI API and identity issues | [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/swiftui-audit.zip) |
+| [`macos-release`](./plugins/swift-skills/skills/macos-release/SKILL.md) | Verify signing, notarization and updates | [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/macos-release.zip) |
 
 </details>
 
