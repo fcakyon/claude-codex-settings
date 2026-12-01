@@ -323,6 +323,11 @@
       "description": "Run deterministic HTTP header, secret hygiene, dependency vulnerability, container, and Google Limited Use checks before CASA Tier 2 review.",
       "related": ["qa/run-qa", "remote-mcp-skills/remote-mcp", "modern-web-guidance/modern-web-guidance"]
     },
+    "compliance/google-oauth-verification-demo": {
+      "title": "Record a Google OAuth verification demo",
+      "description": "Record Google consent screens and the features that use each scope. Protect personal details and verify the reviewer can play the unlisted video.",
+      "related": ["compliance/casa-audit", "agent-browser/agent-browser"]
+    },
     "cloudflare-skills/agents-sdk": {
       "title": "Cloudflare Agents SDK development skill",
       "description": "Build and debug applications with Cloudflare Agents SDK and the agents package. Follow the SDK workflow for stateful AI agents on Cloudflare.",

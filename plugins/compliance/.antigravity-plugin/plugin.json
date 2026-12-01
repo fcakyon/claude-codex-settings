@@ -1,7 +1,7 @@
 {
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "compliance",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Audit web and OAuth apps for Google CASA Tier 2, OWASP headers, leaks, and privacy.",
   "author": {
     "name": "Fatih C. Akyon"
