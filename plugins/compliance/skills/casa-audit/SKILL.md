@@ -34,5 +34,5 @@ Run deterministic HTTP, repository, dependency, secret-hygiene, and Google Limit
 - [Google Drive checks](references/google-drive.md) for per-file access, restricted search and scope assertions.
 - [Google OAuth verification demo](../google-oauth-verification-demo/SKILL.md) for consent recordings and reviewer access.
 - [CASA Tier 2 checklist](references/casa-tier2-checklist.md): OWASP ASVS L2 / ADA AL1 control mapping across transport, sessions, cryptography, and containers.
-- [Google OAuth & Limited Use](references/google-oauth-limited-use.md): restricted-scope review checklist, Limited Use policy clauses, demo video rules, and CASA Tier 2 sequencing.
+- [Google OAuth & Limited Use](references/google-oauth-limited-use.md): restricted-scope review, Limited Use disclosures, and assessment sequencing.
 - [CI integration](references/ci-integration.md): weekly scheduled workflows for OpenShip Actions and GitHub Actions (`govulncheck`, `npm audit`, `casa-audit.mjs`, and OWASP ZAP baseline).
