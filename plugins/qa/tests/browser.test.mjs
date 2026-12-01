@@ -299,6 +299,18 @@ test('uncaught page errors fail a case unless it allows them, and overflow names
     export const cases = [
       {id: 'error', surface: 'website', run: error},
       {id: 'allowed', surface: 'website', allowPageErrors: true, run: error},
+      {id: 'label-height', surface: 'website', async run(qa) {
+        const page = await (await qa.browser()).newPage();
+        await page.setContent('<button style="width:100px;height:24px;padding:0"><span style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">A long label with several words in it</span></button>');
+        const control = page.getByRole('button');
+        await control.locator('span').evaluate(el => el.innerHTML = '<b style="visibility:hidden">Hidden label</b><i style="display:inline-block;height:16px;width:16px"></i>');
+        await qa.assert.rejects(qa.assertLabelFitsHeight(control, 'span'), /Expected rendered label text/);
+        await control.locator('span').evaluate(el => el.innerHTML = '<b>A long label with several words in it</b><i style="position:absolute;top:500px;height:8px"></i>');
+        await qa.assertLabelFitsHeight(control, 'span');
+        await control.locator('span').evaluate(el => el.style.whiteSpace = 'normal');
+        qa.assert.deepEqual(await qa.overflow(page), [], 'The broken control still fits the viewport');
+        await qa.assertLabelFitsHeight(control, 'span');
+      }},
       {id: 'overflow', surface: 'website', async run(qa) {
         const page = await (await qa.browser()).newPage();
         await page.goto(qa.config.baseUrl + '/fits');
@@ -309,12 +321,14 @@ test('uncaught page errors fail a case unless it allows them, and overflow names
     ];`);
     const result = await command(process.execPath, [new URL('../scripts/qa.mjs', import.meta.url).pathname, 'run', '--root', root, '--output', path.join(root, 'results')], {env: {...process.env, QA_STATE_DIR: path.join(root, 'private')}});
     assert.equal(result.code, 1, result.stdout);
-    const [error, allowed, overflow] = JSON.parse(await readFile(path.join(root, 'results/report.json'), 'utf8')).results;
+    const [error, allowed, labelHeight, overflow] = JSON.parse(await readFile(path.join(root, 'results/report.json'), 'utf8')).results;
     assert.equal(error.status, 'fail');
     assert.equal(error.reason, 'Uncaught page error: boom');
     assert.deepEqual(error.pageErrors, [{url: `${base}/error`, message: 'boom'}], 'Errors keep their page address without the query');
     assert.match(result.stdout, new RegExp(`^ {2}pageerror ${base}/error boom$`, 'm'));
     assert.equal(allowed.status, 'pass');
+    assert.equal(labelHeight.assertions, 4);
+    assert.match(labelHeight.reason, /Label spans y=/);
     assert.equal(overflow.reason, `AssertionError: The page fits (actual [ 'div#wide.strip.row right=2000' ], expected [])`);
   } finally {
     await new Promise(resolve => server.close(resolve));
