@@ -66,4 +66,16 @@ node "$REPO_ROOT/.github/scripts/frontend-design-skills/patch-writing-guidelines
   "$frontend_upstream_dir/vercel-writing-guidelines/command.md" "$REPO_ROOT/$WRITING_DIR/SKILL.md"
 create_zip "$WRITING_DIR"
 
+# Vercel json-render catalogs and renderers
+clone_or_update https://github.com/vercel-labs/json-render vercel-json-render main "$frontend_upstream_dir"
+for renderer in core react react-native; do
+  skill_dir="plugins/frontend-design-skills/skills/json-render-$renderer"
+  sync_dir "$frontend_upstream_dir/vercel-json-render/skills/$renderer" "$skill_dir" .
+  cp "$frontend_upstream_dir/vercel-json-render/LICENSE" "$REPO_ROOT/$skill_dir/LICENSE"
+  sed "s/^name: $renderer$/name: json-render-$renderer/" "$REPO_ROOT/$skill_dir/SKILL.md" > "$REPO_ROOT/$skill_dir/SKILL.md.tmp"
+  mv "$REPO_ROOT/$skill_dir/SKILL.md.tmp" "$REPO_ROOT/$skill_dir/SKILL.md"
+  ensure_license "$skill_dir" Apache-2.0
+  create_zip "$skill_dir"
+done
+
 echo "Done syncing frontend-design-skills."

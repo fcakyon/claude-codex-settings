@@ -14,7 +14,12 @@ const pointer = '[product pages and docs](references/product-pages.md)'
 const git = (cwd, ...args) => exec('git', ['-c', 'user.name=fixture', '-c', 'user.email=fixture@example.com', ...args], { cwd })
 
 // Minimal upstream trees that carry every anchor the sync patches.
+const renderers = ['core', 'react', 'react-native']
 const upstreams = {
+  'vercel-json-render': {
+    LICENSE: 'Fixture license',
+    ...Object.fromEntries(renderers.map(name => [`skills/${name}/SKILL.md`, `---\nname: ${name}\ndescription: Render UI\n---\n\n# ${name}\n`])),
+  },
   'vercel-writing-guidelines': {
     'command.md': '---\ndescription: Review docs/prose for Vercel Writing Guidelines compliance\nargument-hint: <file-or-pattern>\n---\n\n# Writing Guidelines\n\nReview these files for compliance: $ARGUMENTS\n\n## Rules\n\n- Limit `we`: only for deliberate Vercel actions\n',
   },
@@ -60,6 +65,14 @@ test('repeat sync keeps repo-owned frontend guidance', async (t) => {
   const { work, sync } = await fixture(t)
   await sync()
   const first = await files(join(work, skills))
+  for (const name of renderers) {
+    const dir = 'json-render-' + name
+    assert.ok(first[dir + '/SKILL.md'].startsWith('---\nname: ' + dir + '\n'))
+    assert.match(first[dir + '/SKILL.md'], /\nlicense: Apache-2.0\n/)
+    assert.equal(first[dir + '/LICENSE'], upstreams['vercel-json-render'].LICENSE)
+    const {stdout} = await exec('unzip', ['-p', join(work, skills, dir, dir + '.zip'), dir + '/SKILL.md'])
+    assert.equal(stdout, first[dir + '/SKILL.md'])
+  }
   const writing = first['writing-guidelines/SKILL.md']
   assert.equal(writing.split(pointer).length, 2, 'pointer to product pages appears exactly once')
   assert.match(writing, /^---\nname: writing-guidelines\n/)
