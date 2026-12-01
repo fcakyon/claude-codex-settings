@@ -31,14 +31,14 @@ One or two sentences stating what fails and what breaks as a result.
 
 ## Current behavior
 
-What the user saw and how it affects their work. Include the relevant redacted output, screenshot or short recording alongside the steps.
+Lead with the observation. For example, “Submitting an empty draft returned HTTP 500 and created a blank row.” Paste the decisive redacted output or show the relevant frame inline. Link the longer log or recording for context.
 
 ## Desired behavior
 
 What should happen instead.
 ```
 
-For an intermittent failure, give the conditions and frequency you observed. If reproduction did not run locally, attribute the reporter's evidence and state what you could check. For a feature, show a concrete input, the current workaround and the desired outcome. A screenshot or sample output can illustrate the gap without implying a bug or a completed implementation.
+For an intermittent failure, give the conditions and frequency you observed. Attribute a reporter’s observation when you could not reproduce it. If the report is missing the actual result, state exactly what is unknown. For a feature, show a concrete input, the current workaround and the desired outcome. A screenshot or sample output can illustrate the gap without implying a bug or a completed implementation.
 
 ## Redaction and Publishing
 

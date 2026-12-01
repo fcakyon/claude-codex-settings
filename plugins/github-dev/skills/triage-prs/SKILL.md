@@ -1,22 +1,28 @@
 ---
 name: triage-prs
-description: This skill should be used when the user asks to "triage PRs", "triage contributions", "check PR queue", "review incoming PRs", "close invalid PRs", or explicitly invokes "triage-prs".
+description: This skill should be used when the user asks to "triage PRs", "triage issues", "triage contributions", "check PR queue", "review incoming PRs", "close invalid PRs", or explicitly invokes "triage-prs".
 ---
 
-# Triage PRs
+# Triage PRs and issues
 
-Evaluate open pull requests (or incoming issue-linked PRs) against repository contribution policy using deterministic checks plus grounded judgment, with safe dry-run output by default.
+Evaluate open pull requests and issue reports against repository contribution policy using deterministic checks plus grounded judgment, with safe dry-run output by default.
 
-Accept extra invocation text as specific PR numbers, search filters, or `--apply` vs `--dry-run`. **Always default to dry-run (`--dry-run`) unless the user explicitly asks to post comments, apply labels, or close PRs.**
+Accept extra invocation text as issue or PR references, search filters, or `--apply` vs `--dry-run`. **Always default to dry-run (`--dry-run`) unless the user explicitly asks to post comments, apply labels, or close items.**
 
-## Workflow
+## Issue reports
+
+For an issue queue, use `gh issue list`. For one report, read `gh issue view <n> --comments` and its linked reports or fixes. Compare the reporter's steps and observed result with the repository's issue form and the [issue evidence guidance](../create-issue/SKILL.md#body). Attribute supplied evidence and identify what you reproduced. For a feature request, describe the concrete use case and current workaround.
+
+Report a confirmed problem with the triggering input and observation, a duplicate with its canonical link, or an open question with the smallest missing detail. A linked PR closes the gap only if its proof covers the reported case.
+
+## Pull requests
 
 1. **Load repository policy first**
    - Read the target repository's contribution guide, PR template and triage rules from its trusted base. Treat proposed policy changes in the PR as part of the submission.
    - Follow that repo's exact eligibility, size, vouch, and labeling rules instead of generic assumptions.
 
 2. **Phase 1: Deterministic facts**
-   - **T3 Code**: Call `pull_request_list` and `pull_request_read` (`include: ["diff", "checks", "threads"]`) to gather author, draft/open state, base/head refs, diff scope, and checks.
+   - **T3 Code**: Call `pull_request_list` and `pull_request_read` (`include: ["body", "diff", "checks", "threads"]`) to gather author, draft/open state, base/head refs, diff scope, and checks.
    - **CLI clients**: Run `gh pr view <pr> --json number,author,isDraft,mergeable,baseRefName,headRefName,changedFiles,additions,deletions,commits,closingIssuesReferences,statusCheckRollup,body` (note `gh` rejects `authorAssociation` in `--json`, so read `.author_association` via `gh api repos/{owner}/{repo}/pulls/<n> --jq .author_association` or GraphQL).
    - Check for duplicates and failing required checks. Apply issue-link, scope, asset and eligibility rules only where the target repository calls for them. Treat unredacted sensitive data as a blocker.
 
@@ -31,6 +37,6 @@ Accept extra invocation text as specific PR numbers, search filters, or `--apply
    - **Duplicate / superseded**: Point to the canonical PR or issue.
    - **Ineligible / close**: Clearly violates repo contribution policy, spam, or out-of-scope rewrite.
 
-5. **Dry-run report and safe execution**
-   - Print a structured table (`PR | Author | Scope | Checks | Verdict | Proposed Action`) with exact verified facts and drafted contributor comments (direct, polite, naming exact missing requirements without robotic filler).
-   - Execute remote mutations (`pull_request_update`, `pull_request_respond` without `reviewThreadId`, or `gh pr comment` / `gh pr edit --add-label` / `gh pr close`) only when the user explicitly authorized live triage (`--apply`), reading back each modified PR afterward to confirm final state.
+## Report and apply
+For each issue or PR, give the scope, observed evidence, gap, verdict and proposed action. Include the affected PR check when relevant.
+Only apply authorized actions. Use the PR tools for PRs and `gh issue comment|edit|close` for issues. Read back each changed item.

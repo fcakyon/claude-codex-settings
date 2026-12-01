@@ -885,7 +885,7 @@ Git and GitHub automation across commits, issues, PRs, reviews, CI checks, and t
 - [`guide-pr-review`](./plugins/github-dev/skills/guide-pr-review/SKILL.md) - Generate a structured walkthrough map highlighting risky PR areas first
 - [`resolve-pr-comments`](./plugins/github-dev/skills/resolve-pr-comments/SKILL.md) - Verify GraphQL review threads, fix sibling bugs, reply concisely, and resolve threads
 - [`babysit-pr`](./plugins/github-dev/skills/babysit-pr/SKILL.md) - Monitor CI runs, bot reviews, and merge conflicts until ready
-- [`triage-prs`](./plugins/github-dev/skills/triage-prs/SKILL.md) - Triage incoming PRs against repository rules with safe dry-run defaults
+- [`triage-prs`](./plugins/github-dev/skills/triage-prs/SKILL.md) - Triage incoming PRs and issue reports using their evidence and repository rules, with dry-run defaults
 - [`update-pr-summary`](./plugins/github-dev/skills/update-pr-summary/SKILL.md) - Update PR title and description while preserving media and bot context
 - [`clean-gone-branches`](./plugins/github-dev/skills/clean-gone-branches/SKILL.md) - Clean local branches deleted from remote
 - [`setup`](./plugins/github-dev/skills/setup/SKILL.md) - Configure GitHub CLI and verify `--attach` version support

@@ -16,7 +16,7 @@ When invoked with extra text, treat that text as the PR number or URL (otherwise
    - Otherwise execute the steps below directly.
 
 2. **Pin target and fetch PR context**
-   - In T3 Code, call `pull_request_read` (`include: ["diff", "checks", "threads"]`) to pin `headSha`, base branch, diff, and checks.
+   - In T3 Code, call `pull_request_read` (`include: ["body", "diff", "checks", "threads"]`) to pin `headSha`, base branch, diff, and checks.
    - In CLI clients, run `gh pr view <pr> --json number,url,baseRefName,headRefName,headRefOid,title,body,files,statusCheckRollup` and `gh pr diff <pr>` to pin `headRefOid` and inspect changes.
    - Skip generated, lock, minified, or vendored output (`.lock`, `.min.*`, `dist/`, `build/`, `vendor/`, `node_modules/`, `_pb2.py`, binary images).
    - Keep a relaxed, high-signal standard: evaluate changed code only, ignore stylistic nitpicks on unrelated code, and group shared root causes into one item.
@@ -25,7 +25,7 @@ When invoked with extra text, treat that text as the PR number or URL (otherwise
    - **Correctness and security**: logic errors, missing error handling on real failure modes, auth/injection boundaries, resource leaks, breaking contract changes, and client/server/platform parity gaps.
    - **Test signal**: check that added or updated tests test real behavior (not tautological mocks or skipped/relaxed assertions) and introduce no test-only production exports.
    - **Suppression integrity**: flag new lint/typecheck ignores, widened exclusion globs, or silent error catches unless justified.
-   - **Verification alignment**: check that PR body claims, measurements, and visual Before/After evidence match actual diff scope and checks.
+   - **Verification alignment**: read the published body and inspect the decisive assertion, capture or measurement on the named revision. In the verdict, identify what it demonstrates, who observed it, and any material claim still unverified. Report missing evidence separately from a confirmed code defect.
 
 4. **Inline review comments (when asked to leave GitHub comments)**
    - Pin any inline review comments to `headRefOid` (`headSha`) as a **pending** review only via GitHub REST (`gh api repos/{owner}/{repo}/pulls/{number}/reviews` without an `event` field). Never auto-submit approvals or change requests unless explicitly instructed (note that T3 Code's `pull_request_review` tool submits a live review immediately).

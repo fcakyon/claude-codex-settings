@@ -23,6 +23,7 @@ These rules apply to pull requests. For problem reports, use [create-issue](../c
    - Read the full diff against the intended base. Exercise the changed behavior on the final head and save the output or captures while you have them. For a regression, use the same input on the base when feasible.
 
 3. **Draft and sanitize the body**
+   - Draft from the observed result first. Put the triggering input and the actual outcome in the body, then explain the fix. A link lets readers inspect the result you just described.
    - Write the PR body to a temporary file outside the repository and pass `--body-file`. Never interpolate multi-line Markdown directly in shell flags.
    - Remove leftover HTML template comments (`<!-- ... -->`).
    - Redact tokens, credentials, `Bearer` headers, `file://` URIs, and personal home directories (`/Users/<name>/`, `/home/<name>/`) to `~/` or `<repo>/`.
@@ -38,11 +39,17 @@ These rules apply to pull requests. For problem reports, use [create-issue](../c
 - Open with the user action, the observed problem and the expected outcome. Explain the change that accounts for the result. When several components changed, say why the fix needs each one.
 - Give the shortest reproduction a reviewer can repeat. Name the relevant platform or version, supply the fixture or link, and show the command or clicks. For a feature, use its normal entry point. For a prose or metadata correction, a rendered before/after or a single relevant validator invocation and its output can cover both reproduction and proof.
 - Put inspectable proof beside the claim. For a visual change, use the captures below. For a CLI, API, or backend change, paste the decisive redacted output or link to the exact log step. For docs or prompts, show the rendered example, a sample response to the same input, or the relevant validator output for the claim being made.
-- Say how you verified the result. Label base and head observations and keep the input comparable. Include the workload and sample count for performance claims. Name any environment or path you could not exercise. Follow the repository's body format.
+- Label the revisions and the environment actually exercised. For performance, include the workload, units, sample count, and meaningful tradeoffs. For a checks-only change, link the affected CI job and name the diagnostic that disappeared.
 
 ## Reviewer check
 
-Before publishing, read the body as a reviewer seeing the change for the first time. Can you reproduce the trigger, inspect the visual or log, and tell what changed from that evidence? If the proof is only a command, a code excerpt, a test count, or “verified,” run the relevant check and include what it showed. A fixture proves the behavior exercised by that fixture. A claim about the live product needs a check through its actual entry point. When a check was unavailable, say which claim remains unverified.
+Read the draft on its own. For each main claim, can a reviewer find the input or action, the observed result, and where it came from? Carry the decisive line or capture from the run into the body. Link the exact job, recording, or revision when available. An inline redacted result works when a log is private. If you only have suite totals, recover the underlying observation or narrow the claim. Name any material limit, such as testing a fixture without launching the installed app.
+
+Choose proof that lets the reviewer decide the actual question. These merged PRs illustrate different choices:
+
+- For a click target, T3 Code drove the same clicks on both commits and published the failing assertion, paired screenshots and recordings. [T3 Code #47029](https://github.com/pingdotgg/t3code/pull/47029)
+- For a failing typecheck, the affected check and focused test result were sufficient. [T3 Code #47011](https://github.com/pingdotgg/t3code/pull/47011)
+- For a performance change, CodexBar reported both gains and regressions for the same workloads. For a Keychain change it explicitly identified which decisions synthetic inputs exercised. [CodexBar #5083](https://github.com/steipete/CodexBar/pull/5083) · [CodexBar #5082](https://github.com/steipete/CodexBar/pull/5082)
 
 ## Visual Proof
 
