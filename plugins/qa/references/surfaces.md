@@ -67,3 +67,9 @@ Live acceptance gates name the platform behavior they rely on, such as which bro
 For a provider regression, compare the same browser and cookies with and without restored origin databases before assuming bot detection or changing browser identity. Verify actual media frames after the repair. A successful DRM capability call alone does not prove playback.
 
 Record the actual package, revisions and hashed account/profile/device context so identity changes are not mistaken for deployment regressions. Use network/media metadata when screen capture affects protected playback.
+
+## Model decisions that skip user content
+
+Build a pair that differs in one place. For a transcript filter, start with an unusable transcript and restore one clear exchange in a copy. If the filter processes windows, put the exchange across a window boundary. In a bounded live check, import both through the configured provider and check the saved state. A filter that promises to preserve useful content should skip the first transcript and keep the second.
+
+Record the reviewer’s keep or skip decision separately from the reason. A test recording can deserve a skip even when its caption language is correct. Keep review labels out of model inputs. With the prompt fixed, have a reviewer label fresh examples from both the flagged and kept groups. Report valid items skipped and unusable items kept. A repeat run measures agreement with the earlier run.
