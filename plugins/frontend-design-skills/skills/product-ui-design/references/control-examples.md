@@ -1,10 +1,10 @@
 # Control examples
 
-These examples use HeroUI v3 compound components and Tailwind semantic tokens. Adapt them to the installed design system. The host provides verified logo assets and callbacks. Do not install HeroUI just to copy these examples.
+These React examples use native controls and HeroUI v3. Adapt them to the installed design system. The host provides verified logo assets and callbacks. Do not install HeroUI just to copy these examples.
 
 ## Compact preferences and collection entry points
 
-Group related settings with shared alignment. A label and contextual hint take the available space, while the control keeps its natural width. This excerpt uses the host's existing time-format control rather than defining another picker.
+Use a direct control for one value and a count plus Manage for a collection. The host supplies the control and opens its existing manager.
 
 ```tsx
 <section aria-label="Preferences" className="divide-y divide-separator">
@@ -25,13 +25,27 @@ Group related settings with shared alignment. A label and contextual hint take t
 </section>
 ```
 
-The count summarizes the collection without growing the Settings page. In the manager, keep its heading, search and close action outside a bounded scrolling list. Reuse the installed dialog or sheet for focus, Escape and dismissal. A row identifies the item, scope and account before its restore action. A restore should keep the query and scroll position, disable only the pending action and retain the item with an inline error on failure. Test a realistic larger list and long account names, not only this one-row excerpt.
+## Scrollable manager
 
-Use the product's own button ranking. Here `secondary` means a restrained surface and readable label, not a prescribed fill, accent color or pill shape. Confirm font, size, weight, borders and all interaction states in the rendered product.
+Inside the host's dialog, give the results the scrolling space. The query and final action stay reachable as the list grows.
+
+```css
+.manager { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; max-block-size: 80dvh }
+.manager-results { overflow-y: auto }
+```
+
+```jsx
+<section className="manager" aria-label="Manage items">
+  <label>Find an item <input type="search" value={query}
+    onChange={event => setQuery(event.target.value)} /></label>
+  <ul className="manager-results">{matchingItems.map(renderRow)}</ul>
+  <button type="button" onClick={close}>Done</button>
+</section>
+```
 
 ## Account identity and action
 
-A real integration logo aids recognition. Give the identity the flexible space and keep the action reachable. The email's full value remains available through its text and title.
+Give the account identifier room and keep its action reachable.
 
 ```tsx
 import { Button } from "@heroui/react"
@@ -49,49 +63,129 @@ import { Button } from "@heroui/react"
 
 The logo URL comes from the app's verified integration asset map. Reuse the existing confirmation flow. If identifying similar addresses requires the full value on mobile, allow a deliberate line break or provide an accessible detail view instead of hiding the distinguishing portion.
 
-## Selectable row
+## Bulk selection
 
-The selection control, label and state belong together. A checkmark provides a signal beyond the background color. Keep other actions outside the checkbox so disconnecting does not toggle selection.
-
-```tsx
-import { Checkbox, Label } from "@heroui/react"
-
-<Checkbox
-  isSelected={visible}
-  onChange={setVisible}
-  className="min-h-12 w-full flex-row items-center gap-3 rounded-xl px-3 py-2"
->
-  <Checkbox.Control>
-    <Checkbox.Indicator />
-  </Checkbox.Control>
-  <Checkbox.Content className="min-w-0">
-    <Label className="block truncate text-sm" title={account.email}>
-      {account.email}
-    </Label>
-  </Checkbox.Content>
-</Checkbox>
-```
-
-Verify the label remains horizontal in the actual library build. Component defaults can override the intended layout even when the JSX appears correct.
-
-## One clear next action
-
-A short label and visible busy state communicate the action without another explanation. Do not add a Save changes tooltip to a visible Save changes button. Keep a unique failure reason or external consequence beside the action. Keep a draft's content while saving and after failure.
+Two files can share a name. Show the folder beside it and give each row an independent disclosure. The group uses native checkboxes.
 
 ```tsx
-import { Button, Spinner } from "@heroui/react"
+import { useState } from "react"
 
-<div className="flex flex-wrap items-center justify-end gap-2">
-  <Button variant="ghost" onPress={cancel}>Cancel</Button>
-  <Button variant="primary" isPending={saving} onPress={save}>
-    {({ isPending }) => (
-      <>
-        {isPending ? <Spinner size="sm" color="current" /> : null}
-        Save changes
-      </>
-    )}
-  </Button>
-</div>
+type FileRow = { id: string, name: string, folder: string, details: string }
+
+export function FileSelection({ files }: { files: FileRow[] }) {
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const selected = new Set(selectedIds)
+  const count = files.filter(file => selected.has(file.id)).length
+  const allSelected = files.length > 0 && count === files.length
+
+  return (
+    <fieldset>
+      <legend>Files</legend>
+      <label>
+        <input type="checkbox" checked={allSelected} disabled={!files.length}
+          ref={box => { if (box) box.indeterminate = count > 0 && !allSelected }}
+          onChange={() => setSelectedIds(allSelected ? [] : files.map(file => file.id))}
+        />
+        Select all
+      </label>
+      {files.map(file => (
+        <div key={file.id}>
+          <label>
+            <input type="checkbox" checked={selected.has(file.id)}
+              onChange={event => setSelectedIds(event.target.checked
+                ? [...selectedIds, file.id] : selectedIds.filter(id => id !== file.id))}
+            />
+            {file.name} · {file.folder}
+          </label>
+          <details>
+            <summary>Details for {file.name} in {file.folder}</summary>
+            {file.details}
+          </details>
+        </div>
+      ))}
+    </fieldset>
+  )
+}
 ```
 
-Use the product's primary action styling and show failures beside this action. Avoid adding a second spinner or repeated progress sentence.
+## Save and retry
+
+When loading failed, retry the current request. When saving failed, keep the editor mounted with its draft. This form accepts the host's save function and stays on the current record.
+
+```tsx
+import { useState } from "react"
+
+export function NoteEditor({ initial, save }: {
+  initial: string, save: (text: string) => Promise<void>
+}) {
+  const [draft, setDraft] = useState(initial)
+  const [state, setState] = useState("idle")
+
+  return <form onSubmit={async event => {
+    event.preventDefault()
+    setState("saving")
+    try {
+      await save(draft)
+      setState("saved")
+    } catch {
+      setState("failed")
+    }
+  }}>
+    <label>Note <textarea value={draft} readOnly={state === "saving"}
+      onChange={event => {
+        setDraft(event.target.value)
+        setState("idle")
+      }} /></label>
+    <button disabled={state === "saving"}>
+      {state === "saving" ? "Saving…" : state === "failed" ? "Retry save" : "Save"}
+    </button>
+    <output>{state === "failed" ? "Couldn’t save your note." : state === "saved" ? "Saved" : ""}</output>
+  </form>
+}
+```
+
+Mount the editor with the record's ID as its React key when switching between records. For services that can commit before a response is lost, use the service's retry-safe write.
+
+## Resume after sign-in
+
+Return someone to the item and action they chose. This client-side example uses the host's sign-in route. Its handler validates the return path and stores it with the login transaction before leaving the site.
+
+```js
+const { pathname, search, hash } = window.location
+const query = new URLSearchParams({ returnTo: pathname + search + hash })
+window.location.assign("/sign-in?" + query)
+```
+
+After the session is ready, the host returns to the validated destination. A restricted action still requires its own authorization.
+
+## Result with evidence
+
+Two actions can share a row. The link opens the record. The disclosure explains why this result matched, and works with a keyboard or touch.
+
+```html
+<article>
+  <a href="/guides/packing">Packing guide</a>
+  <details>
+    <summary>Matching passage</summary>
+    <p>Use a <mark>double-wall carton</mark> for fragile items.</p>
+  </details>
+</article>
+```
+
+## Linked previews
+
+A preview earns its space when it answers a question before someone opens the item. Give each sample its own link and let the grid size its contents.
+
+```html
+<nav aria-label="Sample pages" class="samples">
+  <a href="/manual/pages/1"><img src="/thumbs/cover.webp" alt="Cover page"></a>
+  <a href="/manual/pages/2"><img src="/thumbs/assembly.webp" alt="Assembly diagram"></a>
+</nav>
+```
+
+```css
+.samples { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(5rem, 100%), 1fr)); gap: .5rem; max-width: 12rem }
+.samples img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover }
+```
+
+Use a crop only when the distinguishing detail remains visible.
