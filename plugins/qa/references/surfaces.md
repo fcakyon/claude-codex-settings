@@ -22,6 +22,15 @@
 
 Visual evidence must show the changed element. Scroll its actual container into view or render tall enough to include it, then inspect the image. A fixed-size screenshot of the top of a settings form does not verify a changed row below the fold.
 
+When a view follows a linked record after a rename or merge, use different values for the original label and the current name. Perform the mutation and reload. For an imported catalog item that retains its source label, check the stored value, resolved ID, visible link and export:
+
+```js
+assert.equal(source.label, "WH-02")
+assert.equal(resolved.id, survivor.id)
+await row.getByRole("link", { name: "West depot", exact: true }).waitFor()
+assert.equal(exportedRow.location, "West depot")
+```
+
 For a record-scoped panel, give two records different saved text. Check an empty record with the other record’s history present, then send from the first and hold its response while opening the second. Release the response and verify the visible text, draft, error state and saved record IDs. Reopen the first record to check that its own reply survived. Use the same account for both fixtures to catch selection bugs that account isolation tests miss.
 
 Exercise long labels inside their actual control on desktop and phone. A page can fit the viewport while text spills over the next row. Use `qa.assertLabelFitsHeight(control, labelSelector)` for a bounded trigger, check its neighboring actions remain reachable and open the menu to verify the full option name. Calibrate with a wrapping label and the intended clipped or multiline layout.
@@ -59,6 +68,8 @@ Onboarding journeys start from a new account, following [sessions](sessions.md),
 Keep missing integrations blocked until scripts exist. Do not create fake Android, payment, OAuth or provider cases to fill a coverage table.
 
 A provider can accept a connection and refuse the session a moment later, for example on quota, so a connection proves nothing until real output arrives. Cover refusal, a close in the middle of a stream and quota after accept with fault fixtures, and assert the bound: one outage gives one user-facing error and a fixed number of retries, not a log or file per attempt.
+
+For shared provider quotas, count calls at the provider fixture. Return a 429 with a known retry delay, then add work under the same quota. Assert zero further calls until expiry and successful completion afterward. If a record can change in flight, edit it before returning the 429 and verify the retry processes the new revision.
 
 For anonymous public pages and background widgets, assert request budgets with `qa.assertRequestBudget(page, { forbidden, max }, run)` so guest visits issue zero calls to `/user/profile`, `/support/identity`, or session-polling endpoints. On streaming 404 or expired-session fault fixtures, bound retries (such as `<= 2` attempts) with `qa.assertRequestBudget` and surface a single recovery prompt instead of an unbounded retry storm. For web OAuth redirect flows, run `qa.checkOAuthRedirect({ startUrl, callbackUrl, origin, locales })` to verify PKCE `S256`, `SameSite=Lax`, `HttpOnly`, `Max-Age >= 600`, `Cache-Control: no-store`, open-redirect rejection, and `3xx` recovery back to `<origin>` with cleared state cookies and zero session cookies on missing state, mismatched state, and `error=access_denied` cancellation.
 
