@@ -438,6 +438,21 @@
       "description": "Get a Fable second opinion on a plan or difficult implementation. Review its findings against source and tests before changing the primary approach.",
       "related": ["codex-advisor/codex-advisor", "simplify/simplify"]
     },
+    "frontend-design-skills/json-render-core": {
+      "title": "JSON catalogs for interactive AI responses",
+      "description": "Define the components an AI response can show, the data each accepts and the actions a user can take.",
+      "related": ["frontend-design-skills/json-render-react", "frontend-design-skills/json-render-react-native"]
+    },
+    "frontend-design-skills/json-render-react": {
+      "title": "Render interactive AI responses in React",
+      "description": "Connect a json-render catalog to React components, handle user actions and render streamed specs on the web.",
+      "related": ["frontend-design-skills/json-render-core", "frontend-design-skills/json-render-react-native"]
+    },
+    "frontend-design-skills/json-render-react-native": {
+      "title": "Render interactive AI responses in React Native",
+      "description": "Map a json-render catalog to native controls and handle user actions in React Native and Expo apps.",
+      "related": ["frontend-design-skills/json-render-core", "frontend-design-skills/json-render-react"]
+    },
     "frontend-design-skills/product-ui-design": {
       "title": "Product UI design and UX polish skill",
       "description": "Design clear product flows and polished controls, create app design rules, and inspect desktop, mobile and theme views with accurate assets.",
