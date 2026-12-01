@@ -16,8 +16,8 @@ When invoked with extra text, treat it as the PR number or URL and any user guid
    - Otherwise follow steps 2 to 5 directly.
 
 2. **Fetch GraphQL review threads and top-level comments**
-   - **T3 Code**: Call `pull_request_read` with `include: ["threads"]` to inspect `headSha`, top-level comments, and `conversation.reviewThreads` (each thread's `id`, resolved/outdated state, file/line, and messages).
-   - **CLI clients**: Run `gh pr view <pr> --json number,headRefOid,url,comments` and query GraphQL `reviewThreads` so you see `id`, `isResolved`, `isOutdated`, `path`, `line`, and `comments(first: 20) { nodes { databaseId, body, author { login __typename } } }`:
+   - **When T3 tools are available**: Call `pull_request_read` with `include: ["threads"]` to inspect `headSha`, top-level comments, and `conversation.reviewThreads` (each thread's `id`, resolved/outdated state, file/line, and messages).
+   - **With gh alone**: Run `gh pr view <pr> --json number,headRefOid,url,comments` and query GraphQL `reviewThreads` so you see `id`, `isResolved`, `isOutdated`, `path`, `line`, and `comments(first: 20) { nodes { databaseId, body, author { login __typename } } }`:
      ```sh
      gh api graphql -f query='
        query($owner: String!, $repo: String!, $number: Int!) {
@@ -49,16 +49,16 @@ When invoked with extra text, treat it as the PR number or URL and any user guid
 
 4. **Draft concise replies and confirm authorization**
    - Keep replies short, plain, and accurate:
-     - **Automated bots** (Macroscope, CodeRabbit, Copilot, Codex, Cursor): one direct factual sentence, no pleasantries (`"Fixed in <sha> and checked sibling handlers."` or `"Already guarded in parseArgs at line 42 where empty bodies return early."`).
+     - **Automated bots** (Macroscope, CodeRabbit, Copilot, Codex, Cursor): one direct factual sentence, no pleasantries (`"Fixed in <sha>, the empty-body fixture now returns 204."` or `"Already guarded in parseArgs at line 42 where empty bodies return early."`).
      - **Human reviewers**: concise, polite, direct sentence addressing the substance.
-   - Never fabricate commit hashes or test outcomes.
+   - Use the observed result for that specific report. If the fix changes the PR’s main claim or invalidates its proof, refresh the body through [update-pr-summary](../update-pr-summary/SKILL.md) when authorized to edit it. Otherwise include the proposed body correction in the handoff.
    - Unless the user explicitly authorized posting directly in their request, present draft fixes and replies for approval first before calling `pull_request_respond` or `gh api`.
 
 5. **Post replies and resolve threads cleanly**
    - Once authorized, post and resolve settled threads directly without artificial `sleep` polling loops:
-     - **T3 Code**: Call `pull_request_respond` passing `reviewThreadId` (`conversation.reviewThreads[].id`), `body`, and `resolved: true` for settled review threads (omit `reviewThreadId` only when replying to a top-level PR comment).
-     - **CLI clients**: Reply via `gh api repos/{owner}/{repo}/pulls/{number}/comments/{databaseId}/replies -f body="..."` (or GraphQL `addPullRequestReviewThreadReply`) and resolve via GraphQL `resolveReviewThread`:
+     - **When T3 tools are available**: Call `pull_request_respond` passing `reviewThreadId` (`conversation.reviewThreads[].id`), `body`, and `resolved: true` for settled review threads (omit `reviewThreadId` only when replying to a top-level PR comment).
+     - **With gh alone**: Reply via `gh api repos/{owner}/{repo}/pulls/{number}/comments/{databaseId}/replies -f body="..."` (or GraphQL `addPullRequestReviewThreadReply`) and resolve via GraphQL `resolveReviewThread`:
        ```sh
        gh api graphql -f query='mutation($id: ID!) { resolveReviewThread(input: { threadId: $id }) { thread { isResolved } } }' -F id='<thread_node_id>'
        ```
-     - Leave disputed human design discussions open until the reviewer agrees.
+     - After a new push, recheck the original trigger against that head. An outdated line can still describe an active bug. Keep the thread open if the result is unchanged or the reviewer disputes the design. [Gemini CLI review prompt](https://github.com/google-gemini/gemini-cli/blob/e98c23e8a77afc4fea24b014a37a8d38d4483169/.gemini/commands/oncall/pr-review.toml)

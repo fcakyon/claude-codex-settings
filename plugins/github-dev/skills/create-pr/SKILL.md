@@ -9,7 +9,9 @@ Open a pull request a reviewer can understand and check without reading the chat
 
 These rules apply to pull requests. For problem reports, use [create-issue](../create-issue/SKILL.md).
 
-## Workflow
+For an already published PR, use [Refresh an existing PR](#refresh-an-existing-pr) directly.
+
+## Open a PR
 
 1. **Inspect repository rules, scope, and base**
    - Read `AGENTS.md`, `CONTRIBUTING.md`, and `.github/pull_request_template.md` when present.
@@ -23,14 +25,35 @@ These rules apply to pull requests. For problem reports, use [create-issue](../c
    - Read the full diff against the intended base. Exercise the changed behavior on the final head and save the output or captures while you have them. For a regression, use the same input on the base when feasible.
 
 3. **Draft and sanitize the body**
+   - Draft for a maintainer who has never seen the chat. Lead with what changes for them and why. For a prompt change, show the relevant excerpt from a generated answer and identify the test input. For paired cases, name the outcome for each and distinguish a documented expectation from an observed run. Keep incidental tools and setup details out of the opening.
    - Write the PR body to a temporary file outside the repository and pass `--body-file`. Never interpolate multi-line Markdown directly in shell flags.
    - Remove leftover HTML template comments (`<!-- ... -->`).
    - Redact tokens, credentials, `Bearer` headers, `file://` URIs, and personal home directories (`/Users/<name>/`, `/home/<name>/`) to `~/` or `<repo>/`.
 
-4. **Publish across supported clients**
-   - Push the branch, then create with an explicit base, `--title`, `--body-file`, and `-a @me`. Check reviewer conventions (`gh pr list --author @me --limit 5 --json reviewRequests`) before tagging reviewers.
-   - In T3 Code, use `pull_request_create` and `link_pull_request` for text-only PRs. Whenever screenshots or videos are attached, create or update with `gh pr create|edit --body-file ... --attach ...` and call `link_pull_request` with the resulting URL.
-   - Read back the published body and open the evidence links. Confirm a reviewer can see the result without access to your workspace.
+4. **Publish and verify**
+   - Push the branch. Check reviewer conventions with `gh pr list --author @me --limit 5 --json reviewRequests` before tagging reviewers.
+   - For a text-only PR, use `pull_request_create` when the host provides it for the target repository. Otherwise run `gh pr create --base <base> --head <branch> --title "<title>" --body-file <file> -a @me`. For visual attachments, use `gh pr create --body-file <file> --attach <path>`. Link the resulting PR to the thread when the host provides `link_pull_request`.
+   - Read back the published description with `pull_request_read` (include `body`) or `gh pr view <pr> --json body,url`. Open the evidence links.
+
+## Refresh an existing PR
+
+1. Read the published title, body, base, current head, full diff and checks. Use `pull_request_read` with `body, diff, checks` or `gh pr view <pr> --json title,body,url,baseRefName,headRefOid,statusCheckRollup` and `gh pr diff <pr>`.
+2. Apply the [body outline](#body-outline) and [reviewer check](#reviewer-check) to the requested sections. Preserve attachments, valid links, bot blocks, and still-relevant checks. Label earlier proof by its revision or fixture and replace stale results. [CodexBar example](https://github.com/steipete/CodexBar/pull/5081)
+3. Re-read the remote body immediately before editing and incorporate concurrent edits. Use `pull_request_update` or `gh pr edit <pr> --body-file <file>`. Add `--title` for a title change or `--attach` for new visuals. Apply the same redaction rules as for a new PR.
+4. Read back the title, body and URL. Check the heading order, rendered evidence and links. Report any missing verification or upload.
+
+## Body outline
+
+Use the requested format or the target repository’s template. On refresh, keep the existing headings and their order unless a reformat was requested or the template requires one. For a new body without a template, use the repository’s usual outline if known. Otherwise use these headings:
+
+| Heading | What belongs there |
+| --- | --- |
+| Problem | The triggering action and what happened. |
+| Change | How this PR addresses it. |
+| Before and after | The same input on base and head, with the observed difference. |
+| Verification | The command or steps, result, and material limits. |
+
+Omit Before and after when there is no meaningful baseline. Show the new behavior under Change and its observed result under Verification.
 
 ## Title and Body Rules
 
@@ -38,15 +61,25 @@ These rules apply to pull requests. For problem reports, use [create-issue](../c
 - Open with the user action, the observed problem and the expected outcome. Explain the change that accounts for the result. When several components changed, say why the fix needs each one.
 - Give the shortest reproduction a reviewer can repeat. Name the relevant platform or version, supply the fixture or link, and show the command or clicks. For a feature, use its normal entry point. For a prose or metadata correction, a rendered before/after or a single relevant validator invocation and its output can cover both reproduction and proof.
 - Put inspectable proof beside the claim. For a visual change, use the captures below. For a CLI, API, or backend change, paste the decisive redacted output or link to the exact log step. For docs or prompts, show the rendered example, a sample response to the same input, or the relevant validator output for the claim being made.
-- Say how you verified the result. Label base and head observations and keep the input comparable. Include the workload and sample count for performance claims. Name any environment or path you could not exercise. Follow the repository's body format.
+- Label the revisions and the environment actually exercised. For performance, include the workload, units, sample count, and meaningful tradeoffs. For a checks-only change, link the affected CI job and name the diagnostic that disappeared.
 
 ## Reviewer check
 
-Before publishing, read the body as a reviewer seeing the change for the first time. Can you reproduce the trigger, inspect the visual or log, and tell what changed from that evidence? If the proof is only a command, a code excerpt, a test count, or “verified,” run the relevant check and include what it showed. A fixture proves the behavior exercised by that fixture. A claim about the live product needs a check through its actual entry point. When a check was unavailable, say which claim remains unverified.
+Read the draft on its own. For each main claim, can a reviewer find the input or action, the observed result, and where it came from? Carry the decisive line or capture from the run into the body. Link the exact job, recording, or revision when available. An inline redacted result works when a log is private. If you only have suite totals, recover the underlying observation or narrow the claim. Name any material limit, such as testing a fixture without launching the installed app.
+
+T3 Code’s PR template asks what the author observed and when a recording is needed. CodexBar’s contributor guide asks for commands and UI captures, and its QA skill explains how to verify a fix in the running product. For issue and PR screening, see the [triage guidance](../triage-prs/SKILL.md). [T3 Code PR template](https://github.com/pingdotgg/t3code/blob/7e2b094714ae86c860590c2961a3f45b4af2613d/.github/pull_request_template.md#verification) · [CodexBar PR guidelines](https://github.com/steipete/CodexBar/blob/a26ca57b518667a659d69524c473af2735069612/AGENTS.md#commit--pr-guidelines) · [CodexBar fix triage](https://github.com/steipete/CodexBar/blob/a26ca57b518667a659d69524c473af2735069612/.agents/skills/qa-test/SKILL.md#fix-triage)
+
+Google’s Gemini CLI pairs the validation command with the expected result and relevant edge cases. [Gemini CLI PR template](https://github.com/google-gemini/gemini-cli/blob/e98c23e8a77afc4fea24b014a37a8d38d4483169/.github/pull_request_template.md#how-to-validate)
+
+Examples from merged PRs:
+
+- For a click target, T3 Code drove the same clicks on both commits and published the failing assertion, paired screenshots and recordings. [T3 Code #47029](https://github.com/pingdotgg/t3code/pull/47029)
+- For a failing typecheck, the affected check and focused test result were sufficient. [T3 Code #47011](https://github.com/pingdotgg/t3code/pull/47011)
+- For a performance change, CodexBar reported both gains and regressions for the same workloads. For a Keychain change it explicitly identified which decisions synthetic inputs exercised. [CodexBar #5083](https://github.com/steipete/CodexBar/pull/5083) · [CodexBar #5082](https://github.com/steipete/CodexBar/pull/5082)
 
 ## Visual Proof
 
-- UI, layout, stylesheet, or plot changes need Before/After images or short video/GIF recordings in a two-column `| Before | After |` table using matching viewports and scenarios.
+- For a visible change, compare the same state before and after. Put stills side by side for layout. For timing or interaction, link the recordings at the action and say what to watch. A reviewer inspecting tab padding should see where the pointer lands and which tab becomes active. [Recorded interaction](https://github.com/pingdotgg/t3code/pull/47029)
 - **Never commit screenshots or assets into the repo** (including `.github/pr-assets/`) and **never upload visuals to GitHub releases (`releases/download/`)**.
 - Verify `gh --version` is `2.99.0` or newer (upgrade `gh` first when possible). Pass local image or video paths via `--attach <path>` (up to 50 files per command) and reference the exact local path inline in `--body-file` (such as `![Before](./before.png)`) so `gh` uploads them to GitHub `user-attachments`.
 - If `gh >= 2.99.0` cannot be installed in this environment, write access is missing, or `--attach` fails, omit unuploaded local image paths from the published PR body, never invent attachment URLs, and return the local paths plus the Markdown table to the user for manual upload.
@@ -54,9 +87,15 @@ Before publishing, read the body as a reviewer seeing the change for the first t
 ## Example
 
 ````markdown
-Git ignored source files under `src/dist/` because the build-output rule matched a directory named `dist` at any depth. Anchoring the rule to the repository root keeps the generated files ignored.
+## Problem
 
-From the repository root, run `git check-ignore -v -- dist/app.js src/dist/app.js` on both revisions. Git prints the paths it ignores.
+Git ignored source files under `src/dist/` because the build-output rule matched a directory named `dist` at any depth.
+
+## Change
+
+Anchor the ignore rule to the repository root.
+
+## Before and after
 
 Base output:
 ```text
@@ -68,4 +107,8 @@ Head output:
 ```text
 .gitignore:1:/dist/	dist/app.js
 ```
+
+## Verification
+
+Run `git check-ignore -v -- dist/app.js src/dist/app.js` on both revisions. Only the root build output appears on head.
 ````

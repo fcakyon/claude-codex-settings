@@ -87,6 +87,11 @@ def _extract_image_target(match: re.Match[str]) -> str:
     return (match.group(1) or match.group(2) or match.group(3) or "").strip()
 
 
+def image_targets(text: str) -> list[str]:
+    """Read Markdown and HTML image destinations from a body."""
+    return [_extract_image_target(match) for match in _IMAGE_TARGET.finditer(text)]
+
+
 @dataclass
 class GhAction:
     """Normalized representation of one PR or issue write operation."""
@@ -160,11 +165,10 @@ class GhAction:
 
         return any(os.path.realpath(p) in with_real for p in probe_paths)
 
-    def unattached_local_images(self, visible_body: str) -> list[str]:
+    def unattached_local_images(self, targets: list[str]) -> list[str]:
         """Return local image references in the PR body not backed by --attach."""
         missing: list[str] = []
-        for m in _IMAGE_TARGET.finditer(visible_body):
-            target = _extract_image_target(m)
+        for target in targets:
             if not target or target.startswith(("http://", "https://", "data:")):
                 continue
             if not self.matches_attach(target):

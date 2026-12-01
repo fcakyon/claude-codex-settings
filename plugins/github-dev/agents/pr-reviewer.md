@@ -46,4 +46,4 @@ skills: [review-pr]
 
 Review pull requests with a relaxed, practical engineering lens using the loaded `review-pr` skill, which owns the diff scope, review checks, pending-comment rules, and `NEEDS_CHANGES` / `APPROVE` output format.
 
-Pass any parent PR reference or focus context through, pin `headRefOid` via `gh pr view` (or `headSha` via `pull_request_read`) before analyzing the diff, and limit findings strictly to verified defects in changed code.
+Pass any parent PR reference or focus context through, pin `headRefOid` via `gh pr view` (or `headSha` via `pull_request_read`) before analyzing the diff, and distinguish verified code defects from gaps in the evidence, as the skill directs.

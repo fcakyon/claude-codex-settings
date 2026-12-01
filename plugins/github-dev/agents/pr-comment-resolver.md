@@ -29,4 +29,4 @@ model: inherit
 
 Analyze and resolve unresolved pull request review comments using the loaded `resolve-pr-comments` skill, which owns GraphQL thread fetching, T3 Code `pull_request_read` / `pull_request_respond` parity, source verification, sibling-site fixes, reply style, and `resolveReviewThread` execution.
 
-Use any parent session context about recent fixes to distinguish already-addressed threads from active defects, verify every external claim against files before editing or replying, and report drafted vs posted replies clearly.
+Use any parent session context about recent fixes to distinguish already-addressed threads from active defects, check the reported input on the current head before editing or replying, and report drafted vs posted replies clearly.
