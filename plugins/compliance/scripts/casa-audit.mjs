@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Reusable CASA Tier 2 (ADA AL1 / OWASP ASVS L2) pre-submission audit CLI.
+ * CASA AL1 (formerly Tier 2) readiness checks.
  * Designed to run against any web/OAuth repository and/or public HTTPS URL with zero external dependencies.
  */
 
@@ -52,8 +52,8 @@ function manualChecks() {
       "manual",
       "MANUAL",
       "none",
-      "Authorized CASA Tier 2 lab assessment",
-      "Run annual authorized CASA Tier 2 lab scan and obtain Letter of Validation (LOV) after Trust & Safety triggers CASA.",
+      "Authorized CASA lab assessment",
+      "Follow the assigned assurance level and deadline in the Google notice. Obtain the lab's Letter of Validation and follow the notice's reply instructions.",
     ),
     makeFinding(
       "manual-demo-video",
@@ -90,27 +90,40 @@ export async function runCasaAudit(opts) {
 
   const counts = { pass: 0, warn: 0, fail: 0, skip: 0, manual: 0 };
   const threshold = SEVERITY_RANK[opts.failOn || "high"];
-  let exceedsThreshold = false;
+  const failedBySeverity = { high: 0, medium: 0, low: 0 };
+  let passed = true;
   for (const f of findings) {
     counts[f.status.toLowerCase()] = (counts[f.status.toLowerCase()] || 0) + 1;
-    if (f.status === "FAIL" && threshold > 0 && (SEVERITY_RANK[f.severity] || 0) >= threshold) {
-      exceedsThreshold = true;
+    if (f.status === "FAIL") {
+      failedBySeverity[f.severity]++;
+      if (threshold > 0 && SEVERITY_RANK[f.severity] >= threshold) passed = false;
     }
   }
   return {
     tool: "casa-audit",
     failOn: opts.failOn || "high",
-    passed: !exceedsThreshold,
+    passed,
+    failedBySeverity,
     counts,
     findings,
   };
 }
 
+function reportSummary(report) {
+  const failures = Object.entries(report.failedBySeverity)
+    .filter(([, count]) => count > 0)
+    .map(([severity, count]) => `${count} ${severity}`);
+  const threshold = report.failOn === "none"
+    ? "CI failure threshold disabled"
+    : `CI failure threshold (${report.failOn}): ${report.passed ? "clear" : "reached"}`;
+  return `Failed checks: ${failures.join(", ") || "0"}. ${threshold}.`;
+}
+
 function formatMarkdown(report) {
   const lines = [
-    "# CASA Tier 2 Audit Report",
+    "# CASA readiness report",
     "",
-    `- **Result**: ${report.passed ? "PASS" : "FAIL"} (\`--fail-on ${report.failOn}\`)`,
+    reportSummary(report),
     `- **Counts**: PASS=${report.counts.pass}, WARN=${report.counts.warn}, FAIL=${report.counts.fail}, SKIP=${report.counts.skip}, MANUAL=${report.counts.manual}`,
     "",
     "| Status | Severity | Check | Detail |",
@@ -125,7 +138,8 @@ function formatMarkdown(report) {
 
 function formatText(report) {
   const lines = report.findings.map((f) => `[${f.status}${f.severity !== "none" ? `/${f.severity}` : ""}] ${f.id}: ${f.title} — ${f.detail}`);
-  lines.push(`Summary: pass=${report.counts.pass} warn=${report.counts.warn} fail=${report.counts.fail} skip=${report.counts.skip} manual=${report.counts.manual} result=${report.passed ? "PASS" : "FAIL"}`);
+  lines.unshift(reportSummary(report));
+  lines.push(`Summary: pass=${report.counts.pass} warn=${report.counts.warn} fail=${report.counts.fail} skip=${report.counts.skip} manual=${report.counts.manual}`);
   return lines.join("\n") + "\n";
 }
 

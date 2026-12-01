@@ -1,6 +1,6 @@
-# CASA Tier 2 (ADA Assurance Level 1 / OWASP ASVS L2) Checklist
+# CASA AL1 readiness checklist (formerly Tier 2)
 
-Google Cloud App Defense Alliance (ADA) CASA Tier 2 evaluates web applications requesting restricted Google OAuth scopes against OWASP ASVS Level 2 controls.
+These checks help prepare evidence for an authorized assessor. Google assigns the assurance level.
 
 ## 1. Transport & Edge Headers (Automated via `--url`)
 
@@ -23,10 +23,9 @@ Google Cloud App Defense Alliance (ADA) CASA Tier 2 evaluates web applications r
 - **Vulnerability hygiene**: `govulncheck ./...` (including stdlib patch versions such as Go `net/http` fixes) and `npm audit --omit=dev` report zero unpatched high/medium advisories.
 - **Token encryption at rest**: Google OAuth `access_token` and `refresh_token` records are encrypted at rest with an authenticated cipher (such as AES-256-GCM) keyed from a dedicated server environment secret, never returned to clients or logged.
 - **Least-privilege runtime**: Container builds switch to a non-root `USER` and never bake runtime secrets into `ENV`/`ARG`.
-- **Revocation & deletion**: Users can disconnect external accounts, revoke OAuth/MCP grants immediately, and trigger deletion of synced data.
 
 ## 3. Manual Lab Verification Items (`MANUAL`)
 
 - Authenticated business-logic review (IDOR / tenant isolation across user IDs, OAuth state/PKCE binding).
-- Annual authorized CASA Tier 2 lab scan & Remediation Review leading to the ADA Letter of Validation (LOV).
+- Verify local disconnect stops sync and removes stored credentials. Check separately how the provider grant can be revoked and which synced data is removed or retained. The CLI lists possible evidence for each check. Confirm the actual behavior with a test account.
 - Database backup encryption & access control outside the application process.

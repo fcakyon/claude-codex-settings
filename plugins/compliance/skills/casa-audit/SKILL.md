@@ -1,13 +1,21 @@
 ---
 name: casa-audit
-description: This skill should be used when user asks to "run CASA audit", "audit security for Google OAuth", "prepare for CASA Tier 2", "check Limited Use privacy policy", "audit web app security headers", or "set up weekly vulnerability and ZAP CI".
+description: This skill should be used when user asks to "run CASA audit", "audit security for Google OAuth", "prepare for CASA AL1", "respond to a CASA assignment", "prepare for CASA Tier 2", "check Limited Use privacy policy", "audit web app security headers", or "set up weekly vulnerability and ZAP CI".
 ---
 
-# CASA Tier 2 Audit
+# CASA AL1 readiness (formerly Tier 2)
 
 Run deterministic HTTP, repository, dependency, secret-hygiene, and Google Limited Use privacy checks against any OAuth web application before submitting for Google Trust & Safety restricted-scope verification or preparing evidence for an assigned CASA assessment.
 
-## Workflow
+## After Google assigns CASA
+
+1. Record the Cloud project ID and project number, requested restricted scopes, assigned assurance level, due date and reply instructions. Use the notice and the project's Verification Center to fill gaps. [Google security assessment](https://support.google.com/cloud/answer/13465431)
+2. Select an ADA-authorized CASA lab. Share the assignment notice at kickoff and confirm the price, timeline, retests and extension process with the lab. [ADA assessment process and authorized assessors](https://appdefensealliance.dev/casa/casa-start)
+3. Agree on the components that handle restricted data, the test environment, and how the lab can sign in with an isolated test account. Confirm which data-flow diagram, questionnaire, source or scan reports the lab needs before preparing uploads. A weekly passive scan covers only the routes it reaches.
+4. Track each lab finding through remediation and retest or an accepted explanation. Obtain the Letter of Validation (LOV), reply directly to the original verification email when requested, and check the Verification Center for Google's decision.
+5. Record the letter's effective date. Annual reassessment is due 12 months from that date. [Google annual recertification](https://support.google.com/cloud/answer/13463816)
+
+## Technical preparation
 
 1. **Run the reusable CLI audit** from any repo or against any live HTTPS endpoint:
    ```bash
@@ -17,12 +25,12 @@ Run deterministic HTTP, repository, dependency, secret-hygiene, and Google Limit
      --privacy-doc docs/privacy.md \
      --markdown
    ```
-   - Use `--format json` (`--json`) for CI artifacts or `--fail-on high|medium|low|none` (default `high`).
+   - Use `--format json` (`--json`) for CI artifacts or `--fail-on high|medium|low|none` (default `high`). The JSON `passed` field records the CI threshold outcome. Read `failedBySeverity` for failed checks and `findings` for warnings and manual evidence.
    - Use `--skip-vuln` only during offline unit runs. Keep dependency scanning enabled in real audits so `govulncheck` and `npm audit --omit=dev` run automatically.
    - Never print secret values, API keys, cookies, or `.env` contents when reporting findings.
 2. **Triage automated findings by severity**:
    - **High**: plaintext HTTP served without TLS redirect, missing `Strict-Transport-Security`, insecure `Set-Cookie` flags, arbitrary `Origin` reflection or credentialed wildcard CORS, exposed `/.env` or `/.git/config` or database files, tracked secrets, or confirmed vulnerable Go/npm packages.
-   - **Medium**: missing `Content-Security-Policy`, clickjacking protection (`X-Frame-Options` / `frame-ancestors`), `X-Content-Type-Options: nosniff`, `Referrer-Policy`, missing token encryption at rest or revocation/deletion routes, root container `USER` in `Dockerfile`, or missing Google Limited Use privacy disclosures.
+   - **Medium**: missing `Content-Security-Policy`, clickjacking protection (`X-Frame-Options` / `frame-ancestors`), `X-Content-Type-Options: nosniff`, `Referrer-Policy`, missing token encryption at rest, root container `USER` in `Dockerfile`, or missing Google Limited Use privacy disclosures.
    - **Low / Info**: missing `Permissions-Policy` or versioned edge `Server` banners.
 3. **Remediate before submitting to Google Cloud Console**:
    - Fix all **High** and **Medium** controls cleanly, re-run `casa-audit.mjs`, and verify zero High/Medium failures.
@@ -33,6 +41,6 @@ Run deterministic HTTP, repository, dependency, secret-hygiene, and Google Limit
 
 - [Google Drive checks](references/google-drive.md) for per-file access, restricted search and scope assertions.
 - [Google OAuth verification demo](../google-oauth-verification-demo/SKILL.md) for consent recordings and reviewer access.
-- [CASA Tier 2 checklist](references/casa-tier2-checklist.md): OWASP ASVS L2 / ADA AL1 control mapping across transport, sessions, cryptography, and containers.
+- [CASA AL1 readiness checklist](references/casa-tier2-checklist.md): technical checks and evidence to verify manually.
 - [Google OAuth & Limited Use](references/google-oauth-limited-use.md): restricted-scope review, Limited Use disclosures, and assessment sequencing.
 - [CI integration](references/ci-integration.md): weekly scheduled workflows for OpenShip Actions and GitHub Actions (`govulncheck`, `npm audit`, `casa-audit.mjs`, and OWASP ZAP baseline).

@@ -4,7 +4,7 @@ Google may require re-verification of a changed brand or scope set. For restrict
 
 ## Safe Sequencing (Avoid Breaking Existing Verified Scopes)
 
-1. **Keep restricted scopes off in production** (`FEATURE_FLAG=off`) while hardening the app and preparing CASA Tier 2, especially if the OAuth client already serves approved sensitive scopes (such as Calendar or Meet).
+1. **Keep restricted scopes off in production** (`FEATURE_FLAG=off`) while hardening the app and preparing for CASA AL1, especially if the OAuth client already serves approved sensitive scopes (such as Calendar or Meet).
 2. **Audit before Cloud Console edits**: editing Branding, Authorized Domains, or Data Access scopes on a verified Google Cloud project initiates a new review cycle.
 3. **Prepare reviewer test access carefully**: maintain an isolated non-privileged test account or documented synthetic verification instructions and remove temporary reviewer allowlist entries after approval if they are not needed for the next review stage.
 
