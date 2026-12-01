@@ -318,6 +318,25 @@ export async function runSuite(root, {filter = [], exclude = [], readOnly = fals
       return cookies.length;
     },
     evidence: (name, value) => { qa.current.evidence[name] = value; },
+    assertLabelFitsHeight: async (control, labelSelector) => {
+      const bounds = await control.evaluate((element, selector) => {
+        const label = element.querySelector(selector);
+        if (!label) throw new Error('Control label was not found');
+        const nodes = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        const rects = [];
+        for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+          if (!node.textContent.trim() || getComputedStyle(node.parentElement).visibility !== 'visible') continue;
+          range.selectNodeContents(node);
+          rects.push(...Array.from(range.getClientRects()).filter(rect => rect.width && rect.height));
+        }
+        if (!rects.length) throw new Error('Expected rendered label text');
+        const box = element.getBoundingClientRect();
+        return {top: Math.min(...rects.map(rect => rect.top)), bottom: Math.max(...rects.map(rect => rect.bottom)), controlTop: box.top, controlBottom: box.bottom};
+      }, labelSelector);
+      qa.assert.ok(bounds.top >= bounds.controlTop - 1 && bounds.bottom <= bounds.controlBottom + 1,
+        `Label spans y=${bounds.top}..${bounds.bottom}, control spans y=${bounds.controlTop}..${bounds.controlBottom}`);
+    },
     overflow: page => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1 ? [] : [...document.querySelectorAll('body *')]
       .filter(el => el.getBoundingClientRect().right > innerWidth + 1).slice(0, 5)
       .map(el => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${[...el.classList].map(name => '.' + name).join('')} right=${Math.round(el.getBoundingClientRect().right)}`)),
