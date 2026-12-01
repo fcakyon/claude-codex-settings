@@ -156,7 +156,7 @@ test('assertRequestBudget enforces zero anonymous profile/identity calls and bou
     }
     if (url.pathname === '/clean') {
       res.setHeader('content-type', 'text/html');
-      res.end('<!doctype html><title>Clean</title><button id="play" onclick="fetch(\'/api/stream\').then(() => fetch(\'/api/stream\'))">Play</button>');
+      res.end('<!doctype html><title>Clean</title><button id="play" onclick="window.playbackAttempt = fetch(\'/api/stream\').then(() => fetch(\'/api/stream\'))">Play</button>');
       return;
     }
     if (url.pathname === '/noisy-guest') {
@@ -185,7 +185,7 @@ test('assertRequestBudget enforces zero anonymous profile/identity calls and bou
   }, async () => {
     await page.goto(`${base}/clean`);
     await page.click('#play');
-    await page.waitForTimeout(100);
+    await page.evaluate(() => window.playbackAttempt);
   });
   assert.deepEqual(ok.counts, {'/user/profile': 0, '/support/identity': 0, '/api/stream': 2});
   assert.equal(attempts, 2);
