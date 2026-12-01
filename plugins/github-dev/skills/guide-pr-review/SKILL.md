@@ -23,5 +23,5 @@ If invoked with extra text, treat it as the PR number, URL, or focus area (other
    - **Verification and open questions**: Point to the decisive evidence for the highest-risk change, explain what the reviewer should see, and identify any uncovered path.
 
 3. **Output concisely**
-   - Keep descriptions crisp and verifiable. Omit file-by-file trivia when dozens of files share a single mechanical rename.
+   - Skip file-by-file lists of mechanical edits. For a performance walkthrough, start at the reported bottleneck, then show the before/after observation and its cost. In CodexBar’s settings change the regression check counted 113 sections on base and one on head. The measurements also show a small increase in memory footprint. [CodexBar review example](https://github.com/steipete/CodexBar/pull/5083)
    - Present the guide directly in your reply. Save (`write_pull_request_guides` in T3 Code) or publish as a PR comment (`pull_request_respond` without `reviewThreadId`, or `gh pr comment --body-file ...`) only when explicitly requested.

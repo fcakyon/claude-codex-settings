@@ -16,7 +16,7 @@ Refresh a pull request's title, description, and proof against its current diff.
 
 2. **Prepare the updated text**
    - Follow [create-pr](../create-pr/SKILL.md) for the title, motivation, reproduction, evidence, verification, and attachments.
-   - Apply the [reviewer check](../create-pr/SKILL.md#reviewer-check) to the current body. Open the existing proof and compare it to the current diff. Refresh stale output or captures and label earlier evidence with the revision or fixture it demonstrates.
+   - Apply the [reviewer check](../create-pr/SKILL.md#reviewer-check) to the current body. Open the existing proof and compare it to the current diff. Refresh stale proof and label older runs with their revision or fixture. For example, when a temporary capture test is removed, distinguish the earlier capture run from the final suite. CodexBar reported 164 tests with the capture harness and 163 on the final tree. [CodexBar example](https://github.com/steipete/CodexBar/pull/5081)
    - Preserve existing `user-attachments` visuals, bot-maintained blocks (such as review summary sections unless obsolete), valid links, and completed checks unless asked to drop them.
    - Redact any tokens, `file://` URIs, or personal machine home paths before writing.
 

@@ -61,4 +61,4 @@ When invoked with extra text, treat it as the PR number or URL and any user guid
        ```sh
        gh api graphql -f query='mutation($id: ID!) { resolveReviewThread(input: { threadId: $id }) { thread { isResolved } } }' -F id='<thread_node_id>'
        ```
-     - Leave disputed human design discussions open until the reviewer agrees.
+     - After a new push, recheck the original trigger against that head. An outdated line can still describe an active bug. Keep the thread open if the result is unchanged or the reviewer disputes the design. [Gemini CLI review prompt](https://github.com/google-gemini/gemini-cli/blob/e98c23e8a77afc4fea24b014a37a8d38d4483169/.gemini/commands/oncall/pr-review.toml)

@@ -18,7 +18,7 @@ Remove local git branches whose remote tracking branch has been deleted, cleanin
 
 3. **Remove clean worktrees first**
    - Skip any worktree with uncommitted changes unless the user explicitly asks to discard them.
-   - Remove clean `[gone]` worktrees with `git worktree remove <path>` before deleting the branch.
+   - A deleted upstream proves only that the remote ref disappeared. For example, a rejected PR and a merged PR can both show `[gone]`. Check the branch against its intended base. For an approved removal, run `git worktree remove <path>` on the clean worktree before deleting its branch. Keep an unmerged branch and its worktree together until removal is authorized. [Git branch deletion semantics](https://git-scm.com/docs/git-branch)
 
 4. **Delete gone branches**
    - Delete merged `[gone]` branches with `git branch -d <branch>`. Confirm with the user before force-deleting unmerged branches (`-D`), noting squash-merged PRs when relevant.

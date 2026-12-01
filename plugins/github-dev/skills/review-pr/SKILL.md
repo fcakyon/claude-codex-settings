@@ -29,7 +29,7 @@ When invoked with extra text, treat that text as the PR number or URL (otherwise
 
 4. **Inline review comments (when asked to leave GitHub comments)**
    - Pin any inline review comments to `headRefOid` (`headSha`) as a **pending** review only via GitHub REST (`gh api repos/{owner}/{repo}/pulls/{number}/reviews` without an `event` field). Never auto-submit approvals or change requests unless explicitly instructed (note that T3 Code's `pull_request_review` tool submits a live review immediately).
-   - Write short, direct comments naming the bug and concrete fix (`file:line` context).
+   - Name the failure and fix at the changed line. For example, if a fixture renders the icon correctly while the description claims that relaunch fixes it, identify the untested relaunch in the review summary. Reserve inline findings for code that explains a failure. [Anthropic review workflow](https://github.com/anthropics/claude-code-action/blob/9f8ede8e419ef9c96137a6e6da7e943d25a08412/examples/pr-review-comprehensive.yml)
 
 ## Output Format
 

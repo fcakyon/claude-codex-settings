@@ -42,4 +42,4 @@ gh api user --jq '.login'
 2. **Refresh scopes**: `gh auth refresh -s repo,read:org`
 3. **Re-authenticate**: `gh auth login`
 4. **Upgrade `gh`**: upgrade via your package manager (`brew upgrade gh`, `apt`, or official release tarball) if `gh --version` is below `2.99.0` so `--attach` works without release uploads
-5. **Headless or T3 Code runs**: confirm `gh auth token` works non-interactively or ensure T3 Code's PR/issue integration is connected when using MCP tools
+5. **Headless or T3 Code runs**: check `gh auth status --active` and verify the target repository with `gh repo view OWNER/REPO --json nameWithOwner`. For hosted tools, check the host’s GitHub connection. For the CLI, the repository read verifies visibility under the active account. [GitHub CLI auth status](https://cli.github.com/manual/gh_auth_status)

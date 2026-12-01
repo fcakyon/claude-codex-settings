@@ -98,6 +98,24 @@ class RequireVisualProofTest(unittest.TestCase):
         mismatch = self.run_hook(f"gh pr create --body-file {body_file} --attach ./before.png --attach ./after.png")
         self.assertEqual(mismatch["hookSpecificOutput"]["permissionDecision"], "deny")
 
+    def test_recording_links_on_ui_pr(self) -> None:
+        """Accept visible hosted recordings while preserving evidence path restrictions."""
+        body = "[Before](https://media.example.org/base.webm) and [After](https://media.example.org/head.mp4?t=3)"
+        self.assertIsNone(self.run_hook(f"gh pr create --body '{body}'"))
+        self.assertIsNone(self.run_hook(tool_name="mcp__t3-code__pull_request_create", tool_input={"body": body}))
+        for invalid in (
+            f"~~~md\n{body}\n~~~",
+            "[Clip](./local.webm)",
+            "[Report](https://example.org/run.txt)",
+            "[Video](https://github.com/o/r/releases/download/v1/demo.mp4)",
+        ):
+            with self.subTest(invalid=invalid):
+                result = self.run_hook(
+                    tool_name="mcp__t3-code__pull_request_create",
+                    tool_input={"body": invalid},
+                )
+                self.assertEqual(result["hookSpecificOutput"]["permissionDecision"], "deny")
+
     def test_edit_flags_and_mcp_url_targets(self) -> None:
         """Ignore edit label values as targets and honor MCP url targets."""
         label_edit = self.run_hook('gh pr edit --add-label 123 --body "Plain update"')

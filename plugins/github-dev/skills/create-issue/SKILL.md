@@ -38,6 +38,8 @@ Lead with the observation. For example, “Submitting an empty draft returned HT
 What should happen instead.
 ```
 
+For example, “click the tab” leaves the trigger ambiguous. Identify the hit area: open two terminals, select the second, then click the first tab’s padding. Say which tab stays active and what clicking the label does. [T3 Code bug report](https://github.com/pingdotgg/t3code/issues/47014)
+
 For an intermittent failure, give the conditions and frequency you observed. Attribute a reporter’s observation when you could not reproduce it. If the report is missing the actual result, state exactly what is unknown. For a feature, show a concrete input, the current workaround and the desired outcome. A screenshot or sample output can illustrate the gap without implying a bug or a completed implementation.
 
 ## Redaction and Publishing
