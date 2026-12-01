@@ -1,6 +1,6 @@
 # Google OAuth Verification & Limited Use Policy
 
-When an app adds a Google **restricted scope** (for example `gmail.readonly`, `gmail.modify`, `drive.readonly`) or modifies consent branding/scopes on an already-verified OAuth client, Google triggers re-verification and annual CASA Tier 2 assessment.
+Google may require re-verification of a changed brand or scope set. For restricted scopes, check how the app handles Google data and the assessment tier and cadence assigned by Google. A branding change alone does not determine the tier. [Google's verification FAQ](https://support.google.com/cloud/answer/13463817)
 
 ## Safe Sequencing (Avoid Breaking Existing Verified Scopes)
 
@@ -14,9 +14,3 @@ When an app adds a Google **restricted scope** (for example `gmail.readonly`, `g
 2. **No generalized AI/ML model training**: Clear statement that raw or derived Google user data is not used to develop, improve, or train generalized/shared AI or ML models.
 3. **Transfer & human-access limits**: State which sub-processors receive data, why, and that humans only inspect data with explicit consent, for security/legal compliance, or aggregated/anonymized.
 4. **Retention, disconnection, and deletion**: Document in-app disconnect, Google Account permissions revocation (`https://myaccount.google.com/permissions`), and full user data deletion.
-
-## Verification Demo Video Checklist
-
-- Show the exact `client_id` query parameter in the browser address bar during the Google OAuth consent screen.
-- Show every requested scope on the consent screen matching the Cloud Console Data Access submission.
-- Show the end-to-end user feature using the granted scope AND how the user revokes/disconnects access cleanly.

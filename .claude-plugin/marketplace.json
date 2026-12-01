@@ -637,7 +637,7 @@
       "name": "compliance",
       "source": "./plugins/compliance",
       "description": "Audit web and OAuth apps for Google CASA Tier 2, OWASP headers, leaks, and privacy.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "license": "Apache-2.0",
       "keywords": ["compliance", "casa", "casa-tier-2", "oauth2", "security", "owasp", "privacy"],
       "category": "development",

@@ -1,6 +1,6 @@
 # Weekly Security & CASA CI Integration
 
-Run automated dependency scanning, CASA policy checks, and passive DAST weekly so security regressions surface continuously rather than right before annual CASA Tier 2 re-certification.
+Run automated dependency scanning, CASA policy checks, and passive DAST weekly so security regressions surface between assessments.
 
 ## OpenShip Actions Example (`.openship/workflows/security.yml`)
 
@@ -10,6 +10,8 @@ on:
   schedule:
     - cron: "0 4 * * 1"
   workflow_dispatch:
+env:
+  BASELINE_URL: https://app.example.com
 permissions:
   contents: read
 jobs:
@@ -18,13 +20,13 @@ jobs:
     container: golang:1.27.4-alpine3.23
     defaults:
       run:
-        working-directory: server
+        working-directory: apps/server
     steps:
       - run: apk add --no-cache git nodejs
         working-directory: /
       - uses: actions/checkout@v7
       - name: Run govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
   npm-audit:
     runs-on: [self-hosted, openship, linux]
     container: node:24-bookworm
@@ -35,18 +37,20 @@ jobs:
         run: npm audit --omit=dev --audit-level=moderate
   dast-zap:
     runs-on: [self-hosted, openship, linux]
-    container: ghcr.io/zaproxy/zaproxy:stable
+    container: ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
     timeout-minutes: 15
     steps:
       - name: Run passive OWASP ZAP baseline scan
         run: |
           mkdir -p /tmp/zap-wrk
           cd /tmp/zap-wrk
-          zap-baseline.py -t https://app.example.com -m 2 -T 10 -I
+          zap-baseline.py -t "$BASELINE_URL" -m 2 -T 10 -I
 ```
 
 > [!NOTE]
 > The official `ghcr.io/zaproxy/zaproxy:stable` container does not include Node.js for JavaScript checkout actions (`actions/checkout`). Keep `dast-zap` self-contained without `actions/checkout`, or mount a ZAP rules file inside a Node-enabled runner image.
+
+Set the module and package paths to the directories containing the application's Go module and npm lockfile. Point the passive baseline at an authorized deployment. Refresh the scanner version and container digest when adopting tool updates. The baseline's `-I` keeps warnings visible without failing the job on warnings alone. Run the [per-flow scope assertion](google-drive.md#check-the-authorization-request) alongside the app’s integration tests.
 
 ## GitHub Actions Usage with `casa-audit.mjs`
 
