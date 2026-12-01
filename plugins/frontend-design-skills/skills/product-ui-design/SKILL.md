@@ -27,7 +27,11 @@ Different products should retain different identities. A media catalog can prior
 
 Choose rows, lists, tables, panels or open space according to the content. Group related preferences into one coherent divided list rather than a card for every small choice. Put the label and a useful hint beside a natural-width control. A three-option choice rarely needs to span the page. At narrow widths, wrap the control below its label without truncating choices or forcing horizontal scrolling.
 
-A preference that manages a growing collection can show a count and a Manage action. Open a bounded manager with search, identifying metadata and row actions instead of rendering the entire collection inside Settings. Keep search and actions reachable while the list scrolls. Preserve the query, scroll and useful focus after a mutation, and show loading, empty, pending and failure states where they belong.
+Show why a search result matched. Highlight a matching phrase in the title or excerpt and open that passage on expansion. For a match through a related record, name the connection, such as “Via Maya Chen · studio@example.com”.
+
+Group activity by the date that sets its order. Keep other dates with the item they describe, such as a due date beside its task. Give frequently opened records a link beside the row’s expand button with its own keyboard target. Keep additional links inside the expanded row.
+
+A preference that manages a growing collection can show a count and a Manage action. Open a bounded manager with search, identifying metadata and row actions instead of rendering the entire collection inside Settings. Keep search and actions reachable while the list scrolls. Preserve the query, open row, scroll position and useful focus after a mutation or Back navigation. Show loading, empty, pending and failure states where they belong.
 
 Keep infrequent creation forms from occupying the main reading or browsing surface. A visible Create action can open a focused dialog, popover or dedicated page according to the form's length and complexity. An icon-only launcher needs an accessible name. Keep the chosen account and draft through failure, and make the effect of submission clear, including whether it changes an external service or sends invitations.
 
