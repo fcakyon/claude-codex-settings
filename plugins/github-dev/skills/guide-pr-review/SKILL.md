@@ -12,8 +12,8 @@ If invoked with extra text, treat it as the PR number, URL, or focus area (other
 ## Workflow
 
 1. **Collect grounded PR context**
-   - **T3 Code**: Call `pull_request_read` (`include: ["body", "diff", "checks", "threads"]`) or check `read_pull_request_guide` when an existing guide exists.
-   - **CLI clients**: Run `gh pr view <pr> --json number,url,title,body,baseRefName,headRefName,headRefOid,files,commits` and `gh pr diff <pr>` (or `git diff <remote>/<base>...HEAD` for an unpublished branch).
+   - **When T3 tools are available**: Call `pull_request_read` (`include: ["body", "diff", "checks", "threads"]`) or check `read_pull_request_guide` when an existing guide exists.
+   - **With gh alone**: Run `gh pr view <pr> --json number,url,title,body,baseRefName,headRefName,headRefOid,files,commits` and `gh pr diff <pr>` (or `git diff <remote>/<base>...HEAD` for an unpublished branch).
    - Inspect changed source files directly where interactions span boundaries, skipping generated locks and minified assets. Pin all claims strictly to what appears in the diff and `headSha` / `headRefOid`. Never speculate about unseen files.
 
 2. **Organize the guide cleanly**

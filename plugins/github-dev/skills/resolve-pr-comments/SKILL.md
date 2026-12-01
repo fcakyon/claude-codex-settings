@@ -16,8 +16,8 @@ When invoked with extra text, treat it as the PR number or URL and any user guid
    - Otherwise follow steps 2 to 5 directly.
 
 2. **Fetch GraphQL review threads and top-level comments**
-   - **T3 Code**: Call `pull_request_read` with `include: ["threads"]` to inspect `headSha`, top-level comments, and `conversation.reviewThreads` (each thread's `id`, resolved/outdated state, file/line, and messages).
-   - **CLI clients**: Run `gh pr view <pr> --json number,headRefOid,url,comments` and query GraphQL `reviewThreads` so you see `id`, `isResolved`, `isOutdated`, `path`, `line`, and `comments(first: 20) { nodes { databaseId, body, author { login __typename } } }`:
+   - **When T3 tools are available**: Call `pull_request_read` with `include: ["threads"]` to inspect `headSha`, top-level comments, and `conversation.reviewThreads` (each thread's `id`, resolved/outdated state, file/line, and messages).
+   - **With gh alone**: Run `gh pr view <pr> --json number,headRefOid,url,comments` and query GraphQL `reviewThreads` so you see `id`, `isResolved`, `isOutdated`, `path`, `line`, and `comments(first: 20) { nodes { databaseId, body, author { login __typename } } }`:
      ```sh
      gh api graphql -f query='
        query($owner: String!, $repo: String!, $number: Int!) {
@@ -56,8 +56,8 @@ When invoked with extra text, treat it as the PR number or URL and any user guid
 
 5. **Post replies and resolve threads cleanly**
    - Once authorized, post and resolve settled threads directly without artificial `sleep` polling loops:
-     - **T3 Code**: Call `pull_request_respond` passing `reviewThreadId` (`conversation.reviewThreads[].id`), `body`, and `resolved: true` for settled review threads (omit `reviewThreadId` only when replying to a top-level PR comment).
-     - **CLI clients**: Reply via `gh api repos/{owner}/{repo}/pulls/{number}/comments/{databaseId}/replies -f body="..."` (or GraphQL `addPullRequestReviewThreadReply`) and resolve via GraphQL `resolveReviewThread`:
+     - **When T3 tools are available**: Call `pull_request_respond` passing `reviewThreadId` (`conversation.reviewThreads[].id`), `body`, and `resolved: true` for settled review threads (omit `reviewThreadId` only when replying to a top-level PR comment).
+     - **With gh alone**: Reply via `gh api repos/{owner}/{repo}/pulls/{number}/comments/{databaseId}/replies -f body="..."` (or GraphQL `addPullRequestReviewThreadReply`) and resolve via GraphQL `resolveReviewThread`:
        ```sh
        gh api graphql -f query='mutation($id: ID!) { resolveReviewThread(input: { threadId: $id }) { thread { isResolved } } }' -F id='<thread_node_id>'
        ```

@@ -10,7 +10,7 @@ Refresh a pull request's title, description, and proof against its current diff.
 ## Workflow
 
 1. **Read current PR state first**
-   - In T3 Code, call `pull_request_read` (`include: ["body", "diff", "checks", "threads"]`) when available. Otherwise fetch remote title, body, base, head, and URL (`gh pr view <pr> --json title,body,baseRefName,headRefName,url`).
+   - When available, call `pull_request_read` (`include: ["body", "diff", "checks", "threads"]`). Otherwise fetch remote title, body, base, head, and URL (`gh pr view <pr> --json title,body,baseRefName,headRefName,url`).
    - Inspect the full PR diff against its real base (`git diff <remote>/<base>...<head>` when current, or `pull_request_read` / `gh pr diff <pr>`). Ignore unrelated local changes outside the PR.
    - Collect completed CI or local test results valid for the current head commit.
 

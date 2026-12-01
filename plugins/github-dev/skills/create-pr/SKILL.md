@@ -23,15 +23,15 @@ These rules apply to pull requests. For problem reports, use [create-issue](../c
    - Read the full diff against the intended base. Exercise the changed behavior on the final head and save the output or captures while you have them. For a regression, use the same input on the base when feasible.
 
 3. **Draft and sanitize the body**
-   - Draft from the observed result first. Put the triggering input and the actual outcome in the body, then explain the fix. A link lets readers inspect the result you just described.
+   - Draft for a maintainer who has never seen the chat. Lead with what changes for them and why. For a prompt change, show the relevant excerpt from a generated answer and identify the test input. For paired cases, name the outcome for each and distinguish a documented expectation from an observed run. Keep incidental tools and setup details out of the opening.
    - Write the PR body to a temporary file outside the repository and pass `--body-file`. Never interpolate multi-line Markdown directly in shell flags.
    - Remove leftover HTML template comments (`<!-- ... -->`).
    - Redact tokens, credentials, `Bearer` headers, `file://` URIs, and personal home directories (`/Users/<name>/`, `/home/<name>/`) to `~/` or `<repo>/`.
 
-4. **Publish across supported clients**
-   - Push the branch, then create with an explicit base, `--title`, `--body-file`, and `-a @me`. Check reviewer conventions (`gh pr list --author @me --limit 5 --json reviewRequests`) before tagging reviewers.
-   - In T3 Code, use `pull_request_create` and `link_pull_request` for text-only PRs. Whenever screenshots or videos are attached, create or update with `gh pr create|edit --body-file ... --attach ...` and call `link_pull_request` with the resulting URL.
-   - Read back the published body and open the evidence links. Confirm a reviewer can see the result without access to your workspace.
+4. **Publish and verify**
+   - Push the branch. Check reviewer conventions with `gh pr list --author @me --limit 5 --json reviewRequests` before tagging reviewers.
+   - For a text-only PR, use `pull_request_create` when the host provides it for the target repository. Otherwise run `gh pr create --base <base> --head <branch> --title "<title>" --body-file <file> -a @me`. For visual attachments, use `gh pr create|edit --body-file <file> --attach <path>`. Link the resulting PR to the thread when the host provides `link_pull_request`.
+   - Read back the published description with `pull_request_read` (include `body`) or `gh pr view <pr> --json body,url`. Open the evidence links.
 
 ## Title and Body Rules
 
@@ -45,7 +45,11 @@ These rules apply to pull requests. For problem reports, use [create-issue](../c
 
 Read the draft on its own. For each main claim, can a reviewer find the input or action, the observed result, and where it came from? Carry the decisive line or capture from the run into the body. Link the exact job, recording, or revision when available. An inline redacted result works when a log is private. If you only have suite totals, recover the underlying observation or narrow the claim. Name any material limit, such as testing a fixture without launching the installed app.
 
-Choose proof that lets the reviewer decide the actual question. These merged PRs illustrate different choices:
+T3 Code’s PR template asks what the author observed and when a recording is needed. CodexBar’s contributor guide asks for commands and UI captures, and its QA skill explains how to verify a fix in the running product. For issue and PR screening, see the [triage guidance](../triage-prs/SKILL.md). [T3 Code PR template](https://github.com/pingdotgg/t3code/blob/7e2b094714ae86c860590c2961a3f45b4af2613d/.github/pull_request_template.md#verification) · [CodexBar PR guidelines](https://github.com/steipete/CodexBar/blob/a26ca57b518667a659d69524c473af2735069612/AGENTS.md#commit--pr-guidelines) · [CodexBar fix triage](https://github.com/steipete/CodexBar/blob/a26ca57b518667a659d69524c473af2735069612/.agents/skills/qa-test/SKILL.md#fix-triage)
+
+Google’s Gemini CLI pairs the validation command with the expected result and relevant edge cases. [Gemini CLI PR template](https://github.com/google-gemini/gemini-cli/blob/e98c23e8a77afc4fea24b014a37a8d38d4483169/.github/pull_request_template.md#how-to-validate)
+
+Examples from merged PRs:
 
 - For a click target, T3 Code drove the same clicks on both commits and published the failing assertion, paired screenshots and recordings. [T3 Code #47029](https://github.com/pingdotgg/t3code/pull/47029)
 - For a failing typecheck, the affected check and focused test result were sufficient. [T3 Code #47011](https://github.com/pingdotgg/t3code/pull/47011)

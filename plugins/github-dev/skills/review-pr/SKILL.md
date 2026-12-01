@@ -16,8 +16,8 @@ When invoked with extra text, treat that text as the PR number or URL (otherwise
    - Otherwise execute the steps below directly.
 
 2. **Pin target and fetch PR context**
-   - In T3 Code, call `pull_request_read` (`include: ["body", "diff", "checks", "threads"]`) to pin `headSha`, base branch, diff, and checks.
-   - In CLI clients, run `gh pr view <pr> --json number,url,baseRefName,headRefName,headRefOid,title,body,files,statusCheckRollup` and `gh pr diff <pr>` to pin `headRefOid` and inspect changes.
+   - When available, call `pull_request_read` (`include: ["body", "diff", "checks", "threads"]`) to pin `headSha`, base branch, diff, and checks.
+   - Otherwise run `gh pr view <pr> --json number,url,baseRefName,headRefName,headRefOid,title,body,files,statusCheckRollup` and `gh pr diff <pr>` to pin `headRefOid` and inspect changes.
    - Skip generated, lock, minified, or vendored output (`.lock`, `.min.*`, `dist/`, `build/`, `vendor/`, `node_modules/`, `_pb2.py`, binary images).
    - Keep a relaxed, high-signal standard: evaluate changed code only, ignore stylistic nitpicks on unrelated code, and group shared root causes into one item.
 
