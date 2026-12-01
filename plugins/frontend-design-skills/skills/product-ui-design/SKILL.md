@@ -27,9 +27,7 @@ Different products should retain different identities. A media catalog can prior
 
 Choose rows, lists, tables, panels or open space according to the content. Group related preferences into one coherent divided list rather than a card for every small choice. Put the label and a useful hint beside a natural-width control. A three-option choice rarely needs to span the page. At narrow widths, wrap the control below its label without truncating choices or forcing horizontal scrolling.
 
-In a duplicate review, put the identifying evidence beside each name. An email and role can distinguish two people, and a brief or linked work can distinguish two projects. Omit timestamps that repeat across the list. Offer more context on hover, keyboard focus, or a separate tap target that preserves selection.
-
-Align Select all with the row checkboxes and show partial selection there. Place choices that change a bulk action’s outcome, such as which name survives, beside the button that commits it. Keep both reachable on a phone with a long list.
+When labels repeat, show what distinguishes each item. Offer details on hover or focus and through a separate tap target that preserves selection. Align [Select all](references/control-examples.md#bulk-selection) with its rows and show partial selection there. Keep options that change a bulk action beside its button, within reach on a phone.
 
 Show why a search result matched. Highlight a matching phrase in the title or excerpt and open that passage on expansion. For a match through a related record, name the connection, such as “Via Maya Chen · studio@example.com”.
 
@@ -67,7 +65,7 @@ Use the product's font and control hierarchy deliberately rather than accepting 
 
 Choose fills, borders and corner radii by role. Pills and accent-colored labels can be appropriate, but should not become the default for every action. Check the actual foreground against its surface, especially pale fills in light mode. Use a restrained secondary treatment and a clear committing action consistent with the product's own hierarchy. Do not add a generic AI sparkle to an otherwise clear action label as decoration.
 
-Apply a proven checkbox treatment through each platform’s shared control or theme. Check the tick and mixed mark against their fills at actual size in light and dark mode.
+Use each platform’s shared checkbox. Check its tick and mixed mark against the fill at actual size in every supported theme.
 
 Unless the product already settles where page actions live, keep them in one row level with the page title: text actions in order of use, then icon-only buttons, with settings last and one click away, never inside an info or details panel. Panel-opening actions such as details and settings can be icon-only squares. Hide controls the viewer lacks permission to use, and disable those temporarily unavailable. On phones let text actions fill rows and keep the icon buttons together at the end.
 

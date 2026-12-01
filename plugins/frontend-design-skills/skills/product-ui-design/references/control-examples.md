@@ -1,6 +1,6 @@
 # Control examples
 
-These examples use HeroUI v3 compound components and Tailwind semantic tokens. Adapt them to the installed design system. The host provides verified logo assets and callbacks. Do not install HeroUI just to copy these examples.
+These React examples use native controls and HeroUI v3. Adapt them to the installed design system. The host provides verified logo assets and callbacks. Do not install HeroUI just to copy these examples.
 
 ## Compact preferences and collection entry points
 
@@ -49,30 +49,50 @@ import { Button } from "@heroui/react"
 
 The logo URL comes from the app's verified integration asset map. Reuse the existing confirmation flow. If identifying similar addresses requires the full value on mobile, allow a deliberate line break or provide an accessible detail view instead of hiding the distinguishing portion.
 
-## Selectable row
+## Bulk selection
 
-The selection control, label and state belong together. A checkmark provides a signal beyond the background color. Keep other actions outside the checkbox so disconnecting does not toggle selection.
+Two files can share a name. Show the folder beside it and give each row an independent disclosure. This example uses native checkboxes.
 
 ```tsx
-import { Checkbox, Label } from "@heroui/react"
+import { useState } from "react"
 
-<Checkbox
-  isSelected={visible}
-  onChange={setVisible}
-  className="min-h-12 w-full flex-row items-center gap-3 rounded-xl px-3 py-2"
->
-  <Checkbox.Control>
-    <Checkbox.Indicator />
-  </Checkbox.Control>
-  <Checkbox.Content className="min-w-0">
-    <Label className="block truncate text-sm" title={account.email}>
-      {account.email}
-    </Label>
-  </Checkbox.Content>
-</Checkbox>
+type FileRow = { id: string, name: string, folder: string, details: string }
+
+export function FileSelection({ files }: { files: FileRow[] }) {
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const selected = new Set(selectedIds)
+  const count = files.filter(file => selected.has(file.id)).length
+  const allSelected = files.length > 0 && count === files.length
+
+  return (
+    <fieldset>
+      <legend>Files</legend>
+      <label>
+        <input type="checkbox" checked={allSelected} disabled={!files.length}
+          ref={box => { if (box) box.indeterminate = count > 0 && !allSelected }}
+          onChange={() => setSelectedIds(allSelected ? [] : files.map(file => file.id))}
+        />
+        Select all
+      </label>
+      {files.map(file => (
+        <div key={file.id}>
+          <label>
+            <input type="checkbox" checked={selected.has(file.id)}
+              onChange={event => setSelectedIds(event.target.checked
+                ? [...selectedIds, file.id] : selectedIds.filter(id => id !== file.id))}
+            />
+            {file.name} · {file.folder}
+          </label>
+          <details>
+            <summary>Details for {file.name} in {file.folder}</summary>
+            {file.details}
+          </details>
+        </div>
+      ))}
+    </fieldset>
+  )
+}
 ```
-
-Verify the label remains horizontal in the actual library build. Component defaults can override the intended layout even when the JSX appears correct.
 
 ## One clear next action
 
