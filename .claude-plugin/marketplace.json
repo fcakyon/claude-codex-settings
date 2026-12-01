@@ -20,7 +20,7 @@
     },
     {
       "name": "swift-skills",
-      "version": "1.1.1",
+      "version": "1.1.2",
       "description": "Review SwiftUI code and verify signed, notarized Mac app releases.",
       "license": "MIT",
       "source": "./plugins/swift-skills",
@@ -427,7 +427,7 @@
       "name": "github-dev",
       "source": "./plugins/github-dev",
       "description": "Create issues, commits, and PRs, review diffs, babysit CI, and triage feedback.",
-      "version": "2.11.1",
+      "version": "2.11.2",
       "author": {
         "name": "Fatih C. Akyon"
       },
@@ -607,7 +607,7 @@
       "name": "qa",
       "source": "./plugins/qa",
       "description": "Test real app journeys with saved sessions and clear failure evidence.",
-      "version": "1.16.1",
+      "version": "1.16.2",
       "license": "Apache-2.0",
       "keywords": ["qa", "testing", "browser", "integration"],
       "category": "development",

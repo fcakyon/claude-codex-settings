@@ -17,6 +17,12 @@ An existing CleanShot installation can provide a bounded capture through its [do
 
 Use the available image-viewing tool to inspect current captures and record the visual verdict beside the tested candidate and image fingerprints. Do not hand image review to the user or call UI acceptance complete while those images remain uninspected. Unattended SDK checks and functional CI stay separately labelled. Missing capture or review blocks UI acceptance until repaired.
 
+## Missing menu bar items and stale app names
+
+Check the GUI user's running app, bundle URL, build and crash reports on the Mac that produced the report. Inspect the running app's `AXExtrasMenuBar` children and compare the named button's bounds with the active displays. This proves the button exists at those coordinates. A visibility or occlusion claim also needs a bounded capture.
+
+For a renamed app, compare its installed filename, display metadata and the bundle URL Launch Services selects. Check other registrations for the same bundle identifier, including mounted installers. Refresh each affected Settings pane and read the expected label and the switch in that same row. Recheck the app's own access and sign-in after relaunch. Preserve working grants. If cleanup is authorized, verify the path, identifier and build of each obsolete copy before unregistering it or moving it to Trash.
+
 ## Build and freeze
 
 For scratch screenshot renders, use the exact build configuration and artifacts the suite just verified. Resolve Swift binary paths with the suite’s configuration, scratch path and build flags, never a bare `swift build --show-bin-path` after a configured test run. Installed acceptance instead inspects the exact frozen signed candidate, with source and build provenance verified against the tested revision. For copy changes, confirm a recently changed string appears in the rendered candidate before accepting visual evidence.

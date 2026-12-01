@@ -2,16 +2,22 @@
 set -euo pipefail
 
 expected_app=
-if [[ "${1:-}" == --bundle-name ]]; then
-  if [[ "${2:-}" != *.app || "$2" == */* ]]; then
-    echo '--bundle-name takes an app filename such as Product.app.' >&2
+expected_executable=
+while [[ "${1:-}" == --bundle-name || "${1:-}" == --executable-name ]]; do
+  if [[ -z "${2:-}" || "$2" == */* || "$2" == --* ]]; then
+    printf '%s takes a filename.\n' "$1" >&2
     exit 2
   fi
-  expected_app="$2"
+  if [[ "$1" == --bundle-name ]]; then
+    [[ "$2" == *.app ]] || { echo 'Expected a .app filename.' >&2; exit 2; }
+    expected_app="$2"
+  else
+    expected_executable="$2"
+  fi
   shift 2
-fi
+done
 if (( $# < 1 || $# > 2 )); then
-  printf 'Usage: %s [--bundle-name Product.app] <disk-image.dmg> [appcast.xml]\n' "${0##*/}" >&2
+  printf 'Usage: %s [--bundle-name Product.app] [--executable-name Product] <disk-image.dmg> [appcast.xml]\n' "${0##*/}" >&2
   exit 2
 fi
 if [[ "$(uname -s)" != Darwin ]]; then
@@ -58,7 +64,12 @@ plist="$app/Contents/Info.plist"
 version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")"
 build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")"
 executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")"
-printf '%s %s (build %s), architectures: %s\n' "${app##*/}" "$version" "$build" "$(lipo -archs "$app/Contents/MacOS/$executable")"
+if [[ -n "$expected_executable" && "$executable" != "$expected_executable" ]]; then
+  printf 'Expected executable %s, found %s.\n' "$expected_executable" "$executable" >&2
+  exit 1
+fi
+architectures="$(lipo -archs "$app/Contents/MacOS/$executable")"
+printf '%s %s (build %s), executable %s, architectures: %s\n' "${app##*/}" "$version" "$build" "$executable" "$architectures"
 
 if [[ -n "$appcast" ]]; then
   swift - "$plist" "$dmg" "$appcast" "$version" "$build" <<'SWIFT'

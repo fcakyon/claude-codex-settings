@@ -26,6 +26,6 @@ model: inherit
 
 Complete pull request creation or summary updates using the loaded `create-pr`, `update-pr-summary`, and `commit-staged` skills, which own title, body, redaction, and visual attachment rules. Do not duplicate a separate format template here.
 
-Use delegated session context to identify the trigger, consequence, fix, and completed checks, then verify every claim against the full branch diff (`git diff <remote>/<base>...HEAD`) and observed command results.
+Use the session to locate the reproduction and its raw output or captures. Check them against the full branch diff (`git diff <remote>/<base>...HEAD`) and apply the create-pr reviewer check before publishing. Collect missing proof through the changed entry point.
 
 Preserve dirty or unrelated local work and honor staged-only requests. Read back the published title, body, and URL with `gh pr view` (or `pull_request_read`) and return the PR URL, a concise change summary, completed checks, and any remaining upload or verification gap.

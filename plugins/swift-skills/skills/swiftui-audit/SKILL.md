@@ -42,6 +42,8 @@ Next actions follow the deployment target. `corner-radius-modifier` suggests `.r
 
 ## Limits
 
+For an app that reuses a manually managed AppKit window, trace close, Dock reopen and updater relaunch. Set `isReleasedWhenClosed = false` on a window that those callbacks retain and reuse. Exercise close and reopen on the same instance.
+
 - Matching is lexical. It does not resolve types, so `view-argument-overload` recognizes only built-in views and View or Shape types declared in the scanned files, and skips variables.
 - `Binding(get:set:)` is not a rule. Most real setters have side effects or roll back on failure, so a safe replacement always needs a person.
 - Regex literals are not masked, and a `+` between two values that are both stored `Text` variables is missed.

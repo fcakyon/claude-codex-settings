@@ -25,12 +25,14 @@ Use the project's release script on its supported Mac runner. Direct downloads u
 Run on macOS for a DMG with one app at its top level. Run the command from this skill directory or use the script’s full path. Pass the appcast when the project uses Sparkle.
 
 ```sh
-bash scripts/verify-dmg.sh --bundle-name Product.app Product.dmg appcast.xml
+bash scripts/verify-dmg.sh --bundle-name Product.app --executable-name Product Product.dmg appcast.xml
 ```
 
 The script mounts the image read-only and checks the disk image signature, stapled ticket, Gatekeeper assessment and app signature. Use `--bundle-name` for the actual app filename Finder should show. The DMG filename and display metadata can pass while the mounted app still has an old name. With an appcast, the script also checks the enclosure's filename, version, build, size and EdDSA signature. Open the mounted image on a test Mac after a layout change and check that the next action is obvious.
 
 ## Correct a public filename or rotate a key
+
+For a product rename, use `--executable-name` when the process name is part of the release contract. Upgrade the previous signed build in its original folder and check the running bundle URL and executable after relaunch. Exercise the disk image and updater separately when they own different install paths. Preserve the signing identity, bundle identifier and existing grants for a branding change. Verify that an occupied destination survives and a failed relaunch leaves a usable installation.
 
 - A filename-only change can reuse the signed and stapled bytes. Upload the correct filename, confirm the digest and `Content-Disposition`, then update the download links, appcast enclosure and future packaging. Preserve existing versioned download links when bookmarks or cached feeds still use them.
 - If the Sparkle private key is unavailable, check the installed Sparkle version and configuration before choosing a migration. For supported Developer ID app updates, keep the trusted Apple signing identity while changing the Sparkle key. Pre-extraction verification requires a Developer ID-signed DMG for that fallback. Signed feeds have additional restrictions. Verify an upgrade from the actual previous public build in an isolated fixture before publishing a rotation. A signature that verifies with the new bundle's key alone does not prove old clients can upgrade.
