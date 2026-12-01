@@ -5,84 +5,39 @@ description: This skill should be used when the user asks to "polish the UI", "i
 
 # Product UI design
 
-Use this skill for product flows, screens and controls, including products without a design system. Use writing guidance for interface copy and frontend testing guidance for browser execution when available. For new visual concepts or substantial art direction, use the OpenAI or Anthropic frontend design skill while preserving the product workflow and approved identity.
+## Start with the journey
 
-## Understand the job before choosing the treatment
+Walk the shortest real path from the user's starting point to their intended result. Include Back, interruptions and a failed attempt. For each step, ask what decision the user makes there. Remove repeated input, automatic work and confirmations that add no decision. Keep consequential choices and their effects visible before the action commits.
 
-Inspect the actual product, related screens, components, assets and design rules. Identify the user's goal, the next meaningful action, the decisions required and where the flow loses context. For a new product, derive these from the brief and real content. Ask only for decisions that accessible evidence cannot resolve.
+Carry the user's place, selection and draft through sign-in, navigation and retries. Retry the failed operation in place. A second attempt should pick up where the first stopped. See [resume after sign-in](references/control-examples.md#resume-after-sign-in) and [save and retry](references/control-examples.md#save-and-retry).
 
-Make the next action apparent through placement, hierarchy and plain labels. Remove unnecessary steps and repeated explanations. Preserve selections, drafts and the originating destination through sign-in, connection, retries and navigation. Keep destructive actions deliberate and recovery beside the failed action. Do not hide useful actions merely to make a screenshot cleaner.
+## Choose the smallest surface that fits
 
-Separate small preferences from ongoing work. Connecting several accounts, switching between them and browsing their content may belong in a product workspace alongside related work. Settings should not become that workflow by accident. A single optional connection does not automatically need its own primary navigation item.
+| When someone needs to… | Give them… |
+| --- | --- |
+| Change one preference | A labeled control beside its current value. Wrap the row when space runs out. [Compact preferences](references/control-examples.md#compact-preferences-and-collection-entry-points) |
+| Work through a growing collection | A dedicated list with search and row actions. Keep query, scroll and focus on return. Use a settings entry point for occasional management and a workspace for frequent work. [Scrollable manager](references/control-examples.md#scrollable-manager) |
+| Distinguish similar items | The field that tells them apart beside the label. Offer more detail on hover and keyboard focus when helpful, with a separate touch target. [Bulk selection](references/control-examples.md#bulk-selection) |
+| Act on several items | Align Select all with its rows and show partial selection. Put choices that affect the outcome beside the final action. Keep both reachable on a phone. [Bulk selection](references/control-examples.md#bulk-selection) |
+| Scan results or activity | Show the matching passage, connection or change. Group by the date used for ordering. Keep an item's other dates with that item. [Result with evidence](references/control-examples.md#result-with-evidence) |
+| Recognize or compare content | Show a representative sample where the decision happens. Give it a direct path to the underlying item. [Linked previews](references/control-examples.md#linked-previews) |
 
-## Create or improve product design rules
+Let independent setup actions run in any order. Sequence steps when one actually needs the outcome of another. Open occasional creation forms from the surface where the result belongs. For OS permissions and updates, use the platform flow, retain the interrupted task and defer a restart while work is active.
 
-Read existing rules before changing a screen. Preserve approved identity unless the user asks to change it. If rules are missing or weak, derive a coherent system from the audience, task, assets and useful references. Show the direction through rendered UI, then fold accepted choices and user corrections into the existing design document. Replace stale or contradictory rules instead of appending a history of rejected treatments. Create a design document only when requested or required by project guidance.
+## Use the product's visual language
 
-Define the choices future screens need: brand assets and tone, font roles and type scale, color roles and supported themes, spacing and density, control sizes, radii and elevation, icon family, content hierarchy and responsive behavior. Explain why distinguishing choices fit the product. Keep rules aligned with actual tokens and components. Separate established decisions from proposals and unverified behavior.
+Read the existing design document and inspect shipping screens, assets and controls. For a new product, work from the audience, task and representative content. Choose hierarchy, type, spacing, color roles, icons and density together. When a change is accepted, update the existing design rules and their token or component references. Keep product-specific placements and brand choices there.
 
-Different products should retain different identities. A media catalog can prioritize imagery, an evaluation workspace can prioritize comparable evidence, and a live presentation can use louder visuals than its setup forms. Do not export one product's palette, font or ban on a visual treatment as a universal rule.
+Place frequent actions where people use them. Keep related controls aligned as the layout wraps. Use verified integration marks and a readable account identifier when people must choose among connections. Give icon-only controls accessible names. [Account identity and action](references/control-examples.md#account-identity-and-action)
 
-## Choose surfaces for the amount of work
+Reuse the platform's shared controls and theme tokens. Check the actual font, focus ring, control boundary, checkbox tick and mixed mark at their rendered size in each supported theme. Check ordinary text at 4.5:1 and essential control boundaries at 3:1 against adjacent colors. Give status a signal beyond color.
 
-Choose rows, lists, tables, panels or open space according to the content. Group related preferences into one coherent divided list rather than a card for every small choice. Put the label and a useful hint beside a natural-width control. A three-option choice rarely needs to span the page. At narrow widths, wrap the control below its label without truncating choices or forcing horizontal scrolling.
+## Make the next action clear
 
-When labels repeat, show what distinguishes each item. Offer details on hover or focus and through a separate tap target that preserves selection. Align [Select all](references/control-examples.md#bulk-selection) with its rows and show partial selection there. Keep options that change a bulk action beside its button, within reach on a phone.
+Use a label that describes the result. Keep copy that identifies an item, explains a consequence or helps someone recover. Remove hints and tooltips that merely repeat the control. Distinguish empty, loading, saving, failed and completed states. Disable a temporarily unavailable action in place. Hide actions outside the user’s role unless a visible path to access helps them. Use the writing-guidelines skill for interface and product-page copy.
 
-Show why a search result matched. Highlight a matching phrase in the title or excerpt and open that passage on expansion. For a match through a related record, name the connection, such as “Via Maya Chen · studio@example.com”.
+On an entry page, demonstrate the product with a real component or sample. Lead with the action that delivers the user's goal. Place specialist documentation where its audience can find it. Give motion a still equivalent when reduced motion is enabled. For a new visual direction, consult anthropic-frontend-design or openai-frontend-design.
 
-Group activity by the date that sets its order. Keep other dates with the item they describe, such as a due date beside its task. Give frequently opened records a link beside the row’s expand button with its own keyboard target. Keep additional links inside the expanded row.
+## Verify the journey
 
-A preference that manages a growing collection can show a count and a Manage action. Open a bounded manager with search, identifying metadata and row actions instead of rendering the entire collection inside Settings. Keep search and actions reachable while the list scrolls. Preserve the query, open row, scroll position and useful focus after a mutation or Back navigation. Show loading, empty, pending and failure states where they belong.
-
-Keep infrequent creation forms from occupying the main reading or browsing surface. A visible Create action can open a focused dialog, popover or dedicated page according to the form's length and complexity. An icon-only launcher needs an accessible name. Keep the chosen account and draft through failure, and make the effect of submission clear, including whether it changes an external service or sends invitations.
-
-Put independent setup actions side by side as natural-width buttons with real integration marks, wrapping on phones. Use an ordered list only when each step depends on the preceding one. Do not add a web sign-in step when the desktop app already guides its own sign-in. Keep row actions explicitly left aligned (`justify-start text-left`) and primary labels untruncated. Avoid a stretched 2+1 arrangement for independent actions. Pair empty-state onboarding with a real theme-aware product preview when one exists. Spend visual emphasis on the next meaningful action instead of adding decoration to every section.
-
-## Keep copy useful
-
-Remove hints, captions and tooltips that restate a visible label, title or action. Beside Generate report, keep No reports yet and drop Generate your first report. In an empty pane, Select an item is enough without explaining the editor it opens. Remove operating instructions such as Click to edit when the control already makes the action clear. Use browser-neutral wording when several browsers are supported.
-
-Keep text that adds a decision: real status, a failure reason with a recovery action, a non-obvious destructive or external consequence, or a disclosure about data access, retention or sharing. Keep each fact once at the relevant decision. Delete feature explainers and internal mechanics the user cannot act on. Check the actual state and neighboring controls before cutting text. A missing snapshot must not become No changes, and a hidden placeholder cannot replace necessary recovery guidance.
-
-## Show value on landing pages and keep docs findable
-
-A consumer landing page shows the product doing its job before asking for an account. Lead with the reader's goal, then a real product example. Offer one primary action that leads to the real artifact, such as the app download, the store listing or the working app, and keep every other action visibly secondary. When sign-in is secondary, a header action can open the account choices. Keep the account flow that fits the product.
-
-Use the shipping components and sample content to demonstrate what the product does. When motion helps explain a behavior, use a short original example and give it a still frame with the same meaning under `prefers-reduced-motion`. Size and place art on purpose so no container crops it at any supported width.
-
-For a general audience, a single Docs link can lead to specialist pages such as API and self-hosting guides. Offer direct access when those guides are a primary task. Organize the docs navigation by distinct user tasks. The `writing-guidelines` product pages reference owns landing and docs wording, including proof claims, action labels, quoted settings labels, screenshots and canonical instructions.
-
-## Let native setup and updates do the work
-
-For OS permissions, prefer the native prompt when it already lists the app and only a switch is needed. When the user must add the app to a System Settings list, dock a guide beside that window with an animated pointer and a draggable app row. Never put System Settings steps into page text.
-
-Download app updates silently. Relaunch automatically only while idle and in the background. Offer one quiet Restart to Update action in the menu bar, app menu and About, disabled during active work such as a call or recording. Never show the updater's own dialog.
-
-## Make controls belong to the product
-
-Use the product's font and control hierarchy deliberately rather than accepting the component library's default treatment. Choose label size, weight, line height and spacing for the role. Check that the intended font actually loads. Align labels, icons and action columns, and choose comfortable density instead of enlarging controls to fill space.
-
-Choose fills, borders and corner radii by role. Pills and accent-colored labels can be appropriate, but should not become the default for every action. Check the actual foreground against its surface, especially pale fills in light mode. Use a restrained secondary treatment and a clear committing action consistent with the product's own hierarchy. Do not add a generic AI sparkle to an otherwise clear action label as decoration.
-
-Use each platform’s shared checkbox. Check its tick and mixed mark against the fill at actual size in every supported theme.
-
-Unless the product already settles where page actions live, keep them in one row level with the page title: text actions in order of use, then icon-only buttons, with settings last and one click away, never inside an info or details panel. Panel-opening actions such as details and settings can be icon-only squares. Hide controls the viewer lacks permission to use, and disable those temporarily unavailable. On phones let text actions fill rows and keep the icon buttons together at the end.
-
-Text and fields must be readable in every supported theme. Check text contrast, field boundaries, placeholders, focus and disabled states against their actual backgrounds. Target WCAG AA contrast, including 4.5:1 for ordinary text and 3:1 for large text and essential control boundaries. Do not use color as the only signal. Keep visible labels, keyboard access and touch targets usable. Use at least 16px editable input text on phones to avoid automatic zoom where applicable.
-
-## Use accurate icons and integration assets
-
-Prefer a recognizable icon or real integration logo when it reduces reading or helps recognition. Keep concise visible text when a symbol would be ambiguous. Icon-only actions need an accessible name and an understandable discovery path. Check a new or changed glyph at its rendered size beside its neighbors, so a settings cog never reads as a sun or brightness control.
-
-Search existing assets and components first. Use verified brand assets or a maintained brand asset library. Never replace a real logo with a typed initial, emoji or approximate drawing. Preserve its proportions and recognizable colors, using official theme variants where needed. Decorative logos should not duplicate accessible labels. Keep the product icon family consistent in size, stroke weight and optical alignment. An action rarely needs both an action icon and a provider mark unless each adds useful meaning.
-
-Read [control examples](references/control-examples.md) when implementing preference rows, collection managers, form actions or account controls. They illustrate composition with HeroUI v3, not a required dependency, palette or universal visual style. Check the project's installed APIs before adapting them.
-
-## Render, inspect and show
-
-Inspect and show the affected interface at desktop and mobile widths and in every supported theme. Use representative real content or clearly identified fixtures. Check the scale the workflow can reach: empty, one item and a realistic larger collection, such as 40 or more entries, with long values and multiple accounts where relevant. These are coverage examples, not fixed limits. Do not add a theme the product does not support just to fill a comparison.
-
-Prefer screenshots of the actual implementation at matching states and viewports. If a recreation is necessary, label it clearly, use the real assets and styling, and state what remains unverified. Never substitute an approximate preview for acceptance of the running UI. Display evidence inline using the host's supported visual tools, rather than handing back file paths alone.
-
-Exercise the main interaction and inspect the result after it changes. Check hierarchy, density, contrast, focus, clipping, wrapping, scrolling and mobile reachability. Verify that a larger collection does not push unrelated settings out of reach and that recovery retains the user's work. Reuse existing test and QA owners for observable behavior rather than testing CSS classes or copying implementation inventories. A passing build or small fixture does not prove usable composition. Report specific remaining limitations without claiming uninspected views passed. For landing pages and docs, also run the landing and docs checks in `frontend-testing-debugging`.
+Exercise the primary action, its failure and recovery with keyboard, pointer and touch where supported. Try an empty view and a realistically crowded one with long labels. Check focus after dismissal, the selected item after Back, and access to the final action while the list scrolls. Inspect actual desktop and phone layouts in supported themes. Use frontend-testing-debugging for browser checks and show actual captures with representative data. Label recreations and state what remains unverified.
