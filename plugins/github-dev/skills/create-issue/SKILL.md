@@ -17,7 +17,7 @@ Write a short factual statement of the broken or missing behavior rather than a 
 
 ## Body
 
-Search for duplicates (`gh issue list --search ...`) and read `.github/ISSUE_TEMPLATE/` and `CONTRIBUTING.md` first. When no repository template applies, keep to this structure:
+Search open and closed reports for the same failure. Read the target repository's contribution guide and issue forms, including where it accepts feature requests. Use the matching form. Otherwise, keep the report short:
 
 ```markdown
 ## Problem
@@ -26,19 +26,19 @@ One or two sentences stating what fails and what breaks as a result.
 
 ## Reproduction
 
-1. Exact version, commit, or setup conditions.
-2. Minimal steps needed to trigger the behavior.
+1. Affected version or commit and the environment that matters.
+2. Smallest input and exact steps or command that trigger the behavior.
 
 ## Current behavior
 
-What actually happened, including the short error message or output.
+What the user saw and how it affects their work. Include the relevant redacted output, screenshot or short recording alongside the steps.
 
 ## Desired behavior
 
 What should happen instead.
 ```
 
-For missing features, document the workflow step that exposes the gap. If reproduction did not run locally, say so directly instead of inventing steps or outputs. Omit repetitive background, conversation history, raw setup logs, and unverified guesses.
+For an intermittent failure, give the conditions and frequency you observed. If reproduction did not run locally, attribute the reporter's evidence and state what you could check. For a feature, show a concrete input, the current workaround and the desired outcome. A screenshot or sample output can illustrate the gap without implying a bug or a completed implementation.
 
 ## Redaction and Publishing
 

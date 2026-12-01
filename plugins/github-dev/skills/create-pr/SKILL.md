@@ -20,7 +20,7 @@ These rules apply to pull requests. For problem reports, use [create-issue](../c
 2. **Finish and verify the branch**
    - Commit staged work per [commit-staged](../commit-staged/SKILL.md). When `/code-review` is installed and you are pushing to or targeting the default branch (or repo rules require it), run `/code-review --fix` across `git diff <remote>/<base>...HEAD`. Feature-branch commits do not require it.
    - Update docs only when the branch changes documented behavior or setup.
-   - Read the full diff against the intended base once the branch is ready. Run the relevant checks and record what each one actually proved.
+   - Read the full diff against the intended base. Exercise the changed behavior on the final head and save the output or captures while you have them. For a regression, use the same input on the base when feasible.
 
 3. **Draft and sanitize the body**
    - Write the PR body to a temporary file outside the repository and pass `--body-file`. Never interpolate multi-line Markdown directly in shell flags.
@@ -30,15 +30,19 @@ These rules apply to pull requests. For problem reports, use [create-issue](../c
 4. **Publish across supported clients**
    - Push the branch, then create with an explicit base, `--title`, `--body-file`, and `-a @me`. Check reviewer conventions (`gh pr list --author @me --limit 5 --json reviewRequests`) before tagging reviewers.
    - In T3 Code, use `pull_request_create` and `link_pull_request` for text-only PRs. Whenever screenshots or videos are attached, create or update with `gh pr create|edit --body-file ... --attach ...` and call `link_pull_request` with the resulting URL.
-   - Read back the published PR with `pull_request_read` or `gh pr view <pr> --json title,body,url` to confirm links, fenced code, tables, and uploaded media rendered properly.
+   - Read back the published body and open the evidence links. Confirm a reviewer can see the result without access to your workspace.
 
 ## Title and Body Rules
 
 - **Title** starts with a capitalized verb naming concrete behavior, such as `Fix pasted commands losing line breaks`. Use a Conventional Commit prefix when the repo squash-merges and recent merged titles use one.
-- **Motivation and change** explain what happens today, why it matters, and what the branch changes. Use the final diff and name the behavior a reviewer should see.
-- **Reproduce or try it** with the shortest steps or command and the setup that matters. For a bug, show the observed failure and the result after the fix. For a new tool or feature, show a runnable example.
-- **Evidence** matches the change. Use a focused test, code excerpt, or short runtime output for logic and data. Use matched captures for layout and video for motion or timing. Include the workload and sample count with performance numbers.
-- **Verification** names the checks actually run, the relevant environment, the observed results, and any gaps. Use the repository's format. Omit empty sections, future test plans, and AI attribution footers unless the repository requires them.
+- Open with the user action, the observed problem and the expected outcome. Explain the change that accounts for the result. When several components changed, say why the fix needs each one.
+- Give the shortest reproduction a reviewer can repeat. Name the relevant platform or version, supply the fixture or link, and show the command or clicks. For a feature, use its normal entry point. For a prose or metadata correction, a rendered before/after or a single relevant validator invocation and its output can cover both reproduction and proof.
+- Put inspectable proof beside the claim. For a visual change, use the captures below. For a CLI, API, or backend change, paste the decisive redacted output or link to the exact log step. For docs or prompts, show the rendered example, a sample response to the same input, or the relevant validator output for the claim being made.
+- Say how you verified the result. Label base and head observations and keep the input comparable. Include the workload and sample count for performance claims. Name any environment or path you could not exercise. Follow the repository's body format.
+
+## Reviewer check
+
+Before publishing, read the body as a reviewer seeing the change for the first time. Can you reproduce the trigger, inspect the visual or log, and tell what changed from that evidence? If the proof is only a command, a code excerpt, a test count, or “verified,” run the relevant check and include what it showed. A fixture proves the behavior exercised by that fixture. A claim about the live product needs a check through its actual entry point. When a check was unavailable, say which claim remains unverified.
 
 ## Visual Proof
 
@@ -50,13 +54,18 @@ These rules apply to pull requests. For problem reports, use [create-issue](../c
 ## Example
 
 ````markdown
-Pasting into the composer joins command lines. The paste handler now keeps the clipboard's line breaks.
+Git ignored source files under `src/dist/` because the build-output rule matched a directory named `dist` at any depth. Anchoring the rule to the repository root keeps the generated files ignored.
 
-```sh
-printf 'first\nsecond\n' | pbcopy
+From the repository root, run `git check-ignore -v -- dist/app.js src/dist/app.js` on both revisions. Git prints the paths it ignores.
+
+Base output:
+```text
+.gitignore:1:dist/	dist/app.js
+.gitignore:1:dist/	src/dist/app.js
 ```
 
-Paste into an empty composer on macOS. The old build showed `first second`. The new build shows the words on separate lines.
-
-The focused paste test failed on the base commit and passed with the fix. A single-line paste still inserts one line.
+Head output:
+```text
+.gitignore:1:/dist/	dist/app.js
+```
 ````
