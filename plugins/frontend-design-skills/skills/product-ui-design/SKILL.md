@@ -27,6 +27,10 @@ Different products should retain different identities. A media catalog can prior
 
 Choose rows, lists, tables, panels or open space according to the content. Group related preferences into one coherent divided list rather than a card for every small choice. Put the label and a useful hint beside a natural-width control. A three-option choice rarely needs to span the page. At narrow widths, wrap the control below its label without truncating choices or forcing horizontal scrolling.
 
+In a duplicate review, put the identifying evidence beside each name. An email and role can distinguish two people, and a brief or linked work can distinguish two projects. Omit timestamps that repeat across the list. Offer more context on hover, keyboard focus, or a separate tap target that preserves selection.
+
+Align Select all with the row checkboxes and show partial selection there. Place choices that change a bulk action’s outcome, such as which name survives, beside the button that commits it. Keep both reachable on a phone with a long list.
+
 Show why a search result matched. Highlight a matching phrase in the title or excerpt and open that passage on expansion. For a match through a related record, name the connection, such as “Via Maya Chen · studio@example.com”.
 
 Group activity by the date that sets its order. Keep other dates with the item they describe, such as a due date beside its task. Give frequently opened records a link beside the row’s expand button with its own keyboard target. Keep additional links inside the expanded row.
