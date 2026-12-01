@@ -33,6 +33,8 @@ When invoked with extra text, treat that text as the PR number or URL (otherwise
 
 ## Output Format
 
+Lead with actionable findings. Then give the review evidence under the PR’s own headings, in the same order. For an unstructured body, use the [shared outline](../create-pr/SKILL.md#body-outline). Include only sections for which you have a review observation. Leave the author’s description untouched.
+
 If fixes are needed, list up to 8 findings ordered by severity (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`) with `file:line`, concrete impact, and suggested fix, ending with `NEEDS_CHANGES`.
 
-If no actionable issues are found, return `APPROVE - No fixes required`.
+If no actionable issues are found, end with `APPROVE - No fixes required`.

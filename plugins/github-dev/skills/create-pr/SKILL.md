@@ -9,7 +9,9 @@ Open a pull request a reviewer can understand and check without reading the chat
 
 These rules apply to pull requests. For problem reports, use [create-issue](../create-issue/SKILL.md).
 
-## Workflow
+For an already published PR, use [Refresh an existing PR](#refresh-an-existing-pr) directly.
+
+## Open a PR
 
 1. **Inspect repository rules, scope, and base**
    - Read `AGENTS.md`, `CONTRIBUTING.md`, and `.github/pull_request_template.md` when present.
@@ -30,8 +32,28 @@ These rules apply to pull requests. For problem reports, use [create-issue](../c
 
 4. **Publish and verify**
    - Push the branch. Check reviewer conventions with `gh pr list --author @me --limit 5 --json reviewRequests` before tagging reviewers.
-   - For a text-only PR, use `pull_request_create` when the host provides it for the target repository. Otherwise run `gh pr create --base <base> --head <branch> --title "<title>" --body-file <file> -a @me`. For visual attachments, use `gh pr create|edit --body-file <file> --attach <path>`. Link the resulting PR to the thread when the host provides `link_pull_request`.
+   - For a text-only PR, use `pull_request_create` when the host provides it for the target repository. Otherwise run `gh pr create --base <base> --head <branch> --title "<title>" --body-file <file> -a @me`. For visual attachments, use `gh pr create --body-file <file> --attach <path>`. Link the resulting PR to the thread when the host provides `link_pull_request`.
    - Read back the published description with `pull_request_read` (include `body`) or `gh pr view <pr> --json body,url`. Open the evidence links.
+
+## Refresh an existing PR
+
+1. Read the published title, body, base, current head, full diff and checks. Use `pull_request_read` with `body, diff, checks` or `gh pr view <pr> --json title,body,url,baseRefName,headRefOid,statusCheckRollup` and `gh pr diff <pr>`.
+2. Apply the [body outline](#body-outline) and [reviewer check](#reviewer-check) to the requested sections. Preserve attachments, valid links, bot blocks, and still-relevant checks. Label earlier proof by its revision or fixture and replace stale results. [CodexBar example](https://github.com/steipete/CodexBar/pull/5081)
+3. Re-read the remote body immediately before editing and incorporate concurrent edits. Use `pull_request_update` or `gh pr edit <pr> --body-file <file>`. Add `--title` for a title change or `--attach` for new visuals. Apply the same redaction rules as for a new PR.
+4. Read back the title, body and URL. Check the heading order, rendered evidence and links. Report any missing verification or upload.
+
+## Body outline
+
+Use the requested format or the target repository’s template. On refresh, keep the existing headings and their order unless a reformat was requested or the template requires one. For a new body without a template, use the repository’s usual outline if known. Otherwise use these headings:
+
+| Heading | What belongs there |
+| --- | --- |
+| Problem | The triggering action and what happened. |
+| Change | How this PR addresses it. |
+| Before and after | The same input on base and head, with the observed difference. |
+| Verification | The command or steps, result, and material limits. |
+
+Omit Before and after when there is no meaningful baseline. Show the new behavior under Change and its observed result under Verification.
 
 ## Title and Body Rules
 
@@ -65,9 +87,15 @@ Examples from merged PRs:
 ## Example
 
 ````markdown
-Git ignored source files under `src/dist/` because the build-output rule matched a directory named `dist` at any depth. Anchoring the rule to the repository root keeps the generated files ignored.
+## Problem
 
-From the repository root, run `git check-ignore -v -- dist/app.js src/dist/app.js` on both revisions. Git prints the paths it ignores.
+Git ignored source files under `src/dist/` because the build-output rule matched a directory named `dist` at any depth.
+
+## Change
+
+Anchor the ignore rule to the repository root.
+
+## Before and after
 
 Base output:
 ```text
@@ -79,4 +107,8 @@ Head output:
 ```text
 .gitignore:1:/dist/	dist/app.js
 ```
+
+## Verification
+
+Run `git check-ignore -v -- dist/app.js src/dist/app.js` on both revisions. Only the root build output appears on head.
 ````
