@@ -25,7 +25,7 @@ For an already published PR, use [Refresh an existing PR](#refresh-an-existing-p
    - Read the full diff against the intended base. Exercise the changed behavior on the final head and save the output or captures while you have them. For a regression, use the same input on the base when feasible.
 
 3. **Draft and sanitize the body**
-   - Draft for a maintainer who has never seen the chat. Lead with what changes for them and why. For a prompt change, show the relevant excerpt from a generated answer and identify the test input. For paired cases, name the outcome for each and distinguish a documented expectation from an observed run. Keep incidental tools and setup details out of the opening.
+   - Use the [body outline](#body-outline) and apply the [reviewer check](#reviewer-check) before publishing. For a prompt change, show the relevant excerpt from a generated answer and identify the test input. For paired cases, name the outcome for each and distinguish a documented expectation from an observed run. Keep incidental tools and setup details out of the opening.
    - Write the PR body to a temporary file outside the repository and pass `--body-file`. Never interpolate multi-line Markdown directly in shell flags.
    - Remove leftover HTML template comments (`<!-- ... -->`).
    - Redact tokens, credentials, `Bearer` headers, `file://` URIs, and personal home directories (`/Users/<name>/`, `/home/<name>/`) to `~/` or `<repo>/`.
@@ -65,7 +65,7 @@ Omit Before and after when there is no meaningful baseline. Show the new behavio
 
 ## Reviewer check
 
-Read the draft on its own. For each main claim, can a reviewer find the input or action, the observed result, and where it came from? Carry the decisive line or capture from the run into the body. Link the exact job, recording, or revision when available. An inline redacted result works when a log is private. If you only have suite totals, recover the underlying observation or narrow the claim. Name any material limit, such as testing a fixture without launching the installed app.
+Read the draft on its own. Can a reviewer recreate the input, run the command or repeat the action, and identify the observed result? Name changed fields, IDs, defaults or exit codes that callers depend on. For workflow changes, trace the user’s steps through completion. If the template leaves the evidence format open, consult one linked example for this kind of change. Carry the decisive line or capture from the run into the body. Link the exact job, recording, or revision when available. An inline redacted result works when a log is private. If you only have suite totals, recover the underlying observation or narrow the claim. Name any material limit, such as testing a fixture without launching the installed app.
 
 T3 Code’s PR template asks what the author observed and when a recording is needed. CodexBar’s contributor guide asks for commands and UI captures, and its QA skill explains how to verify a fix in the running product. For issue and PR screening, see the [triage guidance](../triage-prs/SKILL.md). [T3 Code PR template](https://github.com/pingdotgg/t3code/blob/7e2b094714ae86c860590c2961a3f45b4af2613d/.github/pull_request_template.md#verification) · [CodexBar PR guidelines](https://github.com/steipete/CodexBar/blob/a26ca57b518667a659d69524c473af2735069612/AGENTS.md#commit--pr-guidelines) · [CodexBar fix triage](https://github.com/steipete/CodexBar/blob/a26ca57b518667a659d69524c473af2735069612/.agents/skills/qa-test/SKILL.md#fix-triage)
 
