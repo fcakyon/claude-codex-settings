@@ -3,6 +3,7 @@
 import { setDefaultResultOrder } from "node:dns";
 import { resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 
 setDefaultResultOrder("ipv4first");
 
@@ -47,7 +48,7 @@ const ENTITIES = {
   trade: "\u2122",
 };
 const RAW_TEXT = /<!--[\s\S]*?-->|<(script|style|svg|noscript)\b([^>]*)>([\s\S]*?)<\/\1\s*>/gi;
-const TAG = /<([a-z][\w:-]*)((?:\s+[^\s=/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*\/?>/gi;
+const TAG = /<([a-z][\w:-]*)((?:\s+[^\s=/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>"'][^\s>]*))?)*)\s*\/?>/gi;
 const ATTRIBUTE = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
 const ABSOLUTE_URL = /^https?:\/\//i;
 const LOOPBACK_HOST = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[?::1\]?)$/i;
@@ -76,6 +77,55 @@ export const isGeneratedImageRoute = (value) => {
   const pathname = typeof value === "string" ? URL.parse(value)?.pathname : value?.pathname;
   return /\/(?:opengraph|twitter)-image(?:-[a-f0-9]{6,})?(?:\.png)?$/i.test(pathname ?? "");
 };
+export const isSiteOrigin = (url, pageOrigin, previewOrigin) =>
+  Boolean(url && (url.origin === pageOrigin || (previewOrigin && url.origin === previewOrigin)));
+export const toPreviewUrl = (value, pageOrigin, previewOrigin, base) => {
+  const parsed = value instanceof URL ? value : value ? URL.parse(value, base) : null;
+  if (!parsed) return null;
+  return previewOrigin && parsed.origin === previewOrigin
+    ? new URL(`${parsed.pathname}${parsed.search}${parsed.hash}`, pageOrigin)
+    : parsed;
+};
+export const parseSiteTargetArgs = (argv, { allowJson = false } = {}) => {
+  try {
+    const options = { "site-origin": { type: "string" } };
+    if (allowJson) options.json = { type: "boolean", default: false };
+    const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options });
+    const siteOrigin = values["site-origin"] ?? null;
+    if (positionals.length !== 1 || !ABSOLUTE_URL.test(positionals[0] ?? "") || !URL.canParse(positionals[0])) {
+      return null;
+    }
+    if (siteOrigin !== null && (!ABSOLUTE_URL.test(siteOrigin) || !URL.canParse(siteOrigin))) {
+      return null;
+    }
+    return { ...(allowJson ? { json: values.json } : {}), siteOrigin, target: positionals[0] };
+  } catch {
+    return null;
+  }
+};
+export const readTextPrefix = async (response, maxBytes = 64 * 1024) => {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (total < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  return Buffer.concat(chunks).toString("utf8").slice(0, maxBytes);
+};
+export const leakedLocalhostUrl = (raw, pageOrigin, previewOrigin) => {
+  const resolved = raw ? URL.parse(raw, "https://relative.invalid") : null;
+  return resolved && isLoopbackHost(resolved.hostname) && (previewOrigin || resolved.origin !== pageOrigin)
+    ? resolved.href
+    : null;
+};
 const CACHE_QUERY = new RegExp(`([?&])${CACHE_PARAM}=[^&]*(&|$)`);
 const CHARSET = /charset\s*=\s*["']?([\w:.-]+)/i;
 const ORGANIZATION = /Organization$|^(Corporation|LocalBusiness|OnlineBusiness|OnlineStore)$/;
@@ -98,6 +148,25 @@ const attributesOf = (source) =>
       decode(values.find((value) => value !== undefined) ?? ""),
     ])
   );
+export const extractPreviewHints = (html) => {
+  const doc = html.split(/<\/head\s*>|<body\b/i, 1)[0].replace(RAW_TEXT, "");
+  let canonicalHref = null;
+  let ogUrlHref = null;
+  for (const match of doc.matchAll(TAG)) {
+    const name = match[1].toLowerCase();
+    if (name !== "link" && name !== "meta") continue;
+    const attributes = attributesOf(match[2]);
+    if (name === "link" && !canonicalHref) {
+      const rels = (attributes.rel ?? "").toLowerCase().split(/\s+/);
+      if (rels.includes("canonical") && attributes.href?.trim()) canonicalHref = attributes.href.trim();
+    } else if (name === "meta" && !ogUrlHref) {
+      const keys = (attributes.property ?? attributes.name ?? "").toLowerCase().split(/\s+/);
+      if (keys.includes("og:url") && attributes.content?.trim()) ogUrlHref = attributes.content.trim();
+    }
+    if (canonicalHref && ogUrlHref) break;
+  }
+  return { canonicalHref, ogUrlHref };
+};
 const mainWords = (text) =>
   new Set(
     [...WORDS.segment(text.toLowerCase())]
@@ -526,12 +595,15 @@ const inspect = async ([agent, userAgent], target, options = {}) => {
 
   const pageOrigin = url.origin;
   const cleanPageUrl = new URL(page);
-  const previewOrigin = inferPreviewOrigin(cleanPageUrl, canonical, content("og:url"), options.siteOrigin ?? null);
+  const previewOrigin = inferPreviewOrigin(
+    cleanPageUrl,
+    canonical,
+    options.siteOrigin == null ? content("og:url") : null,
+    options.siteOrigin ?? null
+  );
   const flagLocalhost = (label, raw) => {
-    const resolved = raw ? URL.parse(raw, cleanPageUrl) : null;
-    if (resolved && isLoopbackHost(resolved.hostname) && (previewOrigin || resolved.origin !== pageOrigin)) {
-      errors.push(`${label} points to a local host (${resolved.href}).`);
-    }
+    const leaked = leakedLocalhostUrl(raw, pageOrigin, previewOrigin);
+    if (leaked) errors.push(`${label} points to a local host (${leaked}).`);
   };
 
   if (redirects.length > 5) {
@@ -542,12 +614,9 @@ const inspect = async ([agent, userAgent], target, options = {}) => {
   if (!title) warnings.push("The server HTML has no <title> text. Check rendered metadata separately.");
   if (!description) warnings.push("The page has no meta description.");
 
-  const canonicalUrl = URL.canParse(canonical, cleanPageUrl) ? new URL(canonical, cleanPageUrl) : null;
-  const self =
-    canonicalUrl?.href.split("#")[0] === page ||
-    (Boolean(previewOrigin) &&
-      canonicalUrl?.origin === previewOrigin &&
-      `${canonicalUrl.pathname}${canonicalUrl.search}` === `${cleanPageUrl.pathname}${cleanPageUrl.search}`);
+  const canonicalUrl = URL.parse(canonical, cleanPageUrl);
+  const localCanonical = canonicalUrl ? toPreviewUrl(canonicalUrl, cleanPageUrl.origin, previewOrigin) : null;
+  const self = localCanonical?.href.split("#")[0] === page;
   if (!canonicalTag) warnings.push("The page has no canonical link.");
   else if (!canonicalUrl) errors.push(`The canonical is not a valid URL: "${canonical}".`);
   else {
@@ -607,7 +676,7 @@ const inspect = async ([agent, userAgent], target, options = {}) => {
   for (const [label, value] of shareImages) {
     const imageUrl = URL.parse(value, url);
     if (
-      imageUrl?.origin === url.origin &&
+      isSiteOrigin(imageUrl, url.origin, previewOrigin) &&
       /\/(?:opengraph|twitter)-image$/.test(imageUrl.pathname) &&
       !imageUrl.search
     )
@@ -687,16 +756,12 @@ const inspect = async ([agent, userAgent], target, options = {}) => {
   const seenStaticAssets = new Set();
   for (const rawHref of staticAssetCandidates) {
     const resolved = URL.parse(rawHref, url);
-    if (!resolved || !/^https?:$/i.test(resolved.protocol)) continue;
-    const isLocalMatch = resolved.origin === pageOrigin || (previewOrigin && resolved.origin === previewOrigin);
-    if (!isLocalMatch) continue;
-    const fetchHref =
-      previewOrigin && resolved.origin === previewOrigin
-        ? new URL(`${resolved.pathname}${resolved.search}${resolved.hash}`, pageOrigin).href
-        : resolved.href;
-    if (seenStaticAssets.has(fetchHref)) continue;
-    seenStaticAssets.add(fetchHref);
-    staticAssets.push(fetchHref);
+    if (!resolved || !/^https?:$/i.test(resolved.protocol) || !isSiteOrigin(resolved, pageOrigin, previewOrigin)) {
+      continue;
+    }
+    if (seenStaticAssets.has(resolved.href)) continue;
+    seenStaticAssets.add(resolved.href);
+    staticAssets.push(resolved.href);
     if (staticAssets.length >= 6) break;
   }
   const htmlEncoding = (headers.get("content-encoding") ?? "").trim();
@@ -902,10 +967,7 @@ const inspectTextAsset = async (url) => {
     return { url: url.href, unchecked: error.cause?.code ?? error.cause?.message ?? error.message };
   }
 };
-const inspectManifest = async (href, pageUrl, fetchAsset, resolvePreviewUrl = (raw, base) => {
-  const url = URL.parse(raw, base);
-  return url ? { declaredUrl: url, fetchUrl: url } : null;
-}) => {
+const inspectManifest = async (href, pageUrl, fetchAsset, resolvePreviewUrl) => {
   const pair = resolvePreviewUrl(href, pageUrl);
   if (!pair) return { url: href, problem: "is not a valid URL" };
   const { declaredUrl: resolved, fetchUrl } = pair;
@@ -1013,21 +1075,8 @@ const probeUnknown = async (url) => {
           let canonical = null;
           let hasJsonLd = false;
           let indexRobots = false;
-          if (/html/i.test(ct) && response.body) {
-            const reader = response.body.getReader();
-            const chunks = [];
-            let total = 0;
-            try {
-              while (total < 64 * KB) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                chunks.push(value);
-                total += value.byteLength;
-              }
-            } finally {
-              await reader.cancel().catch(() => {});
-            }
-            const text = Buffer.concat(chunks).toString("utf8").slice(0, 64 * KB);
+          if (/html/i.test(ct)) {
+            const text = await readTextPrefix(response, 64 * KB);
             const isJsonLdAttr = (attributes) =>
               /^application\/ld\+json(?:\s*;|$)/i.test((attributesOf(attributes).type ?? "").trim());
             const stripped = text.replace(RAW_TEXT, (match, element = "", attributes = "") => {
@@ -1103,12 +1152,7 @@ const checkSite = async ({ site, url }) => {
   const previewOrigin = site.previewOrigin ?? null;
   const resolvePreviewUrl = (href, base) => {
     const declaredUrl = href ? URL.parse(href, base) : null;
-    if (!declaredUrl) return null;
-    const fetchUrl =
-      previewOrigin && declaredUrl.origin === previewOrigin
-        ? new URL(`${declaredUrl.pathname}${declaredUrl.search}${declaredUrl.hash}`, page.origin)
-        : declaredUrl;
-    return { declaredUrl, fetchUrl };
+    return declaredUrl ? { declaredUrl, fetchUrl: toPreviewUrl(declaredUrl, page.origin, previewOrigin) } : null;
   };
   // Each asset URL is downloaded once per run, however many tags point at it.
   const assets = new Map();
@@ -1118,9 +1162,7 @@ const checkSite = async ({ site, url }) => {
     const { declaredUrl, fetchUrl } = pair;
     if (!assets.has(fetchUrl.href)) assets.set(fetchUrl.href, downloadAsset(fetchUrl));
     const asset = await assets.get(fetchUrl.href);
-    return fetchUrl.href === declaredUrl.href
-      ? asset
-      : { ...asset, url: declaredUrl.href, fetchedFrom: fetchUrl.href };
+    return fetchUrl.href === declaredUrl.href ? asset : { ...asset, url: declaredUrl.href };
   };
 
   const errors = [];
@@ -1149,7 +1191,13 @@ const checkSite = async ({ site, url }) => {
     twinUrl ? probeChain(twinUrl, probeMemo) : null,
     httpUrl ? probeChain(httpUrl, probeMemo) : null,
     site.manifestHref ? inspectManifest(site.manifestHref, page, fetchAsset, resolvePreviewUrl) : null,
-    Promise.all((site.staticAssets ?? []).map((href) => inspectTextAsset(new URL(href)))),
+    Promise.all(
+      (site.staticAssets ?? []).map(async (href) => {
+        const fetchUrl = toPreviewUrl(href, page.origin, previewOrigin);
+        const report = await inspectTextAsset(fetchUrl);
+        return fetchUrl.href === href ? report : { ...report, url: href };
+      })
+    ),
   ]);
   const side = ({ size }) => Math.min(size.width, size.height);
   // A declared asset that answers with an error is broken metadata. A failed connection is only unchecked.
@@ -1164,7 +1212,7 @@ const checkSite = async ({ site, url }) => {
     if (broken(label, image)) continue;
     const imageUrl = URL.parse(image.url);
     if (
-      (imageUrl?.origin === page.origin || (previewOrigin && imageUrl?.origin === previewOrigin)) &&
+      isSiteOrigin(imageUrl, page.origin, previewOrigin) &&
       isGeneratedImageRoute(imageUrl) &&
       !hasNoindexHeader(image.xRobotsTag)
     ) {
@@ -1259,8 +1307,7 @@ const checkSite = async ({ site, url }) => {
   if (unknown.canonical) {
     const unknownCanonical = URL.parse(unknown.canonical, unknown.url);
     if (
-      unknownCanonical &&
-      (unknownCanonical.origin === page.origin || (previewOrigin && unknownCanonical.origin === previewOrigin)) &&
+      isSiteOrigin(unknownCanonical, page.origin, previewOrigin) &&
       (unknownCanonical.pathname === page.pathname || unknownCanonical.pathname === "/")
     ) {
       warnings.push(`An unknown URL declares canonical ${unknownCanonical.href}, which can confuse crawlers on error pages.`);
@@ -1362,27 +1409,8 @@ export async function checkHead(target, options = {}) {
   return { agents: reports, site, url: target, valid: ![...reports, site].some((report) => report?.errors.length) };
 }
 
-const parseCheckHeadArgs = (argv) => {
-  let json = false;
-  let siteOrigin = null;
-  const positionals = [];
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (arg === "--json") json = true;
-    else if (arg === "--site-origin") siteOrigin = argv[++i] ?? "";
-    else if (arg.startsWith("--site-origin=")) siteOrigin = arg.slice("--site-origin=".length);
-    else if (arg.startsWith("-")) return null;
-    else positionals.push(arg);
-  }
-  if (positionals.length !== 1 || !ABSOLUTE_URL.test(positionals[0] ?? "") || !URL.canParse(positionals[0])) {
-    return null;
-  }
-  if (siteOrigin !== null && (!ABSOLUTE_URL.test(siteOrigin) || !URL.canParse(siteOrigin))) return null;
-  return { json, siteOrigin, target: positionals[0] };
-};
-
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolvePath(process.argv[1])) {
-  const parsedArgs = parseCheckHeadArgs(process.argv.slice(2));
+  const parsedArgs = parseSiteTargetArgs(process.argv.slice(2), { allowJson: true });
   if (!parsedArgs) {
     console.error("Usage: node scripts/check_head.mjs <url> [--site-origin <origin>] [--json]");
     process.exit(2);

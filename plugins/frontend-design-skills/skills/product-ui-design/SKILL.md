@@ -1,6 +1,6 @@
 ---
 name: product-ui-design
-description: This skill should be used when the user asks to "polish the UI", "improve product UX", "design app controls", "reduce friction", or "create design rules". Design usable, distinctive product interfaces for new or existing apps.
+description: This skill should be used when the user asks to "polish the UI", "improve product UX", "design app controls", "reduce friction", "review my UI", "check accessibility", "audit design", or "create design rules". Design and review usable, distinctive product interfaces for new or existing apps.
 ---
 
 # Product UI design
@@ -28,9 +28,9 @@ Let independent setup actions run in any order. Sequence steps when one actually
 
 Reject generic SaaS page patterns:
 
-- **No slop kickers or stat rows**: skip centered `PRODUCT · TAGLINE` uppercase eyebrows, generic 3-card stat strips, and walls of repetitive marketing copy. Default landing heroes to an asymmetric split layout pairing a concise outcome headline + real install/CTA block beside a live interactive component stage above the fold.
+- **No slop kickers or stat rows**: skip centered `PRODUCT · TAGLINE` uppercase eyebrows, generic 3-card stat strips, and walls of repetitive marketing copy. Prefer focused hero layouts pairing a concise outcome headline and real action with a live interactive component or concrete sample above the fold.
 - **Logo-rich integration views**: embed verified official SVGs wherever integrations, OAuth providers, AI clients or comparison rows appear. Preserve each brand's real multicolor artwork (fills and gradients) instead of flat monochrome approximations, and verify current product names before rendering client lists (no dead or rebranded names).
-- **Stick to brand palette in charts and share cards**: render comparison bars and Open Graph previews in the product's actual accent color rather than unrelated default green, use linear scales where magnitude is the point, and check OG previews at 360 px phone scale so every mark and subtitle stays legible.
+- **Stick to brand palette in charts and share cards**: render comparison bars and Open Graph previews in the product's actual accent color rather than unrelated default chart colors, use linear scales where magnitude is the point, and check OG previews at 360 px phone scale so every mark and subtitle stays legible.
 - **Keep published library bundles isolated**: when using HeroUI v3 or Tailwind v4 for a landing page or docs site in a repo that also publishes a lightweight UI package, keep the framework inside `devDependencies` only and exclude landing sources from the published package entrypoint.
 
 ## Use the product's visual language
@@ -41,6 +41,17 @@ Place frequent actions where people use them. Keep related controls aligned as t
 
 Reuse the platform's shared controls and theme tokens. Check the actual font, focus ring, control boundary, checkbox tick and mixed mark at their rendered size in each supported theme. Check ordinary text at 4.5:1 and essential control boundaries at 3:1 against adjacent colors. Give status a signal beyond color.
 
+## UI engineering hygiene
+
+- Use `font-variant-numeric: tabular-nums` for numbers, metrics, and comparison columns, and `text-wrap: balance` or `text-pretty` on headings.
+- Give truncating flex children `min-w-0` so long emails or labels never push row actions off screen.
+- Never block paste (`onPaste` with `preventDefault`) on inputs such as OTP codes, API tokens, or emails, and set `spellCheck={false}` on emails, codes, and usernames.
+- Animate only `transform` and `opacity`, and list explicit transition properties instead of `transition: all`.
+- Set `color-scheme: dark` on `<html>` for dark themes so scrollbars and native controls match the dark surface.
+- Set `overscroll-behavior: contain` inside modals, drawers, and sheets, and `touch-action: manipulation` on buttons and interactive controls.
+- Mark decorative SVGs `aria-hidden="true"`, set explicit `width` and `height` on `<img>` elements to prevent layout shift, and wrap brand names, identifiers, and code tokens with `translate="no"`.
+- Format dates and numbers with `Intl.DateTimeFormat` and `Intl.NumberFormat` and guard hydration-sensitive client state so SSR and hydrated markup match.
+
 ## Make the next action clear
 
 Use a label that describes the result. Keep copy that identifies an item, explains a consequence or helps someone recover. Remove hints and tooltips that merely repeat the control. Distinguish empty, loading, saving, failed and completed states. Disable a temporarily unavailable action in place. Hide actions outside the user’s role unless a visible path to access helps them. Use the writing-guidelines skill for interface and product-page copy.
@@ -49,4 +60,4 @@ On an entry page, demonstrate the product with a real component or sample. Lead 
 
 ## Verify the journey
 
-Exercise the primary action, its failure and recovery with keyboard, pointer and touch where supported. Try an empty view and a realistically crowded one with long labels. Check focus after dismissal, the selected item after Back, and access to the final action while the list scrolls. Check `390 px` mobile views inside individual components (tab bars stay single-line without clipping, code install bars do not cut off text) as well as document width, inspect actual PNG renders in both light and dark themes, and verify OG cards at `360 px` before handoff. Use `frontend-testing-debugging` for browser checks and show actual captures with representative data. Label recreations and state what remains unverified.
+Exercise the primary action, its failure and recovery with keyboard, pointer and touch where supported. Try an empty view and a realistically crowded one with long labels. Check focus after dismissal, the selected item after Back, and access to the final action while the list scrolls. Use `frontend-testing-debugging` for desktop, `390 px` mobile, light/dark PNG, and `360 px` OG verification and show actual captures with representative data. Label recreations and state what remains unverified.

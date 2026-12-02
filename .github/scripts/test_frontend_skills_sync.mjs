@@ -95,9 +95,19 @@ test('writing patch is idempotent on the committed skill', async (t) => {
   assert.equal(await readFile(join(dir, 'SKILL.md'), 'utf8'), committed)
 })
 
-test('writing patch fails loudly when upstream moves its anchor', async (t) => {
+test('writing patch handles reordered frontmatter and trailing Review headings and fails loudly on missing anchors', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'writing-patch-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
+  await writeFile(
+    join(dir, 'reordered.md'),
+    '---\nargument-hint: <file>\ndescription: Review docs\n---\n\nReview these files for compliance: $ARGUMENTS\n\n## Rules\n\n### Review\n\n- Ping PR\n\n## Output Format\n\n- Clean\n'
+  )
+  await exec('node', [patcher, join(dir, 'reordered.md'), join(dir, 'patched.md')])
+  const patched = await readFile(join(dir, 'patched.md'), 'utf8')
+  assert.match(patched, /\nname: writing-guidelines\n/)
+  assert.doesNotMatch(patched, /^### Review\b|Ping PR/m)
+  assert.match(patched, /## Output Format/)
+
   await writeFile(join(dir, 'command.md'), '---\ndescription: x\n---\n\n# Writing Guidelines\n\nNew intro.\n')
   await assert.rejects(exec('node', [patcher, join(dir, 'command.md'), join(dir, 'SKILL.md')]), /intro line not found/)
 })

@@ -127,7 +127,7 @@ Read files, check against rules below. Output concise but comprehensive: sacrifi
 
 ### Punctuation & typography
 
-- Never em dashes (`—`), semicolons in prose, or dashes (`-`) as punctuation; use colons, commas, periods, or rephrase
+- Never em dashes (`—`), semicolons in text, or dashes (`-`) as punctuation. Use colons, commas, periods, or rephrase
 - Ellipsis `…`, not three dots `...`
 - Loading states end with `…`: `Loading…`, `Saving…`
 - `&` over "and" only where space-constrained (nav labels, buttons)
@@ -176,7 +176,7 @@ Read files, check against rules below. Output concise but comprehensive: sacrifi
 
 ### Anti-patterns (flag these)
 
-- Em dashes (`—`), semicolons in prose, or dashes (`-`) used as punctuation
+- Em dashes (`—`), semicolons in text, or dashes (`-`) used as punctuation
 - `easy`, `simple`, `quick` describing reader actions
 - Passive voice (apply "by monkeys" test)
 - Title Case in page headings (only sentence case in `H1` through `H6`)

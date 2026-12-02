@@ -1,6 +1,6 @@
 # Control examples
 
-These React examples use native controls and HeroUI v3. Adapt them to the installed design system. Always load verified official integration and client SVGs from local logo assets rather than inventing placeholder icons or falling back to monochrome letters.
+These React examples use native controls and HeroUI v3. The host provides verified logo assets and callbacks. Do not install HeroUI just to copy these examples. Adapt them to the installed design system and load verified official integration and client SVGs from local assets rather than inventing placeholder icons or falling back to monochrome letters.
 
 ## Bad vs good: OTP verification codes
 
@@ -50,12 +50,12 @@ Avoid rendering one wide generic box wrapped in multiple stacked bordered button
 Show an official verified client mark beside clear requested scopes (no nested bordered boxes), and draw benchmark bars with linear proportions in the product's brand accent paired with official partner logos:
 
 ```tsx
-// Bad: green accent on a cobalt-blue brand, text-only stack labels, logarithmic bars
-<div className="bar-green" style={{ width: `${Math.log10(ram) * 30}%` }}>
-  Better Auth — 40 MiB
+// Bad: off-brand green accent, text-only stack labels, logarithmic bars
+<div className="bar-offbrand" style={{ width: `${Math.log10(ram) * 30}%` }}>
+  Alternative A - 40 MiB
 </div>
 
-// Good: brand cobalt accent, official partner marks, linear percentage scale
+// Good: brand accent, official partner marks, linear percentage scale
 <div className="flex items-center justify-between gap-3">
   <span className="inline-flex items-center gap-2 font-medium">
     <BrandLogo /> {stack.name}
@@ -149,7 +149,7 @@ Give the account identifier room and keep its action reachable.
 import { Button } from "@heroui/react";
 
 <div className="flex min-h-12 items-center gap-3 border-b border-separator py-2">
-  <img src={account.logoUrl} alt="" className="size-5 shrink-0 object-contain" />
+  <img src={account.logoUrl} alt="" width={20} height={20} className="size-5 shrink-0 object-contain" />
   <p className="min-w-0 flex-1 truncate text-sm font-medium" title={account.email}>
     {account.email}
   </p>
@@ -296,8 +296,8 @@ A preview earns its space when it answers a question before someone opens the it
 
 ```html
 <nav aria-label="Sample pages" class="samples">
-  <a href="/manual/pages/1"><img src="/thumbs/cover.webp" alt="Cover page" /></a>
-  <a href="/manual/pages/2"><img src="/thumbs/assembly.webp" alt="Assembly diagram" /></a>
+  <a href="/manual/pages/1"><img src="/thumbs/cover.webp" alt="Cover page" width="80" height="80" /></a>
+  <a href="/manual/pages/2"><img src="/thumbs/assembly.webp" alt="Assembly diagram" width="80" height="80" /></a>
 </nav>
 ```
 

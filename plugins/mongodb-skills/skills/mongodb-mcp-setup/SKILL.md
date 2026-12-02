@@ -41,7 +41,7 @@ Run:
 env | grep "^CODEX_"
 ```
 
-- **If no `CODEX_*` variables are present** → the user is running a **shell-based client** (Claude Code, Antigravity, Grok Build, Copilot CLI, etc.). Credentials are configured via shell profile environment variables.
+- **If no `CODEX_*` variables are present** → the user is running a **shell-based client** (Claude, Cursor, Gemini CLI, Copilot CLI, etc.). Credentials are configured via shell profile environment variables.
 - **If any `CODEX_*` variables are present** → the user is running **Codex**. Credentials are stored in `~/.codex/config.toml` (macOS/Linux) or `%USERPROFILE%\.codex\config.toml` (Windows), not in shell environment variables. The desktop app does not inherit shell env vars when launched from Finder, Launchpad, or the Windows Start menu.
 
 Carry this **client type** (Codex vs. shell-based) forward through every subsequent step.
@@ -145,7 +145,7 @@ Walk them through the key steps:
 4. **Set Permissions** — Grant Organization Member or Project Owner (see docs for exact permission mappings)
 5. **Generate Credentials** — Create Client ID and Secret
    - ⚠️ The **Client Secret is shown only once** — save it immediately before leaving the page
-6. **Note both values** — you'll need Client ID and Client Secret for Step 5
+5. **Note both values** — you'll need Client ID and Client Secret for Step 5
 
 ### 3b.2: API Access List Configuration
 

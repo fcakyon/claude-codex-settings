@@ -24,7 +24,9 @@ import {
   inspectJsonLd,
   isGeneratedImageRoute,
   isLoopbackHost,
+  leakedLocalhostUrl,
   snippetLengthWarnings,
+  toPreviewUrl,
 } from './check_head.mjs'
 
 setDefaultResultOrder('ipv4first')
@@ -86,7 +88,7 @@ function pageOf(html, url, headers) {
   }
   const rules = googleRules(robotsMetas, headers.get('x-robots-tag') ?? '')
   const canonical = links.filter((l) => hasRel(l, 'canonical')).map((l) => ({ raw: l.href, url: l.href?.trim() ? urlOf(l.href, base) : null }))
-  const alternates = links.filter((l) => hasRel(l, 'alternate') && l.hreflang).map((l) => ({ lang: l.hreflang.toLowerCase(), url: l.href?.trim() ? urlOf(l.href, base) : null }))
+  const alternates = links.filter((l) => hasRel(l, 'alternate') && l.hreflang).map((l) => ({ lang: l.hreflang.toLowerCase(), raw: l.href?.trim() ?? '', url: l.href?.trim() ? urlOf(l.href, base) : null }))
   const anchors = nodes.filter((n) => n.tag === 'a' && n.attrs.href && !hasRel(n.attrs, 'nofollow')).map((n) => urlOf(n.attrs.href, base)).filter((u) => !u?.includes('/cdn-cgi/l/email-protection'))
   const jsonLd = nodes.filter((n) => n.tag === 'script' && n.attrs.type?.toLowerCase() === 'application/ld+json').map((n) => n.text.map(textOf).join(''))
   return { url, titles: texts('title'), descriptions, h1: texts('h1'), canonical, alternates, anchors, rules,
@@ -240,14 +242,13 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
       add('page.temporary-redirect', 'review', target, `Entry URL uses temporary HTTP ${statuses} redirect (${hops}) instead of permanent 301/308.`, 'canonical')
     }
   }
-  const origin = new URL(root.url).origin
-  const rootParsed = root.text && /html/i.test(root.headers?.get('content-type') ?? '') ? pageOf(root.text, root.url, root.headers) : null
-  const previewOrigin = inferPreviewOrigin(new URL(root.url), rootParsed?.canonical[0]?.raw ?? null, rootParsed?.ogUrl ?? null, siteOrigin)
-  const toLocalUrl = (raw) => {
-    const parsed = raw ? URL.parse(raw) : null
-    if (previewOrigin && parsed?.origin === previewOrigin) return new URL(`${parsed.pathname}${parsed.search}${parsed.hash}`, origin).href
-    return raw
-  }
+  const rootUrl = new URL(root.url)
+  const origin = rootUrl.origin
+  const rootParsed = !siteOrigin && isLoopbackHost(rootUrl.hostname) && root.text && /html/i.test(root.headers?.get('content-type') ?? '')
+    ? pageOf(root.text, root.url, root.headers)
+    : null
+  const previewOrigin = inferPreviewOrigin(rootUrl, rootParsed?.canonical[0]?.raw ?? null, rootParsed?.ogUrl ?? null, siteOrigin)
+  const toLocalUrl = (raw) => (previewOrigin && raw ? (toPreviewUrl(raw, origin, previewOrigin)?.href ?? raw) : raw)
   const requests = new Map([[target, Promise.resolve(root)]])
   let robots = null
   let robotsAllowPaths = []
@@ -289,8 +290,8 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
   const queue = new Map([[root.url, new Set(['entry'])]])
   if (root.url !== target) requests.set(root.url, Promise.resolve({ ...root, redirects: [] }))
   const sitemapAlternates = new Map()
-  const enqueue = (url, source, reportExternal = false, parsedUrl = null) => {
-    const parsed = parsedUrl ?? (url ? URL.parse(url) : null)
+  const enqueue = (url, source, reportExternal = false) => {
+    const parsed = url ? URL.parse(url) : null
     if (!parsed || parsed.origin !== origin) {
       if (reportExternal) add('crawl.scope', 'unchecked', url ?? root.url, `${source} target is invalid or outside ${origin}.`)
       return
@@ -370,9 +371,12 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
       else seenSitemapLocs.add(loc)
       if (parsedLoc.pathname.includes('//')) pushIssue(doubleSlashLocs)
       if (/(?:^|\/)-|-(?:\/|$)/.test(parsedLoc.pathname)) pushIssue(malformedSlugs)
-      enqueue(loc, 'sitemap', true, URL.parse(loc))
+      enqueue(loc, 'sitemap', true)
       if (entry.lastmod && Number.isNaN(Date.parse(entry.lastmod))) add('sitemap.lastmod', 'review', loc, `Invalid lastmod: ${entry.lastmod}. Actual content freshness is not verified.`, 'sitemap')
-      const alternates = asArray(entry.link).filter((l) => l['@_hreflang']).map((l) => ({ lang: l['@_hreflang'].toLowerCase(), url: toLocalUrl(urlOf(l['@_href'])) }))
+      const alternates = asArray(entry.link).filter((l) => l['@_hreflang']).map((l) => {
+        const raw = typeof l['@_href'] === 'string' ? l['@_href'].trim() : ''
+        return { lang: l['@_hreflang'].toLowerCase(), raw, url: urlOf(raw) }
+      })
       if (alternates.length) sitemapAlternates.set(loc, alternates)
     }
   }
@@ -410,7 +414,7 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
         add('page.format', 'unchecked', requested, `Not an HTML page (${res.headers.get('content-type') ?? 'no type'}).`)
         continue
       }
-      const page = pageOf(res.text, res.url, res.headers)
+      const page = requested === root.url && rootParsed ? rootParsed : pageOf(res.text, res.url, res.headers)
       page.ttfbMs = res.ttfbMs ?? null
       page.setCookieNames = res.setCookieNames ?? []
       const pageAlternatesCount = page.alternates.length
@@ -419,10 +423,8 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
       if (!page.noindex && page.setCookieNames.length) add('page.set-cookie', 'review', requested, describeSetCookies(page.setCookieNames))
       if (page.ttfbMs !== null && page.ttfbMs > SLOW_TTFB_MS) add('page.slow-ttfb', 'review', requested, describeSlowTtfb(page.ttfbMs))
       const flagLocalhost = (label, raw) => {
-        const parsed = raw ? URL.parse(raw, res.url) : null
-        if (parsed && isLoopbackHost(parsed.hostname) && (previewOrigin || parsed.origin !== origin)) {
-          add('metadata.localhost-url', 'fail', requested, `${label} points to a local host (${parsed.href}).`, 'canonical')
-        }
+        const leaked = leakedLocalhostUrl(raw, origin, previewOrigin)
+        if (leaked) add('metadata.localhost-url', 'fail', requested, `${label} points to a local host (${leaked}).`, 'canonical')
       }
       const allowed = robots?.isAllowed(res.url, 'Googlebot')
       const expectsIndex = sources.has('sitemap') || (requested === root.url && !expectNoindex)
@@ -460,11 +462,11 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
         }
         for (const imgVal of [page.ogImage, page.twitterImage].filter(Boolean)) {
           const parsedImg = URL.parse(imgVal, res.url)
-          if (!parsedImg) continue
+          if (!parsedImg || !isGeneratedImageRoute(parsedImg)) continue
           parsedImg.hash = ''
           const probeHref = toLocalUrl(parsedImg.href)
           const probeUrl = URL.parse(probeHref)
-          if (!probeUrl || probeUrl.origin !== origin || !isGeneratedImageRoute(parsedImg) || checkedGeneratedImages.has(probeHref)) continue
+          if (!probeUrl || probeUrl.origin !== origin || checkedGeneratedImages.has(probeHref)) continue
           if (robots && robots.isAllowed(probeHref, 'Googlebot') === false) continue
           checkedGeneratedImages.add(probeHref)
           generatedImageProbes.push(probeHeaders(probeHref, origin, (next) => !robots || robots.isAllowed(next, 'Googlebot') !== false))
@@ -483,10 +485,10 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
         } catch (error) { add('schema.json', 'fail', requested, error.message) }
       }
       for (const alternate of page.alternates) {
-        flagLocalhost(`hreflang ${alternate.lang}`, alternate.url)
+        flagLocalhost(`hreflang ${alternate.lang}`, alternate.raw)
         enqueue(toLocalUrl(alternate.url), 'hreflang', true)
       }
-      if (!page.nofollow) for (const anchor of page.anchors) enqueue(anchor, `link from ${requested}`)
+      if (!page.nofollow) for (const anchor of page.anchors) enqueue(toLocalUrl(anchor), `link from ${requested}`)
     }
   }
   for (const imgRes of await Promise.all(generatedImageProbes)) {
@@ -530,7 +532,7 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
     const grouped = new Map()
     for (const { lang, url: href } of alternates) {
       if (!grouped.has(lang)) grouped.set(lang, new Set())
-      grouped.get(lang).add(href)
+      grouped.get(lang).add(toLocalUrl(href))
       let valid = lang === 'x-default'
       if (!valid && /^[a-z]{2}(?:-[a-z]{4})?(?:-[a-z]{2})?$/.test(lang)) {
         try { valid = new Intl.Locale(lang).toString().toLowerCase() === lang && !!new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' }).of(lang.slice(0, 2)) } catch { valid = false }
@@ -550,7 +552,7 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
   for (const field of ['titles', 'descriptions']) {
     const groups = new Map()
     for (const page of pages.values()) {
-      if (page.noindex || page.canonical.some((c) => c.url !== page.url)) continue
+      if (page.noindex || page.canonical.some((c) => toLocalUrl(c.url) !== page.url)) continue
       const text = compact(page[field][0] ?? '').toLowerCase()
       if (!text) continue
       if (!groups.has(text)) groups.set(text, new Set())

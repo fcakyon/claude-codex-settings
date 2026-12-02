@@ -1,13 +1,13 @@
 ---
 name: ui-regression
-description: This skill should be used when the user asks to "verify UI changes", "audit UI quality", "test every screen and action", "run regression QA", "check a deployed UI", or "validate an extension release". Test known web and browser-extension workflows on localhost, staging, or production with action coverage, recovery, localization, accessibility, and real integration evidence. Use dogfood for open-ended bug discovery.
+description: This skill should be used when the user asks to "verify UI changes", "audit UI quality", "test every screen and action", "run regression QA", "check a deployed UI", or "validate an extension release". Test known web and browser-extension workflows on localhost, staging, or production with action coverage, recovery, localization, accessibility, and real integration evidence. Use `agent-browser`'s `dogfood` skill for open-ended bug discovery.
 ---
 
 # UI Regression
 
 Verify that the requested UI works from entry to outcome. Cover the changed surface and its dependencies, without expanding a small edit into an unrelated product audit.
 
-Use the browser tools available and permitted in the current environment. When using the agent-browser CLI, read [its skill](../agent-browser/SKILL.md) first. This workflow does not require a particular browser driver or local source access.
+Use the browser tools available and permitted in the current environment. When using the agent-browser CLI, read the installed `agent-browser` skill first. This workflow does not require a particular browser driver or local source access.
 
 ## Scope and evidence
 

@@ -6,9 +6,9 @@ Apply these rules with the main guidelines when the files are a landing page, a 
 
 Review landing copy against these rules:
 
-- Headline states the outcome in 4 to 7 sharp words, not corporate boilerplate or mechanism jargon (`PocketBase auth, minus the bloat.`, not `Unified Authentication Infrastructure Platform`)
+- Headline states the outcome in 4 to 7 sharp words, not corporate boilerplate or mechanism jargon (`Fast local search, minus the setup.`, not `Unified Enterprise Search Infrastructure Platform`)
 - Supporting line names who it is for and what it works with in one crisp sentence
-- Keep modern developer voice: direct, concrete, confident, zero boomer corporate filler, zero rhetorical questions, zero em dashes or semicolons in text
+- Keep modern, direct developer voice with zero corporate filler or buzzwords
 - Primary action label names the real artifact: **Download for Mac**, **Open playground**, or **Add to Chrome**, not **Get started** or **Learn more**
 - Proof states only verified facts: real counts, integrations that work today and attributed quotes from real users. Remove a claim the repository or live product cannot confirm rather than soften it
 - A caption for an animated example names the one behavior it shows
@@ -16,9 +16,9 @@ Review landing copy against these rules:
 
 ## SEO and share snippets
 
-- Keep page `<title>` values under 60 characters and meta / OG / X descriptions within 90 to 120 characters so search results and phones never truncate mid-thought
+- Use short `<title>` tags (under 60 characters) and concise meta, OG, and X descriptions (roughly 50 to 120 characters) as truncation cues so search snippets and phones show one complete sentence without clipping
 - Keep Open Graph card headlines short and subtitles under 6 words, relying on the product visual instead of paragraph text
-- Verify current tool, client, model and SDK names and their canonical root domains before publishing examples (never dead or rebranded tools such as Windsurf, Gemini CLI or Cursor, or stale subdomains)
+- Verify current tool, client, model and SDK names and their canonical root domains before publishing examples (never retired or rebranded product names, or stale subdomains)
 
 ## Docs pages
 

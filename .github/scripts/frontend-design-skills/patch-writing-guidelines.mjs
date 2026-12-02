@@ -15,18 +15,17 @@ const lineDrops = [
   /^- Non-breaking spaces in.*\n/gm,
   /^- Straight quotes.*\n/gm,
   /^content\/docs\/sandbox\.mdx:1 - missing meta\.contentType\n/gm,
-  /^### Review\n[\s\S]*?(?=\n### )/m,
+  /^### Review\n[\s\S]*?(?=\n#{2,3} |(?![\s\S]))/m,
 ]
 const replacements = [
-  [/^---\ndescription:/, '---\nname: writing-guidelines\ndescription:'],
   [/^description:.*$/m, 'description: This skill should be used when the user asks to "review writing", "check documentation style", "audit interface copy", "review landing page copy", or "apply writing guidelines".'],
   [/^argument-hint: (.*)$/m, 'metadata:\n  argument-hint: $1'],
   [/^Review these files for compliance: \$ARGUMENTS$/m, intro],
   [/^### Planning & content type$/m, '### Planning'],
   [/only for deliberate Vercel actions/, 'only for deliberate organization actions'],
   [/Caveats when self-hosting on Cloudflare/, 'Caveats when running behind a reverse proxy'],
-  [/^- Never em dashes.*$/m, '- Never em dashes (`—`), semicolons in prose, or dashes (`-`) as punctuation; use colons, commas, periods, or rephrase'],
-  [/^- Em dashes \(`—`\) or dashes \(`-`\) used as punctuation$/m, '- Em dashes (`—`), semicolons in prose, or dashes (`-`) used as punctuation'],
+  [/^- Never em dashes.*$/m, '- Never em dashes (`—`), semicolons in text, or dashes (`-`) as punctuation. Use colons, commas, periods, or rephrase'],
+  [/^- Em dashes \(`—`\) or dashes \(`-`\) used as punctuation$/m, '- Em dashes (`—`), semicolons in text, or dashes (`-`) used as punctuation'],
   [/^- Use plan-mode in your editor \(Cursor, Claude\) before letting the model write$/m, '- Use plan mode in your editor before letting the model write'],
   [/^- \*\*Findability\*\*:.*$/m, '- **Findability**: UI links to docs from any surface that exposes the feature'],
   [/use the ACME demo account/, 'use representative demo data'],
@@ -41,7 +40,12 @@ let text = replacements.reduce((t, [pattern, value]) => t.replace(pattern, value
 text = lineDrops.reduce((t, pattern) => t.replace(pattern, ''), text)
 text = text.replace(/\n{3,}/g, '\n\n')
 const [, frontmatter] = text.split('---', 2)
-if (!frontmatter.includes('\nlicense:')) text = text.replace(frontmatter, `${frontmatter.trimEnd()}\nlicense: MIT\n`)
+if (frontmatter === undefined) throw new Error(`writing-guidelines: frontmatter not found, update ${import.meta.filename}`)
+let nextFrontmatter = frontmatter
+if (!/\nname:\s*writing-guidelines\b/.test(nextFrontmatter)) nextFrontmatter = `\nname: writing-guidelines${nextFrontmatter}`
+if (!nextFrontmatter.includes('\nlicense:')) nextFrontmatter = `${nextFrontmatter.trimEnd()}\nlicense: MIT\n`
+if (nextFrontmatter !== frontmatter) text = text.replace(frontmatter, nextFrontmatter)
+if (/^### Review\b/m.test(text)) throw new Error(`writing-guidelines: ### Review section was not removed, update ${import.meta.filename}`)
 if (!text.includes(intro)) throw new Error(`writing-guidelines: upstream intro line not found, update ${import.meta.filename}`)
 if (!text.includes(pointer)) text = text.replace(intro, `${intro}\n\n${pointer}`)
 if (/vercel/i.test(text)) throw new Error('writing-guidelines must remain vendor-neutral')

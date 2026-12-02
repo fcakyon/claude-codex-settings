@@ -424,12 +424,11 @@ React and frontend best practices from [vercel-labs/agent-skills](https://github
 | [`react-best-practices`](./plugins/react-skills/skills/react-best-practices/SKILL.md)     | 64 React/Next.js performance rules from Vercel Engineering             | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/react-best-practices.zip)   |
 | [`react-native-skills`](./plugins/react-skills/skills/react-native-skills/SKILL.md)       | 35+ React Native/Expo rules for performance and animations             | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/react-native-skills.zip)    |
 | [`react-view-transitions`](./plugins/react-skills/skills/react-view-transitions/SKILL.md) | View Transition API for page/route animations                          | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/react-view-transitions.zip) |
-| [`web-design-guidelines`](./plugins/react-skills/skills/web-design-guidelines/SKILL.md)   | UI review against 16 web interface guideline categories                | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/web-design-guidelines.zip)  |
 
 </details>
 
 <details>
-<summary><strong>agent-browser</strong> - Drive browsers and Electron apps, run UI QA, and turn websites into API clients</summary>
+<summary><strong>agent-browser</strong> - Drive browsers and Electron apps, dogfood sites, and turn websites into API clients</summary>
 
 | Claude Code                                           | Codex CLI                                        | Antigravity CLI                                               |
 | ----------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------- |
@@ -452,9 +451,6 @@ Browser automation via CLI instead of MCP. [93% less context usage](https://medi
 | [`derive-client`](./plugins/agent-browser/skills/derive-client/SKILL.md) | Build a direct API client from a site's recorded browser traffic             | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/derive-client.zip) |
 | [`dogfood`](./plugins/agent-browser/skills/dogfood/SKILL.md)             | Explore a web app to find bugs and UX issues                                 | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/dogfood.zip)       |
 | [`webmcp-gen`](./plugins/agent-browser/skills/webmcp-gen/SKILL.md)       | Expose a page's workflows as WebMCP tools                                    | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/webmcp-gen.zip)    |
-| [`ui-regression`](./plugins/agent-browser/skills/ui-regression/SKILL.md) | Verify actions, recovery, locales, accessibility, and real integrations      | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/ui-regression.zip) |
-
-The locally maintained `ui-regression` skill checks known workflows on local, staging, and deployed UIs, including browser extensions. Use `dogfood` for exploratory bug discovery.
 
 **CLI Tool:** [agent-browser](https://github.com/vercel-labs/agent-browser) - install via `npm i -g agent-browser && agent-browser install`
 
@@ -1116,7 +1112,7 @@ Uses third-party CLIs backed by Google's APIs. Requires Google API access.
 npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/seo-skills --skill '*'
 ```
 
-Locally maintained SEO workflows, originally adapted from [Vercel’s SEO skills](https://github.com/vercel-labs/marketing-team-eve-template). Run a bounded, framework-independent audit of crawl access, sitemaps, canonical and locale links, metadata, and share images. Findings include evidence and separate confirmed failures from review items and unchecked work. Visual quality, search intent, real indexing, and Core Web Vitals still need their own checks. Upstream sync cannot overwrite these local skills or scripts.
+Locally maintained SEO workflows, originally adapted from [Vercel’s SEO skills](https://github.com/vercel-labs/marketing-team-eve-template) and extended with repo-authored `ai-search-seo` (AEO/GEO). Run a bounded, framework-independent audit of crawl access, sitemaps, canonical and locale links, metadata, and share images. Findings include evidence and separate confirmed failures from review items and unchecked work. Visual quality, search intent, real indexing, and Core Web Vitals still need their own checks. Upstream sync cannot overwrite these local skills or scripts.
 
 **Skills** (ZIP for claude.ai, Claude Code, Cursor, Codex, VS Code):
 
@@ -1199,20 +1195,26 @@ Pairs naturally with `frontend-design-skills` and `qa`.
 </details>
 
 <details>
-<summary><strong>qa</strong> - Test real app journeys with saved sessions</summary>
+<summary><strong>qa</strong> - Test real app journeys and UI regressions with saved sessions</summary>
 
 - Discover website, extension, Android, backend and database components.
 - Generate project-owned QA skills and executable journeys under .agents.
+- Verify UI workflows, recovery, localization, and accessibility with browser evidence.
 - Reuse authorized login sessions, test real playback and keep QA analytics out of user reports.
 - Drive real touch gestures on an emulated phone, speak scripted phrases into voice apps and confirm the replies play.
 - Drive native macOS permission journeys with exact windows and file drags, keeping real grants separate from CI and reporting blocked coverage honestly.
 
-Install this plugin from the marketplace after publication. For a local checkout, run `npm ci --prefix plugins/qa` and `npm link` from `plugins/qa`. Then use `project-qa setup --root /path/to/project`.
+| Claude Code                                | Codex CLI                             | Cursor                                            | Antigravity CLI                                    |
+| ------------------------------------------ | ------------------------------------- | ------------------------------------------------- | -------------------------------------------------- |
+| `claude plugin install qa@claude-settings` | `codex plugin add qa@claude-settings` | Run `agent`, enter `/plugin`, and install by name | `uv run .github/scripts/antigravity.py install qa` |
 
-| Skill                                         | Purpose                                                      |
-| --------------------------------------------- | ------------------------------------------------------------ |
-| [setup](./plugins/qa/skills/setup/SKILL.md)   | Discover components and build project-specific real journeys |
-| [run-qa](./plugins/qa/skills/run-qa/SKILL.md) | Run tracked journeys and inspect evidence                    |
+For local development from this checkout, run `npm ci --prefix plugins/qa` and `npm link` from `plugins/qa`. Then use `project-qa setup --root /path/to/project`.
+
+| Skill                                                       | Purpose                                                                 |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------- |
+| [setup](./plugins/qa/skills/setup/SKILL.md)                 | Discover components and build project-specific real journeys            |
+| [run-qa](./plugins/qa/skills/run-qa/SKILL.md)               | Run tracked journeys and inspect evidence                               |
+| [ui-regression](./plugins/qa/skills/ui-regression/SKILL.md) | Verify actions, recovery, locales, accessibility, and real integrations |
 
 Use `qa` to verify connector sign-in, server discovery, tool calls, background jobs, and interactive view resources over HTTP.
 

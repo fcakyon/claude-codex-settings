@@ -3,7 +3,16 @@
 import { resolve } from "node:path";
 import { setDefaultResultOrder } from "node:dns";
 import { fileURLToPath } from "node:url";
-import { fetchWithRetry, hasNoindexHeader, inferPreviewOrigin, isLoopbackHost } from "./check_head.mjs";
+import {
+  extractPreviewHints,
+  fetchWithRetry,
+  hasNoindexHeader,
+  inferPreviewOrigin,
+  isLoopbackHost,
+  parseSiteTargetArgs,
+  readTextPrefix,
+  toPreviewUrl,
+} from "./check_head.mjs";
 
 setDefaultResultOrder("ipv4first");
 
@@ -14,30 +23,26 @@ const LINK = String.raw`\[(?:[^\[\]\n]|\[[^\[\]\n]*\])+\]\(\s*((?:[^()\s]|\([^()
 const LIST_LINK = new RegExp(String.raw`^[-*+]\s+${LINK}`);
 const FENCE = /^[ \t]*(`{3,}|~{3,})[\s\S]*?(?:^[ \t]*\1[`~]*[ \t]*$|(?![\s\S]))/gm;
 
-const canonicalFromHtml = (html) => {
-  const linkMatch = html.match(/<link\b([^>]*\brel\s*=\s*["']?canonical["']?[^>]*)>/i);
-  const attrs = linkMatch?.[1] ?? "";
-  return attrs.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i)?.slice(1).find((v) => v != null) ?? null;
-};
-
-const ogUrlFromHtml = (html) => {
-  const metaMatch = html.match(/<meta\b([^>]*\bproperty\s*=\s*["']?og:url["']?[^>]*)>/i);
-  const attrs = metaMatch?.[1] ?? "";
-  return attrs.match(/\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i)?.slice(1).find((v) => v != null) ?? null;
-};
-
 const detectRootPreviewOrigin = async (fileUrl, explicitOrigin) => {
   if (explicitOrigin != null) return inferPreviewOrigin(fileUrl, null, null, explicitOrigin);
   if (!isLoopbackHost(fileUrl.hostname)) return null;
   try {
     const rootUrl = new URL("/", fileUrl);
-    const res = await fetch(rootUrl, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-    if (!res.ok || !/html/i.test(res.headers.get("content-type") ?? "")) {
-      await res.body?.cancel();
-      return null;
-    }
-    const html = await res.text();
-    return inferPreviewOrigin(rootUrl, canonicalFromHtml(html), ogUrlFromHtml(html), null);
+    return await fetchWithRetry(
+      rootUrl,
+      {},
+      {
+        timeoutMs: FETCH_TIMEOUT_MS,
+        consume: async (res) => {
+          if (!res.ok || !/html/i.test(res.headers.get("content-type") ?? "")) {
+            await res.body?.cancel();
+            return null;
+          }
+          const { canonicalHref, ogUrlHref } = extractPreviewHints(await readTextPrefix(res));
+          return inferPreviewOrigin(URL.parse(res.url) ?? rootUrl, canonicalHref, ogUrlHref, null);
+        },
+      },
+    );
   } catch {
     return null;
   }
@@ -49,10 +54,10 @@ export async function checkLlmsTxt(target, { siteOrigin = null } = {}) {
     throw new Error("Usage: node scripts/check_llms_txt.mjs <site-url|llms.txt-url> [--site-origin <origin>]");
   }
   const fileUrl = site.pathname.endsWith("/llms.txt") ? site : new URL("/llms.txt", site);
-  const previewOrigin = await detectRootPreviewOrigin(fileUrl, siteOrigin);
+  const explicitPreviewOrigin = siteOrigin != null ? inferPreviewOrigin(fileUrl, null, null, siteOrigin) : null;
   const result = {
     url: fileUrl.href,
-    ...(previewOrigin ? { previewOriginMap: { from: previewOrigin, to: fileUrl.origin } } : {}),
+    ...(explicitPreviewOrigin ? { previewOriginMap: { from: explicitPreviewOrigin, to: fileUrl.origin } } : {}),
     errors: [],
     warnings: [],
     valid: false,
@@ -63,8 +68,14 @@ export async function checkLlmsTxt(target, { siteOrigin = null } = {}) {
   let response;
   let text;
   try {
-    response = await fetch(fileUrl, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-    text = await response.text();
+    ({ response, text } = await fetchWithRetry(
+      fileUrl,
+      {},
+      {
+        timeoutMs: FETCH_TIMEOUT_MS,
+        consume: async (res) => ({ response: res, text: await res.text() }),
+      },
+    ));
   } catch (error) {
     result.errors.push(`Could not fetch the file: ${error.cause?.code ?? error.cause?.message ?? error.message}`);
     result.valid = false;
@@ -83,6 +94,10 @@ export async function checkLlmsTxt(target, { siteOrigin = null } = {}) {
     result.errors.push(`HTTP ${response.status}`);
     result.valid = false;
     return result;
+  }
+  const previewOrigin = explicitPreviewOrigin ?? (siteOrigin == null ? await detectRootPreviewOrigin(fileUrl, null) : null);
+  if (previewOrigin && !result.previewOriginMap) {
+    result.previewOriginMap = { from: previewOrigin, to: fileUrl.origin };
   }
   if (!/^text\/(plain|markdown)/i.test(result.contentType ?? "")) {
     result.warnings.push(`Served as ${result.contentType ?? "no Content-Type"}. Use text/plain or text/markdown.`);
@@ -152,11 +167,7 @@ export async function checkLlmsTxt(target, { siteOrigin = null } = {}) {
   if (urls.length > MAX_LINKS) result.warnings.push(`Checked the first ${MAX_LINKS} of ${urls.length} linked URLs.`);
 
   const checkLink = async (href) => {
-    const parsed = URL.parse(href);
-    const fetchUrl =
-      previewOrigin && parsed?.origin === previewOrigin
-        ? new URL(`${parsed.pathname}${parsed.search}`, fileUrl.origin).href
-        : href;
+    const fetchUrl = (previewOrigin ? toPreviewUrl(href, fileUrl.origin, previewOrigin)?.href : null) ?? href;
     try {
       const link = await fetchWithRetry(
         fetchUrl,
@@ -183,24 +194,8 @@ export async function checkLlmsTxt(target, { siteOrigin = null } = {}) {
   return result;
 }
 
-const parseLlmsArgs = (argv) => {
-  let siteOrigin = null;
-  const positionals = [];
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (arg === "--site-origin") siteOrigin = argv[++i] ?? "";
-    else if (arg.startsWith("--site-origin=")) siteOrigin = arg.slice("--site-origin=".length);
-    else if (arg.startsWith("-")) return null;
-    else positionals.push(arg);
-  }
-  const site = URL.parse(positionals[0] ?? "");
-  if (positionals.length !== 1 || !/^https?:$/.test(site?.protocol)) return null;
-  if (siteOrigin !== null && !/^https?:$/.test(URL.parse(siteOrigin)?.protocol)) return null;
-  return { siteOrigin, target: positionals[0] };
-};
-
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
-  const parsedArgs = parseLlmsArgs(process.argv.slice(2));
+  const parsedArgs = parseSiteTargetArgs(process.argv.slice(2));
   if (!parsedArgs) {
     console.error("Usage: node scripts/check_llms_txt.mjs <site-url|llms.txt-url> [--site-origin <origin>]");
     process.exit(2);
