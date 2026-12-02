@@ -1,29 +1,56 @@
 #!/usr/bin/env node
 /**
- * Zero-dependency pre-deploy static auditor for MCP-native web app repos, built widgets, and Skills over MCP.
+ * Zero-dependency pre-deploy static and live endpoint auditor for MCP-native web apps,
+ * built singlefile widgets, Skills over MCP, and OAuth 2.1 / SEP-2127 discovery endpoints.
  */
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
+import https from "node:https";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs as parseCliArgs } from "node:util";
 
 const SEVERITY_RANK = { high: 3, medium: 2, low: 1, none: 0 };
+const SEVERITY_PRIORITY = { high: "P0", medium: "P1", low: "P2" };
 const DEFAULT_MAX_WIDGET_BYTES = 512_000;
-const SKIP_DIR_RE = /(?:^|[/\\])(?:\.git|node_modules|dist|build|\.next|\.nuxt|\.turbo|\.astro|\.svelte-kit|\.venv|venv|vendor|coverage|target|out)(?:[/\\]|$)/;
-const SERVER_EXTS = new Set([".go", ".ts", ".tsx", ".js", ".mjs"]);
-const TRANSPORT_SYMBOL_RE = /NewStreamableHTTPHandler|WebStandardStreamableHTTPServerTransport|StreamableHTTPServerTransport|NewSSEHandler|SSEServerTransport/;
-const NON_PIN_RANGE_RE = /^(?:workspace:|npm:|catalog:|file:|link:|git(?:\+|:)|github:|https?:|\*|latest|next|canary)/i;
+const DEFAULT_TIMEOUT_MS = 8000;
+const DISCOVER_RPC_BODY = '{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{}}';
+const SKIP_DIR_RE =
+  /(?:^|[/\\])(?:\.git|node_modules|dist|build|\.next|\.nuxt|\.turbo|\.astro|\.svelte-kit|\.venv|venv|vendor|coverage|target|out)(?:[/\\]|$)/;
+const NON_SERVER_PATH_RE = /(?:^|[/\\])(?:\.agents|qa|e2e|scripts|docs|fixtures)(?:[/\\]|$)/i;
 const TEST_PATH_RE = /(?:_test\.|\.test\.|(?:^|[/\\])tests[/\\])/i;
+const SERVER_EXTS = new Set([".go", ".ts", ".tsx", ".js", ".mjs"]);
+const TRANSPORT_SYMBOL_RE =
+  /NewStreamableHTTPHandler|WebStandardStreamableHTTPServerTransport|StreamableHTTPServerTransport|NewSSEHandler|SSEServerTransport/;
+const NON_PIN_RANGE_RE = /^(?:workspace:|npm:|catalog:|file:|link:|git(?:\+|:)|github:|https?:|\*|latest|next|canary)/i;
 const EXTERNAL_BUNDLE_RE =
   /<script\b[^>]*?(?<![-:\w])src\s*=|<link\b[^>]*\brel\s*=\s*(?:["']?stylesheet\b|["'][^"']*\bstylesheet\b)/i;
 const INLINE_SCRIPT_STYLE_RE = /<script\b(?![^>]*?(?<![-:\w])src\s*=)[^>]*>[\s\S]*?<\/script>|<style\b[^>]*>[\s\S]*?<\/style>/gi;
 const DEV_SERVER_URL_RE = /(?:\/@vite\b|https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?)/i;
 const ORIGIN_GUARD_RE = /(?:StatusForbidden|403|allowedOrigin|Forbidden)/i;
+const ORIGIN_HEADER_ACCESS_RE =
+  /(?:headers?(?:\s*\.\s*(?:get|values|has)\s*\(\s*["'`]origin["'`]|\s*\[\s*["'`]origin["'`]\s*\]|\s*\.\s*origin\b)|getHeader\(\s*["'`]origin["'`]\))/i;
 
-function makeFinding(id, category, status, severity, title, detail) {
-  return { id, category, status, severity, title, detail };
+const BUILT_WIDGET_PATH_RE =
+  /(?:^|\/)(?:dist-widget\/[^/]+\.html|(?:public|pb_public|widget|widgets|mcp-app|mcp-apps|static|assets)\/[^/]*(?:widget|mcp-app)[^/]*\.html|(?:widget|mcp-app)\.html)$/i;
+const VITE_DEV_ENTRY_RE =
+  /<script\b[^>]*\btype\s*=\s*["']?module["']?[^>]*\bsrc\s*=\s*["']\.?\/src\/|<script\b[^>]*\bsrc\s*=\s*["']\.?\/src\/[^>]*\btype\s*=\s*["']?module["']?/i;
+const STATIC_WELL_KNOWN_RE = /(?:^|[/\\])(?:\.well-known[/\\]ai-catalog\.json|server-card(?:\.json)?)$/i;
+
+const GO_HEADER_GET_ORIGIN_RE = /\bHeader\.Get\(\s*["'`]origin["'`]\s*\)/i;
+const GO_HEADER_VALUES_ORIGIN_RE = /\bHeader\.Values\(\s*["'`]origin["'`]\s*\)/i;
+const MCP_OR_OAUTH_FILE_RE = /(?:^|[/\\._-])(?:mcp|oauth|mcpauth|mcpbridge)/i;
+const MCP_OR_OAUTH_CODE_RE =
+  /(?:NewStreamableHTTPHandler|WebStandardStreamableHTTPServerTransport|StreamableHTTPServerTransport|NewSSEHandler|SSEServerTransport|modelcontextprotocol\/go-sdk|@modelcontextprotocol\/|oauth-protected-resource|oauth-authorization-server|openid-configuration|RequireBearerToken|WWW-Authenticate|SetCacheable)/;
+const OAUTH_SERVER_FILE_RE = /(?:^|[/\\._-])(?:oauth|mcpauth|cimd|redirect)/i;
+const OAUTH_SERVER_CODE_RE =
+  /(?:oauth-authorization-server|oauth-protected-resource|authorization_endpoint|token_endpoint|redirect_uris|invalid_redirect_uri|validateRedirect|checkRedirect\s*\(|sameRedirect|isLoopback|loopback\s*\(|code_challenge_methods_supported|client_id_metadata_document)/i;
+const REVERSE_DNS_NAME_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+\/[a-zA-Z0-9._-]+$/;
+
+function makeFinding(id, category, status, severity, title, detail, action = "") {
+  return action ? { id, category, status, severity, title, detail, action } : { id, category, status, severity, title, detail };
 }
 
 function compareSemver(actual, minimum) {
@@ -51,21 +78,52 @@ function classifyRepoFiles(absRepo, relPaths, fromWalk = false) {
   const goMods = [];
   const packageJsons = [];
   const sourceFiles = [];
+  const staticWellKnownFiles = [];
   for (const rel of relPaths) {
-    const base = path.basename(rel);
-    const bucket =
-      base === "go.mod"
-        ? goMods
-        : base === "package.json"
-          ? packageJsons
-          : SERVER_EXTS.has(path.extname(base)) && !TEST_PATH_RE.test(rel)
-            ? sourceFiles
-            : null;
-    if (!bucket) continue;
     if (!fromWalk && SKIP_DIR_RE.test(rel)) continue;
-    bucket.push(path.join(absRepo, rel));
+    const base = path.basename(rel);
+    if (base === "go.mod") {
+      goMods.push(path.join(absRepo, rel));
+    } else if (base === "package.json") {
+      packageJsons.push(path.join(absRepo, rel));
+    } else if (TEST_PATH_RE.test(rel) || NON_SERVER_PATH_RE.test(rel)) {
+      continue;
+    } else if (SERVER_EXTS.has(path.extname(base))) {
+      sourceFiles.push(path.join(absRepo, rel));
+    } else if (STATIC_WELL_KNOWN_RE.test(rel)) {
+      staticWellKnownFiles.push(rel.replaceAll("\\", "/"));
+    }
   }
-  return { goMods, packageJsons, sourceFiles };
+  return { goMods, packageJsons, sourceFiles, staticWellKnownFiles };
+}
+
+function walkRepoFiles(absRepo, { maxDepth = 5, skipTests = false } = {}) {
+  const collected = [];
+  function visit(dir, relPrefix, depth) {
+    if (depth > maxDepth) return;
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        if (
+          !SKIP_DIR_RE.test(entry.name) &&
+          !NON_SERVER_PATH_RE.test(entry.name) &&
+          (!skipTests || !TEST_PATH_RE.test(`${rel}/`))
+        ) {
+          visit(path.join(dir, entry.name), rel, depth + 1);
+        }
+      } else if (entry.isFile()) {
+        collected.push(rel);
+      }
+    }
+  }
+  visit(absRepo, "", 0);
+  return collected;
 }
 
 function scanRepoTree(absRepo, maxDepth = 5) {
@@ -81,26 +139,27 @@ function scanRepoTree(absRepo, maxDepth = 5) {
     // Non-git directories fall back to bounded filesystem walk
   }
 
-  const collected = [];
-  function visit(dir, relPrefix, depth) {
-    if (depth > maxDepth) return;
-    let entries;
+  return classifyRepoFiles(absRepo, walkRepoFiles(absRepo, { maxDepth }), true);
+}
+
+function discoverBuiltWidgets(absRepo, maxDepth = 5) {
+  const discovered = [];
+  for (const rel of walkRepoFiles(absRepo, { maxDepth, skipTests: true })) {
+    if (!BUILT_WIDGET_PATH_RE.test(rel)) continue;
+    const absFile = path.join(absRepo, rel);
+    let html;
     try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
+      const stat = fs.statSync(absFile);
+      if (!stat.isFile() || stat.size > 50_000_000) continue;
+      html = fs.readFileSync(absFile, "utf8");
     } catch {
-      return;
+      continue;
     }
-    for (const entry of entries) {
-      const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) {
-        if (!SKIP_DIR_RE.test(entry.name)) visit(path.join(dir, entry.name), rel, depth + 1);
-      } else if (entry.isFile()) {
-        collected.push(rel);
-      }
-    }
+    if (VITE_DEV_ENTRY_RE.test(html)) continue;
+    discovered.push({ rel, absFile, html });
   }
-  visit(absRepo, "", 0);
-  return classifyRepoFiles(absRepo, collected, true);
+  discovered.sort((a, b) => a.rel.localeCompare(b.rel));
+  return discovered;
 }
 
 function checkGoSdks(findings, absRepo, goModPaths) {
@@ -118,19 +177,27 @@ function checkGoSdks(findings, absRepo, goModPaths) {
     findings.push(
       cmp === null || cmp >= 0
         ? makeFinding(uniqueId(findings, "repo-go-sdk", rel), "repo", "PASS", "none", "Go MCP SDK version", `${rel} pins ${match[1]} (>= v1.8.0).`)
-        : makeFinding(uniqueId(findings, "repo-go-sdk", rel), "repo", "WARN", "medium", "Outdated Go MCP SDK", `${rel} pins ${match[1]}. Upgrade to v1.8.0+ for stateless 2026-07-28 and SetCacheable support.`),
+        : makeFinding(
+            uniqueId(findings, "repo-go-sdk", rel),
+            "repo",
+            "WARN",
+            "medium",
+            "Outdated Go MCP SDK",
+            `${rel} pins ${match[1]}. Upgrade to v1.8.0+ for stateless 2026-07-28 and SetCacheable support.`,
+            `Run \`go get github.com/modelcontextprotocol/go-sdk@v1.8.0\` in ${path.dirname(rel) === "." ? "the Go module" : path.dirname(rel)}.`,
+          ),
     );
   }
 }
 
-function checkNodeDep(findings, deps, rel, pkgName, { idBase, minVersion, okTitle, warnTitle, warnDetail }) {
+function checkNodeDep(findings, deps, rel, pkgName, { idBase, minVersion, okTitle, warnTitle, warnDetail, warnAction }) {
   if (!deps[pkgName]) return;
   const spec = String(deps[pkgName]).trim();
   const cmp = compareSemver(spec, minVersion);
   findings.push(
     cmp === null || cmp >= 0
       ? makeFinding(uniqueId(findings, idBase, rel), "repo", "PASS", "none", okTitle, `${rel} uses ${pkgName} ${spec}.`)
-      : makeFinding(uniqueId(findings, idBase, rel), "repo", "WARN", "medium", warnTitle, `${rel} found ${spec}, ${warnDetail}`),
+      : makeFinding(uniqueId(findings, idBase, rel), "repo", "WARN", "medium", warnTitle, `${rel} found ${spec}, ${warnDetail}`, warnAction),
   );
 }
 
@@ -153,6 +220,7 @@ function checkNodeSdks(findings, absRepo, packagePaths) {
           "medium",
           "Legacy monolithic @modelcontextprotocol/sdk dependency",
           `${rel}: migrate to split v2 packages "@modelcontextprotocol/server" (2.4.0+) and "@modelcontextprotocol/client" (2.4.0+).`,
+          `Replace "@modelcontextprotocol/sdk" in ${rel} with "@modelcontextprotocol/server@^2.4.0" and "@modelcontextprotocol/client@^2.4.0".`,
         ),
       );
     }
@@ -162,6 +230,7 @@ function checkNodeSdks(findings, absRepo, packagePaths) {
       okTitle: "TypeScript v2 MCP server SDK",
       warnTitle: "Old @modelcontextprotocol/server version",
       warnDetail: "expected 2.4.0+.",
+      warnAction: `Update "@modelcontextprotocol/server" to 2.4.0+ in ${rel}.`,
     });
     checkNodeDep(findings, deps, rel, "@modelcontextprotocol/ext-apps", {
       idBase: "repo-ext-apps",
@@ -169,6 +238,7 @@ function checkNodeSdks(findings, absRepo, packagePaths) {
       okTitle: "MCP Apps SDK version",
       warnTitle: "Outdated @modelcontextprotocol/ext-apps",
       warnDetail: "upgrade to 2.1.0.",
+      warnAction: `Update "@modelcontextprotocol/ext-apps" to 2.1.0+ in ${rel}.`,
     });
   }
 }
@@ -187,9 +257,84 @@ function stripComments(text, ext) {
   );
 }
 
-function checkServerSourcePatterns(findings, absRepo, sourceFiles) {
+function skipGoLiteral(code, start) {
+  const quote = code[start];
+  if (quote === "`") {
+    const end = code.indexOf("`", start + 1);
+    return end >= 0 ? end : code.length - 1;
+  }
+  for (let i = start + 1; i < code.length; i += 1) {
+    if (code[i] === "\\") {
+      i += 1;
+      continue;
+    }
+    if (code[i] === quote) return i;
+  }
+  return code.length - 1;
+}
+
+function scanBalanced(code, openIdx, openChar, closeChar) {
+  let depth = 0;
+  for (let i = openIdx; i < code.length; i += 1) {
+    const ch = code[i];
+    if (ch === '"' || ch === "'" || ch === "`") {
+      i = skipGoLiteral(code, i);
+      continue;
+    }
+    if (ch === openChar) depth += 1;
+    else if (ch === closeChar) {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function hasUnconditionalPublicSetCacheable(code) {
+  const re = /\bSetCacheable\s*:\s*func\b/g;
+  let match;
+  while ((match = re.exec(code)) !== null) {
+    const parenIdx = code.indexOf("(", match.index + match[0].length);
+    if (parenIdx < 0) continue;
+    const parenEnd = scanBalanced(code, parenIdx, "(", ")");
+    if (parenEnd < 0) continue;
+    let bodyStart = -1;
+    for (let i = parenEnd + 1; i < code.length; i += 1) {
+      const ch = code[i];
+      if (ch === "{") {
+        bodyStart = i;
+        break;
+      }
+      if (ch === ";" || ch === "}") break;
+    }
+    if (bodyStart < 0) continue;
+    const bodyEnd = scanBalanced(code, bodyStart, "{", "}");
+    if (bodyEnd < 0) continue;
+    const body = code.slice(bodyStart, bodyEnd + 1);
+    const assignsPublic = /["'`]public["'`]|\bCacheScopePublic\b/.test(body);
+    const hasPrivate = /["'`]private["'`]|\bCacheScopePrivate\b/.test(body);
+    const hasBranching = /\bswitch\b|\.\(\s*type\s*\)|\bif\b/.test(body);
+    if (assignsPublic && !hasPrivate && !hasBranching) return true;
+  }
+  return false;
+}
+
+const SOURCE_PREFILTER_RE =
+  /(?:\borigin\b|NewStreamableHTTPHandler|WebStandardStreamableHTTPServerTransport|StreamableHTTPServerTransport|NewSSEHandler|SSEServerTransport|ui\/resourceUri|127\.0\.0\.1|oauth-authorization-server|openid-configuration|server-card|ai-catalog\.json|SetCacheable)/i;
+
+function checkServerSourcePatterns(findings, absRepo, sourceFiles, staticWellKnownFiles = []) {
   const mcpFiles = [];
   let originGuardFile = "";
+  let originGuardPriority = 0;
+  const singleOriginFiles = [];
+  const deprecatedUiFiles = [];
+  const ipv4OnlyLoopbackFiles = [];
+  const asmFiles = [];
+  let hasOpenIdConfig = false;
+  let hasServerCard = staticWellKnownFiles.some((f) => /(?:^|\/)server-card(?:\.json)?$/i.test(f));
+  let hasAiCatalog = staticWellKnownFiles.some((f) => /(?:^|\/)\.well-known\/ai-catalog\.json$/i.test(f));
+  const unconditionalPublicCacheFiles = [];
+
   for (const file of sourceFiles) {
     let text;
     try {
@@ -199,39 +344,190 @@ function checkServerSourcePatterns(findings, absRepo, sourceFiles) {
     } catch {
       continue;
     }
-    const mightHaveOrigin = !originGuardFile && /\borigin\b/i.test(text) && ORIGIN_GUARD_RE.test(text);
-    const mightHaveTransport = TRANSPORT_SYMBOL_RE.test(text);
-    if (!mightHaveOrigin && !mightHaveTransport) continue;
-    const code = stripComments(text, path.extname(file).toLowerCase());
-    const rel = path.relative(absRepo, file);
-    if (mightHaveOrigin && /\borigin\b/i.test(code) && ORIGIN_GUARD_RE.test(code)) {
-      originGuardFile = rel;
+    if (!SOURCE_PREFILTER_RE.test(text)) continue;
+
+    const ext = path.extname(file).toLowerCase();
+    const code = stripComments(text, ext);
+    const rel = path.relative(absRepo, file).replaceAll("\\", "/");
+    const isTransport = TRANSPORT_SYMBOL_RE.test(code);
+    const isMcpOrOauth = isTransport || MCP_OR_OAUTH_FILE_RE.test(rel);
+
+    if (ORIGIN_GUARD_RE.test(code) && (ORIGIN_HEADER_ACCESS_RE.test(code) || (isMcpOrOauth && /\borigin\b/i.test(code)))) {
+      const priority = isTransport ? 3 : isMcpOrOauth ? 2 : 1;
+      if (priority > originGuardPriority) {
+        originGuardFile = rel;
+        originGuardPriority = priority;
+      }
     }
-    if (mightHaveTransport && TRANSPORT_SYMBOL_RE.test(code)) {
+    if (isTransport) {
       mcpFiles.push({ rel, code });
     }
+    if (ext === ".go" && (MCP_OR_OAUTH_FILE_RE.test(rel) || MCP_OR_OAUTH_CODE_RE.test(code))) {
+      if (GO_HEADER_GET_ORIGIN_RE.test(code) && !GO_HEADER_VALUES_ORIGIN_RE.test(code)) {
+        singleOriginFiles.push(rel);
+      }
+    }
+    if (/["'`]ui\/resourceUri["'`]/.test(code)) {
+      deprecatedUiFiles.push(rel);
+    }
+    if (
+      (OAUTH_SERVER_FILE_RE.test(rel) || OAUTH_SERVER_CODE_RE.test(code)) &&
+      /\blocalhost\b/i.test(code) &&
+      /\b127\.0\.0\.1\b/.test(code) &&
+      !/::1/.test(code)
+    ) {
+      ipv4OnlyLoopbackFiles.push(rel);
+    }
+    if (/\/\.well-known\/oauth-authorization-server/.test(code)) {
+      asmFiles.push(rel);
+    }
+    if (/\/\.well-known\/openid-configuration/.test(code)) {
+      hasOpenIdConfig = true;
+    }
+    if (/\/server-card\b/.test(code)) {
+      hasServerCard = true;
+    }
+    if (/\/\.well-known\/ai-catalog\.json/.test(code)) {
+      hasAiCatalog = true;
+    }
+    if (ext === ".go" && /\bSetCacheable\b/.test(code) && hasUnconditionalPublicSetCacheable(code)) {
+      unconditionalPublicCacheFiles.push(rel);
+    }
   }
-  if (mcpFiles.length === 0) return;
 
-  const legacyHits = [];
-  for (const { rel, code } of mcpFiles) {
-    if (/sessionIdGenerator\s*:\s*(?!undefined\b)\S+/.test(code)) legacyHits.push(`${rel}: stateful sessionIdGenerator`);
-    if (/NewSSEHandler|SSEServerTransport|["']\/sse["']/.test(code)) legacyHits.push(`${rel}: legacy SSE transport`);
-    if (/set(?:Header)?\(["']mcp-session-id["']|["']mcp-session-id["']\s*:/i.test(code)) legacyHits.push(`${rel}: emits Mcp-Session-Id`);
-    if (/NewStreamableHTTPHandler\b/.test(code) && !/Stateless\s*:\s*true\b/.test(code)) legacyHits.push(`${rel}: Go handler missing Stateless: true`);
+  if (mcpFiles.length > 0) {
+    const legacyHits = [];
+    for (const { rel, code } of mcpFiles) {
+      if (/sessionIdGenerator\s*:\s*(?!undefined\b)\S+/.test(code)) legacyHits.push(`${rel}: stateful sessionIdGenerator`);
+      if (/NewSSEHandler|SSEServerTransport|["']\/sse["']/.test(code)) legacyHits.push(`${rel}: legacy SSE transport`);
+      if (/set(?:Header)?\(["']mcp-session-id["']|["']mcp-session-id["']\s*:/i.test(code)) legacyHits.push(`${rel}: emits Mcp-Session-Id`);
+      if (/\bNewStreamableHTTPHandler\b/.test(code)) {
+        if (!/\bStateless\s*:/.test(code)) {
+          legacyHits.push(`${rel}: Go handler missing Stateless: true`);
+        } else if (/\bStateless\s*:\s*false(?=\s*[,}\r\n]|$)/.test(code)) {
+          legacyHits.push(`${rel}: Go handler sets Stateless: false (use Stateless: true)`);
+        }
+        if (/\bJSONResponse\s*:\s*false(?=\s*[,}\r\n]|$)/.test(code)) {
+          legacyHits.push(`${rel}: Go handler sets JSONResponse: false (use JSONResponse: true)`);
+        }
+      }
+    }
+
+    findings.push(
+      legacyHits.length > 0
+        ? makeFinding(
+            "repo-stateless-markers",
+            "repo",
+            "WARN",
+            "medium",
+            "Stateful or legacy SSE transport patterns found",
+            `${legacyHits.join(", ")}. Prefer stateless 2026-07-28 JSON.`,
+            "Set Stateless: true and JSONResponse: true (or sessionIdGenerator: undefined) and remove SSE/Mcp-Session-Id handlers.",
+          )
+        : makeFinding("repo-stateless-markers", "repo", "PASS", "none", "MCP transport handler files clean", `Checked ${mcpFiles.length} transport file(s).`),
+    );
+
+    findings.push(
+      originGuardFile
+        ? makeFinding("repo-origin-guard", "repo", "PASS", "none", "Origin validation check present", `Found Origin validation and 403 guard in ${originGuardFile}.`)
+        : makeFinding(
+            "repo-origin-guard",
+            "repo",
+            "WARN",
+            "medium",
+            "No Origin check detected in MCP server sources",
+            `Check ${mcpFiles.map((f) => f.rel).join(", ")} and edge middleware for Origin allowlist returning 403.`,
+            `Add an Origin allowlist check returning HTTP 403 for untrusted origins in ${mcpFiles[0].rel} or its HTTP wrapper.`,
+          ),
+    );
+
+    if (!hasServerCard || !hasAiCatalog) {
+      const missing = [];
+      if (!hasServerCard) missing.push("/server-card");
+      if (!hasAiCatalog) missing.push("/.well-known/ai-catalog.json");
+      findings.push(
+        makeFinding(
+          "repo-server-card",
+          "repo",
+          "WARN",
+          "low",
+          "Missing SEP-2127 Server Card discovery routes",
+          `MCP transport files (${mcpFiles.map((f) => f.rel).join(", ")}) lack ${missing.join(" and ")}.`,
+          `Publish static SEP-2127 JSON at <mcpPath>/server-card and /.well-known/ai-catalog.json.`,
+        ),
+      );
+    }
   }
 
-  findings.push(
-    legacyHits.length > 0
-      ? makeFinding("repo-stateless-markers", "repo", "WARN", "medium", "Stateful or legacy SSE transport patterns found", `${legacyHits.join(", ")}. Prefer stateless 2026-07-28 JSON.`)
-      : makeFinding("repo-stateless-markers", "repo", "PASS", "none", "MCP transport handler files clean", `Checked ${mcpFiles.length} transport file(s).`),
-  );
+  if (singleOriginFiles.length > 0) {
+    findings.push(
+      makeFinding(
+        "repo-origin-single-header",
+        "repo",
+        "WARN",
+        "medium",
+        "Go Origin guard reads only first Origin header",
+        `${singleOriginFiles.join(", ")} uses Header.Get("Origin") without Header.Values("Origin"), allowing repeated Origin headers to bypass checks.`,
+        `Use origins := r.Header.Values("Origin") in ${singleOriginFiles.join(", ")} and return HTTP 403 when len(origins) > 1 or origin != allowedOrigin.`,
+      ),
+    );
+  }
 
-  findings.push(
-    originGuardFile
-      ? makeFinding("repo-origin-guard", "repo", "PASS", "none", "Origin validation check present", `Found Origin validation and 403 guard in ${originGuardFile}.`)
-      : makeFinding("repo-origin-guard", "repo", "WARN", "medium", "No Origin check detected in MCP server sources", `Check ${mcpFiles.map((f) => f.rel).join(", ")} and edge middleware for Origin allowlist returning 403.`),
-  );
+  if (deprecatedUiFiles.length > 0) {
+    findings.push(
+      makeFinding(
+        "repo-deprecated-ui-meta",
+        "repo",
+        "WARN",
+        "medium",
+        'Deprecated flat "ui/resourceUri" metadata key found',
+        `Found flat "ui/resourceUri" in ${deprecatedUiFiles.join(", ")} (deprecated in 2026-01-26).`,
+        `Replace flat "ui/resourceUri" with nested _meta.ui.resourceUri in ${deprecatedUiFiles.join(", ")}.`,
+      ),
+    );
+  }
+
+  if (ipv4OnlyLoopbackFiles.length > 0) {
+    findings.push(
+      makeFinding(
+        "repo-ipv6-loopback",
+        "repo",
+        "WARN",
+        "medium",
+        "OAuth loopback check omits IPv6 ::1",
+        `${ipv4OnlyLoopbackFiles.join(", ")} checks localhost and 127.0.0.1 without ::1.`,
+        `Allow ::1 alongside localhost and 127.0.0.1 in loopback OAuth redirect checks in ${ipv4OnlyLoopbackFiles.join(", ")}.`,
+      ),
+    );
+  }
+
+  if (asmFiles.length > 0 && !hasOpenIdConfig) {
+    findings.push(
+      makeFinding(
+        "repo-openid-config",
+        "repo",
+        "WARN",
+        "medium",
+        "Missing /.well-known/openid-configuration alias",
+        `${asmFiles.join(", ")} serves /.well-known/oauth-authorization-server without /.well-known/openid-configuration.`,
+        `Mount the same authorization server metadata handler at /.well-known/openid-configuration in ${asmFiles[0]}.`,
+      ),
+    );
+  }
+
+  if (unconditionalPublicCacheFiles.length > 0) {
+    findings.push(
+      makeFinding(
+        "repo-cacheable-scope",
+        "repo",
+        "WARN",
+        "medium",
+        'Unconditional "public" SetCacheable callback',
+        `${unconditionalPublicCacheFiles.join(", ")} sets CacheScope to "public" in SetCacheable without request-type branching or "private" scope.`,
+        `Switch on req type in SetCacheable in ${unconditionalPublicCacheFiles.join(", ")} and set CacheScope = "private" / TTLMs = 0 for user-specific responses.`,
+      ),
+    );
+  }
 }
 
 function inspectWidgetHtml(findings, { html, key = "widget.html", maxWidgetBytes = DEFAULT_MAX_WIDGET_BYTES } = {}) {
@@ -242,16 +538,56 @@ function inspectWidgetHtml(findings, { html, key = "widget.html", maxWidgetBytes
   const hasDevUrl = DEV_SERVER_URL_RE.test(source);
 
   if (hasExternal) {
-    findings.push(makeFinding(`widget-inline-${key}`, "ui", "FAIL", "high", `Uninlined script or stylesheet tag in ${key}`, "Inline JS and CSS with vite-plugin-singlefile."));
+    findings.push(
+      makeFinding(
+        `widget-inline-${key}`,
+        "ui",
+        "FAIL",
+        "high",
+        `Uninlined script or stylesheet tag in ${key}`,
+        "Inline JS and CSS with vite-plugin-singlefile.",
+        `Rebuild ${key} with vite-plugin-singlefile so all scripts and stylesheets are inlined.`,
+      ),
+    );
   }
   if (hasDevUrl) {
-    findings.push(makeFinding(`widget-dev-${key}`, "ui", "FAIL", "high", `Dev-server reference leaked in ${key}`, "Remove /@vite or localhost URLs from built widget HTML."));
+    findings.push(
+      makeFinding(
+        `widget-dev-${key}`,
+        "ui",
+        "FAIL",
+        "high",
+        `Dev-server reference leaked in ${key}`,
+        "Remove /@vite or localhost URLs from built widget HTML.",
+        `Remove /@vite and localhost dev references from ${key} by using a production Vite singlefile build.`,
+      ),
+    );
   }
   if (bytes > maxWidgetBytes) {
-    findings.push(makeFinding(`widget-size-${key}`, "ui", "WARN", "medium", `Widget ${key} exceeds ${maxWidgetBytes} bytes`, `${bytes} bytes.`));
+    findings.push(
+      makeFinding(
+        `widget-size-${key}`,
+        "ui",
+        "WARN",
+        "medium",
+        `Widget ${key} exceeds ${maxWidgetBytes} bytes`,
+        `${bytes} bytes.`,
+        `Trim or code-split dependencies in ${key} so the singlefile HTML stays under ${maxWidgetBytes} bytes.`,
+      ),
+    );
   }
   if (/light-dark\s*\(/i.test(source) && !/color-scheme\s*:\s*[^;{}]*\blight\b[^;{}]*\bdark\b/i.test(source)) {
-    findings.push(makeFinding(`widget-theme-${key}`, "ui", "WARN", "medium", `Widget ${key} uses light-dark() without color-scheme: light dark`, "Set color-scheme: light dark on :root so dark themes render accurately."));
+    findings.push(
+      makeFinding(
+        `widget-theme-${key}`,
+        "ui",
+        "WARN",
+        "medium",
+        `Widget ${key} uses light-dark() without color-scheme: light dark`,
+        "Set color-scheme: light dark on :root so dark themes render accurately.",
+        `Add \`color-scheme: light dark;\` to \`:root\` in ${key}.`,
+      ),
+    );
   }
   if (!hasExternal && !hasDevUrl) {
     findings.push(makeFinding(`widget-bundle-${key}`, "ui", "PASS", "none", `Verified widget ${key}`, `${bytes} bytes, self-contained HTML.`));
@@ -295,7 +631,9 @@ function parseFrontmatter(fm) {
 function checkSkillsDirectory(findings, absDir) {
   const dirStat = fs.statSync(absDir, { throwIfNoEntry: false });
   if (!dirStat) {
-    findings.push(makeFinding("skills-dir", "extensions", "FAIL", "high", "Skills directory not found", absDir));
+    findings.push(
+      makeFinding("skills-dir", "extensions", "FAIL", "high", "Skills directory not found", absDir, `Verify --skills-dir points to an existing folder or SKILL.md file (${absDir}).`),
+    );
     return;
   }
   let candidates = [];
@@ -312,7 +650,17 @@ function checkSkillsDirectory(findings, absDir) {
   }
 
   if (candidates.length === 0) {
-    findings.push(makeFinding("skills-dir", "extensions", "WARN", "low", "No SKILL.md files found", absDir));
+    findings.push(
+      makeFinding(
+        "skills-dir",
+        "extensions",
+        "WARN",
+        "low",
+        "No SKILL.md files found",
+        absDir,
+        `Add <skill-name>/SKILL.md files under ${absDir} or omit --skills-dir if no Skills over MCP are published.`,
+      ),
+    );
     return;
   }
 
@@ -347,46 +695,675 @@ function checkSkillsDirectory(findings, absDir) {
   findings.push(
     errors.length === 0
       ? makeFinding("skills-dir", "extensions", "PASS", "none", "Server skills frontmatter valid", `Verified ${candidates.length} skill(s).`)
-      : makeFinding("skills-dir", "extensions", "FAIL", "medium", "Server skills frontmatter invalid", errors.join(", ")),
+      : makeFinding(
+          "skills-dir",
+          "extensions",
+          "FAIL",
+          "medium",
+          "Server skills frontmatter invalid",
+          errors.join(", "),
+          "Fix SKILL.md YAML frontmatter (kebab-case name <= 64 chars, description <= 1024 chars) and keep each body <= 20 KB.",
+        ),
   );
 }
 
 /** Audit repository MCP SDK versions, stateless/Origin handlers, built widget HTML, and SKILL.md manifests. */
 export function auditRepoConfig({ repoDir, widgetFiles = [], skillsDir, maxWidgetBytes = DEFAULT_MAX_WIDGET_BYTES } = {}) {
   const findings = [];
+  let absRepo = "";
+  let repoExists = false;
   if (repoDir) {
-    const absRepo = path.resolve(repoDir);
+    absRepo = path.resolve(repoDir);
     if (!fs.existsSync(absRepo)) {
-      findings.push(makeFinding("repo-exists", "repo", "FAIL", "high", "Repo path does not exist", absRepo));
+      findings.push(
+        makeFinding("repo-exists", "repo", "FAIL", "high", "Repo path does not exist", absRepo, `Verify --repo points to an existing repository directory (${absRepo}).`),
+      );
     } else {
+      repoExists = true;
       const tree = scanRepoTree(absRepo);
       checkGoSdks(findings, absRepo, tree.goMods);
       checkNodeSdks(findings, absRepo, tree.packageJsons);
-      checkServerSourcePatterns(findings, absRepo, tree.sourceFiles);
+      checkServerSourcePatterns(findings, absRepo, tree.sourceFiles, tree.staticWellKnownFiles);
     }
   }
 
-  const usedWidgetKeys = new Set();
-  for (const file of widgetFiles) {
-    const absFile = path.resolve(file);
-    const base = path.basename(absFile);
-    const key = usedWidgetKeys.has(base) ? `${path.basename(path.dirname(absFile))}-${base}` : base;
-    usedWidgetKeys.add(base);
-    let html;
-    try {
-      html = fs.readFileSync(absFile, "utf8");
-    } catch {
-      findings.push(makeFinding(`widget-file-${key}`, "ui", "FAIL", "high", "Widget HTML file missing or not a file", absFile));
-      continue;
+  if (widgetFiles.length > 0) {
+    const usedWidgetKeys = new Set();
+    for (const file of widgetFiles) {
+      const absFile = path.resolve(file);
+      const base = path.basename(absFile);
+      const key = usedWidgetKeys.has(base) ? `${path.basename(path.dirname(absFile))}-${base}` : base;
+      usedWidgetKeys.add(base);
+      let html;
+      try {
+        html = fs.readFileSync(absFile, "utf8");
+      } catch {
+        findings.push(
+          makeFinding(
+            `widget-file-${key}`,
+            "ui",
+            "FAIL",
+            "high",
+            "Widget HTML file missing or not a file",
+            absFile,
+            `Build the widget bundle or pass a valid HTML file path to --widget-file (${absFile}).`,
+          ),
+        );
+        continue;
+      }
+      inspectWidgetHtml(findings, { html, key, maxWidgetBytes });
     }
-    inspectWidgetHtml(findings, { html, key, maxWidgetBytes });
+  } else if (repoExists) {
+    for (const widget of discoverBuiltWidgets(absRepo)) {
+      inspectWidgetHtml(findings, { html: widget.html, key: widget.rel, maxWidgetBytes });
+    }
   }
 
   if (skillsDir) checkSkillsDirectory(findings, path.resolve(skillsDir));
   return findings;
 }
 
-/** Run static repository, widget, and skill checks and summarize pass/fail gating counts. */
+function resolveLiveTargets(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl || "").trim());
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+  const baseUrl = parsed.origin;
+  const trimmedPath = parsed.pathname.replace(/\/+$/, "");
+  const mcpPath = trimmedPath === "" ? "/mcp" : trimmedPath;
+  return { baseUrl, mcpPath, mcpUrl: `${baseUrl}${mcpPath}` };
+}
+
+async function fetchProbe(url, { method = "GET", headers = {}, body, timeoutMs = DEFAULT_TIMEOUT_MS, readBody = true } = {}) {
+  try {
+    const res = await fetch(url, {
+      method,
+      headers,
+      body,
+      redirect: "manual",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    let text = "";
+    if (readBody) {
+      text = await res.text();
+    } else if (res.body) {
+      await res.body.cancel().catch(() => {});
+    }
+    return { ok: true, status: res.status, headers: res.headers, text };
+  } catch (err) {
+    return { ok: false, status: 0, headers: new Headers(), text: "", error: err?.message || String(err) };
+  }
+}
+
+function sendDuplicateOriginProbe(mcpUrl, origins, timeoutMs = DEFAULT_TIMEOUT_MS) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+    try {
+      const parsed = new URL(mcpUrl);
+      const transport = parsed.protocol === "https:" ? https : http;
+      const req = transport.request(
+        parsed,
+        {
+          method: "POST",
+          agent: false,
+          signal: AbortSignal.timeout(timeoutMs),
+          headers: {
+            Origin: origins,
+            "Content-Type": "application/json",
+            Accept: "application/json, text/event-stream",
+            "Content-Length": String(Buffer.byteLength(DISCOVER_RPC_BODY)),
+            Connection: "close",
+          },
+        },
+        (res) => {
+          res.resume();
+          res.on("end", () => finish({ ok: true, status: res.statusCode || 0, headers: res.headers }));
+          res.on("close", () => finish({ ok: true, status: res.statusCode || 0, headers: res.headers }));
+          res.on("error", (err) => finish({ ok: false, status: 0, error: err?.message || String(err) }));
+        },
+      );
+      req.on("error", (err) => finish({ ok: false, status: 0, error: err?.message || String(err) }));
+      req.end(DISCOVER_RPC_BODY);
+    } catch (err) {
+      finish({ ok: false, status: 0, error: err?.message || String(err) });
+    }
+  });
+}
+
+function parseJsonObject(res) {
+  try {
+    const parsed = JSON.parse(res.text);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function isNonEmptyString(val) {
+  return typeof val === "string" && val.trim().length > 0;
+}
+
+async function probeMcpAuthMethods(mcpUrl, timeoutMs) {
+  const results = await Promise.all([
+    fetchProbe(mcpUrl, { method: "GET", headers: { Accept: "application/json, text/event-stream" }, timeoutMs, readBody: false }).then((r) => ({
+      method: "GET",
+      r,
+    })),
+    fetchProbe(mcpUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: DISCOVER_RPC_BODY,
+      timeoutMs,
+      readBody: false,
+    }).then((r) => ({ method: "POST", r })),
+    fetchProbe(mcpUrl, { method: "DELETE", headers: { Accept: "application/json, text/event-stream" }, timeoutMs, readBody: false }).then((r) => ({
+      method: "DELETE",
+      r,
+    })),
+  ]);
+
+  const problems = [];
+  for (const { method, r } of results) {
+    if (!r.ok) {
+      problems.push(`${method}: request failed (${r.error})`);
+      continue;
+    }
+    if (r.status !== 401) {
+      problems.push(`${method}: returned ${r.status} instead of 401`);
+      continue;
+    }
+    const wwwAuth = r.headers.get("www-authenticate") || "";
+    if (!/\bbearer\b/i.test(wwwAuth)) {
+      problems.push(`${method}: 401 WWW-Authenticate missing Bearer`);
+    } else if (!/\bresource_metadata=/i.test(wwwAuth)) {
+      problems.push(`${method}: 401 WWW-Authenticate missing resource_metadata`);
+    }
+  }
+
+  return problems.length === 0
+    ? makeFinding("live-mcp-auth-methods", "live", "PASS", "none", "Unauthenticated MCP verb enforcement", `GET, POST, and DELETE on ${mcpUrl} return 401 with Bearer resource_metadata.`)
+    : makeFinding(
+        "live-mcp-auth-methods",
+        "live",
+        "FAIL",
+        "high",
+        "Unauthenticated MCP requests mishandled",
+        `${mcpUrl}: ${problems.join("; ")}.`,
+        "Mount bearer auth middleware ahead of GET, POST, and DELETE on /mcp returning 401 with WWW-Authenticate: Bearer resource_metadata=\"...\".",
+      );
+}
+
+async function probeOriginGuard(baseUrl, mcpUrl, timeoutMs) {
+  const postOpts = {
+    method: "POST",
+    body: DISCOVER_RPC_BODY,
+    timeoutMs,
+    readBody: false,
+  };
+  const [evilRes, nullRes, dupRes] = await Promise.all([
+    fetchProbe(mcpUrl, { ...postOpts, headers: { Origin: "https://evil.example", "Content-Type": "application/json" } }),
+    fetchProbe(mcpUrl, { ...postOpts, headers: { Origin: "null", "Content-Type": "application/json" } }),
+    sendDuplicateOriginProbe(mcpUrl, [baseUrl, "https://evil.example"], timeoutMs),
+  ]);
+
+  const highFailures = [];
+  if (!evilRes.ok || evilRes.status !== 403) {
+    highFailures.push(`Origin: https://evil.example returned ${evilRes.ok ? evilRes.status : evilRes.error}`);
+  }
+  if (!nullRes.ok || nullRes.status !== 403) {
+    highFailures.push(`Origin: null returned ${nullRes.ok ? nullRes.status : nullRes.error}`);
+  }
+
+  if (highFailures.length > 0) {
+    if (!dupRes.ok || dupRes.status !== 403) {
+      highFailures.push(`duplicate Origin returned ${dupRes.ok ? dupRes.status : dupRes.error}`);
+    }
+    return makeFinding(
+      "live-origin-guard",
+      "live",
+      "FAIL",
+      "high",
+      "Untrusted Origin header not rejected with 403",
+      `${mcpUrl}: ${highFailures.join("; ")}.`,
+      "Validate Origin against an exact allowlist before bearer auth and return HTTP 403 for untrusted, null, or repeated Origin headers.",
+    );
+  }
+
+  if (!dupRes.ok || dupRes.status !== 403) {
+    return makeFinding(
+      "live-origin-guard",
+      "live",
+      "WARN",
+      "medium",
+      "Repeated Origin headers not rejected with 403",
+      `${mcpUrl}: duplicate Origin headers returned ${dupRes.ok ? dupRes.status : dupRes.error} instead of 403.`,
+      "Inspect all Origin header values (e.g., Go r.Header.Values(\"Origin\") instead of Header.Get(\"Origin\")) and reject requests with >1 Origin header with 403.",
+    );
+  }
+
+  return makeFinding("live-origin-guard", "live", "PASS", "none", "Origin guard rejects untrusted headers", `Rejected evil, null, and duplicate Origin headers with 403 on ${mcpUrl}.`);
+}
+
+async function probePrm(baseUrl, mcpPath, timeoutMs) {
+  const urls = [
+    `${baseUrl}/.well-known/oauth-protected-resource`,
+    `${baseUrl}/.well-known/oauth-protected-resource/`,
+    `${baseUrl}/.well-known/oauth-protected-resource${mcpPath}`,
+  ];
+  const responses = await Promise.all(urls.map(async (u) => ({ url: u, res: await fetchProbe(u, { timeoutMs }) })));
+
+  const coreProblems = [];
+  const metaWarnings = new Set();
+  for (const { url, res } of responses) {
+    if (!res.ok) {
+      coreProblems.push(`${url}: request failed (${res.error})`);
+      continue;
+    }
+    if (res.status !== 200) {
+      coreProblems.push(`${url}: HTTP ${res.status}`);
+      continue;
+    }
+    const doc = parseJsonObject(res);
+    if (!doc) {
+      coreProblems.push(`${url}: invalid JSON object`);
+      continue;
+    }
+    const missing = [];
+    if (!isNonEmptyString(doc.resource)) missing.push("resource");
+    if (!Array.isArray(doc.authorization_servers) || doc.authorization_servers.length === 0) missing.push("authorization_servers");
+    if (!Array.isArray(doc.bearer_methods_supported) || !doc.bearer_methods_supported.includes("header")) {
+      missing.push('bearer_methods_supported["header"]');
+    }
+    if (missing.length > 0) {
+      coreProblems.push(`${url}: missing ${missing.join(", ")}`);
+      continue;
+    }
+    if (!isNonEmptyString(doc.resource_policy_uri)) metaWarnings.add("resource_policy_uri");
+    if (!isNonEmptyString(doc.resource_documentation)) metaWarnings.add("resource_documentation");
+  }
+
+  if (coreProblems.length > 0) {
+    return makeFinding(
+      "live-prm",
+      "live",
+      "FAIL",
+      "high",
+      "Protected resource metadata invalid or missing",
+      coreProblems.join("; "),
+      `Serve valid RFC 9728 JSON (with resource, authorization_servers, and bearer_methods_supported: ["header"]) at ${urls.join(", ")}.`,
+    );
+  }
+  if (metaWarnings.size > 0) {
+    const missing = [...metaWarnings].sort().join(" and ");
+    return makeFinding(
+      "live-prm",
+      "live",
+      "WARN",
+      "low",
+      "Protected resource metadata omits policy or docs URL",
+      `PRM endpoints responded 200 but lack ${missing}.`,
+      `Add ${missing} to RFC 9728 protected resource metadata for host consent screens.`,
+    );
+  }
+  return makeFinding("live-prm", "live", "PASS", "none", "Protected resource metadata valid", `Verified all 3 RFC 9728 PRM paths under ${baseUrl}.`);
+}
+
+async function probeAsm(baseUrl, timeoutMs) {
+  const asmUrl = `${baseUrl}/.well-known/oauth-authorization-server`;
+  const oidcUrl = `${baseUrl}/.well-known/openid-configuration`;
+  const [asmRes, oidcRes] = await Promise.all([fetchProbe(asmUrl, { timeoutMs }), fetchProbe(oidcUrl, { timeoutMs })]);
+
+  const highProblems = [];
+  const warnProblems = [];
+  const asmDoc = asmRes.ok && asmRes.status === 200 ? parseJsonObject(asmRes) : null;
+
+  if (!asmRes.ok) {
+    highProblems.push(`${asmUrl}: request failed (${asmRes.error})`);
+  } else if (asmRes.status !== 200) {
+    highProblems.push(`${asmUrl}: HTTP ${asmRes.status}`);
+  } else if (!asmDoc) {
+    highProblems.push(`${asmUrl}: invalid JSON object`);
+  } else {
+    for (const field of ["issuer", "authorization_endpoint", "token_endpoint"]) {
+      if (!isNonEmptyString(asmDoc[field])) highProblems.push(`ASM missing ${field}`);
+    }
+    if (!Array.isArray(asmDoc.code_challenge_methods_supported) || !asmDoc.code_challenge_methods_supported.includes("S256")) {
+      highProblems.push('ASM code_challenge_methods_supported missing "S256"');
+    }
+    if (asmDoc.client_id_metadata_document_supported !== true) {
+      warnProblems.push("client_id_metadata_document_supported is not true");
+    }
+    if (asmDoc.authorization_response_iss_parameter_supported !== true) {
+      warnProblems.push("authorization_response_iss_parameter_supported is not true");
+    }
+  }
+
+  if (!oidcRes.ok || oidcRes.status !== 200) {
+    warnProblems.push(`/.well-known/openid-configuration returned ${oidcRes.ok ? oidcRes.status : oidcRes.error}`);
+  } else {
+    const oidcDoc = parseJsonObject(oidcRes);
+    if (!oidcDoc) {
+      warnProblems.push("/.well-known/openid-configuration returned invalid JSON");
+    } else if (asmDoc) {
+      for (const field of ["issuer", "authorization_endpoint", "token_endpoint"]) {
+        if (oidcDoc[field] !== asmDoc[field]) {
+          highProblems.push(`OIDC ${field} (${oidcDoc[field]}) mismatches ASM (${asmDoc[field]})`);
+        }
+      }
+    }
+  }
+
+  let finding;
+  if (highProblems.length > 0) {
+    const combined = warnProblems.length > 0 ? [...highProblems, ...warnProblems] : highProblems;
+    finding = makeFinding(
+      "live-asm",
+      "live",
+      "FAIL",
+      "high",
+      "Authorization server metadata invalid or inconsistent",
+      `${combined.join("; ")}.`,
+      "Serve identical RFC 8414 and OIDC discovery metadata (issuer, authorization_endpoint, token_endpoint, S256 PKCE, CIMD, and iss parameter support).",
+    );
+  } else if (warnProblems.length > 0) {
+    finding = makeFinding(
+      "live-asm",
+      "live",
+      "WARN",
+      "medium",
+      "Authorization server metadata incomplete",
+      `${warnProblems.join("; ")}.`,
+      "Serve /.well-known/openid-configuration matching ASM and set client_id_metadata_document_supported: true and authorization_response_iss_parameter_supported: true.",
+    );
+  } else {
+    finding = makeFinding(
+      "live-asm",
+      "live",
+      "PASS",
+      "none",
+      "Authorization server and OIDC discovery metadata valid",
+      `Verified RFC 8414 ASM and OIDC alignment, S256 PKCE, CIMD, and RFC 9207 iss support.`,
+    );
+  }
+
+  return { finding, authorizationEndpoint: isNonEmptyString(asmDoc?.authorization_endpoint) ? asmDoc.authorization_endpoint : "" };
+}
+
+function isEvilRedirectLocation(location, authUrl) {
+  if (!location) return false;
+  try {
+    const target = new URL(location, authUrl);
+    return target.hostname === "evil.example" || target.hostname.endsWith(".evil.example");
+  } catch {
+    return /evil\.example/i.test(location);
+  }
+}
+
+async function probeAuthorizeHeaders(authorizationEndpoint, timeoutMs) {
+  let authUrl;
+  try {
+    authUrl = new URL(authorizationEndpoint);
+    if (authUrl.protocol !== "http:" && authUrl.protocol !== "https:") throw new Error("unsupported protocol");
+  } catch {
+    return makeFinding("live-authorize-headers", "live", "SKIP", "none", "Authorize endpoint probe skipped", "Authorization endpoint missing or invalid in ASM metadata.");
+  }
+
+  authUrl.searchParams.set("response_type", "code");
+  authUrl.searchParams.set("client_id", "https://unregistered.invalid/client.json");
+  authUrl.searchParams.set("redirect_uri", "https://evil.example/cb");
+  authUrl.searchParams.set("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+  authUrl.searchParams.set("code_challenge_method", "S256");
+  authUrl.searchParams.set("state", "audit-probe");
+
+  const res = await fetchProbe(authUrl.toString(), { timeoutMs, readBody: false });
+  if (!res.ok) {
+    return makeFinding(
+      "live-authorize-headers",
+      "live",
+      "FAIL",
+      "high",
+      "Authorization endpoint probe failed",
+      `${authorizationEndpoint}: ${res.error}`,
+      "Ensure authorization_endpoint is reachable and rejects unknown client_id or unregistered redirect_uri locally with HTTP 400.",
+    );
+  }
+
+  const location = res.headers.get("location") || "";
+  const openRedirect = res.status >= 300 && res.status < 400 && isEvilRedirectLocation(location, authUrl);
+  const xfo = res.headers.get("x-frame-options") || "";
+  const csp = res.headers.get("content-security-policy") || "";
+  const cacheControl = res.headers.get("cache-control") || "";
+  const hasFrameDeny = /\bdeny\b/i.test(xfo) || /frame-ancestors\s+[^;]*'none'/i.test(csp);
+  const hasNoStore = /\bno-store\b/i.test(cacheControl);
+  const missingHeaders = [];
+  if (!hasFrameDeny) missingHeaders.push("X-Frame-Options: DENY (or CSP frame-ancestors 'none')");
+  if (!hasNoStore) missingHeaders.push("Cache-Control: no-store");
+
+  if (openRedirect) {
+    const extra = missingHeaders.length > 0 ? ` Also missing ${missingHeaders.join(" and ")}.` : "";
+    return makeFinding(
+      "live-authorize-headers",
+      "live",
+      "FAIL",
+      "high",
+      "Authorization endpoint redirects to unregistered redirect_uri",
+      `${authorizationEndpoint} returned HTTP ${res.status} redirecting to ${location}.${extra}`,
+      "Return HTTP 400 locally without redirecting when client_id is unknown or redirect_uri is unregistered.",
+    );
+  }
+  if (missingHeaders.length > 0) {
+    return makeFinding(
+      "live-authorize-headers",
+      "live",
+      "WARN",
+      "medium",
+      "Authorization endpoint missing security headers",
+      `${authorizationEndpoint} (HTTP ${res.status}) missing ${missingHeaders.join(" and ")}.`,
+      "Set X-Frame-Options: DENY (or CSP frame-ancestors 'none') and Cache-Control: no-store on authorization endpoint responses.",
+    );
+  }
+  return makeFinding(
+    "live-authorize-headers",
+    "live",
+    "PASS",
+    "none",
+    "Authorization endpoint rejects unregistered redirects with hardened headers",
+    `Returned HTTP ${res.status} with frame-ancestors/XFO and no-store cache headers.`,
+  );
+}
+
+async function validateServerCardIcons(icons, cardUrl, timeoutMs, defects) {
+  if (!Array.isArray(icons)) {
+    defects.push("Server Card icons must be an array");
+    return;
+  }
+  const seenUrls = new Set();
+  const iconChecks = [];
+  for (const icon of icons) {
+    const rawSrc = isNonEmptyString(icon?.src) ? icon.src.trim() : isNonEmptyString(icon?.url) ? icon.url.trim() : "";
+    if (!rawSrc) {
+      defects.push("Server Card icon entry missing src");
+      continue;
+    }
+    if (rawSrc.startsWith("data:")) {
+      if (!/^data:image\//i.test(rawSrc)) defects.push(`Server Card data URI icon is not image/* (${rawSrc.slice(0, 32)})`);
+      continue;
+    }
+    let resolvedIconUrl;
+    try {
+      resolvedIconUrl = new URL(rawSrc, cardUrl).toString();
+    } catch {
+      defects.push(`Server Card icon invalid URL "${rawSrc}"`);
+      continue;
+    }
+    if (seenUrls.has(resolvedIconUrl)) continue;
+    seenUrls.add(resolvedIconUrl);
+    iconChecks.push(
+      fetchProbe(resolvedIconUrl, { timeoutMs, readBody: false }).then((iconRes) => {
+        if (!iconRes.ok) return `icon ${resolvedIconUrl}: request failed (${iconRes.error})`;
+        if (iconRes.status !== 200) return `icon ${resolvedIconUrl}: HTTP ${iconRes.status}`;
+        const ct = iconRes.headers.get("content-type") || "";
+        return /^image\//i.test(ct) ? "" : `icon ${resolvedIconUrl}: Content-Type "${ct || "missing"}" is not image/*`;
+      }),
+    );
+  }
+  for (const err of await Promise.all(iconChecks)) {
+    if (err) defects.push(err);
+  }
+}
+
+async function probeServerCard(baseUrl, mcpUrl, timeoutMs) {
+  const cardUrl = `${mcpUrl}/server-card`;
+  const catalogUrl = `${baseUrl}/.well-known/ai-catalog.json`;
+  const [cardRes, catalogRes] = await Promise.all([fetchProbe(cardUrl, { timeoutMs }), fetchProbe(catalogUrl, { timeoutMs })]);
+
+  const cardPresent = cardRes.ok && cardRes.status === 200;
+  const catalogPresent = catalogRes.ok && catalogRes.status === 200;
+  if (!cardPresent && !catalogPresent) {
+    return makeFinding(
+      "live-server-card",
+      "live",
+      "WARN",
+      "low",
+      "Server Card and AI Catalog endpoints not published",
+      `${cardUrl} (${cardRes.ok ? cardRes.status : cardRes.error}) and ${catalogUrl} (${catalogRes.ok ? catalogRes.status : catalogRes.error}) did not return 200.`,
+      `Host a SEP-2127 Server Card at ${cardUrl} and reference it from ${catalogUrl}.`,
+    );
+  }
+
+  const defects = [];
+  if (cardPresent) {
+    const card = parseJsonObject(cardRes);
+    if (!card) {
+      defects.push(`${cardUrl}: invalid JSON object`);
+    } else {
+      if (!isNonEmptyString(card.name) || !REVERSE_DNS_NAME_RE.test(card.name.trim())) {
+        defects.push(`Server Card name "${card.name ?? ""}" is not reverse-DNS (e.g., com.example/app)`);
+      }
+      const validRemotes =
+        Array.isArray(card.remotes) &&
+        card.remotes.length > 0 &&
+        card.remotes.every((r) => r && typeof r === "object" && isNonEmptyString(r.url) && /^https?:\/\//i.test(r.url));
+      if (!validRemotes) {
+        defects.push("Server Card missing non-empty remotes array with HTTP(S) url");
+      }
+      if (card.icons !== undefined) {
+        await validateServerCardIcons(card.icons, cardUrl, timeoutMs, defects);
+      }
+    }
+  }
+
+  if (catalogPresent) {
+    const catalog = parseJsonObject(catalogRes);
+    if (!catalog) {
+      defects.push(`${catalogUrl}: invalid JSON object`);
+    } else if (!Array.isArray(catalog.entries) || catalog.entries.length === 0) {
+      defects.push(`${catalogUrl}: missing non-empty entries array`);
+    }
+  }
+
+  if (defects.length > 0) {
+    return makeFinding(
+      "live-server-card",
+      "live",
+      "FAIL",
+      "medium",
+      "Server Card or AI Catalog validation failed",
+      `${defects.join("; ")}.`,
+      "Ensure /server-card uses reverse-DNS name, valid remotes, and unauthenticated HTTP 200 image/* icons, and /.well-known/ai-catalog.json lists non-empty entries.",
+    );
+  }
+  if (!cardPresent || !catalogPresent) {
+    const missing = !cardPresent ? cardUrl : catalogUrl;
+    return makeFinding(
+      "live-server-card",
+      "live",
+      "WARN",
+      "low",
+      "Partial SEP-2127 Server Card discovery",
+      `${missing} did not return HTTP 200.`,
+      `Publish ${missing} alongside the existing discovery document.`,
+    );
+  }
+  return makeFinding("live-server-card", "live", "PASS", "none", "Server Card and AI Catalog valid", `Verified ${cardUrl} and ${catalogUrl}.`);
+}
+
+/** Probe a live remote MCP server over HTTP(S) for auth, Origin, PRM, ASM/OIDC, authorize, and Server Card compliance. */
+export async function auditLiveEndpoint({ url, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+  const targets = resolveLiveTargets(url);
+  if (!targets) {
+    return [
+      makeFinding(
+        "live-url",
+        "live",
+        "FAIL",
+        "high",
+        "Invalid live endpoint URL",
+        String(url || ""),
+        "Pass a valid http:// or https:// base URL or MCP endpoint URL to --url.",
+      ),
+    ];
+  }
+
+  const { baseUrl, mcpPath, mcpUrl } = targets;
+  const [authFinding, originFinding, prmFinding, asmBundle, cardFinding] = await Promise.all([
+    probeMcpAuthMethods(mcpUrl, timeoutMs),
+    probeOriginGuard(baseUrl, mcpUrl, timeoutMs),
+    probePrm(baseUrl, mcpPath, timeoutMs),
+    probeAsm(baseUrl, timeoutMs).then(async ({ finding, authorizationEndpoint }) => ({
+      asmFinding: finding,
+      authorizeFinding: await probeAuthorizeHeaders(authorizationEndpoint, timeoutMs),
+    })),
+    probeServerCard(baseUrl, mcpUrl, timeoutMs),
+  ]);
+
+  return [authFinding, originFinding, prmFinding, asmBundle.asmFinding, asmBundle.authorizeFinding, cardFinding];
+}
+
+function summarizeReport(findings, failOn = "high") {
+  const counts = { pass: 0, warn: 0, fail: 0, skip: 0 };
+  const threshold = SEVERITY_RANK[failOn];
+  let exceedsThreshold = false;
+  const actions = [];
+
+  for (const finding of findings) {
+    const key = finding.status.toLowerCase();
+    counts[key] = (counts[key] || 0) + 1;
+    if (finding.status === "FAIL" && threshold > 0 && (SEVERITY_RANK[finding.severity] || 0) >= threshold) {
+      exceedsThreshold = true;
+    }
+    if (finding.status === "FAIL" || finding.status === "WARN") {
+      actions.push({
+        priority: SEVERITY_PRIORITY[finding.severity] || "P2",
+        status: finding.status,
+        severity: finding.severity,
+        id: finding.id,
+        category: finding.category,
+        title: finding.title,
+        action: finding.action || finding.detail,
+      });
+    }
+  }
+
+  actions.sort(
+    (a, b) =>
+      (SEVERITY_RANK[b.severity] || 0) - (SEVERITY_RANK[a.severity] || 0) ||
+      (a.status === "FAIL" ? 0 : 1) - (b.status === "FAIL" ? 0 : 1),
+  );
+
+  return { tool: "audit-remote-mcp", failOn, passed: !exceedsThreshold, counts, actions, findings };
+}
+
+/** Run static repository, widget, and skill checks synchronously and summarize pass/fail gating counts. */
 export function runRemoteMcpAudit(opts = {}) {
   const findings = auditRepoConfig({
     repoDir: opts.repo,
@@ -394,20 +1371,27 @@ export function runRemoteMcpAudit(opts = {}) {
     skillsDir: opts.skillsDir,
     maxWidgetBytes: opts.maxWidgetBytes,
   });
-  if (findings.length === 0) findings.push(makeFinding("no-targets", "audit", "SKIP", "none", "No checks executed", "Provide --repo, --widget-file, or --skills-dir."));
-
-  const failOn = opts.failOn || "high";
-  const counts = { pass: 0, warn: 0, fail: 0, skip: 0 };
-  const threshold = SEVERITY_RANK[failOn];
-  let exceedsThreshold = false;
-  for (const finding of findings) {
-    const key = finding.status.toLowerCase();
-    counts[key] = (counts[key] || 0) + 1;
-    if (finding.status === "FAIL" && threshold > 0 && (SEVERITY_RANK[finding.severity] || 0) >= threshold) {
-      exceedsThreshold = true;
-    }
+  if (findings.length === 0) {
+    findings.push(makeFinding("no-targets", "audit", "SKIP", "none", "No checks executed", "Provide --repo, --widget-file, or --skills-dir."));
   }
-  return { tool: "audit-remote-mcp", failOn, passed: !exceedsThreshold, counts, findings };
+  return summarizeReport(findings, opts.failOn || "high");
+}
+
+/** Run static checks and optional live HTTP endpoint probing asynchronously and return prioritized remediation actions. */
+export async function runRemoteMcpAuditAsync(opts = {}) {
+  const findings = auditRepoConfig({
+    repoDir: opts.repo,
+    widgetFiles: opts.widgetFiles,
+    skillsDir: opts.skillsDir,
+    maxWidgetBytes: opts.maxWidgetBytes,
+  });
+  if (opts.url) {
+    findings.push(...(await auditLiveEndpoint({ url: opts.url, timeoutMs: opts.timeoutMs })));
+  }
+  if (findings.length === 0) {
+    findings.push(makeFinding("no-targets", "audit", "SKIP", "none", "No checks executed", "Provide --repo, --url, --widget-file, or --skills-dir."));
+  }
+  return summarizeReport(findings, opts.failOn || "high");
 }
 
 function parsePositiveInt(value, flag) {
@@ -424,6 +1408,8 @@ function parseArgs(argv) {
     allowPositionals: false,
     options: {
       repo: { type: "string" },
+      url: { type: "string" },
+      "timeout-ms": { type: "string" },
       "skills-dir": { type: "string" },
       "widget-file": { type: "string", multiple: true },
       "max-widget-bytes": { type: "string" },
@@ -438,6 +1424,7 @@ function parseArgs(argv) {
 
   for (const [opt, flag] of [
     [values.repo, "--repo"],
+    [values.url, "--url"],
     [values["skills-dir"], "--skills-dir"],
     [values.format, "--format"],
     [values["fail-on"], "--fail-on"],
@@ -450,19 +1437,24 @@ function parseArgs(argv) {
   if (!Object.hasOwn(SEVERITY_RANK, failOn)) throw new Error(`Invalid --fail-on value "${failOn}". Expected high|medium|low|none.`);
   if (!["text", "json", "markdown"].includes(format)) throw new Error(`Invalid --format value "${format}". Expected text|json|markdown.`);
 
-  const maxWidgetBytes = values["max-widget-bytes"] !== undefined
-    ? parsePositiveInt(values["max-widget-bytes"], "--max-widget-bytes")
-    : DEFAULT_MAX_WIDGET_BYTES;
+  const url = values.url !== undefined ? values.url.trim() : "";
+  if (values.url !== undefined && !resolveLiveTargets(url)) {
+    throw new Error(`Invalid --url value "${values.url}". Expected http:// or https:// URL.`);
+  }
+  const timeoutMs = values["timeout-ms"] !== undefined ? parsePositiveInt(values["timeout-ms"], "--timeout-ms") : DEFAULT_TIMEOUT_MS;
+  const maxWidgetBytes =
+    values["max-widget-bytes"] !== undefined ? parsePositiveInt(values["max-widget-bytes"], "--max-widget-bytes") : DEFAULT_MAX_WIDGET_BYTES;
   const widgetFiles = values["widget-file"] || [];
   const skillsDir = values["skills-dir"] || "";
-  const repo = values.repo || (!widgetFiles.length && !skillsDir ? process.cwd() : "");
+  const repo = values.repo || (!url && !widgetFiles.length && !skillsDir ? process.cwd() : "");
 
-  return { repo, widgetFiles, skillsDir, maxWidgetBytes, format, failOn, help: false };
+  return { repo, url, timeoutMs, widgetFiles, skillsDir, maxWidgetBytes, format, failOn, help: false };
 }
 
 function formatMarkdown(report) {
+  const hasLive = report.findings.some((f) => f.category === "live");
   const lines = [
-    "# Remote MCP Static Audit Report",
+    hasLive ? "# Remote MCP Audit Report" : "# Remote MCP Static Audit Report",
     "",
     `- **Result**: ${report.passed ? "PASS" : "FAIL"} (\`--fail-on ${report.failOn}\`)`,
     `- **Counts**: PASS=${report.counts.pass}, WARN=${report.counts.warn}, FAIL=${report.counts.fail}, SKIP=${report.counts.skip}`,
@@ -474,17 +1466,33 @@ function formatMarkdown(report) {
     const cleanDetail = String(f.detail || "").replaceAll("|", "\\|").replaceAll("\n", " ");
     lines.push(`| ${f.status} | ${f.severity} | ${f.category} | ${f.title} (\`${f.id}\`) | ${cleanDetail} |`);
   }
+  if (report.actions?.length) {
+    lines.push("", "## Prioritized Actions", "");
+    for (const a of report.actions) {
+      lines.push(`- **[${a.priority}]** \`${a.id}\`: ${a.action}`);
+    }
+  }
   return `${lines.join("\n")}\n`;
 }
 
 function formatText(report) {
-  const lines = report.findings.map((f) => `[${f.status}${f.severity !== "none" ? `/${f.severity}` : ""}] (${f.category}) ${f.id}: ${f.title} - ${f.detail}`);
+  const lines = report.findings.map(
+    (f) => `[${f.status}${f.severity !== "none" ? `/${f.severity}` : ""}] (${f.category}) ${f.id}: ${f.title} - ${f.detail}`,
+  );
   lines.push(`Summary: pass=${report.counts.pass} warn=${report.counts.warn} fail=${report.counts.fail} skip=${report.counts.skip} result=${report.passed ? "PASS" : "FAIL"}`);
+  if (report.actions?.length) {
+    lines.push("Actions:");
+    for (const a of report.actions) {
+      lines.push(`- [${a.priority}] ${a.id}: ${a.action}`);
+    }
+  }
   return `${lines.join("\n")}\n`;
 }
 
 const HELP_TEXT = `Usage: audit-remote-mcp.mjs [options]
-  --repo <dir>                   Check Go/Node SDK versions and stateless/Origin code
+  --repo <dir>                   Check Go/Node SDK versions, server code, and built widgets
+  --url <url>                    Probe live MCP endpoint, Origin guard, PRM, ASM, /authorize, and Server Card
+  --timeout-ms <n>               HTTP probe timeout in milliseconds (default: 8000)
   --widget-file <file>           Check built singlefile widget HTML bundle (repeatable)
   --skills-dir <path>            Check Skills over MCP SKILL.md frontmatter and body size
   --max-widget-bytes <n>         Max widget HTML size in bytes (default: 512000)
@@ -492,13 +1500,13 @@ const HELP_TEXT = `Usage: audit-remote-mcp.mjs [options]
   --fail-on high|medium|low|none Exit code threshold (default: high)
 `;
 
-function main() {
+async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.help) {
     process.stdout.write(HELP_TEXT);
     return;
   }
-  const report = runRemoteMcpAudit(opts);
+  const report = await runRemoteMcpAuditAsync(opts);
   if (opts.format === "json") process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   else if (opts.format === "markdown") process.stdout.write(formatMarkdown(report));
   else process.stdout.write(formatText(report));
@@ -506,10 +1514,8 @@ function main() {
 }
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try {
-    main();
-  } catch (err) {
+  main().catch((err) => {
     process.stderr.write(`audit-remote-mcp error: ${err.message}\n`);
     process.exitCode = 2;
-  }
+  });
 }
