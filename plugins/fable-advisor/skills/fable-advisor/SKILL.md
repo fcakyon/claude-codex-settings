@@ -8,7 +8,7 @@ description: This skill should be used when the user asks for a "Fable second op
 Get a focused second opinion from Claude Fable 5.1 without substituting the host
 tool's model.
 
-Use this skill from Codex, Cursor, or Antigravity. Run this from the skill's directory and pass the request on standard input.
+Use this skill from Codex, Claude Code, Cursor, Antigravity, or Grok Build. Run this from the skill's directory and pass the request on standard input.
 
 ```sh
 node scripts/ask_fable.mjs <<'REVIEW'

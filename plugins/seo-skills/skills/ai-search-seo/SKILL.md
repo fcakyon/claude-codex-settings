@@ -1,13 +1,14 @@
 ---
-name: aeo
-description: This skill should be used when the user asks to "build an AEO strategy", "improve AI search visibility", "track buyer prompts", "analyze AI citations", or "plan content for answer engines". Apply an evidence-led answer engine optimization (AEO/GEO) feedback loop to any product or service, prioritizing discovery by buyers who have not heard of it.
+name: ai-search-seo
+description: This skill should be used when the user asks to "build an AEO strategy", "improve AI search visibility", "track buyer prompts", "analyze AI citations", "improve GEO visibility", or "plan content for answer engines". Apply an evidence-led answer engine optimization (AEO/GEO) feedback loop to any product or service, prioritizing discovery by buyers who have not heard of it.
+license: MIT
 ---
 
-# Answer engine optimization
+# Answer engine optimization and AI search visibility
 
 Help a product become discoverable and accurately recommended when prospective customers ask AI assistants buying questions. Adapt to software, physical goods, consumer products, services, marketplaces, and local businesses. Default to acquiring people who have not heard of the product. Success means the answer introduces the product or cites useful owned content without the buyer naming it.
 
-Use the loop: buyer question → observed answer and sources → diagnosed gap → page or source improvement → repeated measurement → customer outcome.
+Use the loop: buyer question -> observed answer and sources -> diagnosed gap -> page or source improvement -> repeated measurement -> customer outcome.
 
 ## Scope and evidence
 
@@ -35,11 +36,11 @@ Build the acquisition portfolio around problems, desired outcomes, categories, c
 
 Use natural customer language and separate these cohorts:
 
-| Cohort | Buyer knowledge and prompt | Purpose |
-| --- | --- | --- |
-| Problem or category discovery | Does not know the target product. Asks how to solve a problem or find a suitable option. | Measure whether answers introduce the product without naming it in the prompt |
-| Competitor alternatives | Knows an alternative. Asks for alternatives to it without naming the target product. | Measure acquisition from competitor-aware buyers, reported separately from category discovery |
-| Branded evaluation | Already knows the target product. Names it to ask about price, support, suitability, or comparisons. | Check accuracy and support conversion, excluded from acquisition visibility rates |
+| Cohort                        | Buyer knowledge and prompt                                                                           | Purpose                                                                                       |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Problem or category discovery | Does not know the target product. Asks how to solve a problem or find a suitable option.             | Measure whether answers introduce the product without naming it in the prompt                 |
+| Competitor alternatives       | Knows an alternative. Asks for alternatives to it without naming the target product.                 | Measure acquisition from competitor-aware buyers, reported separately from category discovery |
+| Branded evaluation            | Already knows the target product. Names it to ask about price, support, suitability, or comparisons. | Check accuracy and support conversion, excluded from acquisition visibility rates             |
 
 Exclude the target brand, aliases, domain, and unique product names from acquisition prompts and any supplied conversation context. Use fresh conversations without target-brand seeding. Competitor names, compatible platforms, and subjects such as a movie title can be natural buying context. Include poor-fit cases to check recommendation accuracy, without rewarding irrelevant recommendations.
 
@@ -69,7 +70,7 @@ Keep retrieval, indexing, answer inclusion, and citation as separate findings. A
 
 Check current official documentation before recommending provider-specific crawler changes. Search retrieval and model training controls can differ. Do not broaden access indiscriminately. Google states that its AI Search features use existing SEO foundations and have no additional technical requirements. Do not sell special schema, AI text files, or a writing format as a universal inclusion requirement.
 
-When available, use `seo-skills` for detailed crawl, index, schema, and architecture work, and `google-telemetry` for verified Google reporting. Neither plugin is required to apply this methodology. Avoid duplicating their procedures.
+Use sibling skills (`seo-audit`, `schema`, `site-architecture`) for detailed crawl, index, schema, and architecture work, and `google-telemetry` for verified Google reporting when available. None are required to apply this methodology. Avoid duplicating their procedures.
 
 ## 5. Diagnose answers and cited sources
 
@@ -77,14 +78,14 @@ For each high-value prompt, compare repeated answers and inspect the cited pages
 
 Classify the observed gap before selecting an action:
 
-| Evidence | Candidate action |
-| --- | --- |
-| Relevant owned answer exists but cannot be retrieved | Fix access, rendering, discovery, or page structure |
-| Owned answer is stale, incomplete, or unsupported | Correct the existing page and add verifiable evidence |
-| No page addresses a distinct buying decision | Research and brief a new page |
+| Evidence                                                          | Candidate action                                                    |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Relevant owned answer exists but cannot be retrieved              | Fix access, rendering, discovery, or page structure                 |
+| Owned answer is stale, incomplete, or unsupported                 | Correct the existing page and add verifiable evidence               |
+| No page addresses a distinct buying decision                      | Research and brief a new page                                       |
 | Answers repeatedly cite credible external comparisons or listings | Identify a factual contribution, correction, or listing opportunity |
-| Recommendations misstate suitability or product facts | Clarify the canonical product information and supporting proof |
-| Visibility grows but qualified customer actions do not | Review audience fit, landing experience, offer, and measurement |
+| Recommendations misstate suitability or product facts             | Clarify the canonical product information and supporting proof      |
+| Visibility grows but qualified customer actions do not            | Review audience fit, landing experience, offer, and measurement     |
 
 Read sources before inferring why they appear. Citation frequency is an observation, not proof of authority or a causal ranking factor. Missing citations do not prove that a source was unused. Assess the source's audience, evidence, freshness, commercial relationship, and relevance. Do not propose fake reviews, undisclosed endorsements, or paid links presented as editorial citations.
 

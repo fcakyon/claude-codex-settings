@@ -10,12 +10,13 @@ import { promisify } from 'node:util'
 import { gzipSync } from 'node:zlib'
 import { auditSite } from '../../plugins/seo-skills/skills/seo-audit/scripts/audit.mjs'
 import { checkHead, snippetLengthWarnings } from '../../plugins/seo-skills/skills/seo-audit/scripts/check_head.mjs'
+import { checkLlmsTxt } from '../../plugins/seo-skills/skills/seo-audit/scripts/check_llms_txt.mjs'
 import { validateDocument } from '../../plugins/seo-skills/skills/schema/scripts/validate_schema.mjs'
 
 const exec = promisify(execFile)
 const scripts = resolve('plugins/seo-skills/skills/seo-audit/scripts')
 const schemaScripts = resolve('plugins/seo-skills/skills/schema/scripts')
-const html = (origin, path, extra = '', body = '', title = path) => `<!doctype html><html><head><title>${title}</title><meta name="description" content="About ${path}"><link rel="canonical" href="${origin}${path}">${extra}</head><body><h1>${title}</h1>${body}</body></html>`
+const html = (origin, path, extra = '', body = '', title = path, description = `About ${path}`) => `<!doctype html><html><head><title>${title}</title><meta name="description" content="${description}"><link rel="canonical" href="${origin}${path}">${extra}</head><body><h1>${title}</h1>${body}</body></html>`
 const fakePng = (width, height) => {
   const buf = Buffer.alloc(24)
   buf.write('\x89PNG\r\n\x1a\n', 0, 'latin1')
@@ -167,7 +168,7 @@ test('SEO sync preserves local scripts, guidance, and references and excludes in
   await mkdir(bin)
   await writeFile(join(bin, 'git'), '#!/bin/sh\necho "Upstream access is forbidden in packaging" >&2\nexit 91\n', { mode: 0o755 })
   const sources = new Map()
-  for (const skill of ['seo-audit', 'programmatic-seo', 'schema', 'site-architecture']) {
+  for (const skill of ['seo-audit', 'ai-search-seo', 'programmatic-seo', 'schema', 'site-architecture']) {
     const dir = join(root, 'plugins/seo-skills/skills', skill)
     for (const [name, value] of [['SKILL.md', `# ${skill}\nKeep local guidance.\n`], ['scripts/custom.mjs', 'console.log("custom rule")\n'], ['references/local.md', 'Keep local evidence.\n'], ['scripts/package-lock.json', '{"lockfileVersion":3}\n']]) {
       const file = join(dir, name)
@@ -180,10 +181,13 @@ test('SEO sync preserves local scripts, guidance, and references and excludes in
   }
   const hashes = []
   for (let run = 0; run < 2; run++) {
-    await exec('bash', [join(scriptDir, 'sync-seo-skills.sh')], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } })
+    const { stderr } = await exec('bash', [join(scriptDir, 'sync-seo-skills.sh')], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } })
+    assert.equal(stderr.trim(), '')
     for (const [file, expected] of sources) assert.equal(await readFile(file, 'utf8'), expected)
     const archive = join(root, 'plugins/seo-skills/skills/seo-audit/seo-audit.zip')
     hashes.push(await readFile(archive))
+    const aiSearchArchive = join(root, 'plugins/seo-skills/skills/ai-search-seo/ai-search-seo.zip')
+    assert((await readFile(aiSearchArchive)).length > 0)
     const entries = (await exec('unzip', ['-Z1', archive])).stdout
     assert(entries.includes('seo-audit/scripts/custom.mjs'))
     assert(entries.includes('seo-audit/references/local.md'))
@@ -835,4 +839,167 @@ test('flags snippet text that will truncate or is too short, once per distinct t
 
 test('checks each snippet against its own limit even when the title repeats the description', () => {
   assert.deepEqual(snippetLengthWarnings({ title: 'Acme Pricing', description: 'Acme Pricing' }), ['The meta description is 12 characters, too short to summarize the page. Google may show page text instead, so say what the page offers in one sentence.'])
+})
+
+test('loopback previews auto-map declared production origin across checkHead, auditSite, and checkLlmsTxt', async (t) => {
+  const prod = 'https://prod.example.com'
+  const { origin, hits } = await serve(t, (u) => {
+    if (u.pathname === '/robots.txt') {
+      return { type: 'text/plain', body: `User-agent: *\nAllow: /\nSitemap: ${prod}/sitemap.xml` }
+    }
+    if (u.pathname === '/sitemap.xml') {
+      return {
+        headers: { 'X-Robots-Tag': 'noindex' },
+        type: 'application/xml',
+        body: `<urlset><url><loc>${prod}/</loc></url><url><loc>${prod}/docs/oauth/</loc></url></urlset>`,
+      }
+    }
+    if (u.pathname === '/llms.txt') {
+      return {
+        headers: { 'X-Robots-Tag': 'noindex' },
+        type: 'text/plain',
+        body: `# Prod\n\n> Example site.\n\n## Docs\n\n- [OAuth](${prod}/docs/oauth.md): Guide\n`,
+      }
+    }
+    if (u.pathname === '/docs/oauth.md') {
+      return { type: 'text/markdown', body: '# OAuth\n' }
+    }
+    if (u.pathname === '/og/oauth.png') {
+      return { type: 'image/png', body: fakePng(1200, 630) }
+    }
+    if (u.pathname === '/apple-touch-icon.png' || u.pathname === '/icon.png') {
+      return { type: 'image/png', body: fakePng(180, 180) }
+    }
+    const sharedDesc = 'Complete OAuth 2.1 consent and server configuration guide for client integrations.'
+    const sharedMeta = (title) => `<meta name="robots" content="max-image-preview:large"><link rel="icon" href="${prod}/icon.png"><meta property="og:title" content="${title}"><meta property="og:description" content="${sharedDesc}"><meta property="og:image" content="${prod}/og/oauth.png"><meta name="twitter:card" content="summary_large_image">`
+    if (u.pathname === '/') {
+      return { body: html(prod, '/', sharedMeta('Prod Home Page'), '<a href="/docs/oauth/">OAuth</a>', 'Prod Home Page', sharedDesc) }
+    }
+    if (u.pathname === '/docs/oauth/') {
+      return { body: html(prod, '/docs/oauth/', sharedMeta('OAuth Setup Guide'), '', 'OAuth Setup Guide', sharedDesc) }
+    }
+  })
+
+  const subHead = await checkHead(`${origin}/docs/oauth/`)
+  assert.equal(subHead.valid, true, JSON.stringify({ agents: subHead.agents, site: subHead.site }))
+  assert.deepEqual(subHead.site.previewOriginMap, { from: prod, to: origin })
+  assert.equal(subHead.site.shareImages[0].size.width, 1200)
+  assert(!subHead.agents[0].warnings.some((w) => /canonical points to/i.test(w)))
+
+  const siteAudit = await auditSite(origin)
+  assert.equal(siteAudit.valid, true, JSON.stringify(siteAudit.findings))
+  assert.deepEqual(siteAudit.previewOriginMap, { from: prod, to: origin })
+  assert(hits.includes('/sitemap.xml'))
+  assert(hits.includes('/docs/oauth/'))
+  assert.equal(siteAudit.coverage.parsedPages, 2)
+
+  const llms = await checkLlmsTxt(origin)
+  assert.equal(llms.valid, true, JSON.stringify(llms))
+  assert.deepEqual(llms.previewOriginMap, { from: prod, to: origin })
+})
+
+test('loopback previews preserve duplicate detection, sitemap hreflang alternates, internal prod links, and relative URLs without false localhost failures', async (t) => {
+  const prod = 'https://prod.example.com'
+  const { origin } = await serve(t, (u) => {
+    if (u.pathname === '/sitemap.xml') {
+      return {
+        headers: { 'X-Robots-Tag': 'noindex' },
+        type: 'application/xml',
+        body: `<urlset xmlns:xhtml="http://www.w3.org/1999/xhtml"><url><loc>${prod}/en/</loc><xhtml:link rel="alternate" hreflang="en" href="${prod}/en/" /><xhtml:link rel="alternate" hreflang="tr" href="${prod}/tr/" /></url><url><loc>${prod}/tr/</loc><xhtml:link rel="alternate" hreflang="en" href="${prod}/en/" /><xhtml:link rel="alternate" hreflang="tr" href="${prod}/tr/" /></url></urlset>`,
+      }
+    }
+    if (u.pathname === '/') return { status: 302, headers: { location: '/en/' } }
+    if (u.pathname === '/llms.txt') {
+      return {
+        headers: { 'X-Robots-Tag': 'noindex' },
+        type: 'text/plain',
+        body: `# Prod\n\n> Summary.\n\n## Docs\n\n- [English](${prod}/en/guide.md): Doc\n`,
+      }
+    }
+    if (u.pathname === '/en/guide.md') return { type: 'text/markdown', body: '# English Guide\n' }
+    if (u.pathname === '/opengraph-image') return { type: 'image/png', body: fakePng(1200, 630) }
+    const sharedDesc = 'Shared summary across both English and Turkish localized pages for duplicate check coverage.'
+    if (u.pathname === '/en/') {
+      return {
+        body: `<!doctype html><html><head><!-- <link rel="canonical" href="https://wrong.example.com/en/"> --><title>English Home</title><meta name="description" content="${sharedDesc}"><link data-rel="canonical" data-href="https://ignored.example.com/en/" rel="canonical" href="/en/"><meta property="og:url" content="${prod}/en/"><meta property="og:image" content="${prod}/opengraph-image"><meta name="twitter:image" content="/opengraph-image"><link rel="alternate" hreflang="en" href="/en/"><link rel="alternate" hreflang="tr" href="${prod}/tr/"><link rel="icon" href="${prod}/opengraph-image"></head><body><h1>English</h1><a href="${prod}/extra/">Extra</a></body></html>`,
+      }
+    }
+    if (u.pathname === '/tr/') {
+      return {
+        body: `<!doctype html><html><head><title>Turkish Home</title><meta name="description" content="${sharedDesc}"><link rel="canonical" href="${prod}/tr/"><meta property="og:image" content="${prod}/opengraph-image"><link rel="alternate" hreflang="en" href="${prod}/en/"><link rel="alternate" hreflang="tr" href="${prod}/tr/"><link rel="icon" href="${prod}/opengraph-image"></head><body><h1>Turkish</h1></body></html>`,
+      }
+    }
+    if (u.pathname === '/extra/') {
+      return {
+        body: html(prod, '/extra/', '', '', 'Extra Page Outside Sitemap', 'Dedicated page linked via absolute production href outside sitemap XML.'),
+      }
+    }
+  })
+
+  const llms = await checkLlmsTxt(origin)
+  assert.equal(llms.valid, true, JSON.stringify(llms))
+  assert.deepEqual(llms.previewOriginMap, { from: prod, to: origin })
+
+  const head = await checkHead(`${origin}/en/`)
+  assert(!head.agents[0].errors.some((e) => /points to a local host/i.test(e)), JSON.stringify(head.agents[0].errors))
+  assert(head.agents[0].warnings.some((w) => w.includes('has no version hash')), JSON.stringify(head.agents[0].warnings))
+
+  const audit = await auditSite(`${origin}/en/`)
+  assert.deepEqual(failures(audit), [], JSON.stringify(failures(audit)))
+  assert(audit.pages.some((p) => p.url === `${origin}/extra/`), 'crawls absolute production links via toLocalUrl')
+  assert(audit.findings.some((f) => f.rule === 'duplicate.descriptions'), 'retains duplicate description checks on mapped pages')
+})
+
+test('loopback previews fail on missing local assets and leaked loopback URLs in metadata', async (t) => {
+  const prod = 'https://prod.example.com'
+  const { origin } = await serve(t, (u) => {
+    if (u.pathname === '/llms.txt') {
+      return { type: 'text/plain', body: `# Prod\n\n> Summary.\n\n## Docs\n\n- [Missing](${prod}/docs/missing.md): Missing file\n` }
+    }
+    if (u.pathname === '/') {
+      const ld = JSON.stringify({ '@context': 'https://schema.org', '@type': 'WebSite', url: `http://localhost:4321/` })
+      return {
+        body: html(prod, '/', `<meta property="og:image" content="${prod}/og/missing.png"><meta property="twitter:image" content="${origin}/leaked.png"><script type="application/ld+json">${ld}</script>`, '', 'Prod Home Page', 'Complete OAuth 2.1 consent and server configuration guide for client integrations.'),
+      }
+    }
+  })
+
+  const head = await checkHead(origin)
+  assert.equal(head.valid, false)
+  assert(head.site.errors.some((e) => e.includes('/og/missing.png') && e.includes('404')))
+  assert(head.agents[0].errors.some((e) => e.includes('twitter:image points to a local host')))
+  assert(head.agents[0].errors.some((e) => e.includes('JSON-LD WebSite.url:') && e.includes('points to a local host')))
+
+  const audit = await auditSite(origin)
+  assert.equal(audit.valid, false)
+  assert(audit.findings.some((f) => f.rule === 'metadata.localhost-url' && f.status === 'fail'))
+
+  const llms = await checkLlmsTxt(origin)
+  assert.equal(llms.valid, false)
+  assert(llms.errors.some((e) => e.includes('/docs/missing.md') && e.includes('404')))
+})
+
+test('explicit siteOrigin maps subpaths whose canonical points elsewhere and works via CLI', async (t) => {
+  const prod = 'https://staging.example.com'
+  const { origin } = await serve(t, (u) => {
+    if (u.pathname === '/llms.txt') {
+      return { headers: { 'X-Robots-Tag': 'noindex' }, type: 'text/plain', body: `# App\n\n> Summary.\n\n## Docs\n\n- [Guide](${prod}/guide.md): Doc\n` }
+    }
+    if (u.pathname === '/guide.md') return { type: 'text/markdown', body: '# Guide\n' }
+    if (u.pathname === '/og.png') return { type: 'image/png', body: fakePng(1200, 630) }
+    if (u.pathname === '/alias') {
+      return {
+        body: html(prod, '/target', `<meta property="og:image" content="${prod}/og.png">`, '', 'Alias Page', 'Complete OAuth 2.1 consent and server configuration guide for client integrations.'),
+      }
+    }
+  })
+
+  const head = await checkHead(`${origin}/alias`, { siteOrigin: prod })
+  assert.equal(head.valid, true, JSON.stringify(head.site.errors))
+  assert.deepEqual(head.site.previewOriginMap, { from: prod, to: origin })
+
+  const { stdout } = await exec(process.execPath, [join(scripts, 'check_llms_txt.mjs'), origin, '--site-origin', prod])
+  const parsed = JSON.parse(stdout)
+  assert.equal(parsed.valid, true)
+  assert.deepEqual(parsed.previewOriginMap, { from: prod, to: origin })
 })

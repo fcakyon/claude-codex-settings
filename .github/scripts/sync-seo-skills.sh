@@ -4,7 +4,7 @@
 set -euo pipefail
 source "$(dirname "$0")/_helpers.sh"
 
-for skill in seo-audit programmatic-seo schema site-architecture; do
+for skill in ai-search-seo programmatic-seo schema seo-audit site-architecture; do
   create_zip "plugins/seo-skills/skills/$skill"
 done
 

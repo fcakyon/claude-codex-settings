@@ -55,6 +55,8 @@ Optionally install IDE extension:
 
 - [Codex VSCode extension](https://developers.openai.com/codex/ide) for IDE integration
 
+> Tip: Choose one office plugin (`openai-office-skills` or `anthropic-office-skills`), not both, so `pdf` skills do not collide or burn extra skill budget.
+
 ### Claude Code Plugins
 
 ```bash

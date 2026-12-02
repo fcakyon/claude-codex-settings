@@ -20,17 +20,4 @@ sync_dir "$SRC/react-view-transitions" "plugins/react-skills/skills/react-view-t
 ensure_license "plugins/react-skills/skills/react-view-transitions" MIT
 create_zip "plugins/react-skills/skills/react-view-transitions"
 
-sync_dir "$SRC/web-design-guidelines" "plugins/react-skills/skills/web-design-guidelines" "SKILL.md"
-ensure_license "plugins/react-skills/skills/web-design-guidelines" MIT
-
-# Download guidelines content as a local reference and replace the remote URL in SKILL.md.
-WDG_DIR="$REPO_ROOT/plugins/react-skills/skills/web-design-guidelines"
-mkdir -p "$WDG_DIR/references"
-curl -fsSL "https://raw.githubusercontent.com/vercel-labs/web-interface-guidelines/main/command.md" \
-  -o "$WDG_DIR/references/web-interface-guidelines.md"
-sed -i '' 's|https://raw.githubusercontent.com/vercel-labs/web-interface-guidelines/main/command.md|references/web-interface-guidelines.md|g' \
-  "$WDG_DIR/SKILL.md"
-
-create_zip "plugins/react-skills/skills/web-design-guidelines"
-
 echo "Done syncing react-skills."

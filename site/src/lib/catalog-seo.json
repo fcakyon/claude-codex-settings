@@ -12,10 +12,6 @@
       "title": "TypeScript type safety and coding practices",
       "description": "Write and review TypeScript with guidance on type safety, discriminated unions and boundary validation. Explore practical patterns and examples."
     },
-    "aeo": {
-      "title": "Answer engine optimization for product discovery",
-      "description": "Use answer engine optimization (AEO) to improve product discovery in AI search. Turn buyer questions and citation evidence into a focused content strategy."
-    },
     "code-review": {
       "claudeCode": false,
       "title": "Code review for diffs, branches and pull requests",
@@ -65,11 +61,11 @@
     },
     "react-skills": {
       "title": "React, Next.js and React Native development skills",
-      "description": "Build and review React, Next.js and React Native apps. Apply guidance for component composition, rendering performance, view transitions and web accessibility."
+      "description": "Build and review React, Next.js and React Native apps. Apply guidance for component composition, rendering performance and view transitions."
     },
     "agent-browser": {
-      "title": "Browser automation, UI QA and API client skills",
-      "description": "Drive websites and Electron apps with agent-browser. Run browser QA, capture evidence and derive standalone API clients from recorded website workflows."
+      "title": "Browser automation, exploratory testing and API clients",
+      "description": "Drive websites and Electron apps with agent-browser. Dogfood web apps for UX bugs and derive standalone API clients from recorded browser traffic."
     },
     "frontend-design-skills": {
       "title": "Frontend design, UI testing and writing skills",
@@ -102,10 +98,6 @@
     "modern-web-guidance": {
       "title": "Browser platform and Chrome extension skills",
       "description": "Find browser compatibility and accessibility guidance or build Manifest V3 extensions with the GoogleChrome guides and pinned lookup CLI."
-    },
-    "web-performance-skills": {
-      "title": "Audit Core Web Vitals and website performance",
-      "description": "Investigate website loading and interaction performance with Core Web Vitals and Chrome DevTools. Measure bottlenecks and verify the effect of changes."
     },
     "openobserve-skills": {
       "title": "OpenObserve log search and dashboard API skills",
@@ -168,8 +160,8 @@
       "description": "Bring Overleaf review comments into a Git tracked LaTeX project. Apply source edits, address feedback and configure the authenticated review workflow."
     },
     "seo-skills": {
-      "title": "SEO audits, structured data and site planning skills",
-      "description": "Audit search metadata and crawl signals, plan useful pages and review JSON-LD. Connect page content, site architecture and internal links with SEO guidance."
+      "title": "SEO, AI search (AEO), schema and site planning skills",
+      "description": "Audit search metadata and crawl signals, improve AI search visibility, plan useful pages, validate JSON-LD and structure site links cleanly."
     },
     "openship-skills": {
       "title": "OpenShip deployment and app configuration skills",
@@ -185,7 +177,7 @@
     },
     "qa": {
       "title": "Run real app journeys with reusable QA tooling",
-      "description": "Set up and run tracked QA journeys for websites, browser extensions, Android apps and backends. Verify user workflows with saved sessions and failure evidence."
+      "description": "Set up and run UI regressions and QA journeys for websites, extensions, Android apps and backends. Verify workflows with saved sessions and clear evidence."
     },
     "remote-mcp-skills": {
       "title": "Build and audit MCP-native remote servers and apps",
@@ -253,11 +245,6 @@
       "description": "Format agent replies with short steps, visible progress and low friction starts. Use this skill to reduce reading effort and support limited working memory.",
       "related": ["humanize/humanize", "frontend-design-skills/writing-guidelines"]
     },
-    "aeo/aeo": {
-      "title": "Answer engine optimization and AI discovery skill",
-      "description": "Use answer engine optimization (AEO) to help buyers discover your product in AI answers. Plan content from buyer questions and track citations.",
-      "related": ["seo-skills/seo-audit", "seo-skills/programmatic-seo"]
-    },
     "agent-browser/agent-browser": {
       "title": "Agent browser automation skill for websites",
       "description": "Navigate websites, fill forms, inspect pages and capture screenshots with agent-browser. Follow a snapshot based workflow with named browser sessions.",
@@ -276,17 +263,12 @@
     "agent-browser/electron": {
       "title": "Electron desktop app automation skill",
       "description": "Control Electron apps through Chrome DevTools Protocol with agent-browser. Inspect screens, interact with controls and verify desktop app workflows.",
-      "related": ["agent-browser/agent-browser", "agent-browser/ui-regression"]
-    },
-    "agent-browser/ui-regression": {
-      "title": "Browser UI and extension regression testing skill",
-      "description": "Verify website and extension workflows with real browser evidence. Check actions, recovery, localization and accessibility after a release or UI change.",
-      "related": ["agent-browser/dogfood", "qa/run-qa", "frontend-design-skills/frontend-testing-debugging"]
+      "related": ["agent-browser/agent-browser", "qa/ui-regression"]
     },
     "agent-browser/webmcp-gen": {
       "title": "Build and validate WebMCP page tools",
       "description": "Expose website workflows as experimental WebMCP tools. Generate page tooling and validate that tool actions behave like the existing user interface.",
-      "related": ["agent-browser/derive-client", "agent-browser/ui-regression"]
+      "related": ["agent-browser/derive-client", "qa/ui-regression"]
     },
     "anthropic-office-skills/docx": {
       "title": "Anthropic Word document creation and editing skill",
@@ -406,7 +388,7 @@
     "cloudflare-skills/web-perf": {
       "title": "Cloudflare website performance audit skill",
       "description": "Diagnose website loading and interaction performance with Cloudflare guidance. Review Core Web Vitals, Lighthouse findings and the causes of slow pages.",
-      "related": ["web-performance-skills/web-performance-optimization", "cloudflare-skills/workers-profiling"]
+      "related": ["seo-skills/seo-audit", "cloudflare-skills/workers-profiling"]
     },
     "cloudflare-skills/workers-best-practices": {
       "title": "Cloudflare Workers code review and development skill",
@@ -465,17 +447,17 @@
     "frontend-design-skills/anthropic-frontend-design": {
       "title": "Download the Anthropic frontend design skill",
       "description": "Pick a distinct visual direction, typography and layout for a new or reshaped interface, and avoid choices that read as templated defaults.",
-      "related": ["frontend-design-skills/writing-guidelines", "react-skills/web-design-guidelines"]
+      "related": ["frontend-design-skills/writing-guidelines", "frontend-design-skills/product-ui-design"]
     },
     "frontend-design-skills/frontend-testing-debugging": {
       "title": "Frontend UI debugging and responsive testing skill",
       "description": "Debug rendered frontend changes with browser evidence and reference screenshots. Check responsive layouts and reuse project QA journeys where available.",
-      "related": ["agent-browser/ui-regression", "qa/run-qa"]
+      "related": ["qa/ui-regression", "qa/run-qa"]
     },
     "frontend-design-skills/openai-frontend-design": {
       "title": "Download the OpenAI frontend design skill",
       "description": "Build new pages, dashboards and hero sections from generated concept images, then implement them faithfully and verify the result in a browser.",
-      "related": ["frontend-design-skills/frontend-testing-debugging", "react-skills/web-design-guidelines"]
+      "related": ["frontend-design-skills/frontend-testing-debugging", "frontend-design-skills/product-ui-design"]
     },
     "frontend-design-skills/writing-guidelines": {
       "title": "Apply writing guidelines with an agent skill",
@@ -768,7 +750,7 @@
       "description": "Verify web, extension, Android and native macOS workflows with tracked QA journeys. Keep real permission grants separate from unattended CI checks.",
       "related": [
         "qa/setup",
-        "agent-browser/ui-regression",
+        "qa/ui-regression",
         "frontend-design-skills/frontend-testing-debugging",
         "remote-mcp-skills/remote-mcp"
       ]
@@ -776,7 +758,12 @@
     "qa/setup": {
       "title": "Set up project QA journeys and integration tests",
       "description": "Create reusable QA journeys for websites, browser extensions, Android apps and backends. Define real user workflows and evidence for integration checks.",
-      "related": ["qa/run-qa", "test-audit/test-audit"]
+      "related": ["qa/run-qa", "qa/ui-regression", "test-audit/test-audit"]
+    },
+    "qa/ui-regression": {
+      "title": "Browser UI and extension regression testing skill",
+      "description": "Verify website and extension workflows with real browser evidence. Check actions, recovery, localization and accessibility after a release or UI change.",
+      "related": ["qa/run-qa", "agent-browser/dogfood", "frontend-design-skills/frontend-testing-debugging"]
     },
     "remote-mcp-skills/remote-mcp": {
       "title": "Build and audit MCP-native web apps over stateless HTTP",
@@ -819,15 +806,6 @@
         "react-skills/react-native-skills"
       ]
     },
-    "react-skills/web-design-guidelines": {
-      "title": "Web interface accessibility and design review skill",
-      "description": "Review interface code against Web Interface Guidelines. Check accessibility, interaction patterns and design details, then report actionable UI findings.",
-      "related": [
-        "react-skills/composition-patterns",
-        "react-skills/react-best-practices",
-        "react-skills/react-native-skills"
-      ]
-    },
     "reusable-app-components/app-auth": {
       "title": "Reusable app login, signup and password reset skill",
       "description": "Reuse tested email and Google sign in components with shared account contracts. Preserve selected actions through signup, recovery and same tab login.",
@@ -843,10 +821,15 @@
       "description": "Add themed OpenDesk chat with signed identity and ticket panels. Inspect chats, reply to tickets, update settings and sync AI knowledge via CLI, API or MCP.",
       "related": ["reusable-app-components/app-auth", "reusable-app-components/email-design"]
     },
+    "seo-skills/ai-search-seo": {
+      "title": "Answer engine and AI search visibility (AEO)",
+      "description": "Help buyers discover your product in AI answers. Plan content from buyer prompts, verify citations, and track unprompted mentions.",
+      "related": ["seo-skills/seo-audit", "seo-skills/programmatic-seo"]
+    },
     "seo-skills/programmatic-seo": {
       "title": "Plan useful programmatic SEO pages at scale",
       "description": "Assess whether a data set can support useful search pages. Choose page patterns, unique content, internal links and checks before publishing at scale.",
-      "related": ["seo-skills/site-architecture", "seo-skills/schema", "aeo/aeo"]
+      "related": ["seo-skills/site-architecture", "seo-skills/schema", "seo-skills/ai-search-seo"]
     },
     "seo-skills/schema": {
       "title": "JSON-LD schema and structured data review skill",
@@ -856,7 +839,7 @@
     "seo-skills/seo-audit": {
       "title": "Audit website SEO, metadata and crawl signals",
       "description": "Review crawl access, page metadata, content and site structure in priority order. Separate observed SEO evidence from indexing and ranking claims.",
-      "related": ["seo-skills/site-architecture", "web-performance-skills/web-performance-optimization"]
+      "related": ["seo-skills/site-architecture", "cloudflare-skills/web-perf"]
     },
     "seo-skills/site-architecture": {
       "title": "Plan SEO site architecture and internal links",
@@ -1006,17 +989,12 @@
     "modern-web-guidance/modern-web-guidance": {
       "title": "Modern web platform guidance and compatibility lookup",
       "description": "Search for browser behavior, accessibility and CSS fallback guidance when making an implementation decision.",
-      "related": ["react-skills/web-design-guidelines", "frontend-design-skills/frontend-testing-debugging"]
+      "related": ["frontend-design-skills/product-ui-design", "frontend-design-skills/frontend-testing-debugging"]
     },
     "modern-web-guidance/chrome-extensions": {
       "title": "Manifest V3 Chrome extension development",
       "description": "Build and publish browser extensions with guidance on content scripts, service workers, permissions and Chrome Web Store submissions.",
-      "related": ["agent-browser/ui-regression"]
-    },
-    "web-performance-skills/web-performance-optimization": {
-      "title": "Core Web Vitals and website performance audit skill",
-      "description": "Audit loading and interaction performance using current web metrics guidance. Investigate Lighthouse findings and measure changes to Core Web Vitals.",
-      "related": ["cloudflare-skills/web-perf", "seo-skills/seo-audit"]
+      "related": ["qa/ui-regression"]
     },
     "designmd-skills/design-md": {
       "title": "Author and audit DESIGN.md design systems",

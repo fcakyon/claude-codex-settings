@@ -17,7 +17,7 @@ trailers, hook integrity, and attribution rules without interactive confirmation
 
 1. **Preferred execution**
    - Only when the custom `github-dev:commit-creator` agent is registered (Claude Code plugin installs), delegate to it with any extra context.
-   - In all other clients (Codex CLI, Antigravity CLI, Cursor, T3 Code, or standalone skill installs), follow steps 2 to 5 directly.
+   - In all other clients (Codex CLI, Antigravity CLI, Grok Build, T3 Code, or standalone skill installs), follow steps 2 to 5 directly.
 
 2. **Analyze staged changes only**
    - List staged files: `git diff --cached --name-only`

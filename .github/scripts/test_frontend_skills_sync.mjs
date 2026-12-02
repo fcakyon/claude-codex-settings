@@ -21,7 +21,7 @@ const upstreams = {
     ...Object.fromEntries(renderers.map(name => [`skills/${name}/SKILL.md`, `---\nname: ${name}\ndescription: Render UI\n---\n\n# ${name}\n`])),
   },
   'vercel-writing-guidelines': {
-    'command.md': '---\ndescription: Review docs/prose for Vercel Writing Guidelines compliance\nargument-hint: <file-or-pattern>\n---\n\n# Writing Guidelines\n\nReview these files for compliance: $ARGUMENTS\n\n## Rules\n\n- Limit `we`: only for deliberate Vercel actions\n',
+    'command.md': '---\ndescription: Review docs/prose for Vercel Writing Guidelines compliance\nargument-hint: <file-or-pattern>\n---\n\n# Writing Guidelines\n\nReview these files for compliance: $ARGUMENTS\n\n## Rules\n\n### Planning & content type\n\n- Every page has a plan referenced\n- Content type declared in `meta.contentType`: `Landing`\n- Multi-step flows wrapped in `<Steps/>` so structure is visible\n- Curly quotes `"` `"` and `\'` `\'`, not straight `"` or `\'`\n- Non-breaking spaces in `10&nbsp;MB`\n- Limit `we`: only for deliberate Vercel actions\n- Use plan-mode in your editor (Cursor, Claude) before letting the model write\n- **Accuracy**: screenshots use the ACME demo account\n\n### Review\n\n- Ping the team via the PR link\n\n### Anti-patterns (flag these)\n\n- Straight quotes (`"`, `\'`) instead of curly\n',
   },
   'openai-plugins': {
     'plugins/build-web-apps/skills/frontend-app-builder/SKILL.md': '---\nname: frontend-app-builder\ndescription: Build Web Apps upstream\n---\n\n# Frontend App Builder\n\nBuild things.\n',
@@ -78,6 +78,7 @@ test('repeat sync keeps repo-owned frontend guidance', async (t) => {
   assert.match(writing, /^---\nname: writing-guidelines\n/)
   assert.match(writing, /\nlicense: MIT\n/)
   assert.doesNotMatch(writing, /vercel/i)
+  assert.doesNotMatch(writing, /meta\.contentType|<Steps\/>|Curly quotes|Non-breaking spaces|Straight quotes|\bCursor\b|ACME demo account|### Review/)
   for (const owned of ['writing-guidelines/references/product-pages.md', 'product-ui-design/SKILL.md', 'frontend-testing-debugging/SKILL.md']) {
     assert.equal(first[owned], await readFile(join(repo, skills, owned), 'utf8'), `${owned} survives the sync unchanged`)
   }
@@ -94,9 +95,19 @@ test('writing patch is idempotent on the committed skill', async (t) => {
   assert.equal(await readFile(join(dir, 'SKILL.md'), 'utf8'), committed)
 })
 
-test('writing patch fails loudly when upstream moves its anchor', async (t) => {
+test('writing patch handles reordered frontmatter and trailing Review headings and fails loudly on missing anchors', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'writing-patch-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
+  await writeFile(
+    join(dir, 'reordered.md'),
+    '---\nargument-hint: <file>\ndescription: Review docs\n---\n\nReview these files for compliance: $ARGUMENTS\n\n## Rules\n\n### Review\n\n- Ping PR\n\n## Output Format\n\n- Clean\n'
+  )
+  await exec('node', [patcher, join(dir, 'reordered.md'), join(dir, 'patched.md')])
+  const patched = await readFile(join(dir, 'patched.md'), 'utf8')
+  assert.match(patched, /\nname: writing-guidelines\n/)
+  assert.doesNotMatch(patched, /^### Review\b|Ping PR/m)
+  assert.match(patched, /## Output Format/)
+
   await writeFile(join(dir, 'command.md'), '---\ndescription: x\n---\n\n# Writing Guidelines\n\nNew intro.\n')
   await assert.rejects(exec('node', [patcher, join(dir, 'command.md'), join(dir, 'SKILL.md')]), /intro line not found/)
 })

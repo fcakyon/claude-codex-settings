@@ -28,15 +28,17 @@ For landing pages and docs, inspect the production-shaped surface: the productio
 
 1. Tab through the header and primary action. If sign-in opens an overlay, check visible focus, Escape dismissal and focus returning to its trigger.
 2. Follow the primary action and confirm its final URL, or the downloaded filename and type.
-3. Compare art, canvas and video bounds with their containers, and `scrollWidth` with `clientWidth`, so nothing is cropped or scrolls sideways.
-4. Emulate `prefers-reduced-motion: reduce` and confirm each animated example stops on a meaningful still frame.
-5. Open representative docs pages and compare their screenshots and quoted labels with the current UI.
+3. Compare art, canvas and video bounds with their containers, and check `scrollWidth` vs `clientWidth` on both `documentElement` AND inner UI controls (`[role="tablist"]`, `[role="tab"]` height `<= 36 px` so tabs never wrap onto two lines, copy/install `<code>` bars, and nav bars) at `390 px` mobile width.
+4. Open and visually inspect actual captured PNG screenshots across both light and dark themes (including desktop, `390 px` phone, and `360 px`-scaled OG social cards).
+5. Emulate `prefers-reduced-motion: reduce` and confirm each animated example stops on a meaningful still frame.
+6. Run `audit-design-md.mjs` when `DESIGN.md` exists, and run `seo-audit` (`check_head.mjs`, `check_llms_txt.mjs`) plus `schema` (`validate_schema.mjs`) whenever a landing page, docs route, or OG card changes.
+7. Open representative docs pages and compare their screenshots and quoted labels with the current UI.
 
 When text changes unexpectedly between locales or screens, trace the source value through translation, formatting, Unicode normalization, JavaScript casing and CSS to the rendered result. Inspect inherited `lang`, text direction, font coverage and clipping where relevant. Distinguish translated interface copy from names, titles and identifiers whose spelling must survive presentation. Fix the owning transformation or layout rule instead of replacing individual characters, stripping accents, or forcing the whole page to one language. Use the actual content language for intentional transformations and locale formatting.
 
 When a utility class has no visible effect, check cascade layers before specificity. Tailwind v4 puts utilities in `@layer utilities`, so any unlayered rule such as `button { color: inherit }` beats them regardless of specificity. Put resets in `@layer base`. Keep a rule unlayered only when it must override utilities, such as a 44 px minimum target under `@media (any-pointer: coarse)`.
 
-Headless Chrome does not shrink its window below about 500 px. Check narrower layouts with viewport emulation or inside an iframe of the target width, and compare `scrollWidth` with `clientWidth` on the page and its scrolling containers.
+Headless Chrome does not shrink its window below about 500 px. Check narrower layouts with viewport emulation or inside an iframe of the target width.
 
 Make the smallest relevant edit, reload or rebuild as needed, and repeat the original failing interaction. Rerun affected project journeys. A passing build or root-page screenshot does not prove the interaction works.
 
