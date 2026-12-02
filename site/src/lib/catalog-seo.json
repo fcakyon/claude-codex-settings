@@ -12,10 +12,6 @@
       "title": "TypeScript type safety and coding practices",
       "description": "Write and review TypeScript with guidance on type safety, discriminated unions and boundary validation. Explore practical patterns and examples."
     },
-    "aeo": {
-      "title": "Answer engine optimization for product discovery",
-      "description": "Use answer engine optimization (AEO) to improve product discovery in AI search. Turn buyer questions and citation evidence into a focused content strategy."
-    },
     "code-review": {
       "claudeCode": false,
       "title": "Code review for diffs, branches and pull requests",
@@ -102,10 +98,6 @@
     "modern-web-guidance": {
       "title": "Browser platform and Chrome extension skills",
       "description": "Find browser compatibility and accessibility guidance or build Manifest V3 extensions with the GoogleChrome guides and pinned lookup CLI."
-    },
-    "web-performance-skills": {
-      "title": "Audit Core Web Vitals and website performance",
-      "description": "Investigate website loading and interaction performance with Core Web Vitals and Chrome DevTools. Measure bottlenecks and verify the effect of changes."
     },
     "openobserve-skills": {
       "title": "OpenObserve log search and dashboard API skills",
@@ -252,11 +244,6 @@
       "title": "ADHD friendly response formatting skill",
       "description": "Format agent replies with short steps, visible progress and low friction starts. Use this skill to reduce reading effort and support limited working memory.",
       "related": ["humanize/humanize", "frontend-design-skills/writing-guidelines"]
-    },
-    "aeo/aeo": {
-      "title": "Answer engine optimization and AI discovery skill",
-      "description": "Use answer engine optimization (AEO) to help buyers discover your product in AI answers. Plan content from buyer questions and track citations.",
-      "related": ["seo-skills/seo-audit", "seo-skills/programmatic-seo"]
     },
     "agent-browser/agent-browser": {
       "title": "Agent browser automation skill for websites",
@@ -406,7 +393,7 @@
     "cloudflare-skills/web-perf": {
       "title": "Cloudflare website performance audit skill",
       "description": "Diagnose website loading and interaction performance with Cloudflare guidance. Review Core Web Vitals, Lighthouse findings and the causes of slow pages.",
-      "related": ["web-performance-skills/web-performance-optimization", "cloudflare-skills/workers-profiling"]
+      "related": ["seo-skills/seo-audit", "cloudflare-skills/workers-profiling"]
     },
     "cloudflare-skills/workers-best-practices": {
       "title": "Cloudflare Workers code review and development skill",
@@ -843,10 +830,15 @@
       "description": "Add themed OpenDesk chat with signed identity and ticket panels. Inspect chats, reply to tickets, update settings and sync AI knowledge via CLI, API or MCP.",
       "related": ["reusable-app-components/app-auth", "reusable-app-components/email-design"]
     },
+    "seo-skills/ai-search-seo": {
+      "title": "Answer engine and AI search visibility (AEO)",
+      "description": "Help buyers discover your product in AI answers. Plan content from buyer prompts, verify citations, and track unprompted mentions.",
+      "related": ["seo-skills/seo-audit", "seo-skills/programmatic-seo"]
+    },
     "seo-skills/programmatic-seo": {
       "title": "Plan useful programmatic SEO pages at scale",
       "description": "Assess whether a data set can support useful search pages. Choose page patterns, unique content, internal links and checks before publishing at scale.",
-      "related": ["seo-skills/site-architecture", "seo-skills/schema", "aeo/aeo"]
+      "related": ["seo-skills/site-architecture", "seo-skills/schema", "seo-skills/ai-search-seo"]
     },
     "seo-skills/schema": {
       "title": "JSON-LD schema and structured data review skill",
@@ -856,7 +848,7 @@
     "seo-skills/seo-audit": {
       "title": "Audit website SEO, metadata and crawl signals",
       "description": "Review crawl access, page metadata, content and site structure in priority order. Separate observed SEO evidence from indexing and ranking claims.",
-      "related": ["seo-skills/site-architecture", "web-performance-skills/web-performance-optimization"]
+      "related": ["seo-skills/site-architecture", "cloudflare-skills/web-perf"]
     },
     "seo-skills/site-architecture": {
       "title": "Plan SEO site architecture and internal links",
@@ -1012,11 +1004,6 @@
       "title": "Manifest V3 Chrome extension development",
       "description": "Build and publish browser extensions with guidance on content scripts, service workers, permissions and Chrome Web Store submissions.",
       "related": ["agent-browser/ui-regression"]
-    },
-    "web-performance-skills/web-performance-optimization": {
-      "title": "Core Web Vitals and website performance audit skill",
-      "description": "Audit loading and interaction performance using current web metrics guidance. Investigate Lighthouse findings and measure changes to Core Web Vitals.",
-      "related": ["cloudflare-skills/web-perf", "seo-skills/seo-audit"]
     },
     "designmd-skills/design-md": {
       "title": "Author and audit DESIGN.md design systems",

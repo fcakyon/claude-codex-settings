@@ -463,7 +463,6 @@ bash .github/scripts/sync-agent-browser-skills.sh
 bash .github/scripts/sync-anthropic-office-skills.sh
 bash .github/scripts/sync-openai-office-skills.sh
 bash .github/scripts/sync-cloudflare-skills.sh
-bash .github/scripts/sync-web-performance-skills.sh
 bash .github/scripts/sync-hetzner-skills.sh
 bash .github/scripts/sync-dokploy-skills.sh
 bash .github/scripts/sync-openship-skills.sh

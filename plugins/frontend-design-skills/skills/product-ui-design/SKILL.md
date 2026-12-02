@@ -13,22 +13,31 @@ Carry the user's place, selection and draft through sign-in, navigation and retr
 
 ## Choose the smallest surface that fits
 
-| When someone needs to… | Give them… |
-| --- | --- |
-| Change one preference | A labeled control beside its current value. Wrap the row when space runs out. [Compact preferences](references/control-examples.md#compact-preferences-and-collection-entry-points) |
+| When someone needs to…            | Give them…                                                                                                                                                                                                                                            |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Change one preference             | A labeled control beside its current value. Wrap the row when space runs out. [Compact preferences](references/control-examples.md#compact-preferences-and-collection-entry-points)                                                                   |
 | Work through a growing collection | A dedicated list with search and row actions. Keep query, scroll and focus on return. Use a settings entry point for occasional management and a workspace for frequent work. [Scrollable manager](references/control-examples.md#scrollable-manager) |
-| Distinguish similar items | The field that tells them apart beside the label. Offer more detail on hover and keyboard focus when helpful, with a separate touch target. [Bulk selection](references/control-examples.md#bulk-selection) |
-| Act on several items | Align Select all with its rows and show partial selection. Put choices that affect the outcome beside the final action. Keep both reachable on a phone. [Bulk selection](references/control-examples.md#bulk-selection) |
-| Scan results or activity | Show the matching passage, connection or change. Group by the date used for ordering. Keep an item's other dates with that item. [Result with evidence](references/control-examples.md#result-with-evidence) |
-| Recognize or compare content | Show a representative sample where the decision happens. Give it a direct path to the underlying item. [Linked previews](references/control-examples.md#linked-previews) |
+| Distinguish similar items         | The field that tells them apart beside the label. Offer more detail on hover and keyboard focus when helpful, with a separate touch target. [Bulk selection](references/control-examples.md#bulk-selection)                                           |
+| Act on several items              | Align Select all with its rows and show partial selection. Put choices that affect the outcome beside the final action. Keep both reachable on a phone. [Bulk selection](references/control-examples.md#bulk-selection)                               |
+| Scan results or activity          | Show the matching passage, connection or change. Group by the date used for ordering. Keep an item's other dates with that item. [Result with evidence](references/control-examples.md#result-with-evidence)                                          |
+| Recognize or compare content      | Show a representative sample where the decision happens. Give it a direct path to the underlying item. [Linked previews](references/control-examples.md#linked-previews)                                                                              |
 
 Let independent setup actions run in any order. Sequence steps when one actually needs the outcome of another. Open occasional creation forms from the surface where the result belongs. For OS permissions and updates, use the platform flow, retain the interrupted task and defer a restart while work is active.
+
+## Avoid AI-slop templates and ship tasteful visuals
+
+Reject generic SaaS page patterns:
+
+- **No slop kickers or stat rows**: skip centered `PRODUCT · TAGLINE` uppercase eyebrows, generic 3-card stat strips, and walls of repetitive marketing copy. Default landing heroes to an asymmetric split layout pairing a concise outcome headline + real install/CTA block beside a live interactive component stage above the fold.
+- **Logo-rich integration views**: embed verified official SVGs wherever integrations, OAuth providers, AI clients or comparison rows appear. Preserve each brand's real multicolor artwork (fills and gradients) instead of flat monochrome approximations, and verify current product names before rendering client lists (no dead or rebranded names).
+- **Stick to brand palette in charts and share cards**: render comparison bars and Open Graph previews in the product's actual accent color rather than unrelated default green, use linear scales where magnitude is the point, and check OG previews at 360 px phone scale so every mark and subtitle stays legible.
+- **Keep published library bundles isolated**: when using HeroUI v3 or Tailwind v4 for a landing page or docs site in a repo that also publishes a lightweight UI package, keep the framework inside `devDependencies` only and exclude landing sources from the published package entrypoint.
 
 ## Use the product's visual language
 
 Read the existing design document and inspect shipping screens, assets and controls. For a new product, work from the audience, task and representative content. Choose hierarchy, type, spacing, color roles, icons and density together. When a change is accepted, update the existing design rules and their token or component references. Keep product-specific placements and brand choices there.
 
-Place frequent actions where people use them. Keep related controls aligned as the layout wraps. Use verified integration marks and a readable account identifier when people must choose among connections. Give icon-only controls accessible names. [Account identity and action](references/control-examples.md#account-identity-and-action)
+Place frequent actions where people use them. Keep related controls aligned as the layout wraps. Use verified integration marks and a readable account identifier when people must choose among connections. Give icon-only controls accessible names. See [bad vs good control examples](references/control-examples.md) for OTP slots, OAuth consent, brand-colored bar comparisons, mobile tab strips and account rows.
 
 Reuse the platform's shared controls and theme tokens. Check the actual font, focus ring, control boundary, checkbox tick and mixed mark at their rendered size in each supported theme. Check ordinary text at 4.5:1 and essential control boundaries at 3:1 against adjacent colors. Give status a signal beyond color.
 
@@ -40,4 +49,4 @@ On an entry page, demonstrate the product with a real component or sample. Lead 
 
 ## Verify the journey
 
-Exercise the primary action, its failure and recovery with keyboard, pointer and touch where supported. Try an empty view and a realistically crowded one with long labels. Check focus after dismissal, the selected item after Back, and access to the final action while the list scrolls. Inspect actual desktop and phone layouts in supported themes. Use frontend-testing-debugging for browser checks and show actual captures with representative data. Label recreations and state what remains unverified.
+Exercise the primary action, its failure and recovery with keyboard, pointer and touch where supported. Try an empty view and a realistically crowded one with long labels. Check focus after dismissal, the selected item after Back, and access to the final action while the list scrolls. Check `390 px` mobile views inside individual components (tab bars stay single-line without clipping, code install bars do not cut off text) as well as document width, inspect actual PNG renders in both light and dark themes, and verify OG cards at `360 px` before handoff. Use `frontend-testing-debugging` for browser checks and show actual captures with representative data. Label recreations and state what remains unverified.

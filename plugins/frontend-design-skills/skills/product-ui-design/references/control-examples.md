@@ -1,6 +1,93 @@
 # Control examples
 
-These React examples use native controls and HeroUI v3. Adapt them to the installed design system. The host provides verified logo assets and callbacks. Do not install HeroUI just to copy these examples.
+These React examples use native controls and HeroUI v3. Adapt them to the installed design system. Always load verified official integration and client SVGs from local logo assets rather than inventing placeholder icons or falling back to monochrome letters.
+
+## Bad vs good: OTP verification codes
+
+Avoid rendering one wide generic box wrapped in multiple stacked bordered buttons and redundant helper captions. Render discrete `3 + 3` slots backed by a single native `autoComplete="one-time-code"` `<input>`, with quiet inline links for secondary actions.
+
+```tsx
+// Bad: confusing generic input, heavy stacked secondary buttons, noisy captions
+<form>
+  <input type="text" placeholder="123456" className="w-full text-center" />
+  <p>Enter the 6-digit code from your email.</p>
+  <button type="submit">Verify</button>
+  <button type="button" className="btn-outline">Resend code</button>
+  <button type="button" className="btn-outline">Back to sign in</button>
+</form>
+
+// Good: clean 3 + 3 digit slots synced to one native one-time-code input + quiet links
+<div className="otp-group">
+  <input
+    type="text"
+    inputMode="numeric"
+    autoComplete="one-time-code"
+    maxLength={6}
+    aria-label="6-digit verification code"
+    value={code}
+    onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+    className="otp-native-overlay"
+  />
+  {[0, 1, 2, -1, 3, 4, 5].map((slot, i) =>
+    slot < 0 ? (
+      <span key={i} className="otp-dash" aria-hidden="true" />
+    ) : (
+      <span key={slot} data-filled={Boolean(code[slot])} className="otp-slot">
+        {code[slot] ?? ""}
+      </span>
+    )
+  )}
+</div>
+<div className="otp-footer-links">
+  <button type="button" className="link-quiet" onClick={resend}>Resend</button>
+  <span aria-hidden="true">·</span>
+  <button type="button" className="link-quiet" onClick={back}>Back to sign in</button>
+</div>
+```
+
+## Bad vs good: OAuth consent and stack comparisons
+
+Show an official verified client mark beside clear requested scopes (no nested bordered boxes), and draw benchmark bars with linear proportions in the product's brand accent paired with official partner logos:
+
+```tsx
+// Bad: green accent on a cobalt-blue brand, text-only stack labels, logarithmic bars
+<div className="bar-green" style={{ width: `${Math.log10(ram) * 30}%` }}>
+  Better Auth — 40 MiB
+</div>
+
+// Good: brand cobalt accent, official partner marks, linear percentage scale
+<div className="flex items-center justify-between gap-3">
+  <span className="inline-flex items-center gap-2 font-medium">
+    <BrandLogo /> {stack.name}
+  </span>
+  <span className="font-mono text-xs tabular-nums">{stack.ramLabel}</span>
+</div>
+<div className="h-2.5 rounded-full bg-surface-secondary overflow-hidden">
+  <div
+    className={stack.isOwn ? "h-full rounded-full bg-accent" : "h-full rounded-full bg-foreground/20"}
+    style={{ width: `${(stack.ramMiB / maxMiB) * 100}%` }}
+  />
+</div>
+```
+
+## Mobile-safe HeroUI v3 tab strips (`390 px`)
+
+In `@heroui/styles`, `.tabs__tab` defaults to `width: 100%` and `padding-inline: 1rem`, which wraps multi-word tabs onto two lines or clips right-hand tabs on `390 px` viewports when paired with `flex-shrink: 0`. Keep `.tabs__tab` single-line and auto-sized on narrow screens:
+
+```css
+.stage-tabs .tabs__tab {
+  white-space: nowrap;
+}
+
+@media (max-width: 639px) {
+  .stage-tabs .tabs__tab {
+    width: auto;
+    flex: 1 0 auto;
+    padding-inline: 0.5rem;
+    font-size: 0.75rem;
+  }
+}
+```
 
 ## Compact preferences and collection entry points
 
@@ -20,7 +107,9 @@ Use a direct control for one value and a count plus Manage for a collection. The
       <h3 className="text-sm font-medium">Hidden events</h3>
       <p className="text-sm text-muted">{hiddenCount} hidden</p>
     </div>
-    <Button variant="secondary" onPress={openHiddenEvents}>Manage</Button>
+    <Button variant="secondary" onPress={openHiddenEvents}>
+      Manage
+    </Button>
   </div>
 </section>
 ```
@@ -30,16 +119,25 @@ Use a direct control for one value and a count plus Manage for a collection. The
 Inside the host's dialog, give the results the scrolling space. The query and final action stay reachable as the list grows.
 
 ```css
-.manager { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; max-block-size: 80dvh }
-.manager-results { overflow-y: auto }
+.manager {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-block-size: 80dvh;
+}
+.manager-results {
+  overflow-y: auto;
+}
 ```
 
 ```jsx
 <section className="manager" aria-label="Manage items">
-  <label>Find an item <input type="search" value={query}
-    onChange={event => setQuery(event.target.value)} /></label>
+  <label>
+    Find an item <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} />
+  </label>
   <ul className="manager-results">{matchingItems.map(renderRow)}</ul>
-  <button type="button" onClick={close}>Done</button>
+  <button type="button" onClick={close}>
+    Done
+  </button>
 </section>
 ```
 
@@ -48,7 +146,7 @@ Inside the host's dialog, give the results the scrolling space. The query and fi
 Give the account identifier room and keep its action reachable.
 
 ```tsx
-import { Button } from "@heroui/react"
+import { Button } from "@heroui/react";
 
 <div className="flex min-h-12 items-center gap-3 border-b border-separator py-2">
   <img src={account.logoUrl} alt="" className="size-5 shrink-0 object-contain" />
@@ -58,7 +156,7 @@ import { Button } from "@heroui/react"
   <Button variant="ghost" size="sm" onPress={openDisconnectConfirmation}>
     Disconnect
   </Button>
-</div>
+</div>;
 ```
 
 The logo URL comes from the app's verified integration asset map. Reuse the existing confirmation flow. If identifying similar addresses requires the full value on mobile, allow a deliberate line break or provide an accessible detail view instead of hiding the distinguishing portion.
@@ -68,43 +166,55 @@ The logo URL comes from the app's verified integration asset map. Reuse the exis
 Two files can share a name. Show the folder beside it and give each row an independent disclosure. The group uses native checkboxes.
 
 ```tsx
-import { useState } from "react"
+import { useState } from "react";
 
-type FileRow = { id: string, name: string, folder: string, details: string }
+type FileRow = { id: string; name: string; folder: string; details: string };
 
 export function FileSelection({ files }: { files: FileRow[] }) {
-  const [selectedIds, setSelectedIds] = useState<string[]>([])
-  const selected = new Set(selectedIds)
-  const count = files.filter(file => selected.has(file.id)).length
-  const allSelected = files.length > 0 && count === files.length
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const selected = new Set(selectedIds);
+  const count = files.filter((file) => selected.has(file.id)).length;
+  const allSelected = files.length > 0 && count === files.length;
 
   return (
     <fieldset>
       <legend>Files</legend>
       <label>
-        <input type="checkbox" checked={allSelected} disabled={!files.length}
-          ref={box => { if (box) box.indeterminate = count > 0 && !allSelected }}
-          onChange={() => setSelectedIds(allSelected ? [] : files.map(file => file.id))}
+        <input
+          type="checkbox"
+          checked={allSelected}
+          disabled={!files.length}
+          ref={(box) => {
+            if (box) box.indeterminate = count > 0 && !allSelected;
+          }}
+          onChange={() => setSelectedIds(allSelected ? [] : files.map((file) => file.id))}
         />
         Select all
       </label>
-      {files.map(file => (
+      {files.map((file) => (
         <div key={file.id}>
           <label>
-            <input type="checkbox" checked={selected.has(file.id)}
-              onChange={event => setSelectedIds(event.target.checked
-                ? [...selectedIds, file.id] : selectedIds.filter(id => id !== file.id))}
+            <input
+              type="checkbox"
+              checked={selected.has(file.id)}
+              onChange={(event) =>
+                setSelectedIds(
+                  event.target.checked ? [...selectedIds, file.id] : selectedIds.filter((id) => id !== file.id),
+                )
+              }
             />
             {file.name} · {file.folder}
           </label>
           <details>
-            <summary>Details for {file.name} in {file.folder}</summary>
+            <summary>
+              Details for {file.name} in {file.folder}
+            </summary>
             {file.details}
           </details>
         </div>
       ))}
     </fieldset>
-  )
+  );
 }
 ```
 
@@ -113,34 +223,42 @@ export function FileSelection({ files }: { files: FileRow[] }) {
 When loading failed, retry the current request. When saving failed, keep the editor mounted with its draft. This form accepts the host's save function and stays on the current record.
 
 ```tsx
-import { useState } from "react"
+import { useState } from "react";
 
-export function NoteEditor({ initial, save }: {
-  initial: string, save: (text: string) => Promise<void>
-}) {
-  const [draft, setDraft] = useState(initial)
-  const [state, setState] = useState("idle")
+export function NoteEditor({ initial, save }: { initial: string; save: (text: string) => Promise<void> }) {
+  const [draft, setDraft] = useState(initial);
+  const [state, setState] = useState("idle");
 
-  return <form onSubmit={async event => {
-    event.preventDefault()
-    setState("saving")
-    try {
-      await save(draft)
-      setState("saved")
-    } catch {
-      setState("failed")
-    }
-  }}>
-    <label>Note <textarea value={draft} readOnly={state === "saving"}
-      onChange={event => {
-        setDraft(event.target.value)
-        setState("idle")
-      }} /></label>
-    <button disabled={state === "saving"}>
-      {state === "saving" ? "Saving…" : state === "failed" ? "Retry save" : "Save"}
-    </button>
-    <output>{state === "failed" ? "Couldn’t save your note." : state === "saved" ? "Saved" : ""}</output>
-  </form>
+  return (
+    <form
+      onSubmit={async (event) => {
+        event.preventDefault();
+        setState("saving");
+        try {
+          await save(draft);
+          setState("saved");
+        } catch {
+          setState("failed");
+        }
+      }}
+    >
+      <label>
+        Note{" "}
+        <textarea
+          value={draft}
+          readOnly={state === "saving"}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            setState("idle");
+          }}
+        />
+      </label>
+      <button disabled={state === "saving"}>
+        {state === "saving" ? "Saving…" : state === "failed" ? "Retry save" : "Save"}
+      </button>
+      <output>{state === "failed" ? "Couldn’t save your note." : state === "saved" ? "Saved" : ""}</output>
+    </form>
+  );
 }
 ```
 
@@ -151,9 +269,9 @@ Mount the editor with the record's ID as its React key when switching between re
 Return someone to the item and action they chose. This client-side example uses the host's sign-in route. Its handler validates the return path and stores it with the login transaction before leaving the site.
 
 ```js
-const { pathname, search, hash } = window.location
-const query = new URLSearchParams({ returnTo: pathname + search + hash })
-window.location.assign("/sign-in?" + query)
+const { pathname, search, hash } = window.location;
+const query = new URLSearchParams({ returnTo: pathname + search + hash });
+window.location.assign("/sign-in?" + query);
 ```
 
 After the session is ready, the host returns to the validated destination. A restricted action still requires its own authorization.
@@ -178,14 +296,24 @@ A preview earns its space when it answers a question before someone opens the it
 
 ```html
 <nav aria-label="Sample pages" class="samples">
-  <a href="/manual/pages/1"><img src="/thumbs/cover.webp" alt="Cover page"></a>
-  <a href="/manual/pages/2"><img src="/thumbs/assembly.webp" alt="Assembly diagram"></a>
+  <a href="/manual/pages/1"><img src="/thumbs/cover.webp" alt="Cover page" /></a>
+  <a href="/manual/pages/2"><img src="/thumbs/assembly.webp" alt="Assembly diagram" /></a>
 </nav>
 ```
 
 ```css
-.samples { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(5rem, 100%), 1fr)); gap: .5rem; max-width: 12rem }
-.samples img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover }
+.samples {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(5rem, 100%), 1fr));
+  gap: 0.5rem;
+  max-width: 12rem;
+}
+.samples img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
 ```
 
 Use a crop only when the distinguishing detail remains visible.

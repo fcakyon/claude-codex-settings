@@ -39,21 +39,6 @@
       "tags": ["typescript", "coding"]
     },
     {
-      "name": "aeo",
-      "version": "1.0.2",
-      "description": "Turn buyer questions and AI citations into content that wins customers.",
-      "author": {
-        "name": "Fatih C. Akyon"
-      },
-      "homepage": "https://github.com/fcakyon/claude-codex-settings#plugins",
-      "repository": "https://github.com/fcakyon/claude-codex-settings",
-      "license": "Apache-2.0",
-      "source": "./plugins/aeo",
-      "keywords": ["aeo", "geo", "ai-search", "content-strategy", "citations"],
-      "category": "marketing",
-      "tags": ["search", "content", "analytics"]
-    },
-    {
       "name": "code-review",
       "source": "./plugins/code-review",
       "description": "Find bugs in code changes, with optional local fixes and review comments.",
@@ -97,7 +82,7 @@
       "name": "fable-advisor",
       "source": "./plugins/fable-advisor",
       "description": "Get a second opinion from Claude Fable 5.1 before big decisions.",
-      "version": "1.4.4",
+      "version": "1.4.5",
       "author": {
         "name": "Fatih C. Akyon"
       },
@@ -222,7 +207,7 @@
       "name": "frontend-design-skills",
       "source": "./plugins/frontend-design-skills",
       "description": "Design frontends, test interactions, and write clear interface copy.",
-      "version": "1.4.0",
+      "version": "1.5.0",
       "license": "Apache-2.0",
       "keywords": ["frontend", "design", "ui", "landing-page", "web-design", "writing", "interface-copy"],
       "category": "frontend",
@@ -232,7 +217,7 @@
       "name": "mongodb-skills",
       "source": "./plugins/mongodb-skills",
       "description": "Official MongoDB skills for schema design, queries, indexing, and Atlas Search.",
-      "version": "1.0.5",
+      "version": "1.0.6",
       "homepage": "https://github.com/fcakyon/claude-codex-settings#plugins",
       "repository": "https://github.com/fcakyon/claude-codex-settings",
       "license": "Apache-2.0",
@@ -301,16 +286,6 @@
       "keywords": ["web-platform", "accessibility", "css", "browser-extensions"],
       "category": "web-testing",
       "tags": ["compatibility", "frontend"]
-    },
-    {
-      "name": "web-performance-skills",
-      "source": "./plugins/web-performance-skills",
-      "description": "Web performance audits with Core Web Vitals and Chrome DevTools.",
-      "version": "1.0.6",
-      "license": "Apache-2.0",
-      "keywords": ["web-performance", "core-web-vitals", "lighthouse", "chrome-devtools", "accessibility"],
-      "category": "web-testing",
-      "tags": ["performance", "auditing"]
     },
     {
       "name": "openobserve-skills",
@@ -427,7 +402,7 @@
       "name": "github-dev",
       "source": "./plugins/github-dev",
       "description": "Create issues, commits, and PRs, review diffs, babysit CI, and triage feedback.",
-      "version": "2.11.4",
+      "version": "2.11.5",
       "author": {
         "name": "Fatih C. Akyon"
       },
@@ -561,10 +536,20 @@
     {
       "name": "seo-skills",
       "source": "./plugins/seo-skills",
-      "description": "Audit SEO, plan scalable pages, validate schema, and improve site architecture.",
-      "version": "1.8.0",
+      "description": "Audit SEO, AEO, scalable pages, schema, and site architecture.",
+      "version": "1.9.0",
       "license": "MIT",
-      "keywords": ["seo", "audit", "structured-data", "schema", "site-architecture", "organic-search"],
+      "keywords": [
+        "seo",
+        "aeo",
+        "geo",
+        "ai-search",
+        "audit",
+        "structured-data",
+        "schema",
+        "site-architecture",
+        "organic-search"
+      ],
       "category": "search",
       "tags": ["seo", "search", "site-audit"]
     },
@@ -657,7 +642,7 @@
       "name": "designmd-skills",
       "source": "./plugins/designmd-skills",
       "description": "Create, extract, and audit structured DESIGN.md design systems across repos.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "license": "Apache-2.0",
       "keywords": ["design-system", "design-md", "design-tokens", "contrast"],
       "category": "design",

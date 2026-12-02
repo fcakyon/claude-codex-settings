@@ -355,11 +355,11 @@ Review and audit SwiftUI changes, then verify Developer ID, notarization and Spa
 | ---------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------ |
 | `claude plugin install swift-skills@claude-settings` | `codex plugin add swift-skills@claude-settings` | `uv run .github/scripts/antigravity.py install swift-skills` |
 
-| Skill                                                                                     | What it does                            | Download                                                                                                    |
-| ----------------------------------------------------------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| [`swiftui-best-practices`](./plugins/swift-skills/skills/swiftui-best-practices/SKILL.md) | SwiftUI development and review guidance | [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/swiftui-best-practices.zip) |
-| [`swiftui-audit`](./plugins/swift-skills/skills/swiftui-audit/SKILL.md) | Find SwiftUI API and identity issues | [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/swiftui-audit.zip) |
-| [`macos-release`](./plugins/swift-skills/skills/macos-release/SKILL.md) | Verify signing, notarization and updates | [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/macos-release.zip) |
+| Skill                                                                                     | What it does                             | Download                                                                                                    |
+| ----------------------------------------------------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| [`swiftui-best-practices`](./plugins/swift-skills/skills/swiftui-best-practices/SKILL.md) | SwiftUI development and review guidance  | [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/swiftui-best-practices.zip) |
+| [`swiftui-audit`](./plugins/swift-skills/skills/swiftui-audit/SKILL.md)                   | Find SwiftUI API and identity issues     | [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/swiftui-audit.zip)          |
+| [`macos-release`](./plugins/swift-skills/skills/macos-release/SKILL.md)                   | Verify signing, notarization and updates | [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/macos-release.zip)          |
 
 </details>
 
@@ -689,31 +689,6 @@ Choose the Cloudflare services your project needs, then load the relevant specia
 | [Chrome Extensions](./plugins/modern-web-guidance/skills/chrome-extensions/SKILL.md)     | [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/chrome-extensions.zip)   |
 
 [GoogleChrome upstream](https://github.com/GoogleChrome/modern-web-guidance)
-
-</details>
-
-<details>
-<summary><strong>web-performance-skills</strong> - Web performance audits with Core Web Vitals and Chrome DevTools</summary>
-
-| Claude Code                                                    | Codex CLI                                                 | Antigravity CLI                                                        |
-| -------------------------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `claude plugin install web-performance-skills@claude-settings` | `codex plugin add web-performance-skills@claude-settings` | `uv run .github/scripts/antigravity.py install web-performance-skills` |
-
-**Skills CLI**
-
-```bash
-npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/web-performance-skills --skill '*'
-```
-
-Audit web page performance using Chrome DevTools MCP. Measures Core Web Vitals (FCP, LCP, TBT, CLS, Speed Index), identifies render-blocking resources, network dependency chains, layout shifts, caching issues, and accessibility gaps. From [cloudflare/skills](https://github.com/cloudflare/skills).
-
-Bundles the `chrome-devtools` MCP server (no API key needed).
-
-**Skills** (ZIP for claude.ai, Claude Code, Cursor, Codex, VS Code):
-
-| Skill                                                                                                           | Description                                                        | ZIP                                                                                                                                                                                 |
-| --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`web-performance-optimization`](./plugins/web-performance-skills/skills/web-performance-optimization/SKILL.md) | Core Web Vitals, Lighthouse, render-blocking, accessibility audits | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/web-performance-optimization.zip) |
 
 </details>
 
@@ -1099,36 +1074,6 @@ Pull reviewer comments from an Overleaf project, locate each in your local git-t
 </details>
 
 <details>
-<summary><strong>aeo</strong> - Turn buyer questions and AI citations into content that wins customers</summary>
-
-| Claude Code                                 | Codex CLI                              | Cursor                                            | Antigravity CLI                                     |
-| ------------------------------------------- | -------------------------------------- | ------------------------------------------------- | --------------------------------------------------- |
-| `claude plugin install aeo@claude-settings` | `codex plugin add aeo@claude-settings` | Run `agent`, enter `/plugin`, and install by name | `uv run .github/scripts/antigravity.py install aeo` |
-
-**Skills CLI**
-
-```bash
-npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/aeo --skill '*'
-```
-
-Help people who have not heard of your product discover it through answer engine optimization (AEO).
-
-- Map acquisition questions by audience, buying stage, use case, market, and language, without naming your product.
-- Check content access and inspect the sources AI answers cite before choosing what to fix or publish.
-- Prioritize channels using customer evidence and keep prompt coverage within budget.
-- Measure unprompted discovery and customer outcomes, keeping branded accuracy checks separate.
-
-Use it for a strategy, audit, prompt portfolio, content brief, or performance review.
-
-**Skills** (ZIP for claude.ai, Claude Code, Cursor, Codex, VS Code):
-
-| Skill                                      | Description                                     | ZIP                                                                                                                                                        |
-| ------------------------------------------ | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`aeo`](./plugins/aeo/skills/aeo/SKILL.md) | Evidence-led AI search strategy for any product | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/aeo.zip) |
-
-</details>
-
-<details>
 <summary><strong>google-telemetry</strong> - Read app usage and search traffic around releases</summary>
 
 | Claude Code                                              | Codex CLI                                           | Cursor                                            | Antigravity CLI                                                  |
@@ -1159,7 +1104,7 @@ Uses third-party CLIs backed by Google's APIs. Requires Google API access.
 </details>
 
 <details>
-<summary><strong>seo-skills</strong> - Audit search visibility, structured data, and site architecture</summary>
+<summary><strong>seo-skills</strong> - Audit SEO, AI search visibility (AEO), schema, and site architecture</summary>
 
 | Claude Code                                        | Codex CLI                                     | Antigravity CLI                                            |
 | -------------------------------------------------- | --------------------------------------------- | ---------------------------------------------------------- |
@@ -1178,6 +1123,7 @@ Locally maintained SEO workflows, originally adapted from [Vercel’s SEO skills
 | Skill                                                                         | Description                                                    | ZIP                                                                                                                                                                      |
 | ----------------------------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | [`seo-audit`](./plugins/seo-skills/skills/seo-audit/SKILL.md)                 | Prioritized technical, on-page, content, and credibility audit | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/seo-audit.zip)         |
+| [`ai-search-seo`](./plugins/seo-skills/skills/ai-search-seo/SKILL.md)         | Evidence-led AI search and answer engine (AEO/GEO) strategy    | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/ai-search-seo.zip)     |
 | [`programmatic-seo`](./plugins/seo-skills/skills/programmatic-seo/SKILL.md)   | Plan template-driven page sets without thin content            | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/programmatic-seo.zip)  |
 | [`schema`](./plugins/seo-skills/skills/schema/SKILL.md)                       | Add and validate JSON-LD structured data                       | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/schema.zip)            |
 | [`site-architecture`](./plugins/seo-skills/skills/site-architecture/SKILL.md) | Plan hierarchy, navigation, URLs, and internal links           | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/site-architecture.zip) |

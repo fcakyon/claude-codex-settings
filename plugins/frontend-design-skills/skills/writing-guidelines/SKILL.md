@@ -16,10 +16,8 @@ Read files, check against rules below. Output concise but comprehensive: sacrifi
 
 ## Rules
 
-### Planning & content type
+### Planning
 
-- Every page has a plan (overview, goal, audience, content plan, open questions) referenced or linked
-- Content type declared in `meta.contentType`: `Tutorial`, `How-to`, `Reference`, `Conceptual`, `Troubleshooting`, or `Landing`
 - Title is user-shaped (the user's question), not feature-shaped (the engineer's name)
 - Page does one job: tutorial OR how-to OR reference, not three at once
 - Goal is verb-driven (Bloom's taxonomy): "configure", "explain", "debug" (testable)
@@ -70,8 +68,7 @@ Read files, check against rules below. Output concise but comprehensive: sacrifi
 
 - Sentence case for page headings (`H1` `H2` `H3`): "Configure environment variables", not "Configure Environment Variables"
 - Title case for nav labels: "Configuring Environment Variables"
-- `meta.title` becomes the `H1`; `meta.navLabel` becomes the sidebar entry
-- Subheadings descriptive, not cute: "Caveats when self-hosting on Cloudflare", not "Caveats"
+- Subheadings descriptive, not cute: "Caveats when running behind a reverse proxy", not "Caveats"
 - Reader should be able to guess section content from the heading alone
 
 ### Structure
@@ -95,8 +92,6 @@ Read files, check against rules below. Output concise but comprehensive: sacrifi
 
 - Code blocks need a language tag for syntax highlighting
 - TypeScript is the default for new code unless the surface is genuinely language-agnostic
-- Multi-step flows wrapped in `<Steps/>` so structure is visible
-- Highlight load-bearing lines: `` ```typescript {8-12,23-37} ``
 - ≤80 columns per line in snippets
 - ≤25 lines per snippet; split longer blocks with prose
 - Omit defaults; don't repeat variable definitions, use shared var
@@ -132,11 +127,9 @@ Read files, check against rules below. Output concise but comprehensive: sacrifi
 
 ### Punctuation & typography
 
-- Never em dashes (`—`) or dashes (`-`) as punctuation; use colons, commas, periods, or rephrase
-- Curly quotes `"` `"` and `'` `'`, not straight `"` or `'`
+- Never em dashes (`—`), semicolons in prose, or dashes (`-`) as punctuation; use colons, commas, periods, or rephrase
 - Ellipsis `…`, not three dots `...`
 - Loading states end with `…`: `Loading…`, `Saving…`
-- Non-breaking spaces in `10&nbsp;MB`, `⌘&nbsp;K`, brand names
 - `&` over "and" only where space-constrained (nav labels, buttons)
 
 ### Source formatting
@@ -167,31 +160,23 @@ Read files, check against rules below. Output concise but comprehensive: sacrifi
 - Use only enterprise models that do not train on your data (especially for unreleased products)
 - Disclose AI use in the PR (model + prompts if useful)
 - Plan first by hand; the plan is the spec the model works against
-- Use plan-mode in your editor (Cursor, Claude) before letting the model write
+- Use plan mode in your editor before letting the model write
 - Tell the model to follow `AGENTS.md` and the linting checklist
 - Run a test prompt against the preview: "given this plan's goal, can the model complete the task using only this page?"
 - Final human review always
 
 ### Quality checklist (required boxes are non-negotiable)
 
-- **Findability**: sidebar bucket set via `meta.category`; UI links to docs from any dashboard surface that exposes the feature
-- **Accuracy**: code samples actually run; screenshots map 1:1 to current UI and use the ACME demo account
-- **Relevance**: code samples included where applicable (TypeScript first; `<Steps/>` for multi-step flows)
+- **Findability**: UI links to docs from any surface that exposes the feature
+- **Accuracy**: code samples actually run; screenshots map 1:1 to current UI and use representative demo data
+- **Relevance**: code samples included where applicable (inline runnable snippets where applicable)
 - **Clarity**: overview addresses who/what/where/why; high-level use cases laid out; quickstart for new products; prerequisites listed on tutorials; a sample repository for multi-step tutorials; steps detailed not vague; visual aids in confusing sections; simplest path recommended when multiple exist
 - **Completeness**: limits documented; all-limits tables updated; content plan followed and goals addressed
 - **Readability**: nav names scannable and use action verbs; content types accurately used; subheadings descriptive; topics start with summaries; code blocks formatted correctly; active voice where warranted
 
-### Review
-
-- PR description links to the content plan, lists what to review, and links the preview URL
-- Ping the team via the PR link (not the plan or preview directly)
-- Author is accountable, not the reviewer; reviewers are liberal with approvals
-- Suggestion comments for small text fixes; preview comments for anything bigger
-- Disagreement is fine; reject with a one-line reason and move on
-
 ### Anti-patterns (flag these)
 
-- Em dashes (`—`) or dashes (`-`) used as punctuation
+- Em dashes (`—`), semicolons in prose, or dashes (`-`) used as punctuation
 - `easy`, `simple`, `quick` describing reader actions
 - Passive voice (apply "by monkeys" test)
 - Title Case in page headings (only sentence case in `H1` through `H6`)
@@ -204,7 +189,6 @@ Read files, check against rules below. Output concise but comprehensive: sacrifi
 - Subheadings that are single generic words: `Overview`, `Caveats`, `Notes`
 - Bold used for emphasis instead of UI element or critical fact
 - Page or section without an opening summary
-- Straight quotes (`"`, `'`) instead of curly (`"`, `'`)
 - Three dots (`...`) instead of ellipsis (`…`)
 - Acronyms used before being spelled out
 - Bare unit numbers (`64KB`, `5kb`, `200MS`) instead of `64 KB`, `5 KB`, `200 ms`
@@ -235,7 +219,6 @@ Group by file. Use `file:line` format (VS Code clickable). Terse findings.
 ```text
 ## content/docs/sandbox.mdx
 
-content/docs/sandbox.mdx:1 - missing meta.contentType
 content/docs/sandbox.mdx:12 - title "Cloud Sandbox" is feature-shaped, not user-question
 content/docs/sandbox.mdx:24 - passive voice ("the sandbox is created...")
 content/docs/sandbox.mdx:31 - banned word "easy"

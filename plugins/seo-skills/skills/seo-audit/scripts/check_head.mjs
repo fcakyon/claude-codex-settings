@@ -53,6 +53,25 @@ const ABSOLUTE_URL = /^https?:\/\//i;
 const LOOPBACK_HOST = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[?::1\]?)$/i;
 export const isLoopbackHost = (hostname) =>
   LOOPBACK_HOST.test(hostname) || /\.local$/i.test(hostname);
+export const inferPreviewOrigin = (pageUrl, canonicalHref, ogUrlHref, explicitOrigin = null) => {
+  if (explicitOrigin != null) {
+    const parsed = URL.parse(explicitOrigin);
+    if (!parsed || !/^https?:$/.test(parsed.protocol)) {
+      throw new Error(`Invalid site origin: "${explicitOrigin}".`);
+    }
+    return parsed.origin !== pageUrl.origin ? parsed.origin : null;
+  }
+  if (!isLoopbackHost(pageUrl.hostname)) return null;
+  for (const [raw, matchQuery] of [[canonicalHref, true], [ogUrlHref, false]]) {
+    if (!raw || !ABSOLUTE_URL.test(raw)) continue;
+    const candidate = URL.parse(raw);
+    if (!candidate || !/^https?:$/.test(candidate.protocol) || isLoopbackHost(candidate.hostname)) continue;
+    if (candidate.pathname === pageUrl.pathname && (!matchQuery || candidate.search === pageUrl.search)) {
+      return candidate.origin;
+    }
+  }
+  return null;
+};
 export const isGeneratedImageRoute = (value) => {
   const pathname = typeof value === "string" ? URL.parse(value)?.pathname : value?.pathname;
   return /\/(?:opengraph|twitter)-image(?:-[a-f0-9]{6,})?(?:\.png)?$/i.test(pathname ?? "");
@@ -415,7 +434,7 @@ const fetchPage = async (userAgent, target) => {
   }
 };
 
-const inspect = async ([agent, userAgent], target) => {
+const inspect = async ([agent, userAgent], target, options = {}) => {
   const errors = [];
   const warnings = [];
   let redirects, ok, status, headers, url, html, ttfbMs, setCookieNames;
@@ -506,9 +525,11 @@ const inspect = async ([agent, userAgent], target) => {
   for (const mismatch of findMetaAttributeMismatches(tags)) warnings.push(mismatch);
 
   const pageOrigin = url.origin;
+  const cleanPageUrl = new URL(page);
+  const previewOrigin = inferPreviewOrigin(cleanPageUrl, canonical, content("og:url"), options.siteOrigin ?? null);
   const flagLocalhost = (label, raw) => {
-    const resolved = raw ? URL.parse(raw, url) : null;
-    if (resolved && isLoopbackHost(resolved.hostname) && resolved.origin !== pageOrigin) {
+    const resolved = raw ? URL.parse(raw, cleanPageUrl) : null;
+    if (resolved && isLoopbackHost(resolved.hostname) && (previewOrigin || resolved.origin !== pageOrigin)) {
       errors.push(`${label} points to a local host (${resolved.href}).`);
     }
   };
@@ -521,8 +542,12 @@ const inspect = async ([agent, userAgent], target) => {
   if (!title) warnings.push("The server HTML has no <title> text. Check rendered metadata separately.");
   if (!description) warnings.push("The page has no meta description.");
 
-  const canonicalUrl = URL.canParse(canonical, url) ? new URL(canonical, url) : null;
-  const self = canonicalUrl?.href.split("#")[0] === page;
+  const canonicalUrl = URL.canParse(canonical, cleanPageUrl) ? new URL(canonical, cleanPageUrl) : null;
+  const self =
+    canonicalUrl?.href.split("#")[0] === page ||
+    (Boolean(previewOrigin) &&
+      canonicalUrl?.origin === previewOrigin &&
+      `${canonicalUrl.pathname}${canonicalUrl.search}` === `${cleanPageUrl.pathname}${cleanPageUrl.search}`);
   if (!canonicalTag) warnings.push("The page has no canonical link.");
   else if (!canonicalUrl) errors.push(`The canonical is not a valid URL: "${canonical}".`);
   else {
@@ -622,7 +647,7 @@ const inspect = async ([agent, userAgent], target) => {
       errors.push(`JSON-LD block ${index + 1} is not valid JSON: ${error.message}.`);
       continue;
     }
-    const schemaReport = inspectJsonLd(parsed, { origin: pageOrigin });
+    const schemaReport = inspectJsonLd(parsed, { origin: previewOrigin ? undefined : pageOrigin });
     nodes.push(...schemaReport.nodes);
     for (const issue of schemaReport.localhostUrls) errors.push(`JSON-LD ${issue} points to a local host.`);
     for (const missing of [...schemaReport.missingRequired, ...schemaReport.missingRecommended]) {
@@ -662,10 +687,16 @@ const inspect = async ([agent, userAgent], target) => {
   const seenStaticAssets = new Set();
   for (const rawHref of staticAssetCandidates) {
     const resolved = URL.parse(rawHref, url);
-    if (!resolved || resolved.origin !== pageOrigin || !/^https?:$/i.test(resolved.protocol)) continue;
-    if (seenStaticAssets.has(resolved.href)) continue;
-    seenStaticAssets.add(resolved.href);
-    staticAssets.push(resolved.href);
+    if (!resolved || !/^https?:$/i.test(resolved.protocol)) continue;
+    const isLocalMatch = resolved.origin === pageOrigin || (previewOrigin && resolved.origin === previewOrigin);
+    if (!isLocalMatch) continue;
+    const fetchHref =
+      previewOrigin && resolved.origin === previewOrigin
+        ? new URL(`${resolved.pathname}${resolved.search}${resolved.hash}`, pageOrigin).href
+        : resolved.href;
+    if (seenStaticAssets.has(fetchHref)) continue;
+    seenStaticAssets.add(fetchHref);
+    staticAssets.push(fetchHref);
     if (staticAssets.length >= 6) break;
   }
   const htmlEncoding = (headers.get("content-encoding") ?? "").trim();
@@ -687,6 +718,7 @@ const inspect = async ([agent, userAgent], target) => {
     warnings,
     // Inputs for the once-per-run site checks, left out of the per-agent output.
     site: {
+      previewOrigin,
       bytes: {
         head: Buffer.byteLength(html.split(/<\/head\s*>|<body\b/i)[0]),
         html: Buffer.byteLength(html),
@@ -870,12 +902,16 @@ const inspectTextAsset = async (url) => {
     return { url: url.href, unchecked: error.cause?.code ?? error.cause?.message ?? error.message };
   }
 };
-const inspectManifest = async (href, pageUrl, fetchAsset) => {
-  const resolved = URL.parse(href, pageUrl);
-  if (!resolved) return { url: href, problem: "is not a valid URL" };
+const inspectManifest = async (href, pageUrl, fetchAsset, resolvePreviewUrl = (raw, base) => {
+  const url = URL.parse(raw, base);
+  return url ? { declaredUrl: url, fetchUrl: url } : null;
+}) => {
+  const pair = resolvePreviewUrl(href, pageUrl);
+  if (!pair) return { url: href, problem: "is not a valid URL" };
+  const { declaredUrl: resolved, fetchUrl } = pair;
   try {
     const result = await fetchWithRetry(
-      resolved,
+      fetchUrl,
       {
         headers: { "user-agent": AGENTS.browser, accept: "application/manifest+json,application/json,*/*" },
       },
@@ -1063,18 +1099,32 @@ const checkRedirectChain = (label, chain, expectedPage, warnings) => {
 
 // Site checks run once with the browser user agent, against the page the browser reached.
 const checkSite = async ({ site, url }) => {
+  const page = new URL(url);
+  const previewOrigin = site.previewOrigin ?? null;
+  const resolvePreviewUrl = (href, base) => {
+    const declaredUrl = href ? URL.parse(href, base) : null;
+    if (!declaredUrl) return null;
+    const fetchUrl =
+      previewOrigin && declaredUrl.origin === previewOrigin
+        ? new URL(`${declaredUrl.pathname}${declaredUrl.search}${declaredUrl.hash}`, page.origin)
+        : declaredUrl;
+    return { declaredUrl, fetchUrl };
+  };
   // Each asset URL is downloaded once per run, however many tags point at it.
   const assets = new Map();
-  const fetchAsset = (href, base) => {
-    const url = href ? URL.parse(href, base) : null;
-    if (!url) return { url: href ?? null, problem: href ? "is not a valid URL" : "has no href" };
-    if (!assets.has(url.href)) assets.set(url.href, downloadAsset(url));
-    return assets.get(url.href);
+  const fetchAsset = async (href, base) => {
+    const pair = resolvePreviewUrl(href, base);
+    if (!pair) return { url: href ?? null, problem: href ? "is not a valid URL" : "has no href" };
+    const { declaredUrl, fetchUrl } = pair;
+    if (!assets.has(fetchUrl.href)) assets.set(fetchUrl.href, downloadAsset(fetchUrl));
+    const asset = await assets.get(fetchUrl.href);
+    return fetchUrl.href === declaredUrl.href
+      ? asset
+      : { ...asset, url: declaredUrl.href, fetchedFrom: fetchUrl.href };
   };
 
   const errors = [];
   const warnings = [];
-  const page = new URL(url);
   const host = page.hostname;
   const twin = host.startsWith("www.")
     ? host.slice(4)
@@ -1098,7 +1148,7 @@ const checkSite = async ({ site, url }) => {
     probeUnknown(new URL(`/check-head-${crypto.randomUUID().slice(0, 8)}`, page)),
     twinUrl ? probeChain(twinUrl, probeMemo) : null,
     httpUrl ? probeChain(httpUrl, probeMemo) : null,
-    site.manifestHref ? inspectManifest(site.manifestHref, page, fetchAsset) : null,
+    site.manifestHref ? inspectManifest(site.manifestHref, page, fetchAsset, resolvePreviewUrl) : null,
     Promise.all((site.staticAssets ?? []).map((href) => inspectTextAsset(new URL(href)))),
   ]);
   const side = ({ size }) => Math.min(size.width, size.height);
@@ -1114,7 +1164,7 @@ const checkSite = async ({ site, url }) => {
     if (broken(label, image)) continue;
     const imageUrl = URL.parse(image.url);
     if (
-      imageUrl?.origin === page.origin &&
+      (imageUrl?.origin === page.origin || (previewOrigin && imageUrl?.origin === previewOrigin)) &&
       isGeneratedImageRoute(imageUrl) &&
       !hasNoindexHeader(image.xRobotsTag)
     ) {
@@ -1208,7 +1258,11 @@ const checkSite = async ({ site, url }) => {
     warnings.push(`An unknown URL returns ${unknown.status}, a possible soft 404. Check that unknown paths return 404 or 410.`);
   if (unknown.canonical) {
     const unknownCanonical = URL.parse(unknown.canonical, unknown.url);
-    if (unknownCanonical && unknownCanonical.origin === page.origin && (unknownCanonical.pathname === page.pathname || unknownCanonical.pathname === "/")) {
+    if (
+      unknownCanonical &&
+      (unknownCanonical.origin === page.origin || (previewOrigin && unknownCanonical.origin === previewOrigin)) &&
+      (unknownCanonical.pathname === page.pathname || unknownCanonical.pathname === "/")
+    ) {
       warnings.push(`An unknown URL declares canonical ${unknownCanonical.href}, which can confuse crawlers on error pages.`);
     }
   }
@@ -1253,6 +1307,7 @@ const checkSite = async ({ site, url }) => {
   const summary = (asset) => ({ size: asset.size ?? null, type: asset.type ?? null, url: asset.url });
   return {
     agent: "site",
+    previewOriginMap: previewOrigin ? { from: previewOrigin, to: page.origin } : null,
     errors,
     warnings,
     htmlEncoding: site.htmlEncoding || null,
@@ -1297,8 +1352,8 @@ const rows = (r) => [
   ["set-cookie", r.setCookieNames?.length ? r.setCookieNames.join(", ") : "none"],
 ];
 
-export async function checkHead(target) {
-  const pending = Object.entries(AGENTS).map((agent) => inspect(agent, target));
+export async function checkHead(target, options = {}) {
+  const pending = Object.entries(AGENTS).map((agent) => inspect(agent, target, options));
   const [inspected, site] = await Promise.all([
     Promise.all(pending),
     pending[0].then((browser) => (browser.site ? checkSite(browser) : null)),
@@ -1307,16 +1362,34 @@ export async function checkHead(target) {
   return { agents: reports, site, url: target, valid: ![...reports, site].some((report) => report?.errors.length) };
 }
 
+const parseCheckHeadArgs = (argv) => {
+  let json = false;
+  let siteOrigin = null;
+  const positionals = [];
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "--json") json = true;
+    else if (arg === "--site-origin") siteOrigin = argv[++i] ?? "";
+    else if (arg.startsWith("--site-origin=")) siteOrigin = arg.slice("--site-origin=".length);
+    else if (arg.startsWith("-")) return null;
+    else positionals.push(arg);
+  }
+  if (positionals.length !== 1 || !ABSOLUTE_URL.test(positionals[0] ?? "") || !URL.canParse(positionals[0])) {
+    return null;
+  }
+  if (siteOrigin !== null && (!ABSOLUTE_URL.test(siteOrigin) || !URL.canParse(siteOrigin))) return null;
+  return { json, siteOrigin, target: positionals[0] };
+};
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolvePath(process.argv[1])) {
-  const args = process.argv.slice(2);
-  const json = args.includes("--json");
-  const target = args.find((arg) => arg !== "--json");
-  if (args.length !== (json ? 2 : 1) || !ABSOLUTE_URL.test(target ?? "") || !URL.canParse(target)) {
-    console.error("Usage: node scripts/check_head.mjs <url> [--json]");
+  const parsedArgs = parseCheckHeadArgs(process.argv.slice(2));
+  if (!parsedArgs) {
+    console.error("Usage: node scripts/check_head.mjs <url> [--site-origin <origin>] [--json]");
     process.exit(2);
   }
+  const { json, siteOrigin, target } = parsedArgs;
 
-  const result = await checkHead(target);
+  const result = await checkHead(target, { siteOrigin });
   const { agents: reports, site } = result;
   const failing = [...reports, site].filter((report) => report?.errors.length).map(({ agent }) => agent);
   if (json) console.log(JSON.stringify(result, null, 2));
@@ -1344,6 +1417,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolvePath(process.ar
       const size = (asset) => (asset.size ? `${asset.size.width}x${asset.size.height}` : (asset.type ?? "broken"));
       const twin = site.twin && `${site.twin.host} ${site.twin.status ?? "unreachable"}`;
       for (const [label, value] of [
+        ...(site.previewOriginMap
+          ? [["preview map", `${site.previewOriginMap.from} -> ${site.previewOriginMap.to}`]]
+          : []),
         ...site.shareImages.map((image) => [image.label, `${size(image)}, ${Math.round(image.bytes / KB)} KB`]),
         ["logo", site.logo ? `${size(site.logo)}, ${site.logo.url}` : "none"],
         ["icons", site.icons.map((icon) => `${icon.rel} ${size(icon)}`).join(", ") || "none"],

@@ -20,6 +20,7 @@ import {
   googleRules,
   hasNoindexHeader,
   hasNoindexRules,
+  inferPreviewOrigin,
   inspectJsonLd,
   isGeneratedImageRoute,
   isLoopbackHost,
@@ -224,7 +225,7 @@ async function readUrl(url, origin, isAllowed) {
   }
 }
 
-export async function auditSite(target, { maxPages = 20, expectNoindex = false } = {}) {
+export async function auditSite(target, { maxPages = 20, expectNoindex = false, siteOrigin = null } = {}) {
   target = urlOf(target)
   if (!target || !Number.isInteger(maxPages) || maxPages < 1 || maxPages > 500) throw new Error('Use an HTTP(S) URL and --max-pages from 1 to 500.')
   const findings = []
@@ -240,6 +241,13 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false }
     }
   }
   const origin = new URL(root.url).origin
+  const rootParsed = root.text && /html/i.test(root.headers?.get('content-type') ?? '') ? pageOf(root.text, root.url, root.headers) : null
+  const previewOrigin = inferPreviewOrigin(new URL(root.url), rootParsed?.canonical[0]?.raw ?? null, rootParsed?.ogUrl ?? null, siteOrigin)
+  const toLocalUrl = (raw) => {
+    const parsed = raw ? URL.parse(raw) : null
+    if (previewOrigin && parsed?.origin === previewOrigin) return new URL(`${parsed.pathname}${parsed.search}${parsed.hash}`, origin).href
+    return raw
+  }
   const requests = new Map([[target, Promise.resolve(root)]])
   let robots = null
   let robotsAllowPaths = []
@@ -247,7 +255,7 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false }
     if (!requests.has(url)) requests.set(url, readUrl(url, origin, respectRobots ? (next) => robots.isAllowed(next, 'Googlebot') !== false : undefined))
     return requests.get(url)
   }
-  const headTask = checkHead(root.url)
+  const headTask = checkHead(root.url, { siteOrigin: previewOrigin })
   let llmsTask = null
   const robotsUrl = `${origin}/robots.txt`
   const robotsResponse = await read(robotsUrl)
@@ -290,7 +298,7 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false }
     if (!queue.has(parsed.href)) queue.set(parsed.href, new Set())
     queue.get(parsed.href).add(source)
   }
-  const maps = new Set(robots ? robots.getSitemaps() : [])
+  const maps = new Set((robots ? robots.getSitemaps() : []).map(toLocalUrl))
   if (!maps.size) maps.add(`${origin}/sitemap.xml`)
   const parsedMaps = new Set()
   const seenSitemapLocs = new Set()
@@ -352,19 +360,19 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false }
         continue
       }
       parsedLoc.hash = ''
-      const loc = parsedLoc.href
+      const loc = toLocalUrl(parsedLoc.href)
       if (index) { maps.add(loc); continue }
       const pushIssue = (bucket) => {
         bucket.count++
-        if (bucket.examples.size < 10) bucket.examples.add(loc)
+        if (bucket.examples.size < 10) bucket.examples.add(parsedLoc.href)
       }
       if (seenSitemapLocs.has(loc)) pushIssue(duplicateLocs)
       else seenSitemapLocs.add(loc)
       if (parsedLoc.pathname.includes('//')) pushIssue(doubleSlashLocs)
       if (/(?:^|\/)-|-(?:\/|$)/.test(parsedLoc.pathname)) pushIssue(malformedSlugs)
-      enqueue(loc, 'sitemap', true, parsedLoc)
+      enqueue(loc, 'sitemap', true, URL.parse(loc))
       if (entry.lastmod && Number.isNaN(Date.parse(entry.lastmod))) add('sitemap.lastmod', 'review', loc, `Invalid lastmod: ${entry.lastmod}. Actual content freshness is not verified.`, 'sitemap')
-      const alternates = asArray(entry.link).filter((l) => l['@_hreflang']).map((l) => ({ lang: l['@_hreflang'].toLowerCase(), url: urlOf(l['@_href']) }))
+      const alternates = asArray(entry.link).filter((l) => l['@_hreflang']).map((l) => ({ lang: l['@_hreflang'].toLowerCase(), url: toLocalUrl(urlOf(l['@_href'])) }))
       if (alternates.length) sitemapAlternates.set(loc, alternates)
     }
   }
@@ -412,7 +420,7 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false }
       if (page.ttfbMs !== null && page.ttfbMs > SLOW_TTFB_MS) add('page.slow-ttfb', 'review', requested, describeSlowTtfb(page.ttfbMs))
       const flagLocalhost = (label, raw) => {
         const parsed = raw ? URL.parse(raw, res.url) : null
-        if (parsed && isLoopbackHost(parsed.hostname) && parsed.origin !== origin) {
+        if (parsed && isLoopbackHost(parsed.hostname) && (previewOrigin || parsed.origin !== origin)) {
           add('metadata.localhost-url', 'fail', requested, `${label} points to a local host (${parsed.href}).`, 'canonical')
         }
       }
@@ -428,9 +436,10 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false }
       for (const canonical of page.canonical) {
         if (canonical.raw) flagLocalhost('canonical', canonical.raw)
         if (!/^https?:\/\//i.test(canonical.raw ?? '')) add('canonical.relative', 'review', requested, canonical.raw ?? 'Empty canonical.', 'canonical')
-        enqueue(canonical.url, 'canonical', true)
+        const resolvedCanonical = toLocalUrl(canonical.url)
+        enqueue(resolvedCanonical, 'canonical', true)
         if (page.noindex && canonical.url) add('canonical.noindex-conflict', 'review', requested, `Noindex page declares canonical ${canonical.url}, sending conflicting signals.`, 'canonical')
-        if (sources.has('sitemap') && canonical.url !== res.url) add('sitemap.canonical', 'fail', requested, `Sitemap URL canonicalizes to ${canonical.url}.`, 'sitemap')
+        if (sources.has('sitemap') && resolvedCanonical !== res.url) add('sitemap.canonical', 'fail', requested, `Sitemap URL canonicalizes to ${canonical.url}.`, 'sitemap')
       }
       if (page.noindex && pageAlternatesCount) {
         add('hreflang.noindex-conflict', 'review', requested, `Noindex page emits ${pageAlternatesCount} hreflang alternate ${pageAlternatesCount === 1 ? 'link' : 'links'}, sending conflicting indexing signals.`, 'hreflang')
@@ -453,17 +462,19 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false }
           const parsedImg = URL.parse(imgVal, res.url)
           if (!parsedImg) continue
           parsedImg.hash = ''
-          if (parsedImg.origin !== origin || !isGeneratedImageRoute(parsedImg) || checkedGeneratedImages.has(parsedImg.href)) continue
-          if (robots && robots.isAllowed(parsedImg.href, 'Googlebot') === false) continue
-          checkedGeneratedImages.add(parsedImg.href)
-          generatedImageProbes.push(probeHeaders(parsedImg.href, origin, (next) => !robots || robots.isAllowed(next, 'Googlebot') !== false))
+          const probeHref = toLocalUrl(parsedImg.href)
+          const probeUrl = URL.parse(probeHref)
+          if (!probeUrl || probeUrl.origin !== origin || !isGeneratedImageRoute(parsedImg) || checkedGeneratedImages.has(probeHref)) continue
+          if (robots && robots.isAllowed(probeHref, 'Googlebot') === false) continue
+          checkedGeneratedImages.add(probeHref)
+          generatedImageProbes.push(probeHeaders(probeHref, origin, (next) => !robots || robots.isAllowed(next, 'Googlebot') !== false))
         }
       }
       if (page.missingAlt) add('page.image-alt', 'review', requested, `${page.missingAlt} images lack an alt attribute. Decorative images may use empty alt.`)
       if (page.emailObfuscated && requested !== root.url) add('page.email-obfuscation', 'review', requested, 'Cloudflare Email Obfuscation rewrote email addresses, so crawlers that skip JavaScript see "[email protected]".')
       for (const block of page.jsonLd) {
         try {
-          const schemaReport = inspectJsonLd(JSON.parse(block), { origin })
+          const schemaReport = inspectJsonLd(JSON.parse(block), { origin: previewOrigin ? undefined : origin })
           if (schemaReport.profileDates.length) add('schema.profile-date', 'review', requested, `${schemaReport.profileDates.join(', ')} must include an ISO 8601 date and time for Google ProfilePage markup.`)
           if (schemaReport.missingRequired.length) add('schema.required', 'review', requested, `Missing required schema fields: ${schemaReport.missingRequired.join(', ')}.`)
           if (schemaReport.missingRecommended.length) add('schema.recommended', 'review', requested, `Missing recommended schema fields: ${schemaReport.missingRecommended.join(', ')}.`)
@@ -473,7 +484,7 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false }
       }
       for (const alternate of page.alternates) {
         flagLocalhost(`hreflang ${alternate.lang}`, alternate.url)
-        enqueue(alternate.url, 'hreflang', true)
+        enqueue(toLocalUrl(alternate.url), 'hreflang', true)
       }
       if (!page.nofollow) for (const anchor of page.anchors) enqueue(anchor, `link from ${requested}`)
     }
@@ -509,9 +520,9 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false }
 
   for (const [url, page] of pages) {
     for (const canonical of page.canonical) {
-      const destination = pages.get(canonical.url)
+      const destination = pages.get(toLocalUrl(canonical.url))
       if (!page.noindex && destination?.noindex) add('canonical.noindex', 'fail', url, `Canonical target ${canonical.url} has noindex.`, 'canonical')
-      else if (destination && destination.canonical.some((c) => c.url !== destination.url)) add('canonical.chain', 'fail', url, `Canonical target ${canonical.url} is not self-canonical.`, 'canonical')
+      else if (destination && destination.canonical.some((c) => toLocalUrl(c.url) !== destination.url)) add('canonical.chain', 'fail', url, `Canonical target ${canonical.url} is not self-canonical.`, 'canonical')
       else if (canonical.url && !destination) add('canonical.target', 'unchecked', url, `Target ${canonical.url} was not parsed in this crawl.`, 'canonical')
     }
     const alternates = page.alternates
@@ -527,13 +538,13 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false }
       if (!valid || !href) add('hreflang.value', 'review', url, { lang, target: href }, 'hreflang')
     }
     for (const href of new Set(alternates.map((a) => a.url).filter(Boolean))) {
-      const destination = pages.get(href)
+      const destination = pages.get(toLocalUrl(href))
       if (!destination) add('hreflang.target', 'unchecked', url, `Target ${href} was not parsed in this crawl.`, 'hreflang')
       else if (destination.noindex) add('hreflang.noindex', 'fail', url, `Target ${href} has noindex.`, 'hreflang')
-      else if (destination.canonical.some((c) => c.url !== destination.url)) add('hreflang.canonical', 'fail', url, `Target ${href} is not canonical.`, 'hreflang')
-      else if (!destination.alternates.some((a) => a.url === page.url)) add('hreflang.return', 'fail', url, `Target ${href} has no return annotation.`, 'hreflang')
+      else if (destination.canonical.some((c) => toLocalUrl(c.url) !== destination.url)) add('hreflang.canonical', 'fail', url, `Target ${href} is not canonical.`, 'hreflang')
+      else if (!destination.alternates.some((a) => toLocalUrl(a.url) === page.url)) add('hreflang.return', 'fail', url, `Target ${href} has no return annotation.`, 'hreflang')
     }
-    if (!alternates.some((a) => a.url === page.url)) add('hreflang.self', 'review', url, 'No self-reference in the observed alternate set.', 'hreflang')
+    if (!alternates.some((a) => toLocalUrl(a.url) === page.url)) add('hreflang.self', 'review', url, 'No self-reference in the observed alternate set.', 'hreflang')
     for (const [lang, urls] of grouped) if (urls.size > 1) add('hreflang.conflict', 'fail', url, { lang, urls: [...urls] }, 'hreflang')
   }
   for (const field of ['titles', 'descriptions']) {
@@ -555,7 +566,7 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false }
     for (const message of report.warnings) add('head.warning', 'review', root.url, { agent: report.agent, message })
   }
   findings.sort((a, b) => a.url.localeCompare(b.url) || a.rule.localeCompare(b.rule) || JSON.stringify(a.evidence).localeCompare(JSON.stringify(b.evidence)))
-  return { url: root.url, rulesCheckedOn: '2026-11-20', valid: !findings.some((f) => f.status === 'fail'), findings,
+  return { url: root.url, ...(previewOrigin ? { previewOriginMap: { from: previewOrigin, to: origin } } : {}), rulesCheckedOn: '2026-11-20', valid: !findings.some((f) => f.status === 'fail'), findings,
     coverage: { visited: visited.size, discovered: queue.size, parsedPages: pages.size, sitemaps: parsedMaps.size, maxPages, maxSitemaps: MAX_SITEMAPS,
       crawlComplete: !findings.some((f) => f.status === 'unchecked'), mode: 'server HTML, no JavaScript rendering',
       unchecked: ['Rendered content and layout', 'Core Web Vitals', 'Actual Google indexing and canonical selection', 'Content quality and search intent', 'Share-card composition', 'Rich-result eligibility and structured-data truthfulness', 'Whether lastmod matches an actual content change'] },
@@ -564,9 +575,9 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   try {
-    const { values, positionals } = parseArgs({ allowPositionals: true, options: { 'max-pages': { type: 'string', default: '20' }, 'expect-noindex': { type: 'boolean', default: false }, json: { type: 'boolean', default: false } } })
-    if (positionals.length !== 1) throw new Error('Usage: node scripts/audit.mjs <url> [--max-pages 20] [--expect-noindex] [--json]')
-    const result = await auditSite(positionals[0], { maxPages: Number(values['max-pages']), expectNoindex: values['expect-noindex'] })
+    const { values, positionals } = parseArgs({ allowPositionals: true, options: { 'max-pages': { type: 'string', default: '20' }, 'expect-noindex': { type: 'boolean', default: false }, 'site-origin': { type: 'string' }, json: { type: 'boolean', default: false } } })
+    if (positionals.length !== 1) throw new Error('Usage: node scripts/audit.mjs <url> [--max-pages 20] [--expect-noindex] [--site-origin <origin>] [--json]')
+    const result = await auditSite(positionals[0], { maxPages: Number(values['max-pages']), expectNoindex: values['expect-noindex'], siteOrigin: values['site-origin'] ?? null })
     if (values.json) console.log(JSON.stringify(result, null, 2))
     else {
       for (const f of result.findings) console.log(`${f.status}: ${f.rule} ${f.url}\n  ${typeof f.evidence === 'string' ? f.evidence : JSON.stringify(f.evidence)}`)

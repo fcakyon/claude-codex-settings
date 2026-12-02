@@ -1,7 +1,7 @@
 {
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "seo-skills",
-  "version": "1.8.0",
-  "description": "Audit SEO, plan scalable pages, validate schema, and improve site architecture.",
+  "version": "1.9.0",
+  "description": "Audit SEO, AEO, scalable pages, schema, and site architecture.",
   "license": "MIT"
 }

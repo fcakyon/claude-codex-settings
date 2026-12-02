@@ -49,7 +49,7 @@ When invoked with extra text, treat it as the PR number or URL and any user guid
 
 4. **Draft concise replies and confirm authorization**
    - Keep replies short, plain, and accurate:
-     - **Automated bots** (Macroscope, CodeRabbit, Copilot, Codex, Cursor): one direct factual sentence, no pleasantries (`"Fixed in <sha>, the empty-body fixture now returns 204."` or `"Already guarded in parseArgs at line 42 where empty bodies return early."`).
+     - **Automated bots** (Macroscope, CodeRabbit, Copilot, Codex, Grok Build): one direct factual sentence, no pleasantries (`"Fixed in <sha>, the empty-body fixture now returns 204."` or `"Already guarded in parseArgs at line 42 where empty bodies return early."`).
      - **Human reviewers**: concise, polite, direct sentence addressing the substance.
    - Use the observed result for that specific report. If the fix changes the PR’s main claim or invalidates its proof, refresh the body through [update-pr-summary](../update-pr-summary/SKILL.md) when authorized to edit it. Otherwise include the proposed body correction in the handoff.
    - Unless the user explicitly authorized posting directly in their request, present draft fixes and replies for approval first before calling `pull_request_respond` or `gh api`.
