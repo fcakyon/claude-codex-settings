@@ -90,7 +90,7 @@ test("auditRepo checks .gitignore hygiene, Dockerfile non-root USER, encryption,
   fs.mkdirSync(path.join(tmpRoot, "server"), { recursive: true });
   fs.writeFileSync(
     path.join(tmpRoot, "server/crypto.go"),
-    "package main\n// uses cipher.NewGCM and /oauth/revoke + DELETE /api/account\n",
+    "package main\n// uses cipher.NewGCM\n",
   );
   fs.writeFileSync(path.join(tmpRoot, "Dockerfile"), "FROM alpine:3.23\nUSER appuser\n");
   fs.mkdirSync(path.join(tmpRoot, "docs"), { recursive: true });
@@ -99,10 +99,17 @@ test("auditRepo checks .gitignore hygiene, Dockerfile non-root USER, encryption,
     "Adheres to the Google API Services User Data Policy including Limited Use. Does not use data to train generalized AI models. Human access requires consent. Users can revoke and delete data.\n",
   );
 
+  fs.writeFileSync(path.join(tmpRoot, "docs/api.md"), "DELETE /api/email/accounts/{id}\nPOST /oauth/revoke\n");
+
   const repoFindings = Object.fromEntries(auditRepo(tmpRoot, { skipVuln: true }).map((f) => [f.id, f]));
   assert.equal(repoFindings["env-hygiene"].status, "PASS");
   assert.equal(repoFindings["token-encryption"].status, "PASS");
-  assert.equal(repoFindings["revocation-and-deletion"].status, "PASS");
+  for (const id of ["account-disconnect", "provider-revocation", "retained-data-deletion"]) {
+    assert.equal(repoFindings[id].status, "MANUAL", id);
+  }
+  assert.match(repoFindings["account-disconnect"].detail, /docs\/api\.md/);
+  assert.doesNotMatch(repoFindings["provider-revocation"].detail, /docs\/api\.md/);
+  assert.doesNotMatch(repoFindings["retained-data-deletion"].detail, /docs\/api\.md/);
   assert.equal(repoFindings["dockerfile-hardening"].status, "PASS");
 
   const privacyFindings = auditPrivacyDoc("", { repoDir: tmpRoot });
@@ -134,4 +141,17 @@ test("runCasaAudit honors fail-on severity thresholds without failing on lower s
   assert.equal(reportHigh.passed, true);
   const reportMedium = await runCasaAudit({ urls: [url], failOn: "medium", skipVuln: true });
   assert.equal(reportMedium.passed, false);
+});
+
+test("report-only mode shows high failures in text and Markdown while exiting successfully", (t) => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "casa-report-"));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(repo, ".env"), "");
+  for (const format of ["text", "markdown"]) {
+    const cli = spawnSync(process.execPath, [CLI_PATH, "--repo", repo, "--skip-vuln", "--fail-on", "none", "--format", format], { encoding: "utf8" });
+    assert.equal(cli.status, 0);
+    assert.match(cli.stdout, /1 high/);
+    assert.match(cli.stdout, /CI failure threshold disabled/);
+    assert.doesNotMatch(cli.stdout, /result[^\n]*PASS/i);
+  }
 });

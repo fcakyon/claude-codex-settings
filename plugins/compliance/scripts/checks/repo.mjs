@@ -73,6 +73,15 @@ function resolveGovulncheck() {
   return null;
 }
 
+function evidenceFiles(files, pattern) {
+  const matches = [];
+  for (const file of files) {
+    if (pattern.test(file.text)) matches.push(file.rel);
+    if (matches.length === 5) break;
+  }
+  return matches;
+}
+
 function scanSecretsAndControls(absRepo, files, isTracked) {
   const findings = [];
   const gitignorePath = path.join(absRepo, ".gitignore");
@@ -138,22 +147,22 @@ function scanSecretsAndControls(absRepo, files, isTracked) {
       : makeFinding("secret-scan", "repo", "FAIL", "high", "Potential hardcoded credential found", `Matches (values omitted): ${secretHits.slice(0, 10).join(", ")}`),
   );
 
-  const cryptoEvidence = backendCode
-    .filter((f) => /cipher\.NewGCM|aes-256-gcm|createCipheriv|Fernet|encrypted_token|OPENSCRIBE_TOKEN_ENCRYPTION_KEY|TOKEN_ENCRYPTION_KEY/i.test(f.text))
-    .map((f) => f.rel);
+  const cryptoEvidence = evidenceFiles(backendCode, /cipher\.NewGCM|aes-256-gcm|createCipheriv|Fernet|encrypted_token|OPENSCRIBE_TOKEN_ENCRYPTION_KEY|TOKEN_ENCRYPTION_KEY/i);
   findings.push(
     cryptoEvidence.length > 0
-      ? makeFinding("token-encryption", "repo", "PASS", "none", "OAuth token encryption at rest present", `Found authenticated encryption indicators in: ${cryptoEvidence.slice(0, 5).join(", ")}.`)
+      ? makeFinding("token-encryption", "repo", "PASS", "none", "OAuth token encryption at rest present", `Found authenticated encryption indicators in: ${cryptoEvidence.join(", ")}.`)
       : makeFinding("token-encryption", "repo", "WARN", "medium", "No OAuth token encryption indicators detected", "Could not detect AES-GCM/Fernet token encryption helper in backend source."),
   );
 
-  const hasRevoke = docOrCode.some((f) => /\/oauth\/revoke|revokeToken|oauth2\.googleapis\.com\/revoke|DELETE.*\/(?:calendar|email|oauth)\//i.test(f.text));
-  const hasDelete = docOrCode.some((f) => /DELETE .*\/|deleteAccount|account deletion|DeleteRecord/i.test(f.text));
-  findings.push(
-    hasRevoke && hasDelete
-      ? makeFinding("revocation-and-deletion", "repo", "PASS", "none", "Token revocation and data deletion flows present", "Found OAuth/provider revocation and DELETE lifecycle handlers.")
-      : makeFinding("revocation-and-deletion", "repo", "WARN", "medium", "Revocation or deletion routes unclear", `revoke=${hasRevoke}, delete=${hasDelete}`),
-  );
+  for (const [id, title, pattern] of [
+    ["account-disconnect", "Check local account disconnection", /disconnect(?:Email|Calendar|External)?Account|DELETE[^\n]*\/(?:email|calendar)\/accounts\//i],
+    ["provider-revocation", "Check revocation at the external provider", /oauth2\.googleapis\.com\/revoke\b|\brevokeToken\s*\(/i],
+    ["retained-data-deletion", "Check deletion of retained user data", /\bdeleteAccount\b|account deletion|on delete cascade|CascadeDelete/i],
+  ]) {
+    const matches = evidenceFiles(docOrCode, pattern);
+    const detail = matches.length ? `Review possible evidence in ${matches.join(", ")}.` : "No matching source or documentation found. Verify the behavior manually.";
+    findings.push(makeFinding(id, "repo", "MANUAL", "none", title, detail));
+  }
   return findings;
 }
 

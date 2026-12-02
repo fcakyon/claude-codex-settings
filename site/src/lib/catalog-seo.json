@@ -192,8 +192,8 @@
       "description": "Design MCP-native web apps with stateless HTTP, OAuth 2.1, Skills over MCP, async tasks, elicitation, and interactive views. Run static build checks."
     },
     "compliance": {
-      "title": "Security, privacy, and Google CASA Tier 2 compliance audits",
-      "description": "Audit web and OAuth apps for CASA Tier 2 controls, OWASP response headers, secret leaks, vulnerabilities, containers, and privacy policy disclosures."
+      "title": "Security, privacy, and Google CASA AL1 compliance audits",
+      "description": "Audit web and OAuth apps for CASA AL1 controls, OWASP response headers, secret leaks, vulnerabilities, containers, and privacy policy disclosures."
     },
     "reusable-app-components": {
       "title": "Reusable app authentication, emails and support chat",
@@ -319,8 +319,8 @@
       "related": ["azure-tools/azure-usage"]
     },
     "compliance/casa-audit": {
-      "title": "Audit OAuth web apps for Google CASA Tier 2",
-      "description": "Run deterministic HTTP header, secret hygiene, dependency vulnerability, container, and Google Limited Use checks before CASA Tier 2 review.",
+      "title": "Audit OAuth web apps for Google CASA AL1",
+      "description": "Run deterministic HTTP header, secret hygiene, dependency vulnerability, container, and Google Limited Use checks before CASA AL1 review.",
       "related": ["qa/run-qa", "remote-mcp-skills/remote-mcp", "modern-web-guidance/modern-web-guidance"]
     },
     "compliance/google-oauth-verification-demo": {

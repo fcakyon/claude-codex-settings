@@ -427,7 +427,7 @@
       "name": "github-dev",
       "source": "./plugins/github-dev",
       "description": "Create issues, commits, and PRs, review diffs, babysit CI, and triage feedback.",
-      "version": "2.11.3",
+      "version": "2.11.4",
       "author": {
         "name": "Fatih C. Akyon"
       },
@@ -636,8 +636,8 @@
     {
       "name": "compliance",
       "source": "./plugins/compliance",
-      "description": "Audit web and OAuth apps for Google CASA Tier 2, OWASP headers, leaks, and privacy.",
-      "version": "1.1.0",
+      "description": "Audit web and OAuth apps for Google CASA AL1, OWASP headers, leaks, and privacy.",
+      "version": "1.1.1",
       "license": "Apache-2.0",
       "keywords": ["compliance", "casa", "casa-tier-2", "oauth2", "security", "owasp", "privacy"],
       "category": "development",

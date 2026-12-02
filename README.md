@@ -1305,7 +1305,7 @@ Pairs naturally with `qa` and `compliance`.
 </details>
 
 <details>
-<summary><strong>compliance</strong> - Audit web and OAuth apps for Google CASA Tier 2, OWASP headers, leaks, and privacy</summary>
+<summary><strong>compliance</strong> - Audit web and OAuth apps for Google CASA AL1, OWASP headers, leaks, and privacy</summary>
 
 | Claude Code                                        | Codex CLI                                     | Cursor                                            | Antigravity CLI                                            |
 | -------------------------------------------------- | --------------------------------------------- | ------------------------------------------------- | ---------------------------------------------------------- |
@@ -1325,7 +1325,7 @@ Run repeatable security, dependency, privacy, and compliance audits before shipp
 
 | Skill                                                                                                   | Purpose                                                     | ZIP                                                                                                                                                                                   |
 | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`casa-audit`](./plugins/compliance/skills/casa-audit/SKILL.md)                                         | Google CASA Tier 2, OWASP headers, and Limited Use audit    | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/casa-audit.zip)                     |
+| [`casa-audit`](./plugins/compliance/skills/casa-audit/SKILL.md)                                         | Google CASA AL1, OWASP headers, and Limited Use audit       | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/casa-audit.zip)                     |
 | [`google-oauth-verification-demo`](./plugins/compliance/skills/google-oauth-verification-demo/SKILL.md) | Record Google OAuth consent and verify the reviewer journey | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/google-oauth-verification-demo.zip) |
 
 Pairs naturally with `qa` and `remote-mcp-skills`.
