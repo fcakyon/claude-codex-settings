@@ -1,6 +1,6 @@
 ---
 name: remote-mcp
-description: This skill should be used when user asks to "build a remote MCP server", "add MCP to an existing web app", "design an MCP-native web app", "add MCP OAuth", "build an MCP App UI", "publish Skills over MCP", "implement MCP tasks or elicitation", "add MCP subscriptions or notifications", "add an MCP server card", "audit a remote MCP server", "fix ChatGPT or Claude connector issues", or "support MCP 2026-07-28".
+description: This skill should be used when user asks to "build a remote MCP server", "add MCP to an existing web app", "design an MCP-native web app", "add MCP OAuth", "add Claude auto-connect", "set up Claude as a trusted issuer", "implement Enterprise-Managed Authorization", "build an MCP App UI", "publish Skills over MCP", "implement MCP tasks or elicitation", "add MCP subscriptions or notifications", "add an MCP server card", "audit a remote MCP server", "fix ChatGPT or Claude connector issues", or "support MCP 2026-07-28".
 ---
 
 # Remote MCP
@@ -26,7 +26,7 @@ Design and ship MCP-native web apps and remote connectors on the `2026-07-28` sp
 - [Web app integration](references/web-app-integration.md) covers MCP-native architecture, workflow tool design, November 2026 primitive selection, browser WebMCP vs remote MCP, governance, and tool evaluations.
 - [Protocol and transport](references/protocol-and-transport.md) covers `2026-07-28` stateless HTTP, MRTR, `subscriptions/listen` and progress notifications, Server Cards, caching, and the deprecated-feature migration table.
 - [Extensions and workflows](references/extensions-and-workflows.md) covers Skills over MCP, GA Tasks (`io.modelcontextprotocol/tasks`), GA Elicitation, and experimental File Uploads.
-- [OAuth and security](references/oauth-and-security.md) covers RFC 9728/8414/9207/8707, CIMD SSRF protections, incremental scopes, Enterprise-Managed Authorization (SEP-990), token rotation, and MRTR/task trust boundaries.
+- [OAuth and security](references/oauth-and-security.md) covers RFC 9728/8414/9207/8707, CIMD SSRF protections, incremental scopes, Enterprise-Managed Authorization (SEP-990), Claude auto-connect and Express Admin Setup (`ema_issuer:manage`), token rotation, and MRTR/task trust boundaries.
 - [Branding and host UX](references/branding-and-host-ux.md) covers `serverInfo`, Server Card parity, `openai/profile`, tool annotations, `server:skill` naming, and host checks.
 - [MCP Apps UI](references/mcp-apps-ui.md) covers `_meta.ui.resourceUri`, singlefile builds, bridge lifecycle, WebMCP interop, payload caps, and host theme variables.
-- [Dependencies and schemas](references/dependencies-and-schemas.md) lists verified pins, Go and TypeScript v2 stateless server code, Vite config, and JSON examples for Server Cards, Skills, Tasks, and MRTR.
+- [Dependencies and schemas](references/dependencies-and-schemas.md) lists verified pins, Go and TypeScript v2 stateless server code, Vite config, and JSON examples for Server Cards, Skills, Tasks, MRTR, and Claude Express Admin Setup.
