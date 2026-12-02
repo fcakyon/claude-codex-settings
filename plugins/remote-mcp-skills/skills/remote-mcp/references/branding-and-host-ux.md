@@ -22,6 +22,13 @@ Verify these deployment behaviors on your target chat hosts.
 | ChatGPT connector editor lacks an icon edit control after creation      | Verify icon URLs and MIME types before initial registration, then test edits against a fresh connection without breaking user installs.                                  |
 | Claude falls back to plain text and hides an MCP App view               | Check serialized tool output size (deployments can degrade near 150,000 chars). Keep payloads under 100,000 chars and verify `resources/read` and `_meta.ui` separately. |
 | Claude displays the site favicon instead of `serverInfo.icons`          | Verify unauthenticated `HTTP 200` and exact `image/*` MIME types on every icon URL and keep the root favicon reachable.                                                  |
+| Claude auto-connect fails with `invalid_grant` or falls back to OAuth   | Confirm ASM `jwt-bearer`/CIMD metadata, then verify the ID-JAG checks and workspace membership in [OAuth and security](oauth-and-security.md).                           |
 | Client rejects or hangs on tool response                                | Verify stateless JSON (`no Mcp-Session-Id`), clean `isError: true` format, and `taskSupport` / MRTR capability detection before emitting extensions.                     |
 
 Capture host name, build, protocol revision, and serialized response size when diagnosing host issues. [Claude custom connectors](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
+
+## Enterprise auto-connect host support
+
+- **Claude Team and Enterprise**: Supports corporate IdPs and Claude-issued assertions under `SEP-990`, plus Express Admin Setup (`ema_issuer:manage`). After verifying zero-click sign-in with a second organization member, request a directory review to display the **Auto-connect** badge.
+- **VS Code and GitHub Copilot**: Support IdP-managed `SEP-990` flows (such as Microsoft Entra ID), without a host-issued issuer or `ema_issuer:manage`.
+- **ChatGPT and Gemini**: Neither natively supports `SEP-990` auto-connect yet. ChatGPT relies on interactive OAuth (`https://chatgpt.com/connector_platform_oauth_redirect` with RFC 9207 `iss` validation) and workspace admin RBAC controls.

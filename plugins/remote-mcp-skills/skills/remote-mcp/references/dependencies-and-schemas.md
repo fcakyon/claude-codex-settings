@@ -158,3 +158,33 @@ Static `<endpoint>/server-card` and stateless MRTR `input_required` response:
   }
 }
 ```
+
+## Enterprise-Managed Authorization and Claude Express Setup
+
+RFC 8414 authorization server metadata fields for ID-JAG token exchange and optional Claude Express Admin Setup:
+
+```json
+{
+  "grant_types_supported": ["authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:jwt-bearer"],
+  "scopes_supported": ["mcp:read", "mcp:write", "offline_access", "ema_issuer:manage"],
+  "client_id_metadata_document_supported": true
+}
+```
+
+Token response for `ema_issuer:manage` (single-use setup token without `refresh_token`) and Claude's `PUT` payload to `ema_setup_endpoint` (rules in [OAuth and security](oauth-and-security.md)):
+
+```json
+{
+  "access_token": "short-lived-single-use-setup-token",
+  "token_type": "Bearer",
+  "expires_in": 300,
+  "scope": "ema_issuer:manage",
+  "ema_setup_endpoint": "https://auth.example.com/oauth/ema/trusted-issuer"
+}
+```
+
+```json
+{
+  "ema_issuer": "https://identity.anthropic.com/issuers/<issuer-id>"
+}
+```
