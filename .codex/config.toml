@@ -1,3 +1,4 @@
+mcp_oauth_credentials_store = "file"
 model = "gpt-6.2-sol"
 model_reasoning_effort = "high"
 approval_policy = "on-request"
