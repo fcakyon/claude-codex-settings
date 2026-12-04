@@ -10,7 +10,7 @@ Run deterministic HTTP, repository, dependency, secret-hygiene, and Google Limit
 ## After Google assigns CASA
 
 1. Record the Cloud project ID and project number, requested restricted scopes, assigned assurance level, due date and reply instructions. Use the notice and the project's Verification Center to fill gaps. [Google security assessment](https://support.google.com/cloud/answer/13465431)
-2. Select an ADA-authorized CASA lab. Share the assignment notice at kickoff and confirm the price, timeline, retests and extension process with the lab. [ADA assessment process and authorized assessors](https://appdefensealliance.dev/casa/casa-start)
+2. Select an ADA-authorized CASA lab. Share the notice and confirm the price, timeline, retests and which OAuth clients, restricted scopes and data flows the written quote covers, including planned additions. The lab validates security and Google approves scopes. Check the Verification Center before enabling each integration. [ADA assessment process and authorized assessors](https://appdefensealliance.dev/casa/casa-start)
 3. Agree on the components that handle restricted data, the test environment, and how the lab can sign in with an isolated test account. Confirm which data-flow diagram, questionnaire, source or scan reports the lab needs before preparing uploads. A weekly passive scan covers only the routes it reaches.
 4. Track each lab finding through remediation and retest or an accepted explanation. Obtain the Letter of Validation (LOV), reply directly to the original verification email when requested, and check the Verification Center for Google's decision.
 5. Record the letter's effective date. Annual reassessment is due 12 months from that date. [Google annual recertification](https://support.google.com/cloud/answer/13463816)
@@ -26,10 +26,10 @@ Run deterministic HTTP, repository, dependency, secret-hygiene, and Google Limit
      --markdown
    ```
    - Use `--format json` (`--json`) for CI artifacts or `--fail-on high|medium|low|none` (default `high`). The JSON `passed` field records the CI threshold outcome. Read `failedBySeverity` for failed checks and `findings` for warnings and manual evidence.
-   - Use `--skip-vuln` only during offline unit runs. Keep dependency scanning enabled in real audits so `govulncheck` and `npm audit --omit=dev` run automatically.
+   - Use `--skip-vuln` only during offline unit runs. Keep dependency scanning enabled in real audits so `govulncheck` and `npm audit --omit=dev` run automatically. Use the Go toolchain that built the production binary. Audit Python dependencies separately. Sensitive file checks use HEAD only. The report lists their HTTP statuses for manual verification of GET access in the server configuration.
    - Never print secret values, API keys, cookies, or `.env` contents when reporting findings.
 2. **Triage automated findings by severity**:
-   - **High**: plaintext HTTP served without TLS redirect, missing `Strict-Transport-Security`, insecure `Set-Cookie` flags, arbitrary `Origin` reflection or credentialed wildcard CORS, exposed `/.env` or `/.git/config` or database files, tracked secrets, or confirmed vulnerable Go/npm packages.
+   - **High**: plaintext HTTP served without TLS redirect, missing `Strict-Transport-Security`, insecure `Set-Cookie` flags, arbitrary `Origin` reflection or credentialed wildcard CORS, confirmed exposure of configuration or database files, tracked secrets, or confirmed vulnerable Go/npm packages.
    - **Medium**: missing `Content-Security-Policy`, clickjacking protection (`X-Frame-Options` / `frame-ancestors`), `X-Content-Type-Options: nosniff`, `Referrer-Policy`, missing token encryption at rest, root container `USER` in `Dockerfile`, or missing Google Limited Use privacy disclosures.
    - **Low / Info**: missing `Permissions-Policy` or versioned edge `Server` banners.
 3. **Remediate before submitting to Google Cloud Console**:

@@ -52,6 +52,8 @@ jobs:
 
 Set the module and package paths to the directories containing the application's Go module and npm lockfile. Point the passive baseline at an authorized deployment. Refresh the scanner version and container digest when adopting tool updates. The baseline's `-I` keeps warnings visible without failing the job on warnings alone. Run the [per-flow scope assertion](google-drive.md#check-the-authorization-request) alongside the app’s integration tests.
 
+Check the registered workflow and its latest scheduled run. Confirm that every expected job started and completed. A manual dispatch only verifies that invocation. If the scheduler is waiting for approval, inspect its admission reason and the workflow’s audience, fork policy and approval mode before changing access.
+
 ## GitHub Actions Usage with `casa-audit.mjs`
 
 ```yaml

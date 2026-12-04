@@ -19,7 +19,7 @@ async function startFixtureServer(t, handler) {
   return `http://127.0.0.1:${addr.port}`;
 }
 
-test("auditUrl passes hardened HTTP headers, isolates sensitive paths, and rejects CORS origin reflection", async (t) => {
+test("auditUrl passes hardened HTTP headers, reports sensitive path statuses, and rejects CORS origin reflection", async (t) => {
   const url = await startFixtureServer(t, (req, res) => {
     if (req.url === "/.env" || req.url === "/.git/config" || req.url === "/pb_data/data.db" || req.url === "/server-status") {
       res.writeHead(404, { "content-type": "text/plain" });
@@ -47,12 +47,17 @@ test("auditUrl passes hardened HTTP headers, isolates sensitive paths, and rejec
   assert.equal(byId["permissions-policy"].status, "PASS");
   assert.equal(byId.cookies.status, "PASS");
   assert.equal(byId["cors-policy"].status, "PASS");
-  assert.equal(byId["sensitive-paths"].status, "PASS");
+  assert.equal(byId["sensitive-paths"].status, "MANUAL");
 });
 
-test("auditUrl flags CORS reflection, insecure cookies, missing CSP, and exposed /.env", async (t) => {
+test("auditUrl flags CORS reflection, insecure cookies, and missing CSP while reporting ambiguous sensitive paths", async (t) => {
   const url = await startFixtureServer(t, (req, res) => {
+    if (req.url === "/pb_data/data.db") {
+      res.writeHead(503).end();
+      return;
+    }
     if (req.url === "/.env") {
+      assert.equal(req.method, "HEAD");
       res.writeHead(200, { "content-type": "text/plain" });
       res.end("SECRET_KEY=do_not_leak\n");
       return;
@@ -76,8 +81,9 @@ test("auditUrl flags CORS reflection, insecure cookies, missing CSP, and exposed
   assert.equal(byId.cookies.status, "FAIL");
   assert.equal(byId.csp.status, "FAIL");
   assert.equal(byId.clickjacking.status, "FAIL");
-  assert.equal(byId["sensitive-paths"].status, "FAIL");
-  assert.equal(byId["sensitive-paths"].severity, "high");
+  assert.equal(byId["sensitive-paths"].status, "MANUAL");
+  assert.match(byId["sensitive-paths"].detail, /\.env: 200/);
+  assert.match(byId["sensitive-paths"].detail, /data\.db: 503/);
   assert.equal(byId["server-banner"].status, "WARN");
 });
 
@@ -154,4 +160,21 @@ test("report-only mode shows high failures in text and Markdown while exiting su
     assert.match(cli.stdout, /CI failure threshold disabled/);
     assert.doesNotMatch(cli.stdout, /result[^\n]*PASS/i);
   }
+});
+
+test("CLI reports low npm findings and leaves unscanned Python dependencies for review", (t) => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "casa-dependency-results-"));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(repo, "package-lock.json"), "{}");
+  fs.writeFileSync(path.join(repo, "requirements.txt"), "");
+  fs.writeFileSync(path.join(repo, "privacy.md"), "Google API Services User Data Policy including Limited Use. Never train generalized AI models. Human access requires consent. Revoke and delete data.");
+  fs.writeFileSync(path.join(repo, "npm"), "#!/bin/sh\necho '{\"metadata\":{\"vulnerabilities\":{\"low\":1,\"total\":1}}}'\nexit 1\n", { mode: 0o755 });
+  const cli = spawnSync(process.execPath, [CLI_PATH, "--repo", repo, "--json", "--fail-on", "low"], {
+    encoding: "utf8",
+    env: { ...process.env, PATH: repo + path.delimiter + process.env.PATH },
+  });
+  const report = JSON.parse(cli.stdout);
+  assert.equal(cli.status, 1);
+  assert.deepEqual(report.failedBySeverity, { high: 0, medium: 0, low: 1 });
+  assert.equal(report.findings.find((f) => f.id === "python-deps")?.status, "MANUAL");
 });
