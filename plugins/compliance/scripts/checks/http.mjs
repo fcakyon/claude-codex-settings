@@ -275,37 +275,17 @@ export async function auditUrl(rawUrl) {
     findings.push(makeFinding("server-banner", "http", "PASS", "none", "No detailed version banner", serverBanner || "Server header clean."));
   }
 
-  const probeSpecs = [
-    { path: "/.env", bodyMatch: /^[A-Z0-9_]{2,}=/m },
-    { path: "/.git/config", bodyMatch: /\[core\]/i },
-    { path: "/pb_data/data.db", bodyMatch: /SQLite format 3/ },
-    { path: "/server-status", bodyMatch: /Apache Server Status/i },
-  ];
-  const exposed = [];
-  for (const probe of probeSpecs) {
+  const responses = [];
+  for (const path of ["/.env", "/.git/config", "/pb_data/data.db", "/server-status"]) {
     try {
-      const pUrl = new URL(probe.path, parsed.origin);
-      const pRes = await fetchBounded(pUrl.href, { method: "GET", redirect: "manual" }, 6_000);
-      const pType = (pRes.headers.get("content-type") || "").toLowerCase();
-      let bodyText = "";
-      if (pRes.status === 200) {
-        bodyText = (await pRes.text()).slice(0, 2048);
-        const looksLikeHtmlSpa = pType.includes("text/html") && /^\s*<(?:!doctype|html)/i.test(bodyText);
-        if (probe.bodyMatch.test(bodyText) || !looksLikeHtmlSpa) {
-          exposed.push(`${probe.path} (${pRes.status}, ${pType || "unknown"})`);
-        }
-      } else {
-        await pRes.body?.cancel();
-      }
+      const response = await fetchBounded(new URL(path, parsed.origin), { method: "HEAD", redirect: "manual" }, 6_000);
+      responses.push(`${path}: ${response.status}`);
     } catch {
-      // Unreachable probe is treated as non-exposed.
+      responses.push(`${path}: unreachable`);
     }
   }
-  findings.push(
-    exposed.length === 0
-      ? makeFinding("sensitive-paths", "http", "PASS", "none", "Sensitive paths isolated", "Probed /.env, /.git/config, /pb_data/data.db, /server-status.")
-      : makeFinding("sensitive-paths", "http", "FAIL", "high", "Sensitive path exposure", `Exposed: ${exposed.join("; ")}`),
-  );
+  findings.push(makeFinding("sensitive-paths", "http", "MANUAL", "none", "Verify sensitive file access in the server configuration",
+    `HEAD responses: ${responses.join(", ")}. Confirm GET access rules without retrieving file contents.`));
 
   return findings;
 }

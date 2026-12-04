@@ -257,6 +257,8 @@ function scanDependencies(absRepo, files) {
         findings.push(makeFinding(`npm-audit:${relDir}`, "deps", "FAIL", "high", `npm production audit high/critical (${relDir})`, JSON.stringify(vulns)));
       } else if (moderate > 0) {
         findings.push(makeFinding(`npm-audit:${relDir}`, "deps", "FAIL", "medium", `npm production audit moderate (${relDir})`, JSON.stringify(vulns)));
+      } else if (vulns.low > 0) {
+        findings.push(makeFinding(`npm-audit:${relDir}`, "deps", "FAIL", "low", `npm production audit low (${relDir})`, JSON.stringify(vulns)));
       } else {
         findings.push(makeFinding(`npm-audit:${relDir}`, "deps", "PASS", "none", `npm production audit clean (${relDir})`, "0 vulnerabilities."));
       }
@@ -268,12 +270,8 @@ function scanDependencies(absRepo, files) {
   }
 
   if (pyManifests.length > 0) {
-    const pipAudit = spawnSync("pip-audit", ["--version"], { encoding: "utf8" });
-    findings.push(
-      pipAudit.status === 0
-        ? makeFinding("python-deps", "deps", "PASS", "none", "Python manifests present", `Found ${pyManifests.length} manifest(s); pip-audit installed.`)
-        : makeFinding("python-deps", "deps", "WARN", "low", "Python manifests found without pip-audit", pyManifests.map((p) => path.relative(absRepo, p)).join(", ")),
-    );
+    findings.push(makeFinding("python-deps", "deps", "MANUAL", "none", "Audit Python dependencies separately",
+      pyManifests.map((p) => path.relative(absRepo, p)).join(", ")));
   }
   return findings;
 }
