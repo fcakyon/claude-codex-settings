@@ -32,26 +32,27 @@ For an already published PR, use [Refresh an existing PR](#refresh-an-existing-p
 
 4. **Publish and verify**
    - Push the branch. Check reviewer conventions with `gh pr list --author @me --limit 5 --json reviewRequests` before tagging reviewers.
-   - For a text-only PR, use `pull_request_create` when the host provides it for the target repository. Otherwise run `gh pr create --base <base> --head <branch> --title "<title>" --body-file <file> -a @me`. For visual attachments, use `gh pr create --body-file <file> --attach <path>`. Link the resulting PR to the thread when the host provides `link_pull_request`.
-   - Read back the published description with `pull_request_read` (include `body`) or `gh pr view <pr> --json body,url`. Open the evidence links.
+   - For a text-only PR (no rendered UI or visual asset changes), use `pull_request_create` when the host provides it for the target repository, otherwise run `gh pr create --base <base> --head <branch> --title "<title>" --body-file <file> -a @me`.
+   - For rendered UI changes (such as `.astro`, `.css`, `.scss`, `.sass`, `.less`, `.html`, `.vue`, `.svelte`, `.tsx`, `.jsx`, `.swift` excluding test/story files, or `DESIGN.md` updates that alter rendered UI or visual assets), attach visuals via `gh pr create --body-file <file> --attach <path>` per [Visual Proof](#visual-proof) instead of text-only `pull_request_create`.
+   - Read back the published description with `pull_request_read` (include `body`) or `gh pr view <pr> --json body,url`, verify attached visuals resolved to `https://github.com/user-attachments/assets/...` (when `--attach` was used), and open the evidence links. Link the PR with `link_pull_request` when the host provides it.
 
 ## Refresh an existing PR
 
 1. Read the published title, body, base, current head, full diff and checks. Use `pull_request_read` with `body, diff, checks` or `gh pr view <pr> --json title,body,url,baseRefName,headRefOid,statusCheckRollup` and `gh pr diff <pr>`.
-2. Apply the [body outline](#body-outline) and [reviewer check](#reviewer-check) to the requested sections. Preserve attachments, valid links, bot blocks, and still-relevant checks. Label earlier proof by its revision or fixture and replace stale results. [CodexBar example](https://github.com/steipete/CodexBar/pull/5081)
-3. Re-read the remote body immediately before editing and incorporate concurrent edits. Use `pull_request_update` or `gh pr edit <pr> --body-file <file>`. Add `--title` for a title change or `--attach` for new visuals. Apply the same redaction rules as for a new PR.
-4. Read back the title, body and URL. Check the heading order, rendered evidence and links. Report any missing verification or upload.
+2. Apply the [body outline](#body-outline) and [reviewer check](#reviewer-check) to the requested sections. Preserve still-valid attachments, valid links, bot blocks, and still-relevant checks. Replace stale results. Whenever rendered UI changed after the previous capture, preserve still-valid `Before` `user-attachments` URLs (recapture `Before` only if the base or fixture changed) and recapture fresh `After` visuals from the current build per [Visual Proof](#visual-proof). Label earlier proof by its revision or fixture. [CodexBar example](https://github.com/steipete/CodexBar/pull/5081)
+3. Re-read the remote body immediately before editing and incorporate concurrent edits. Use `pull_request_update` for text-only updates, or run `gh pr edit <pr> --body-file <file> --attach <path>` per [Visual Proof](#visual-proof) whenever uploading new visuals. Add `--title` for a title change and apply the same redaction rules as for a new PR.
+4. Read back the title, body and URL. Check heading order, verify any newly attached visuals resolved to `https://github.com/user-attachments/assets/...` and all links resolve, and report any missing verification or upload.
 
 ## Body outline
 
 Use the requested format or the target repository’s template. On refresh, keep the existing headings and their order unless a reformat was requested or the template requires one. For a new body without a template, use the repository’s usual outline if known. Otherwise use these headings:
 
-| Heading | What belongs there |
-| --- | --- |
-| Problem | The triggering action and what happened. |
-| Change | How this PR addresses it. |
+| Heading          | What belongs there                                             |
+| ---------------- | -------------------------------------------------------------- |
+| Problem          | The triggering action and what happened.                       |
+| Change           | How this PR addresses it.                                      |
 | Before and after | The same input on base and head, with the observed difference. |
-| Verification | The command or steps, result, and material limits. |
+| Verification     | The command or steps, result, and material limits.             |
 
 Omit Before and after when there is no meaningful baseline. Show the new behavior under Change and its observed result under Verification.
 
@@ -79,9 +80,10 @@ Examples from merged PRs:
 
 ## Visual Proof
 
-- For a visible change, compare the same state before and after. Put stills side by side for layout. For timing or interaction, link the recordings at the action and say what to watch. A reviewer inspecting tab padding should see where the pointer lands and which tab becomes active. [Recorded interaction](https://github.com/pingdotgg/t3code/pull/47029)
+- For a visible change, compare the same state before and after across affected surfaces, viewports, and themes (such as desktop and narrow mobile web when responsive layout changes, light and dark themes when styling changes, and tight close-ups for compact controls). Consult `frontend-testing-debugging` or `ui-regression` when installed for web capture checklists. Put stills side by side in a Markdown table. For timing or interaction, link recordings at the action and say what to watch. A reviewer inspecting tab padding should see where the pointer lands and which tab becomes active. [Recorded interaction](https://github.com/pingdotgg/t3code/pull/47029)
+- To capture a clean `Before` baseline without losing local work, check out `origin/<base>` with `git worktree add --detach <tmp-dir> origin/<base>`, reuse dependencies when the lockfile matches `HEAD`, build and screenshot both revisions with deterministic inputs, then run `git worktree remove <tmp-dir>`.
 - **Never commit screenshots or assets into the repo** (including `.github/pr-assets/`) and **never upload visuals to GitHub releases (`releases/download/`)**.
-- Verify `gh --version` is `2.99.0` or newer (upgrade `gh` first when possible). Pass local image or video paths via `--attach <path>` (up to 50 files per command) and reference the exact local path inline in `--body-file` (such as `![Before](./before.png)`) so `gh` uploads them to GitHub `user-attachments`.
+- Verify `gh --version` is `2.99.0` or newer (upgrade `gh` first when possible). Run `gh pr create` or `gh pr edit` from the repository root so visual hooks inspect the branch diff, repeat `--attach <path>` once per file (for example `--attach /tmp/pr-shots/before.png --attach /tmp/pr-shots/after.png`, never a glob like `--attach ./*.png`, up to 50 files per command), and reference the exact matching local path inline in `--body-file` so `gh` uploads each asset to GitHub `user-attachments`. Only pass `-R <owner>/<repo>` if running outside a Git checkout.
 - If `gh >= 2.99.0` cannot be installed in this environment, write access is missing, or `--attach` fails, omit unuploaded local image paths from the published PR body, never invent attachment URLs, and return the local paths plus the Markdown table to the user for manual upload.
 
 ## Example
@@ -98,12 +100,14 @@ Anchor the ignore rule to the repository root.
 ## Before and after
 
 Base output:
+
 ```text
 .gitignore:1:dist/	dist/app.js
 .gitignore:1:dist/	src/dist/app.js
 ```
 
 Head output:
+
 ```text
 .gitignore:1:/dist/	dist/app.js
 ```

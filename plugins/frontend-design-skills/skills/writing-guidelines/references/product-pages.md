@@ -1,6 +1,6 @@
 # Product pages and docs
 
-Apply these rules with the main guidelines when the files are a landing page, a marketing section or product docs. `product-ui-design` owns page layout and navigation, and this file owns the words.
+Apply these rules with the main guidelines when the files are a landing page, a marketing section, interface labels, or product docs. `product-ui-design` owns page layout, navigation, and color contrast, and this file owns the words.
 
 ## Landing copy
 
@@ -31,3 +31,11 @@ Review product docs against these rules:
 - An instruction needed on several pages lives on one canonical page, and the others link to it with a one-line summary instead of repeating its steps
 - Give privacy choices such as opting out of analytics in one clear instruction. State what is collected, who receives it, how long it is kept and how to remove it once in the policy
 - Flag a quoted label the UI no longer shows
+
+## Interface labels and chrome
+
+Apply these checks when reviewing visible view headings, toolbar labels, and status indicators:
+
+- **Drop duplicate tab headings**: never repeat the active top navigation tab label as a visible `H1` right below the tab bar when live context serves as the heading (keep a visually hidden `<h1>` landmark when no visible context replaces it)
+- **Trim filler nouns from self-evident controls**: use a standalone count circle (`1` with tooltip and accessible label `1 pending item`) rather than `Items 1`, and an icon-only `Sync` or `+` toolbar button with a tooltip rather than repeating `Sync` text next to the icon
+- **Keep loading wording off compact spinner buttons**: show the spinner alone (`aria-label="Syncing…"`) rather than squeezing `Syncing…` beside an icon inside a fixed-size toolbar button

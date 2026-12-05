@@ -38,7 +38,9 @@ Reject generic SaaS page patterns:
 
 Read the existing design document and inspect shipping screens, assets and controls. For a new product, work from the audience, task and representative content. Choose hierarchy, type, spacing, color roles, icons and density together. When a change is accepted, update the existing design rules and their token or component references. Keep product-specific placements and brand choices there.
 
-Place frequent actions where people use them. Keep related controls aligned as the layout wraps. Use verified integration marks and a readable account identifier when people must choose among connections. Give icon-only controls accessible names. See [bad vs good control examples](references/control-examples.md) for OTP slots, OAuth consent, brand-colored bar comparisons, mobile tab strips and account rows.
+Place frequent actions where people use them and keep related controls aligned as the layout wraps. Do not repeat an active navigation tab label as a visible `H1` below the tab bar: promote live page context into `H1`, or keep a visually hidden `sr-only` `H1` for landmark structure. Keep peer toolbar controls at a uniform height and spacing from the product's token scale, using tooltip- and `aria-label`-named icon actions, compact accessible count triggers with intact focus rings, clean narrow-screen grouping, and no empty action wrappers in read-only states.
+
+Use verified integration marks and a readable account identifier when people must choose among connections. See [bad vs good control examples](references/control-examples.md) for view headings, responsive toolbars, accent count triggers, OTP slots, OAuth consent, brand-colored bar comparisons, mobile tab strips and account rows.
 
 Reuse the platform's shared controls and theme tokens. Check the actual font, focus ring, control boundary, checkbox tick and mixed mark at their rendered size in each supported theme. Check ordinary text at 4.5:1 and essential control boundaries at 3:1 against adjacent colors. Give status a signal beyond color.
 
@@ -61,7 +63,7 @@ On an entry page, demonstrate the product with a real component or sample. Lead 
 
 ## Verify the journey
 
-Exercise the primary action, its failure and recovery with keyboard, pointer and touch where supported. Try an empty view and a realistically crowded one with long labels. Check focus after dismissal, the selected item after Back, and access to the final action while the list scrolls. Use `frontend-testing-debugging` for desktop, `390 px` mobile, light/dark PNG, and `360 px` OG verification and show actual captures with representative data. Label recreations and state what remains unverified.
+Exercise the primary action, its failure and recovery with keyboard, pointer and touch where supported. Try an empty view and a realistically crowded one with long labels. Check focus after dismissal, the selected item after Back, and access to the final action while the list scrolls. Use `frontend-testing-debugging` for desktop, `390 px` and `320 px` mobile, light/dark PNG, and `360 px` OG verification and show actual captures with representative data. Label recreations and state what remains unverified.
 
 ## Static UI-slop audit
 

@@ -362,3 +362,108 @@ A preview earns its space when it answers a question before someone opens the it
 ```
 
 Use a crop only when the distinguishing detail remains visible.
+
+## Bad vs good: view headings and responsive toolbars (`390 px` and `320 px`)
+
+Avoid repeating the active navigation tab as a visible `H1`, mixing borderless text actions with bordered icon buttons at tight gaps, letting narrow-screen framework rules stretch compact icon buttons vertically, wrapping a header range into multiple lines on phones, or leaving an empty action wrapper in read-only mode:
+
+```tsx
+// Bad: redundant tab H1, mixed ghost text + 4px gap, wrapped range label
+<header className="flex flex-wrap items-center justify-between gap-3">
+  <h1 className="text-2xl font-semibold">Schedule</h1>
+  <div className="flex items-center gap-1">
+    <SourceChooser />
+    <Button variant="ghost" size="sm">
+      Sync
+    </Button>
+    <Button variant="secondary" size="sm" isIconOnly aria-label="New">
+      +
+    </Button>
+  </div>
+</header>
+```
+
+Keep `<header>` single-row or split chooser left / actions right on narrow phones, format date ranges concisely with `Intl.DateTimeFormat` using the active `locale`, and guard the trailing action container whenever `hasChooser || !readOnly` is true so read-only views keep zero trailing flex gap:
+
+```tsx
+// Good: live context H1, uniform controls at 8px gaps, empty-wrapper guard
+const rangeLabel = new Intl.DateTimeFormat(locale, {
+  weekday: view === "day" ? "short" : undefined,
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: zone,
+}).formatRange(rangeStart, rangeEnd);
+
+<header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5">
+  <h1 className="min-w-0 truncate text-xl font-semibold sm:text-2xl">{rangeLabel}</h1>
+  {hasChooser || !readOnly ? (
+    <div className="flex w-full items-center gap-2 sm:w-auto">
+      {hasChooser ? <SourceChooser /> : null}
+      {!readOnly ? <ToolbarActions className="ml-auto flex items-center gap-2 sm:ml-0" /> : null}
+    </div>
+  ) : null}
+</header>;
+```
+
+Scope small toolbar icon overrides under `.toolbar` with both `width` and `height` set to a self-contained size so icon buttons stay square on narrow phones without affecting medium or large buttons elsewhere (pair with `@media (any-pointer: coarse)` hit-area expansion to `44px` when needed):
+
+```css
+@layer components {
+  .toolbar .button--icon-only.button--sm,
+  .toolbar .toggle-button--icon-only.toggle-button--sm {
+    width: var(--control-height, 32px);
+    height: var(--control-height, 32px);
+    flex-shrink: 0;
+    padding: 0;
+  }
+}
+```
+
+## Bad vs good: compact accent count triggers
+
+Avoid repeating filler nouns beside a compact counter, placing low-contrast dark ink on saturated accents, or stripping `box-shadow` unconditionally (which erases HeroUI keyboard focus rings):
+
+```tsx
+// Bad: filler noun + low-contrast muddy button fill
+<Button variant="secondary" size="sm" className="bg-accent/15 text-accent-foreground">
+  Pending <span className="count-dark-on-accent">{n}</span>
+</Button>;
+
+// Good: standalone count circle with accessible label, tooltip, and intact focus ring
+const label = `${n} ${n === 1 ? "pending item" : "pending items"}`;
+<Tooltip>
+  <Button
+    type="button"
+    variant="secondary"
+    size="sm"
+    className="count-trigger count-trigger--accent"
+    aria-label={label}
+  >
+    {n}
+  </Button>
+  <Tooltip.Content placement="bottom">{label}</Tooltip.Content>
+</Tooltip>;
+```
+
+Keep the count pill compact with `tabular-nums`, suppress non-focus button shadows selectively, and pair `--accent` only with a high-contrast foreground token suited to your accent luminance:
+
+```css
+.count-trigger {
+  min-width: 28px;
+  height: 28px;
+  padding-inline: 7px;
+  border-radius: 999px;
+  border: 0;
+  font: 600 13px/1 inherit;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.count-trigger:not(:focus-visible, [data-focus-visible="true"]) {
+  box-shadow: none;
+}
+.count-trigger--accent {
+  background: var(--accent);
+  color: #ffffff;
+}
+```
