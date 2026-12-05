@@ -25,7 +25,6 @@ Run deterministic HTTP, repository, dependency, secret-hygiene, and Google Limit
      --privacy-doc docs/privacy.md \
      --markdown
    ```
-   - Use `--profile zoom` (or `--profile all`) to also verify Zoom Marketplace public legal/support URLs (`/privacy/`, `/terms/`, `/support/`, optional `--docs-url`) and data subject rights disclosures. Add `--privacy-url`, `--terms-url`, or `--support-url` to check explicit URLs.
    - Use `--format json` (`--json`) for CI artifacts or `--fail-on high|medium|low|none` (default `high`). The JSON `passed` field records the CI threshold outcome. Read `failedBySeverity` for failed checks and `findings` for warnings and manual evidence.
    - Use `--skip-vuln` only during offline unit runs. Keep dependency scanning enabled in real audits so `govulncheck` and `npm audit --omit=dev` run automatically. Use the Go toolchain that built the production binary. Audit Python dependencies separately. Sensitive file checks use HEAD only. The report lists their HTTP statuses for manual verification of GET access in the server configuration.
    - Never print secret values, API keys, cookies, or `.env` contents when reporting findings.

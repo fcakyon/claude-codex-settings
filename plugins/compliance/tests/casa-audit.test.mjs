@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { auditMarketplaceLinks, auditPrivacyDoc, auditRepo, auditUrl, runCasaAudit } from "../scripts/casa-audit.mjs";
+import { auditPrivacyDoc, auditRepo, auditUrl, runCasaAudit } from "../scripts/casa-audit.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLI_PATH = path.resolve(__dirname, "../scripts/casa-audit.mjs");
@@ -179,54 +179,31 @@ test("CLI reports low npm findings and leaves unscanned Python dependencies for 
   assert.equal(report.findings.find((f) => f.id === "python-deps")?.status, "MANUAL");
 });
 
-test("zoom profile verifies root legal pages, flags nested /docs legal routes, and checks data subject rights", async (t) => {
-  const url = await startFixtureServer(t, (req, res) => {
-    if (["/privacy/", "/terms/", "/support/", "/docs/zoom/", "/docs/terms/"].includes(req.url)) {
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-      res.end("<html><body>ok</body></html>");
-      return;
-    }
-    res.writeHead(404).end();
+test("runCasaAudit emits Google CASA checks only without Zoom marketplace or data-rights checks", async (t) => {
+  const url = await startFixtureServer(t, (_req, res) => {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end("<html><body>ok</body></html>");
   });
-
-  const cleanDir = fs.mkdtempSync(path.join(os.tmpdir(), "casa-zoom-ok-"));
-  t.after(() => fs.rmSync(cleanDir, { recursive: true, force: true }));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "casa-google-only-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.writeFileSync(
-    path.join(cleanDir, "privacy.md"),
-    "Adheres to the Google API Services User Data Policy including Limited Use. Does not use data to train generalized AI models. Human access requires consent. Users can revoke and delete data and exercise their data subject rights by email.\n",
+    path.join(dir, "privacy.md"),
+    "Adheres to the Google API Services User Data Policy including Limited Use. Does not use data to train generalized AI models. Human access requires consent. Users can revoke and delete data.\n",
   );
 
-  const okReport = await runCasaAudit({
+  const report = await runCasaAudit({
     urls: [url],
-    profile: "zoom",
-    docsUrl: `${url}/docs/zoom/`,
-    privacyDoc: path.join(cleanDir, "privacy.md"),
-    failOn: "medium",
+    privacyDoc: path.join(dir, "privacy.md"),
+    failOn: "none",
     skipVuln: true,
   });
-  const okById = Object.fromEntries(okReport.findings.map((f) => [f.id, f]));
-  assert.equal(okById["marketplace-privacy-url"].status, "PASS");
-  assert.equal(okById["marketplace-terms-url"].status, "PASS");
-  assert.equal(okById["marketplace-support-url"].status, "PASS");
-  assert.equal(okById["marketplace-docs-url"].status, "PASS");
-  assert.equal(okById["privacy-data-rights"].status, "PASS");
-
-  const warnFindings = await auditMarketplaceLinks(url, {
-    termsUrl: `${url}/docs/terms/`,
-    supportUrl: `${url}/missing-support/`,
-  });
-  const warnById = Object.fromEntries(warnFindings.map((f) => [f.id, f]));
-  assert.equal(warnById["marketplace-terms-url"].status, "WARN");
-  assert.equal(warnById["marketplace-support-url"].status, "FAIL");
-
-  const missingRightsDir = fs.mkdtempSync(path.join(os.tmpdir(), "casa-zoom-miss-"));
-  t.after(() => fs.rmSync(missingRightsDir, { recursive: true, force: true }));
-  fs.writeFileSync(
-    path.join(missingRightsDir, "privacy.md"),
-    "Google API Services User Data Policy including Limited Use. Never train generalized AI models. Human access requires consent. Revoke and delete data.",
-  );
-  const missById = Object.fromEntries(
-    auditPrivacyDoc(path.join(missingRightsDir, "privacy.md"), { profile: "zoom" }).map((f) => [f.id, f]),
-  );
-  assert.equal(missById["privacy-data-rights"].status, "FAIL");
+  assert.equal(report.tool, "casa-audit");
+  const ids = new Set(report.findings.map((f) => f.id));
+  assert.ok(ids.has("privacy-limited-use"));
+  assert.ok(ids.has("privacy-no-ai-training"));
+  assert.ok(ids.has("manual-casa-lab"));
+  assert.ok(ids.has("manual-demo-video"));
+  assert.ok(ids.has("manual-reviewer-account"));
+  assert.ok(!ids.has("privacy-data-rights"));
+  assert.ok(!report.findings.some((f) => f.id.startsWith("marketplace-") || f.id.startsWith("manual-zoom-")));
 });

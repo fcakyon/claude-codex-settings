@@ -22,6 +22,7 @@ export function auditPrivacyDoc(docPath, { repoDir = "", profile = "google" } = 
   const checks = [
     {
       id: "privacy-limited-use",
+      profiles: ["google"],
       ok: /limited use/i.test(text) && /google api services user data policy|workspace api/i.test(text),
       title: "Google API Limited Use disclosure",
       pass: "States adherence to Google API Services User Data Policy / Limited Use.",
@@ -29,6 +30,7 @@ export function auditPrivacyDoc(docPath, { repoDir = "", profile = "google" } = 
     },
     {
       id: "privacy-no-ai-training",
+      profiles: ["google"],
       ok: /(?:does not|never|not use)[^.\n]*(?:train|develop|improve)[^.\n]*(?:ai|ml|model)/i.test(text),
       title: "Workspace no-AI-training disclosure",
       pass: "Prohibits training shared/generalized AI/ML models on Google user data.",
@@ -50,7 +52,7 @@ export function auditPrivacyDoc(docPath, { repoDir = "", profile = "google" } = 
     },
     {
       id: "privacy-data-rights",
-      profiles: ["zoom", "all"],
+      profiles: ["zoom"],
       ok: /(?:data (?:subject )?rights|right(?:s)? to (?:access|correct|delete|erase|export|restrict)|request (?:access|export|correction|deletion)|exercise (?:your|those|their) rights)/i.test(text),
       title: "User data subject rights disclosure",
       pass: "Explains user data subject rights and how to exercise them.",

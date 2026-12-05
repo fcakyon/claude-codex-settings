@@ -31,11 +31,10 @@ Before filling **App Listing -> Link & support**, deploy and verify HTTP `200 OK
   - **Remove**: both disconnecting inside your app (and deleting stored tokens) and revoking under Zoom App Marketplace **Manage -> Added Apps -> Remove**
 - **Data subject rights in Privacy Policy**: State how users can access, export, correct, restrict, or delete their data so you can truthfully check the **Data subject rights** attestation under Privacy URL.
 
-Run the automated compliance check before touching the submission form:
+Zoom runs its own Marketplace Operations functional and security review rather than Google CASA. Run the Zoom readiness CLI before touching the submission form:
 
 ```bash
-node <plugin-root>/scripts/casa-audit.mjs \
-  --profile zoom \
+node <plugin-root>/scripts/zoom-audit.mjs \
   --url https://app.example.com \
   --docs-url https://app.example.com/docs/zoom/ \
   --repo /path/to/repo \
