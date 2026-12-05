@@ -97,7 +97,7 @@ If user doesn't need GCloud integration:
 ```
 To disable this plugin:
 1. Run /mcp command
-2. Find the gcloud-observability server
+2. Find the gcloud server
 3. Disable it
 
 This prevents errors from missing authentication.

@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "gcloud-observability": {
+    "gcloud": {
       "command": "npx",
       "args": ["-y", "@google-cloud/observability-mcp"]
     }
