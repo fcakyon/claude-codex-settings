@@ -289,3 +289,58 @@ export async function auditUrl(rawUrl) {
 
   return findings;
 }
+
+const MARKETPLACE_ROOT_TARGETS = [
+  { id: "marketplace-privacy-url", key: "privacyUrl", label: "Privacy policy URL", defaultPath: "/privacy/" },
+  { id: "marketplace-terms-url", key: "termsUrl", label: "Terms of use URL", defaultPath: "/terms/" },
+  { id: "marketplace-support-url", key: "supportUrl", label: "Support URL", defaultPath: "/support/" },
+];
+
+async function checkMarketplaceTarget(target) {
+  let parsed;
+  try {
+    parsed = new URL(target.url);
+  } catch {
+    return makeFinding(target.id, "marketplace", "FAIL", "medium", `${target.label} invalid`, target.url);
+  }
+  if (parsed.protocol !== "https:" && !isLoopbackHost(parsed.hostname)) {
+    return makeFinding(target.id, "marketplace", "FAIL", "high", `${target.label} is not HTTPS`, parsed.href);
+  }
+  let res;
+  try {
+    res = await fetchBounded(parsed.href, { method: "GET", redirect: "follow" }, 6_000);
+    await res.body?.cancel();
+  } catch (err) {
+    return makeFinding(target.id, "marketplace", "FAIL", "medium", `${target.label} unreachable`, `${parsed.href}: ${err.message}`);
+  }
+  if (res.status < 200 || res.status >= 300) {
+    return makeFinding(target.id, "marketplace", "FAIL", "medium", `${target.label} returned HTTP ${res.status}`, res.url || parsed.href);
+  }
+  const finalPath = new URL(res.url || parsed.href).pathname;
+  if (target.expectRoot && /^\/docs\//i.test(finalPath)) {
+    return makeFinding(
+      target.id,
+      "marketplace",
+      "WARN",
+      "low",
+      `${target.label} nested under /docs/`,
+      `Prefer a top-level root path such as /privacy/, /terms/, or /support/ instead of ${finalPath}.`,
+    );
+  }
+  return makeFinding(target.id, "marketplace", "PASS", "none", `${target.label} reachable`, `HTTP ${res.status} at ${res.url || parsed.href}.`);
+}
+
+/** Verify Marketplace public legal, support, and integration guide URLs return HTTP 200 and use root legal paths. */
+export async function auditMarketplaceLinks(baseUrl, linkOpts = {}) {
+  const origin = baseUrl ? new URL(baseUrl).origin : "";
+  const targets = MARKETPLACE_ROOT_TARGETS.map((spec) => ({
+    id: spec.id,
+    label: spec.label,
+    url: linkOpts[spec.key] || (origin ? `${origin}${spec.defaultPath}` : ""),
+    expectRoot: true,
+  }));
+  if (linkOpts.docsUrl) {
+    targets.push({ id: "marketplace-docs-url", label: "Integration guide URL", url: linkOpts.docsUrl, expectRoot: false });
+  }
+  return Promise.all(targets.filter((target) => Boolean(target.url)).map(checkMarketplaceTarget));
+}

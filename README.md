@@ -1253,7 +1253,7 @@ Pairs naturally with `qa` and `compliance`.
 </details>
 
 <details>
-<summary><strong>compliance</strong> - Audit web and OAuth apps for Google CASA AL1, OWASP headers, leaks, and privacy</summary>
+<summary><strong>compliance</strong> - Audit web and OAuth apps for CASA AL1, Zoom review, headers, leaks, and privacy</summary>
 
 | Claude Code                                        | Codex CLI                                     | Cursor                                            | Antigravity CLI                                            |
 | -------------------------------------------------- | --------------------------------------------- | ------------------------------------------------- | ---------------------------------------------------------- |
@@ -1265,16 +1265,17 @@ Pairs naturally with `qa` and `compliance`.
 npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/compliance --skill '*'
 ```
 
-Run repeatable security, dependency, privacy, and compliance audits before shipping or submitting for third-party assessments.
+Run repeatable security, dependency, privacy, and marketplace readiness audits before shipping or submitting for third-party assessments.
 
-- Inspect live HTTPS endpoints for HSTS, CSP, framing headers, cookie flags, wildcard CORS, and exposed dotfiles.
+- Inspect live HTTPS endpoints for HSTS, CSP, framing headers, cookie flags, wildcard CORS, exposed dotfiles, and legal page routes.
 - Run `govulncheck`, `npm audit --omit=dev`, secret scans, encryption/revocation checks, and `Dockerfile` user validation.
-- Reuse weekly OpenShip Actions and GitHub Actions workflows with OWASP ZAP baseline scans.
+- Prepare Google CASA AL1, OAuth demo videos, and Zoom App Marketplace reviews without leaking client secrets.
 
 | Skill                                                                                                   | Purpose                                                     | ZIP                                                                                                                                                                                   |
 | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`casa-audit`](./plugins/compliance/skills/casa-audit/SKILL.md)                                         | Google CASA AL1, OWASP headers, and Limited Use audit       | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/casa-audit.zip)                     |
 | [`google-oauth-verification-demo`](./plugins/compliance/skills/google-oauth-verification-demo/SKILL.md) | Record Google OAuth consent and verify the reviewer journey | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/google-oauth-verification-demo.zip) |
+| [`zoom-app-publish`](./plugins/compliance/skills/zoom-app-publish/SKILL.md)                             | Prepare, audit, and submit Zoom Marketplace OAuth apps      | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/zoom-app-publish.zip)               |
 
 Pairs naturally with `qa` and `remote-mcp-skills`.
 

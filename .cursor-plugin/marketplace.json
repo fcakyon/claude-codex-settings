@@ -302,8 +302,8 @@
     {
       "name": "compliance",
       "source": "./plugins/compliance",
-      "description": "Audit web and OAuth apps for Google CASA AL1, OWASP headers, leaks, and privacy.",
-      "version": "1.1.2",
+      "description": "Audit web and OAuth apps for CASA AL1, Zoom review, headers, leaks, and privacy.",
+      "version": "1.2.0",
       "license": "Apache-2.0"
     },
     {

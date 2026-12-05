@@ -178,3 +178,32 @@ test("CLI reports low npm findings and leaves unscanned Python dependencies for 
   assert.deepEqual(report.failedBySeverity, { high: 0, medium: 0, low: 1 });
   assert.equal(report.findings.find((f) => f.id === "python-deps")?.status, "MANUAL");
 });
+
+test("runCasaAudit emits Google CASA checks only without Zoom marketplace or data-rights checks", async (t) => {
+  const url = await startFixtureServer(t, (_req, res) => {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end("<html><body>ok</body></html>");
+  });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "casa-google-only-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(
+    path.join(dir, "privacy.md"),
+    "Adheres to the Google API Services User Data Policy including Limited Use. Does not use data to train generalized AI models. Human access requires consent. Users can revoke and delete data.\n",
+  );
+
+  const report = await runCasaAudit({
+    urls: [url],
+    privacyDoc: path.join(dir, "privacy.md"),
+    failOn: "none",
+    skipVuln: true,
+  });
+  assert.equal(report.tool, "casa-audit");
+  const ids = new Set(report.findings.map((f) => f.id));
+  assert.ok(ids.has("privacy-limited-use"));
+  assert.ok(ids.has("privacy-no-ai-training"));
+  assert.ok(ids.has("manual-casa-lab"));
+  assert.ok(ids.has("manual-demo-video"));
+  assert.ok(ids.has("manual-reviewer-account"));
+  assert.ok(!ids.has("privacy-data-rights"));
+  assert.ok(!report.findings.some((f) => f.id.startsWith("marketplace-") || f.id.startsWith("manual-zoom-")));
+});
