@@ -40,7 +40,9 @@ Read the existing design document and inspect shipping screens, assets and contr
 
 Place frequent actions where people use them and keep related controls aligned as the layout wraps. Do not repeat an active navigation tab label as a visible `H1` below the tab bar: promote live page context into `H1`, or keep a visually hidden `sr-only` `H1` for landmark structure. Keep peer toolbar controls at a uniform height and spacing from the product's token scale, using tooltip- and `aria-label`-named icon actions, compact accessible count triggers with intact focus rings, clean narrow-screen grouping, and no empty action wrappers in read-only states.
 
-Use verified integration marks and a readable account identifier when people must choose among connections. See [bad vs good control examples](references/control-examples.md) for view headings, responsive toolbars, accent count triggers, OTP slots, OAuth consent, brand-colored bar comparisons, mobile tab strips and account rows.
+When a text input or composer offers dictation, attachment (`+`, paperclip), mode, or inline send actions, dock them on the trailing edge or an inset bottom bar inside one bordered container instead of floating controls outside or nesting borders. Scope the outer focus ring on multi-button composers with `:has(:is(input, textarea):focus)` so inner buttons keep their own focus rings, and leave the field borderless.
+
+Use verified integration marks and a readable account identifier when people must choose among connections. See [bad vs good control examples](references/control-examples.md) for embedded input and composer actions, view headings, responsive toolbars, accent count triggers, OTP slots, OAuth consent, brand-colored bar comparisons, mobile tab strips and account rows.
 
 Reuse the platform's shared controls and theme tokens. Check the actual font, focus ring, control boundary, checkbox tick and mixed mark at their rendered size in each supported theme. Check ordinary text at 4.5:1 and essential control boundaries at 3:1 against adjacent colors. Give status a signal beyond color.
 
