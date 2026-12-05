@@ -467,3 +467,65 @@ Keep the count pill compact with `tabular-nums`, suppress non-focus button shado
   color: #ffffff;
 }
 ```
+
+## Bad vs good: embedded composer actions
+
+Keep microphone/dictation, attachment (`+` or paperclip), mode toggles, and inline send controls **inside** one unified composer container rather than floating detached icons beside a bordered textarea or placing extra icons above the field:
+
+```tsx
+// Bad: double border plus a detached mic floating outside the text box
+<div className="composer-card">
+  <div className="flex items-start gap-2">
+    <TextArea aria-label="New item" className="min-w-0 flex-1 border" />
+    <Button type="button" isIconOnly variant="ghost" aria-label="Dictate">
+      <MicIcon />
+    </Button>
+  </div>
+  <Button type="button" variant="primary">Save</Button>
+</div>
+
+// Good: single unified container owns the border and focus ring, with inset bottom controls inside
+<form className="composer-box">
+  <TextArea aria-label="New item" placeholder="Write or dictate..." className="composer-input w-full" />
+  <div className="composer-bar flex items-center justify-between gap-2">
+    <div className="flex items-center gap-1">
+      <Button type="button" isIconOnly size="sm" variant="ghost" aria-label="Attach file">
+        <PaperclipIcon />
+      </Button>
+    </div>
+    <div className="flex items-center gap-1.5">
+      <Button type="button" isIconOnly size="sm" variant="ghost" aria-label="Dictate">
+        <MicIcon />
+      </Button>
+      <Button type="submit" size="sm" variant="primary">
+        Save
+      </Button>
+    </div>
+  </div>
+</form>
+```
+
+Keep the outer `.composer-box` responsible for the border, radius, background, and `:focus-within` ring, while the inner `.composer-input` stays borderless and shadowless so focus never draws a box inside a box:
+
+```css
+.composer-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-l, 12px);
+  background: var(--surface);
+}
+.composer-box:focus-within {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus) 22%, transparent);
+}
+.composer-input {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+  resize: none;
+}
+```
