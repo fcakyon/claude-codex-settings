@@ -4,13 +4,11 @@
  * Designed to run against any web/OAuth repository and/or public HTTPS URL with zero external dependencies.
  */
 
-import fs from "node:fs";
-import { fileURLToPath } from "node:url";
 import { makeFinding } from "./checks/common.mjs";
 import { auditUrl } from "./checks/http.mjs";
-import { auditRepo } from "./checks/repo.mjs";
 import { auditPrivacyDoc } from "./checks/privacy.mjs";
-import { buildReport, runAuditCli } from "./checks/runner.mjs";
+import { auditRepo } from "./checks/repo.mjs";
+import { executeAudit, runAuditCli } from "./checks/runner.mjs";
 
 export { auditUrl, auditRepo, auditPrivacyDoc };
 
@@ -45,28 +43,21 @@ function manualChecks() {
 
 /** Run HTTP, repository, Google Limited Use privacy, and CASA manual readiness checks. */
 export async function runCasaAudit(opts) {
-  const findings = (await Promise.all((opts.urls || []).map((url) => auditUrl(url)))).flat();
-  if (opts.repo) {
-    findings.push(...auditRepo(opts.repo, { skipVuln: Boolean(opts.skipVuln) }));
-  }
-  if (opts.privacyDoc || opts.repo) {
-    findings.push(...auditPrivacyDoc(opts.privacyDoc, { repoDir: opts.repo, profile: "google" }));
-  }
-  findings.push(...manualChecks());
-
-  return buildReport({
+  return executeAudit({
     tool: "casa-audit",
-    failOn: opts.failOn || "high",
-    findings,
+    privacyProfile: "google",
+    defaultFailOn: "high",
+    opts,
+    manualChecks,
   });
 }
 
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  runAuditCli({
-    toolName: "casa-audit",
-    heading: "# CASA readiness report",
-    usage:
-      "Usage: casa-audit.mjs [--url <https://...>] [--repo <dir>] [--privacy-doc <file>] [--format json|markdown|text] [--fail-on high|medium|low|none] [--skip-vuln]\n",
-    runAudit: runCasaAudit,
-  });
-}
+runAuditCli({
+  toolName: "casa-audit",
+  heading: "# CASA readiness report",
+  entryUrl: import.meta.url,
+  defaultFailOn: "high",
+  usage:
+    "Usage: casa-audit.mjs [--url <https://...>] [--repo <dir>] [--privacy-doc <file>] [--format json|markdown|text] [--fail-on high|medium|low|none] [--skip-vuln]\n",
+  runAudit: runCasaAudit,
+});

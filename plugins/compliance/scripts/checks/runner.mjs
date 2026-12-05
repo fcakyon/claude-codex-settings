@@ -1,4 +1,9 @@
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import { SEVERITY_RANK } from "./common.mjs";
+import { auditUrl } from "./http.mjs";
+import { auditPrivacyDoc } from "./privacy.mjs";
+import { auditRepo } from "./repo.mjs";
 
 const BASE_VALUE_FLAGS = {
   "--repo": "repo",
@@ -8,14 +13,23 @@ const BASE_VALUE_FLAGS = {
 };
 
 /** Parse CLI arguments for a compliance audit entrypoint, accepting optional tool-specific flags. */
-export function parseAuditArgs(argv, extraValueFlags = {}) {
+export function parseAuditArgs(argv, extraFlagsOrOpts = {}) {
+  const hasStructuredOpts =
+    extraFlagsOrOpts &&
+    (Object.hasOwn(extraFlagsOrOpts, "extraValueFlags") ||
+      Object.hasOwn(extraFlagsOrOpts, "targetKeys") ||
+      Object.hasOwn(extraFlagsOrOpts, "defaultFailOn"));
+  const extraValueFlags = hasStructuredOpts ? extraFlagsOrOpts.extraValueFlags || {} : extraFlagsOrOpts || {};
+  const targetKeys = hasStructuredOpts ? extraFlagsOrOpts.targetKeys || [] : Object.values(extraValueFlags);
+  const defaultFailOn = hasStructuredOpts ? extraFlagsOrOpts.defaultFailOn || "high" : "high";
+
   const valueFlags = { ...BASE_VALUE_FLAGS, ...extraValueFlags };
   const opts = {
     urls: [],
     repo: "",
     privacyDoc: "",
     format: "text",
-    failOn: "high",
+    failOn: defaultFailOn,
     skipVuln: false,
     help: false,
   };
@@ -38,8 +52,8 @@ export function parseAuditArgs(argv, extraValueFlags = {}) {
     throw new Error(`Invalid --fail-on value "${opts.failOn}". Expected high|medium|low|none.`);
   }
 
-  const hasExtraFlagValue = Object.values(extraValueFlags).some((key) => Boolean(opts[key]));
-  if (!opts.urls.length && !opts.repo && !opts.privacyDoc && !hasExtraFlagValue) {
+  const hasExtraTarget = targetKeys.some((key) => Boolean(opts[key]));
+  if (!opts.urls.length && !opts.repo && !opts.privacyDoc && !hasExtraTarget) {
     opts.repo = process.cwd();
   }
   return opts;
@@ -68,6 +82,32 @@ export function buildReport({ tool, failOn = "high", findings }) {
     counts,
     findings,
   };
+}
+
+/** Execute the shared HTTP, repository, privacy, manual-check, and report pipeline for an audit entrypoint. */
+export async function executeAudit({
+  tool,
+  privacyProfile,
+  opts,
+  defaultFailOn = "high",
+  extraHttpTasks = [],
+  manualChecks = () => [],
+}) {
+  const httpTasks = [...(opts.urls || []).map((url) => auditUrl(url)), ...extraHttpTasks];
+  const findings = (await Promise.all(httpTasks)).flat();
+  if (opts.repo) {
+    findings.push(...auditRepo(opts.repo, { skipVuln: Boolean(opts.skipVuln) }));
+  }
+  if (opts.privacyDoc || opts.repo) {
+    findings.push(...auditPrivacyDoc(opts.privacyDoc, { repoDir: opts.repo, profile: privacyProfile }));
+  }
+  findings.push(...manualChecks());
+
+  return buildReport({
+    tool,
+    failOn: opts.failOn || defaultFailOn,
+    findings,
+  });
 }
 
 function reportSummary(report) {
@@ -111,10 +151,27 @@ export function formatText(report) {
   return lines.join("\n") + "\n";
 }
 
-/** Execute a compliance CLI entrypoint and handle formatting, help output, and exit codes. */
-export function runAuditCli({ toolName, heading, usage, extraValueFlags = {}, runAudit }) {
+/** Execute a compliance CLI entrypoint when invoked directly, formatting output and setting exit codes. */
+export function runAuditCli({
+  toolName,
+  heading,
+  usage,
+  entryUrl,
+  extraValueFlags = {},
+  targetKeys,
+  defaultFailOn = "high",
+  runAudit,
+}) {
+  if (entryUrl && (!process.argv[1] || fs.realpathSync(process.argv[1]) !== fileURLToPath(entryUrl))) {
+    return;
+  }
+
   (async () => {
-    const opts = parseAuditArgs(process.argv.slice(2), extraValueFlags);
+    const opts = parseAuditArgs(process.argv.slice(2), {
+      extraValueFlags,
+      targetKeys: targetKeys ?? Object.values(extraValueFlags),
+      defaultFailOn,
+    });
     if (opts.help) {
       process.stdout.write(usage);
       return;

@@ -42,6 +42,9 @@ node <plugin-root>/scripts/zoom-audit.mjs \
   --markdown
 ```
 
+- `zoom-audit.mjs` defaults `--fail-on` to `medium` so unreachable legal/support routes or missing data subject rights disclosures fail non-zero (`--fail-on high|medium|low|none` overrides this).
+- Override inferred `/privacy/`, `/terms/`, or `/support/` paths with `--privacy-url`, `--terms-url`, or `--support-url` when hosted on separate URLs, and pass `--skip-vuln` only for offline test runs.
+
 ## Build Flow checklist (`?mode=prod`)
 
 ### 1. Basic Information & Scopes

@@ -4,15 +4,13 @@
  * Shares core HTTP, repository, and privacy checks with zero external dependencies.
  */
 
-import fs from "node:fs";
-import { fileURLToPath } from "node:url";
 import { makeFinding } from "./checks/common.mjs";
-import { auditMarketplaceLinks, auditUrl } from "./checks/http.mjs";
-import { auditRepo } from "./checks/repo.mjs";
+import { auditLinks, auditMarketplaceLinks, auditUrl } from "./checks/http.mjs";
 import { auditPrivacyDoc } from "./checks/privacy.mjs";
-import { buildReport, runAuditCli } from "./checks/runner.mjs";
+import { auditRepo } from "./checks/repo.mjs";
+import { executeAudit, runAuditCli } from "./checks/runner.mjs";
 
-export { auditMarketplaceLinks, auditUrl, auditRepo, auditPrivacyDoc };
+export { auditLinks, auditMarketplaceLinks, auditUrl, auditRepo, auditPrivacyDoc };
 
 const ZOOM_VALUE_FLAGS = {
   "--privacy-url": "privacyUrl",
@@ -52,42 +50,24 @@ function manualChecks() {
 
 /** Run HTTP, marketplace-link, repository, Zoom privacy, and manual review checks. */
 export async function runZoomAudit(opts) {
-  const httpTasks = (opts.urls || []).map((url) => auditUrl(url));
-  const hasExplicitLinks = Boolean(opts.privacyUrl || opts.termsUrl || opts.supportUrl || opts.docsUrl);
-  if ((opts.urls && opts.urls.length > 0) || hasExplicitLinks) {
-    httpTasks.push(
-      auditMarketplaceLinks(opts.urls?.[0] || "", {
-        privacyUrl: opts.privacyUrl,
-        termsUrl: opts.termsUrl,
-        supportUrl: opts.supportUrl,
-        docsUrl: opts.docsUrl,
-      }),
-    );
-  }
-
-  const findings = (await Promise.all(httpTasks)).flat();
-  if (opts.repo) {
-    findings.push(...auditRepo(opts.repo, { skipVuln: Boolean(opts.skipVuln) }));
-  }
-  if (opts.privacyDoc || opts.repo) {
-    findings.push(...auditPrivacyDoc(opts.privacyDoc, { repoDir: opts.repo, profile: "zoom" }));
-  }
-  findings.push(...manualChecks());
-
-  return buildReport({
+  return executeAudit({
     tool: "zoom-audit",
-    failOn: opts.failOn || "high",
-    findings,
+    privacyProfile: "zoom",
+    defaultFailOn: "medium",
+    opts,
+    extraHttpTasks: [auditMarketplaceLinks(opts.urls?.[0] || "", opts)],
+    manualChecks,
   });
 }
 
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  runAuditCli({
-    toolName: "zoom-audit",
-    heading: "# Zoom App Marketplace readiness report",
-    extraValueFlags: ZOOM_VALUE_FLAGS,
-    usage:
-      "Usage: zoom-audit.mjs [--url <https://...>] [--privacy-url <url>] [--terms-url <url>] [--support-url <url>] [--docs-url <url>] [--repo <dir>] [--privacy-doc <file>] [--format json|markdown|text] [--fail-on high|medium|low|none] [--skip-vuln]\n",
-    runAudit: runZoomAudit,
-  });
-}
+runAuditCli({
+  toolName: "zoom-audit",
+  heading: "# Zoom App Marketplace readiness report",
+  entryUrl: import.meta.url,
+  extraValueFlags: ZOOM_VALUE_FLAGS,
+  targetKeys: Object.values(ZOOM_VALUE_FLAGS),
+  defaultFailOn: "medium",
+  usage:
+    "Usage: zoom-audit.mjs [--url <https://...>] [--privacy-url <url>] [--terms-url <url>] [--support-url <url>] [--docs-url <url>] [--repo <dir>] [--privacy-doc <file>] [--format json|markdown|text] [--fail-on high|medium|low|none] [--skip-vuln]\n",
+  runAudit: runZoomAudit,
+});
