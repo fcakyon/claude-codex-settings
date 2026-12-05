@@ -7,17 +7,40 @@
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { SEVERITY_RANK, makeFinding } from "./checks/common.mjs";
-import { auditUrl } from "./checks/http.mjs";
+import { auditMarketplaceLinks, auditUrl } from "./checks/http.mjs";
 import { auditRepo } from "./checks/repo.mjs";
 import { auditPrivacyDoc } from "./checks/privacy.mjs";
 
-export { auditUrl, auditRepo, auditPrivacyDoc };
+export { auditMarketplaceLinks, auditUrl, auditRepo, auditPrivacyDoc };
+
+const PROFILES = new Set(["google", "zoom", "all"]);
+const MARKETPLACE_URL_KEYS = ["privacyUrl", "termsUrl", "supportUrl", "docsUrl"];
+const VALUE_FLAGS = {
+  "--repo": "repo",
+  "--privacy-doc": "privacyDoc",
+  "--profile": "profile",
+  "--privacy-url": "privacyUrl",
+  "--terms-url": "termsUrl",
+  "--support-url": "supportUrl",
+  "--docs-url": "docsUrl",
+  "--format": "format",
+  "--fail-on": "failOn",
+};
+
+function hasMarketplaceUrls(opts) {
+  return MARKETPLACE_URL_KEYS.some((key) => Boolean(opts[key]));
+}
 
 function parseArgs(argv) {
   const opts = {
     urls: [],
     repo: "",
     privacyDoc: "",
+    profile: "google",
+    privacyUrl: "",
+    termsUrl: "",
+    supportUrl: "",
+    docsUrl: "",
     format: "text",
     failOn: "high",
     skipVuln: false,
@@ -26,20 +49,20 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--url" && argv[i + 1]) opts.urls.push(argv[++i]);
-    else if (arg === "--repo" && argv[i + 1]) opts.repo = argv[++i];
-    else if (arg === "--privacy-doc" && argv[i + 1]) opts.privacyDoc = argv[++i];
-    else if (arg === "--format" && argv[i + 1]) opts.format = argv[++i];
+    else if (VALUE_FLAGS[arg] && argv[i + 1]) opts[VALUE_FLAGS[arg]] = argv[++i];
     else if (arg === "--json") opts.format = "json";
     else if (arg === "--markdown") opts.format = "markdown";
-    else if (arg === "--fail-on" && argv[i + 1]) opts.failOn = argv[++i];
     else if (arg === "--skip-vuln") opts.skipVuln = true;
     else if (arg === "-h" || arg === "--help") opts.help = true;
     else throw new Error(`Unknown or incomplete argument: ${arg}`);
   }
+  if (!PROFILES.has(opts.profile)) {
+    throw new Error(`Invalid --profile value "${opts.profile}". Expected google|zoom|all.`);
+  }
   if (!Object.hasOwn(SEVERITY_RANK, opts.failOn)) {
     throw new Error(`Invalid --fail-on value "${opts.failOn}". Expected high|medium|low|none.`);
   }
-  if (!opts.urls.length && !opts.repo && !opts.privacyDoc) {
+  if (!opts.urls.length && !opts.repo && !opts.privacyDoc && !hasMarketplaceUrls(opts)) {
     opts.repo = process.cwd();
   }
   return opts;
@@ -74,17 +97,26 @@ function manualChecks() {
   ];
 }
 
-/** Run the selected HTTP, repository, and privacy checks and summarize pass/fail counts. */
+/** Run the selected HTTP, marketplace-link, repository, and privacy checks and summarize pass/fail counts. */
 export async function runCasaAudit(opts) {
-  const findings = [];
-  for (const url of opts.urls || []) {
-    findings.push(...(await auditUrl(url)));
+  const profile = opts.profile || "google";
+  const httpTasks = (opts.urls || []).map((url) => auditUrl(url));
+  if (profile === "zoom" || profile === "all" || hasMarketplaceUrls(opts)) {
+    httpTasks.push(
+      auditMarketplaceLinks(opts.urls?.[0] || "", {
+        privacyUrl: opts.privacyUrl,
+        termsUrl: opts.termsUrl,
+        supportUrl: opts.supportUrl,
+        docsUrl: opts.docsUrl,
+      }),
+    );
   }
+  const findings = (await Promise.all(httpTasks)).flat();
   if (opts.repo) {
     findings.push(...auditRepo(opts.repo, { skipVuln: Boolean(opts.skipVuln) }));
   }
   if (opts.privacyDoc || opts.repo) {
-    findings.push(...auditPrivacyDoc(opts.privacyDoc, { repoDir: opts.repo }));
+    findings.push(...auditPrivacyDoc(opts.privacyDoc, { repoDir: opts.repo, profile }));
   }
   findings.push(...manualChecks());
 
@@ -147,7 +179,7 @@ async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.help) {
     process.stdout.write(
-      "Usage: casa-audit.mjs [--url <https://...>] [--repo <dir>] [--privacy-doc <file>] [--format json|markdown|text] [--fail-on high|medium|low|none] [--skip-vuln]\n",
+      "Usage: casa-audit.mjs [--profile google|zoom|all] [--url <https://...>] [--privacy-url <url>] [--terms-url <url>] [--support-url <url>] [--docs-url <url>] [--repo <dir>] [--privacy-doc <file>] [--format json|markdown|text] [--fail-on high|medium|low|none] [--skip-vuln]\n",
     );
     return;
   }

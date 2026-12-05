@@ -25,6 +25,7 @@ Run deterministic HTTP, repository, dependency, secret-hygiene, and Google Limit
      --privacy-doc docs/privacy.md \
      --markdown
    ```
+   - Use `--profile zoom` (or `--profile all`) to also verify Zoom Marketplace public legal/support URLs (`/privacy/`, `/terms/`, `/support/`, optional `--docs-url`) and data subject rights disclosures. Add `--privacy-url`, `--terms-url`, or `--support-url` to check explicit URLs.
    - Use `--format json` (`--json`) for CI artifacts or `--fail-on high|medium|low|none` (default `high`). The JSON `passed` field records the CI threshold outcome. Read `failedBySeverity` for failed checks and `findings` for warnings and manual evidence.
    - Use `--skip-vuln` only during offline unit runs. Keep dependency scanning enabled in real audits so `govulncheck` and `npm audit --omit=dev` run automatically. Use the Go toolchain that built the production binary. Audit Python dependencies separately. Sensitive file checks use HEAD only. The report lists their HTTP statuses for manual verification of GET access in the server configuration.
    - Never print secret values, API keys, cookies, or `.env` contents when reporting findings.
@@ -41,6 +42,7 @@ Run deterministic HTTP, repository, dependency, secret-hygiene, and Google Limit
 
 - [Google Drive checks](references/google-drive.md) for per-file access, restricted search and scope assertions.
 - [Google OAuth verification demo](../google-oauth-verification-demo/SKILL.md) for consent recordings and reviewer access.
+- [Zoom App Marketplace review](../zoom-app-publish/SKILL.md) for Zoom Build Flow, domain verification, credential rotation, and Technical Design readiness.
 - [CASA AL1 readiness checklist](references/casa-tier2-checklist.md): technical checks and evidence to verify manually.
 - [Google OAuth & Limited Use](references/google-oauth-limited-use.md): restricted-scope review, Limited Use disclosures, and assessment sequencing.
 - [CI integration](references/ci-integration.md): weekly scheduled workflows for OpenShip Actions and GitHub Actions (`govulncheck`, `npm audit`, `casa-audit.mjs`, and OWASP ZAP baseline).

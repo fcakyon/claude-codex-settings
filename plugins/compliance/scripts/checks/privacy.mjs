@@ -2,8 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { makeFinding } from "./common.mjs";
 
-/** Audit a privacy policy Markdown/text file for Google Limited Use and deletion disclosures. */
-export function auditPrivacyDoc(docPath, { repoDir = "" } = {}) {
+/** Audit a privacy policy Markdown/text file for Limited Use, data rights, and deletion disclosures. */
+export function auditPrivacyDoc(docPath, { repoDir = "", profile = "google" } = {}) {
   let resolved = docPath;
   if (!resolved && repoDir) {
     for (const candidate of ["docs/privacy.md", "docs/PRIVACY.md", "PRIVACY.md", "privacy.md"]) {
@@ -48,8 +48,18 @@ export function auditPrivacyDoc(docPath, { repoDir = "" } = {}) {
       pass: "Explains token revocation and account/data deletion.",
       fail: "Missing user revocation and/or data deletion instructions.",
     },
+    {
+      id: "privacy-data-rights",
+      profiles: ["zoom", "all"],
+      ok: /(?:data (?:subject )?rights|right(?:s)? to (?:access|correct|delete|erase|export|restrict)|request (?:access|export|correction|deletion)|exercise (?:your|those|their) rights)/i.test(text),
+      title: "User data subject rights disclosure",
+      pass: "Explains user data subject rights and how to exercise them.",
+      fail: "Missing explicit user data subject rights disclosure required for Zoom Marketplace review.",
+    },
   ];
-  return checks.map((c) =>
-    makeFinding(c.id, "privacy", c.ok ? "PASS" : "FAIL", c.ok ? "none" : "medium", c.title, c.ok ? c.pass : c.fail),
-  );
+  return checks
+    .filter((c) => !c.profiles || c.profiles.includes(profile))
+    .map((c) =>
+      makeFinding(c.id, "privacy", c.ok ? "PASS" : "FAIL", c.ok ? "none" : "medium", c.title, c.ok ? c.pass : c.fail),
+    );
 }
