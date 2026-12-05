@@ -365,76 +365,55 @@ Use a crop only when the distinguishing detail remains visible.
 
 ## Bad vs good: view headings and responsive toolbars (`390 px` and `320 px`)
 
-Avoid repeating the active navigation tab (`Calendar`) as an `H1` right under the tab, mixing borderless text buttons with secondary icon buttons at `4px` gaps, letting narrow-screen framework rules stretch `button--sm` icon buttons to `36px`, crushing the date range into a multi-line flex column on phones, or leaving an empty action wrapper in read-only fixture views:
+Avoid repeating the active navigation tab as a visible `H1`, mixing borderless text actions with bordered icon buttons at tight gaps, letting narrow-screen framework rules stretch compact icon buttons vertically, wrapping a header range into multiple lines on phones, or leaving an empty action wrapper in read-only mode:
 
 ```tsx
-// Bad: redundant tab H1, mixed ghost Sync text + 4px gap, wrapped date label, phantom fixture wrapper
+// Bad: redundant tab H1, mixed ghost text + 4px gap, wrapped range label
 <header className="flex flex-wrap items-center justify-between gap-3">
-  <h1 className="text-2xl font-semibold">Calendar</h1>
+  <h1 className="text-2xl font-semibold">Schedule</h1>
   <div className="flex items-center gap-1">
-    <CalendarChooser />
-    <Button variant="ghost" size="sm">Sync</Button>
-    <Button variant="secondary" size="sm" isIconOnly aria-label="Create meeting">+</Button>
+    <SourceChooser />
+    <Button variant="ghost" size="sm">
+      Sync
+    </Button>
+    <Button variant="secondary" size="sm" isIconOnly aria-label="New">
+      +
+    </Button>
   </div>
 </header>
-<div className="flex flex-wrap items-center gap-2">
-  <Button variant="secondary" size="sm">Today</Button>
-  <p className="min-w-0 flex-1 text-sm font-semibold">{longWrappedDateRange}</p>
-  <ViewTabs />
-</div>
+```
 
-// Good: single-line formatRange heading, uniform 32px controls spaced 8px apart, phone split chooser/actions,
-// non-wrapping navigation bar, and omitted trailing wrapper in fixture mode
-const rangeLabel = new Intl.DateTimeFormat("en-US", {
-  weekday: tab === "day" ? "short" : undefined,
+Keep `<header>` single-row or split chooser left / actions right on narrow phones, format date ranges concisely with `Intl.DateTimeFormat` using the active `locale`, and guard the trailing action container whenever `hasChooser || !readOnly` is true so read-only views keep zero trailing flex gap:
+
+```tsx
+// Good: live context H1, uniform controls at 8px gaps, empty-wrapper guard
+const rangeLabel = new Intl.DateTimeFormat(locale, {
+  weekday: view === "day" ? "short" : undefined,
   month: "short",
   day: "numeric",
   year: "numeric",
   timeZone: zone,
-}).formatRange(rangeStart.toDate(zone), rangeEnd.toDate(zone));
+}).formatRange(rangeStart, rangeEnd);
 
 <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5">
-  <h1 id="cal-title" className="min-w-0 truncate text-xl font-semibold sm:text-2xl">
-    {showingGrid ? rangeLabel : "Calendar"}
-  </h1>
-  <div className={hasChooser && !isFixture ? "flex w-full items-center gap-2 sm:w-auto" : "flex items-center gap-2"}>
-    {hasChooser ? <CalendarChooser /> : null}
-    {!isFixture ? (
-      <div className="ml-auto flex items-center gap-2 sm:ml-0">
-        {invitesCount > 0 ? <InvitesCountTrigger count={invitesCount} /> : null}
-        <Tooltip delay={300} closeDelay={100}>
-          <Button type="button" variant="secondary" size="sm" isIconOnly aria-label="Sync">
-            <RefreshIcon />
-          </Button>
-          <Tooltip.Content placement="bottom" className="text-xs">Sync</Tooltip.Content>
-        </Tooltip>
-        <Tooltip delay={300} closeDelay={100}>
-          <Button type="button" variant="secondary" size="sm" isIconOnly aria-label="Create meeting">
-            <PlusIcon />
-          </Button>
-          <Tooltip.Content placement="bottom" className="text-xs">Create meeting</Tooltip.Content>
-        </Tooltip>
-      </div>
-    ) : null}
-  </div>
-</header>
-<div className="flex items-center justify-between gap-2">
-  <div className="flex items-center gap-1.5">
-    <Button type="button" variant="secondary" size="sm">Today</Button>
-    <div className="flex items-center gap-0.5">{prevAndNextButtons}</div>
-  </div>
-  <ViewTabs />
-</div>
+  <h1 className="min-w-0 truncate text-xl font-semibold sm:text-2xl">{rangeLabel}</h1>
+  {hasChooser || !readOnly ? (
+    <div className="flex w-full items-center gap-2 sm:w-auto">
+      {hasChooser ? <SourceChooser /> : null}
+      {!readOnly ? <ToolbarActions className="ml-auto flex items-center gap-2 sm:ml-0" /> : null}
+    </div>
+  ) : null}
+</header>;
 ```
 
+Scope small toolbar icon overrides under `.toolbar` with both `width` and `height` set to a self-contained size so icon buttons stay square on narrow phones without affecting medium or large buttons elsewhere (pair with `@media (any-pointer: coarse)` hit-area expansion to `44px` when needed):
+
 ```css
-/* Override HeroUI's responsive icon-button growth so 32px toolbars stay square on mobile too */
 @layer components {
-  .button--icon-only,
-  .toggle-button--icon-only,
-  .button--icon-only.button--sm,
-  .toggle-button--icon-only.toggle-button--sm {
-    width: var(--control);
+  .toolbar .button--icon-only.button--sm,
+  .toolbar .toggle-button--icon-only.toggle-button--sm {
+    width: var(--control-height, 32px);
+    height: var(--control-height, 32px);
     flex-shrink: 0;
     padding: 0;
   }
@@ -443,57 +422,48 @@ const rangeLabel = new Intl.DateTimeFormat("en-US", {
 
 ## Bad vs good: compact accent count triggers
 
-Avoid tinting a whole text button muddy orange, placing low-contrast black text on vivid orange, repeating filler nouns like `Invites` inside a compact counter, or stripping `box-shadow` on `:focus-visible` (which erases HeroUI's keyboard focus ring):
+Avoid repeating filler nouns beside a compact counter, placing low-contrast dark ink on saturated accents, or stripping `box-shadow` unconditionally (which erases HeroUI keyboard focus rings):
 
 ```tsx
-// Bad: redundant noun + muddy button tint or low-contrast dark text on orange
-<Button variant="secondary" size="sm" className="bg-accent/15 text-accent-foreground border-accent">
-  Invites <span className="badge-dark-on-orange">{n}</span>
+// Bad: filler noun + low-contrast muddy button fill
+<Button variant="secondary" size="sm" className="bg-accent/15 text-accent-foreground">
+  Pending <span className="count-dark-on-accent">{n}</span>
 </Button>;
 
-// Good: Fantastical-style standalone 28px white-on-orange count circle with accessible label + tooltip
-const label = `${n} ${n === 1 ? "invite" : "invites"} to answer`;
-
-<Popover isOpen={isOpen} onOpenChange={onOpenChange}>
-  <Tooltip delay={300} closeDelay={100} isDisabled={isOpen}>
-    <Button
-      type="button"
-      variant="secondary"
-      size="sm"
-      className={n ? "invites-trigger invites-trigger--pending" : "invites-trigger"}
-      aria-label={label}
-    >
-      {n}
-    </Button>
-    <Tooltip.Content placement="bottom" className="text-xs">
-      {label}
-    </Tooltip.Content>
-  </Tooltip>
-  <Popover.Content placement="bottom end">...</Popover.Content>
-</Popover>;
+// Good: standalone count circle with accessible label, tooltip, and intact focus ring
+const label = `${n} ${n === 1 ? "pending item" : "pending items"}`;
+<Tooltip>
+  <Button
+    type="button"
+    variant="secondary"
+    size="sm"
+    className="count-trigger count-trigger--accent"
+    aria-label={label}
+  >
+    {n}
+  </Button>
+  <Tooltip.Content placement="bottom">{label}</Tooltip.Content>
+</Tooltip>;
 ```
 
+Keep the count pill compact with `tabular-nums`, suppress non-focus button shadows selectively, and pair `--accent` only with a high-contrast foreground token suited to your accent luminance:
+
 ```css
-/* Pure white digits on vivid brand orange with keyboard focus shadow preserved */
-.invites-trigger {
+.count-trigger {
   min-width: 28px;
   height: 28px;
   padding-inline: 7px;
   border-radius: 999px;
   border: 0;
-  background: var(--default);
-  color: var(--default-foreground);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1;
+  font: 600 13px/1 inherit;
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
 }
-.invites-trigger:not(:focus-visible, [data-focus-visible="true"]) {
+.count-trigger:not(:focus-visible, [data-focus-visible="true"]) {
   box-shadow: none;
 }
-.invites-trigger--pending {
-  background: var(--checkbox-fill);
+.count-trigger--accent {
+  background: var(--accent);
   color: #ffffff;
 }
 ```

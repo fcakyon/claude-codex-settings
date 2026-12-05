@@ -1,6 +1,6 @@
 # Product pages and docs
 
-Apply these rules with the main guidelines when the files are a landing page, a marketing section or product docs. `product-ui-design` owns page layout and navigation, and this file owns the words.
+Apply these rules with the main guidelines when the files are a landing page, a marketing section, interface labels, or product docs. `product-ui-design` owns page layout, navigation, and color contrast, and this file owns the words.
 
 ## Landing copy
 
@@ -34,10 +34,8 @@ Review product docs against these rules:
 
 ## Interface labels and chrome
 
-Apply these checks when reviewing app headers, toolbar actions, status controls and compact indicators:
+Apply these checks when reviewing visible view headings, toolbar labels, and status indicators:
 
-- **Drop duplicate tab headings**: never repeat the active top navigation tab (`Calendar`, `Emails`) as the main `H1` right below the tab bar when live context (such as the active date range) serves as a single-line heading
-- **Trim filler nouns from self-evident controls**: use a standalone count circle (`1` with tooltip and accessible label `1 invite to answer`) instead of `Invites 1`, and an icon-only `Sync` or `+` toolbar button with a tooltip instead of repeating `Sync` text next to the icon
-- **Keep loading text off spinner buttons**: show the spinner alone (`aria-label="Syncing…"`) instead of squeezing `Syncing…` beside an icon inside a fixed toolbar button
-- **Format date ranges concisely**: use `Intl.DateTimeFormat.formatRange` with short weekday and month names (`Sat, Dec 5, 2026` or `Nov 30 – Dec 6, 2026`) so ranges stay on one line down to `320 px` viewports
-- **Contrast exception rule**: pair pure white `#ffffff` only with compact brand glyphs or numeric count circles on vivid brand accent (`>= 3:1`), and keep body copy and status labels on soft surfaces at `>= 4.5:1` rather than white or black text on solid accent fills
+- **Drop duplicate tab headings**: never repeat the active top navigation tab label as a visible `H1` right below the tab bar when live context serves as the heading (keep a visually hidden `<h1>` landmark when no visible context replaces it)
+- **Trim filler nouns from self-evident controls**: use a standalone count circle (`1` with tooltip and accessible label `1 pending item`) rather than `Items 1`, and an icon-only `Sync` or `+` toolbar button with a tooltip rather than repeating `Sync` text next to the icon
+- **Keep loading wording off compact spinner buttons**: show the spinner alone (`aria-label="Syncing…"`) rather than squeezing `Syncing…` beside an icon inside a fixed-size toolbar button

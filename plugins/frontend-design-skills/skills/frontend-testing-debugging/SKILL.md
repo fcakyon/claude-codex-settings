@@ -24,12 +24,12 @@ For rendered validation, use the installed `ui-regression` skill when available.
 
 Without that skill, inspect desktop/mobile screenshots after media loads, exercise typed and cleared inputs, check contrast and asset sharpness at the target display density, and verify the intended surrounding layout across search results and empty states. Keep reference comparisons at matching state and viewport. Mark uninspected visuals as unverified.
 
-For landing pages and docs, inspect the production-shaped surface: the production build served the way visitors receive it, not a dev overlay or an isolated component. Check desktop and 390 px in every supported theme, then:
+For landing pages and docs, inspect the production-shaped surface: the production build served the way visitors receive it, not a dev overlay or an isolated component. Check desktop, 390 px, and 320 px in every supported theme, then:
 
 1. Tab through the header and primary action. If sign-in opens an overlay, check visible focus, Escape dismissal and focus returning to its trigger.
 2. Follow the primary action and confirm its final URL, or the downloaded filename and type.
-3. Compare art, canvas and video bounds with their containers, and check `scrollWidth` vs `clientWidth` on both `documentElement` AND inner UI controls (`[role="tablist"]`, `[role="tab"]` height `<= 36 px` so tabs never wrap onto two lines, copy/install `<code>` bars, and nav bars) at `390 px` mobile width.
-4. Open and visually inspect actual captured PNG screenshots across both light and dark themes (including desktop, `390 px` phone, and `360 px`-scaled OG social cards).
+3. Compare art, canvas and video bounds with their containers, and check `scrollWidth <= clientWidth` on both `documentElement` AND inner UI controls (headings, `[role="tablist"]`, `[role="tab"]` height `<= 36 px` so tabs never wrap onto two lines, copy/install `<code>` bars, and nav bars) at `390 px` and `320 px` mobile width. For horizontally scrollable mobile views, verify the active item scrolls into view.
+4. Open and visually inspect actual captured PNG screenshots across both light and dark themes (including desktop, `390 px` phone, separate `320 px` captures when modifying compact toolbars or view headings, and `360 px`-scaled OG social cards).
 5. Emulate `prefers-reduced-motion: reduce` and confirm each animated example stops on a meaningful still frame.
 6. Run `audit-design-md.mjs` when `DESIGN.md` exists, and run `seo-audit` (`check_head.mjs`, `check_llms_txt.mjs`) plus `schema` (`validate_schema.mjs`) whenever a landing page, docs route, or OG card changes.
 7. Open representative docs pages and compare their screenshots and quoted labels with the current UI.
