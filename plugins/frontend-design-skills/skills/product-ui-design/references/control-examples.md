@@ -45,6 +45,51 @@ Avoid rendering one wide generic box wrapped in multiple stacked bordered button
 </div>
 ```
 
+## Bad vs good: alerts, callouts, and status blocks
+
+Avoid single-side thick accent borders (`border-left`, `border-inline-start`), especially on rounded boxes where `border-radius` bends the thick stroke into a curved crescent mark. Replace them with a uniform `1px` tinted border and quiet surface fill, or a hairline horizontal divider for standalone editorial notes:
+
+```css
+/* Bad: 3px left border on a 10px radius bends into a curved crescent mark */
+.alert {
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--note);
+  border-radius: 10px;
+  background: var(--subtle);
+}
+
+/* Good: uniform 1px tinted border with a quiet surface tint */
+.alert {
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--note) 26%, var(--border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--note) 7%, var(--subtle));
+}
+```
+
+```tsx
+// Bad: flat colored left bar or rounded card with thick left stripe
+<aside className="border-s-2 border-primary ps-5">
+  <h2>Age ratings vs scene filtering</h2>
+  <p>A rating describes a film as a whole.</p>
+</aside>
+
+<div className="rounded-xl border border-border border-l-4 border-l-amber-500 bg-surface p-4">
+  <p className="font-semibold">Pending verification</p>
+</div>
+
+// Good: hairline horizontal rule for section separation, uniform 1px tinted surface for callouts
+<aside className="border-t border-border pt-7">
+  <h2>Age ratings vs scene filtering</h2>
+  <p>A rating describes a film as a whole.</p>
+</aside>
+
+<div className="rounded-xl border border-amber-500/30 bg-amber-500/8 p-4">
+  <p className="font-semibold text-amber-600 dark:text-amber-400">Pending verification</p>
+</div>
+```
+
 ## Bad vs good: OAuth consent and stack comparisons
 
 Show an official verified client mark beside clear requested scopes (no nested bordered boxes), and draw benchmark bars with linear proportions in the product's brand accent paired with official partner logos:

@@ -28,6 +28,7 @@ Let independent setup actions run in any order. Sequence steps when one actually
 
 Reject generic SaaS page patterns:
 
+- **No left accent bars on cards, callouts, modals, or buttons**: skip thick or colored `border-left` / `border-inline-start` stripes, vertical edge bars, and inset left-edge shadows — especially paired with `border-radius`, which bends the stroke into a curved crescent mark. Use a uniform `1px` subtly tinted border with a quiet surface and a leading icon or concise title, or a hairline top divider for standalone notes. Reserve neutral left rules for standard prose `<blockquote>` elements and `1px` structural pane/TOC dividers. See [alerts and callouts](references/control-examples.md#bad-vs-good-alerts-callouts-and-status-blocks).
 - **No slop kickers or stat rows**: skip centered `PRODUCT · TAGLINE` uppercase eyebrows, generic 3-card stat strips, and walls of repetitive marketing copy. Prefer focused hero layouts pairing a concise outcome headline and real action with a live interactive component or concrete sample above the fold.
 - **Logo-rich integration views**: embed verified official SVGs wherever integrations, OAuth providers, AI clients or comparison rows appear. Preserve each brand's real multicolor artwork (fills and gradients) instead of flat monochrome approximations, and verify current product names before rendering client lists (no dead or rebranded names).
 - **Stick to brand palette in charts and share cards**: render comparison bars and Open Graph previews in the product's actual accent color rather than unrelated default chart colors, use linear scales where magnitude is the point, and check OG previews at 360 px phone scale so every mark and subtitle stays legible.
@@ -61,3 +62,36 @@ On an entry page, demonstrate the product with a real component or sample. Lead 
 ## Verify the journey
 
 Exercise the primary action, its failure and recovery with keyboard, pointer and touch where supported. Try an empty view and a realistically crowded one with long labels. Check focus after dismissal, the selected item after Back, and access to the final action while the list scrolls. Use `frontend-testing-debugging` for desktop, `390 px` mobile, light/dark PNG, and `360 px` OG verification and show actual captures with representative data. Label recreations and state what remains unverified.
+
+## Static UI-slop audit
+
+Run the zero-dependency static auditor before visual QA to catch left accent bars, curved left borders, and common AI-slop markup/CSS patterns across React, Astro, HTML, CSS, SwiftUI, and SVG files:
+
+```sh
+node scripts/audit-ui-slop.mjs <dir-or-file...> [--json] [--rule <id[,id...]>] [--include-tests]
+```
+
+- Node 18+ with no dependencies. Skips `node_modules`, `.next`, `dist`, `build`, `DerivedData`, minified assets, and test files by default (`--include-tests` scans tests too).
+- Comments are masked before matching, so commented-out code never triggers findings. Add `ui-slop-ignore` (or `ui-slop-ignore <rule-id>`) in a comment on the finding's line or the preceding line when an exception is intentional.
+- Exit code `1` means findings were printed, `0` means clean, `2` means a usage error.
+
+### Rules
+
+| Rule                    | Level        | Flags                                                                                                                                                                                                | Kept off when                                                                          | Simplified replacement                                                           |
+| ----------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `rounded-accent-border` | fix          | `border-radius` + thick/colored left border (or `>= 3px` top accent border)                                                                                                                          | `border-left: 0`, split buttons (`0 999px 999px 0`), CSS triangles                     | Uniform `1px` tinted border + quiet surface tint + leading icon                  |
+| `left-accent-bar`       | fix / review | Flat colored/thick left borders, `::before`/`::after` vertical bars, `inset [2-8]px 0` shadows, left gradient stripes, empty thin bars, SwiftUI leading bars, email `<td>` bars, thin SVG edge rects | Neutral `blockquote` (`<= 3px`), `1px` dividers, nav/TOC active rails (`aria-current`) | Hairline top divider (`border-t`), uniform `1px` inset box, or indentation alone |
+| `pulsing-kicker-badge`  | review       | Tiny `animate-ping`/`animate-pulse` badge dots and `A · B` uppercase eyebrows                                                                                                                        | State-gated live dots, static status indicators, plain section subheadings             | Concrete headline and direct primary action                                      |
+| `gradient-text`         | review       | `background-clip: text` with gradients, `bg-clip-text text-transparent`                                                                                                                              | Solid foreground ink                                                                   | High-contrast solid foreground color                                             |
+| `ambient-gradient-blob` | review       | `blur-3xl` / `blur(>=48px)` decorative positioned orbs                                                                                                                                               | Subtle surface tokens                                                                  | Clean whitespace and surface contrast                                            |
+| `heavy-glass-panel`     | review       | Static `backdrop-blur-xl..3xl` (`>= 16px`) or `bg-white/5..15` rounded cards                                                                                                                         | Sticky/fixed headers, nav bars, modal scrims                                           | Solid or subtly elevated surface token                                           |
+| `neon-glow-shadow`      | review       | Intense (`>= 0.25` alpha or multi-layer) colored `0 0 >=20px` outer glows                                                                                                                            | Neutral shadows, focus rings (`0 0 0 Npx`), low-opacity (`< 0.25`) card highlights     | Crisp `1px` accent border and subtle neutral shadow                              |
+| `emoji-as-ui-icon`      | review       | Raw decorative emojis inside `<h1>`–`<h4>`, `<button>`, `<summary>`, `<th>`, `<dt>`, or badges                                                                                                       | Body prose                                                                             | SVG or SF Symbol icon with `aria-hidden="true"` or plain text                    |
+| `hover-scale-card`      | review       | `hover:scale-105`/`110` or `:hover { transform: scale(>=1.04) }` on cards                                                                                                                            | `<img>`, `<svg>`, icons, avatars, `active:scale-*`                                     | Subtle border or background color transition                                     |
+| `transition-all`        | fix          | `transition: all`, `transition-property: all`, Tailwind `transition-all`                                                                                                                             | Explicit transition properties (`transition-colors`, etc.)                             | Explicit property list (`background-color, border-color, transform`)             |
+
+### Acting on findings
+
+1. Apply `fix` findings using the emitted replacement snippet and your app's theme tokens (`border`, `surface`, `muted`, `accent`).
+2. For `review` findings, inspect the surrounding component (`Needs human context: ...`) and either simplify or mark intentional exceptions with `ui-slop-ignore <rule-id>`.
+3. Re-run `node scripts/audit-ui-slop.mjs` and inspect light/dark desktop and `390 px` mobile renders with `frontend-testing-debugging`.

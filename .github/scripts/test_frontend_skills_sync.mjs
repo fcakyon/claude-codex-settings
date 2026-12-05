@@ -79,7 +79,7 @@ test('repeat sync keeps repo-owned frontend guidance', async (t) => {
   assert.match(writing, /\nlicense: MIT\n/)
   assert.doesNotMatch(writing, /vercel/i)
   assert.doesNotMatch(writing, /meta\.contentType|<Steps\/>|Curly quotes|Non-breaking spaces|Straight quotes|\bCursor\b|ACME demo account|### Review/)
-  for (const owned of ['writing-guidelines/references/product-pages.md', 'product-ui-design/SKILL.md', 'frontend-testing-debugging/SKILL.md']) {
+  for (const owned of ['writing-guidelines/references/product-pages.md', 'product-ui-design/SKILL.md', 'product-ui-design/references/control-examples.md', 'product-ui-design/scripts/audit-ui-slop.mjs', 'frontend-testing-debugging/SKILL.md']) {
     assert.equal(first[owned], await readFile(join(repo, skills, owned), 'utf8'), `${owned} survives the sync unchanged`)
   }
   await sync()
