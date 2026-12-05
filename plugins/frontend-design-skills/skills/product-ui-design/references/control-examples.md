@@ -468,64 +468,100 @@ Keep the count pill compact with `tabular-nums`, suppress non-focus button shado
 }
 ```
 
-## Bad vs good: embedded composer actions
+## Bad vs good: embedded input and composer actions
 
-Keep microphone/dictation, attachment (`+` or paperclip), mode toggles, and inline send controls **inside** one unified composer container rather than floating detached icons beside a bordered textarea or placing extra icons above the field:
+Keep mic, attachment (`+` or paperclip), mode, and send actions **inside** one bordered container (trailing edge on a single-line input, or inset bottom bar on a composer) instead of floating outside or nesting borders. Prefer the UI kit's slot wrapper when it fits (such as HeroUI `<InputGroup>`), or share one `.input-shell` frame:
 
 ```tsx
 // Bad: double border plus a detached mic floating outside the text box
-<div className="composer-card">
+<div className="rounded-xl border p-3">
   <div className="flex items-start gap-2">
     <TextArea aria-label="New item" className="min-w-0 flex-1 border" />
     <Button type="button" isIconOnly variant="ghost" aria-label="Dictate">
-      <MicIcon />
+      <MicIcon aria-hidden="true" />
     </Button>
   </div>
   <Button type="button" variant="primary">Save</Button>
 </div>
 
-// Good: single unified container owns the border and focus ring, with inset bottom controls inside
-<form className="composer-box">
-  <TextArea aria-label="New item" placeholder="Write or dictate..." className="composer-input w-full" />
-  <div className="composer-bar flex items-center justify-between gap-2">
-    <div className="flex items-center gap-1">
+// Good (single-line): actions docked on the trailing edge inside one container
+<form className="input-shell flex items-center gap-2 px-3 py-1.5">
+  <Input aria-label="Quick note" placeholder="Add a note…" className="input-field min-w-0 flex-1" />
+  <Tooltip>
+    <Button type="button" isIconOnly size="sm" variant="ghost" aria-label="Dictate">
+      <MicIcon aria-hidden="true" />
+    </Button>
+    <Tooltip.Content placement="bottom">Dictate</Tooltip.Content>
+  </Tooltip>
+  <Button type="submit" size="sm" variant="primary">Save</Button>
+</form>
+
+// Good (composer): inset bottom bar inside the same container
+<form className="input-shell flex flex-col gap-2">
+  <TextArea
+    fullWidth
+    rows={1}
+    aria-label="New item"
+    placeholder="Write or dictate…"
+    className="input-field px-3 pt-2.5 pb-1"
+  />
+  <div className="toolbar flex items-center justify-between gap-2 px-3 pb-2.5">
+    <Tooltip>
       <Button type="button" isIconOnly size="sm" variant="ghost" aria-label="Attach file">
-        <PaperclipIcon />
+        <PaperclipIcon aria-hidden="true" />
       </Button>
-    </div>
-    <div className="flex items-center gap-1.5">
-      <Button type="button" isIconOnly size="sm" variant="ghost" aria-label="Dictate">
-        <MicIcon />
-      </Button>
-      <Button type="submit" size="sm" variant="primary">
-        Save
-      </Button>
+      <Tooltip.Content placement="bottom">Attach file</Tooltip.Content>
+    </Tooltip>
+    <div className="flex items-center gap-2">
+      <Tooltip>
+        <Button type="button" isIconOnly size="sm" variant="ghost" aria-label="Dictate">
+          <MicIcon aria-hidden="true" />
+        </Button>
+        <Tooltip.Content placement="bottom">Dictate</Tooltip.Content>
+      </Tooltip>
+      <Button type="submit" size="sm" variant="primary">Save</Button>
     </div>
   </div>
 </form>
 ```
 
-Keep the outer `.composer-box` responsible for the border, radius, background, and `:focus-within` ring, while the inner `.composer-input` stays borderless and shadowless so focus never draws a box inside a box:
+Keep `.input-shell` responsible for the border, radius, surface, and input-scoped focus ring (`:has(.input-field:focus)` so tabbing onto an inner button never draws a double focus ring), and keep `.input-field` borderless across hover and focus states so Tailwind utilities control spacing without fighting HeroUI `@layer components` borders:
 
 ```css
-.composer-box {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
+.input-shell {
   border: 1px solid var(--border);
-  border-radius: var(--radius-l, 12px);
+  border-radius: var(--radius-field, 12px);
   background: var(--surface);
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
 }
-.composer-box:focus-within {
+.input-shell:has(.input-field:focus) {
   border-color: var(--focus);
+  outline: 2px solid transparent;
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus) 22%, transparent);
 }
-.composer-input {
+.input-field,
+.input-field:hover,
+.input-field:focus,
+.input-field:focus-visible,
+.input-field[data-hovered="true"],
+.input-field[data-focused="true"],
+.input-field[data-invalid="true"] {
   border: 0;
+  border-radius: 0;
   background: transparent;
   box-shadow: none;
   outline: none;
+}
+textarea.input-field {
+  min-height: 0;
+  field-sizing: content;
   resize: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .input-shell {
+    transition: none;
+  }
 }
 ```
