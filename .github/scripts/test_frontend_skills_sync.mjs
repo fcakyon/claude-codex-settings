@@ -31,6 +31,12 @@ const upstreams = {
   },
 }
 
+async function tempDir(t, prefix) {
+  const dir = await mkdtemp(join(tmpdir(), prefix))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  return dir
+}
+
 async function files(dir) {
   const entries = await readdir(dir, { recursive: true, withFileTypes: true })
   const paths = entries.filter((e) => e.isFile() && !e.name.endsWith('.zip')).map((e) => join(e.parentPath, e.name))
@@ -38,8 +44,7 @@ async function files(dir) {
 }
 
 async function fixture(t) {
-  const root = await mkdtemp(join(tmpdir(), 'frontend-sync-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
+  const root = await tempDir(t, 'frontend-sync-')
   const work = join(root, 'repo')
   for (const path of ['.github/scripts/_helpers.sh', '.github/scripts/sync-frontend-skills.sh', '.github/scripts/frontend-design-skills', 'plugins/frontend-design-skills']) {
     await cp(join(repo, path), join(work, path), { recursive: true })
@@ -82,13 +87,16 @@ test('repeat sync keeps repo-owned frontend guidance', async (t) => {
   for (const owned of ['writing-guidelines/references/product-pages.md', 'product-ui-design/SKILL.md', 'product-ui-design/references/control-examples.md', 'product-ui-design/scripts/audit-ui-slop.mjs', 'frontend-testing-debugging/SKILL.md']) {
     assert.equal(first[owned], await readFile(join(repo, skills, owned), 'utf8'), `${owned} survives the sync unchanged`)
   }
+  const { stdout: uiZipList } = await exec('unzip', ['-Z1', join(work, skills, 'product-ui-design', 'product-ui-design.zip')])
+  for (const entry of ['product-ui-design/SKILL.md', 'product-ui-design/references/control-examples.md', 'product-ui-design/scripts/audit-ui-slop.mjs']) {
+    assert.ok(uiZipList.split('\n').includes(entry), `${entry} is packaged inside product-ui-design.zip`)
+  }
   await sync()
   assert.deepEqual(await files(join(work, skills)), first, 'a second sync changes nothing')
 })
 
 test('writing patch is idempotent on the committed skill', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'writing-patch-'))
-  t.after(() => rm(dir, { recursive: true, force: true }))
+  const dir = await tempDir(t, 'writing-patch-')
   const committed = await readFile(join(repo, skills, 'writing-guidelines/SKILL.md'), 'utf8')
   await writeFile(join(dir, 'SKILL.md'), committed)
   await exec('node', [patcher, join(dir, 'SKILL.md'), join(dir, 'SKILL.md')])
@@ -96,8 +104,7 @@ test('writing patch is idempotent on the committed skill', async (t) => {
 })
 
 test('writing patch handles reordered frontmatter and trailing Review headings and fails loudly on missing anchors', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'writing-patch-'))
-  t.after(() => rm(dir, { recursive: true, force: true }))
+  const dir = await tempDir(t, 'writing-patch-')
   await writeFile(
     join(dir, 'reordered.md'),
     '---\nargument-hint: <file>\ndescription: Review docs\n---\n\nReview these files for compliance: $ARGUMENTS\n\n## Rules\n\n### Review\n\n- Ping PR\n\n## Output Format\n\n- Clean\n'

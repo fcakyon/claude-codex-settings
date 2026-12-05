@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Static auditor for AI-slop UI patterns (left accent bars, curved left borders,
 // pulsing kickers, gradient text, giant blur blobs, heavy static glass, garish neon
-// glows, UI emojis, hover-scale cards, and transition: all). Zero dependencies; Node 18+.
+// glows, UI emojis, hover-scale cards, and transition: all). Zero dependencies; Node 18.3+.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -58,28 +58,15 @@ const SKIP_DIRS = new Set([
 
 const TEST_DIRS = new Set(["test", "tests", "__tests__", "fixtures"]);
 const TEST_FILE_RE = /(?:\.(?:test|spec)\.[A-Za-z0-9]+|Tests\.swift)$/;
-const CODE_EXTS = new Set([
-  ".css",
-  ".scss",
-  ".sass",
-  ".less",
-  ".html",
-  ".htm",
-  ".astro",
-  ".tsx",
-  ".jsx",
-  ".ts",
-  ".js",
-  ".mjs",
-  ".vue",
-  ".svelte",
-  ".swift",
-  ".svg",
-]);
 const CSS_EXTS = new Set([".css", ".scss", ".sass", ".less"]);
-const MARKUP_EXTS = new Set([".html", ".htm", ".astro", ".vue", ".svelte", ".tsx", ".jsx", ".ts", ".js", ".mjs"]);
-const HTML_COMMENT_EXTS = new Set([".html", ".htm", ".astro", ".vue", ".svelte", ".svg", ".tsx", ".jsx"]);
-const SLASH_COMMENT_EXTS = new Set([".scss", ".sass", ".less", ".tsx", ".jsx", ".ts", ".js", ".mjs", ".swift", ".astro"]);
+const JS_EXTS = new Set([".js", ".mjs", ".ts", ".tsx", ".jsx"]);
+const HTML_TEMPLATE_EXTS = new Set([".html", ".htm", ".vue", ".svelte"]);
+const STYLE_TAG_EXTS = new Set([...HTML_TEMPLATE_EXTS, ".astro", ".svg"]);
+const MARKUP_EXTS = new Set([...JS_EXTS, ...HTML_TEMPLATE_EXTS, ".astro"]);
+const CODE_EXTS = new Set([...CSS_EXTS, ...MARKUP_EXTS, ".swift", ".svg"]);
+const HTML_COMMENT_EXTS = new Set([...STYLE_TAG_EXTS, ".tsx", ".jsx"]);
+const SLASH_COMMENT_EXTS = new Set([".scss", ".sass", ".less", ".swift", ".astro", ...JS_EXTS]);
+const EMBED_OPEN_RE = /<(script|style)\b([^>]*)>/yi;
 
 const MAX_FILE_BYTES = 500_000;
 const MAX_LINE_LEN = 2000;
@@ -131,7 +118,26 @@ const TW_TOKEN_RE = /^[A-Za-z0-9_.:/\-\[\]#%,()!]+$/;
 const TW_BORDER_WIDTH_RE = /^(0|1|2|4|8|\[(\d+(?:\.\d+)?)px\])$/;
 const TW_BORDER_STYLES = new Set(["solid", "dashed", "dotted", "double", "none"]);
 const CSS_LENGTH_RE = "(\\d+(?:\\.\\d+)?(?:px|rem|em))";
+const CSS_INSET_SHADOW_RE = new RegExp(`^inset\\s+${CSS_LENGTH_RE}\\s+0(?:px)?\\s+${CSS_LENGTH_RE}?`, "i");
+const CSS_OUTER_GLOW_RE = new RegExp(`^0(?:px)?\\s+0(?:px)?\\s+${CSS_LENGTH_RE}(?:\\s+(?:0|[\\d.]+(?:px|rem|em)))?\\s+(.+)$`, "i");
+const CSS_BLUR_RE = new RegExp(`blur\\(\\s*${CSS_LENGTH_RE}\\s*\\)`, "i");
 const STICKY_TAG_RE = /<([A-Za-z][A-Za-z0-9._:-]*)(?=[\s/>])/y;
+const TAG_SCAN_LIMIT = 8192;
+const REGEX_PREFIX_KEYWORDS = new Set([
+  "return",
+  "case",
+  "throw",
+  "else",
+  "typeof",
+  "void",
+  "delete",
+  "in",
+  "of",
+  "instanceof",
+  "new",
+  "yield",
+  "await",
+]);
 
 const RULE_REMEDIES = {
   "rounded-accent-border": {
@@ -183,8 +189,14 @@ const RULE_REMEDIES = {
     },
   },
   "pulsing-kicker-badge": {
-    suggestion: "Needs human context: drop the pulsing dot or uppercase middot kicker if decorative; lead with the concrete heading and action instead.",
-    example: '<h2 className="text-2xl font-semibold tracking-tight">Concrete product outcome</h2>',
+    dot: {
+      suggestion: "Needs human context: remove `animate-ping`/`animate-pulse` blinking animation; use a steady indicator dot or a real level meter/timestamp if recording is active.",
+      example: '<span className="size-1.5 rounded-full bg-current" aria-hidden="true" />',
+    },
+    kicker: {
+      suggestion: "Needs human context: drop the uppercase middot kicker if decorative; lead with the concrete heading and action instead.",
+      example: '<h2 className="text-2xl font-semibold tracking-tight">Concrete product outcome</h2>',
+    },
   },
   "gradient-text": {
     suggestion: "Needs human context: use solid high-contrast foreground text on headlines and reserve accent color for interactive actions.",
@@ -237,18 +249,34 @@ function lineFromStarts(starts, offset) {
     if (starts[mid] <= offset) lo = mid + 1;
     else hi = mid - 1;
   }
-  return hi + 1;
+  return Math.max(1, hi + 1);
 }
 
-function hasOversizedLine(src) {
+function getLineText(src, starts, lineNum) {
+  if (lineNum < 1 || lineNum > starts.length) return "";
+  const start = starts[lineNum - 1];
+  const end = lineNum < starts.length ? starts[lineNum] - 1 : src.length;
+  return src.slice(start, end).replace(/\r$/, "");
+}
+
+function isMinifiedSource(src) {
+  if (src.length <= MAX_LINE_LEN) return false;
   let start = 0;
+  let longLines = 0;
+  let longBytes = 0;
+  let lines = 0;
   while (start < src.length) {
     const nl = src.indexOf("\n", start);
-    if (nl === -1) return src.length - start > MAX_LINE_LEN;
-    if (nl - start > MAX_LINE_LEN) return true;
+    const len = (nl === -1 ? src.length : nl) - start;
+    lines++;
+    if (len > MAX_LINE_LEN) {
+      longLines++;
+      longBytes += len;
+    }
+    if (nl === -1) break;
     start = nl + 1;
   }
-  return false;
+  return src.length / Math.max(1, lines) > 350 || (longLines >= 3 && longBytes > src.length * 0.5);
 }
 
 function normalizeSnippet(raw) {
@@ -256,8 +284,8 @@ function normalizeSnippet(raw) {
   return oneLine.length > 140 ? `${oneLine.slice(0, 137)}...` : oneLine;
 }
 
-/** Skip past a single-, double-, or backtick-quoted literal starting at `start`. */
-function skipQuoted(text, start, { stopOnNewline = false } = {}) {
+/** Skip past a single- or double-quoted literal starting at `start`. */
+function skipQuoted(text, start, { stopOnNewline = false, requireCloseOnLine = false } = {}) {
   const q = text[start];
   let i = start + 1;
   while (i < text.length) {
@@ -267,13 +295,87 @@ function skipQuoted(text, start, { stopOnNewline = false } = {}) {
       continue;
     }
     if (c === q) return i + 1;
-    if (stopOnNewline && q !== "`" && c === "\n") return i;
+    if (c === "\n") {
+      if (requireCloseOnLine) return start + 1;
+      if (stopOnNewline) return i;
+    }
     i++;
   }
-  return text.length;
+  return requireCloseOnLine ? start + 1 : text.length;
 }
 
-/** Find matching closing delimiter starting at `openIdx` (respecting quotes), or -1 if unclosed. */
+function isRegexStart(text, slashIdx) {
+  const next = text[slashIdx + 1];
+  if (!next || next === "/" || next === "*" || next === "\n" || next === "\r") return false;
+  let j = slashIdx - 1;
+  while (j >= 0 && (text[j] === " " || text[j] === "\t")) j--;
+  if (j < 0) return true;
+  const prev = text[j];
+  if (prev === ">" && text[j - 1] === "=") return true;
+  if ("=([,:;!?{&|^~+-*%".includes(prev)) return true;
+  if (/\w|\$/.test(prev)) {
+    const m = /[A-Za-z_$][\w$]*$/.exec(text.slice(Math.max(0, j - 15), j + 1));
+    return Boolean(m && REGEX_PREFIX_KEYWORDS.has(m[0]));
+  }
+  return false;
+}
+
+function skipRegexLiteral(text, start) {
+  let i = start + 1;
+  let inClass = false;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === "\\") {
+      i += 2;
+      continue;
+    }
+    if (c === "\n" || c === "\r") return start + 1;
+    if (c === "[") inClass = true;
+    else if (c === "]" && inClass) inClass = false;
+    else if (c === "/" && !inClass) {
+      i++;
+      while (i < text.length && /[a-z]/i.test(text[i])) i++;
+      return i;
+    }
+    i++;
+  }
+  return start + 1;
+}
+
+function scanTemplateLiteral(text, start, { limit = text.length, onStatic, onInterp } = {}) {
+  let i = start + 1;
+  let segStart = i;
+  while (i < limit) {
+    const c = text[i];
+    if (c === "\\") {
+      i += 2;
+      continue;
+    }
+    if (c === "`") {
+      if (onStatic && segStart < i) onStatic(segStart, i);
+      return Math.min(limit, i + 1);
+    }
+    if (c === "$" && text[i + 1] === "{") {
+      if (onStatic && segStart < i) onStatic(segStart, i);
+      const end = findBalancedEnd(text, i + 1, "{", "}", limit - (i + 1));
+      const stop = end === -1 ? limit : end + 1;
+      if (onInterp) onInterp(i, stop);
+      if (end === -1) return limit;
+      i = stop;
+      segStart = i;
+      continue;
+    }
+    i++;
+  }
+  if (onStatic && segStart < limit) onStatic(segStart, limit);
+  return limit;
+}
+
+function skipTemplateLiteral(text, start, limit = text.length) {
+  return scanTemplateLiteral(text, start, { limit });
+}
+
+/** Find matching closing delimiter starting at `openIdx` (respecting strings/templates/regexes), or -1 if unclosed. */
 function findBalancedEnd(text, openIdx, openCh, closeCh, maxLen = Infinity) {
   let depth = 0;
   const limit = Math.min(text.length, openIdx + maxLen);
@@ -282,6 +384,14 @@ function findBalancedEnd(text, openIdx, openCh, closeCh, maxLen = Infinity) {
     const c = text[i];
     if (c === '"' || c === "'") {
       i = skipQuoted(text, i, { stopOnNewline: true });
+      continue;
+    }
+    if (c === "`") {
+      i = skipTemplateLiteral(text, i, limit);
+      continue;
+    }
+    if (c === "/" && isRegexStart(text, i)) {
+      i = skipRegexLiteral(text, i);
       continue;
     }
     if (c === openCh) depth++;
@@ -294,31 +404,80 @@ function findBalancedEnd(text, openIdx, openCh, closeCh, maxLen = Infinity) {
   return -1;
 }
 
+function replaceSliceKeepingNewlines(text, from, to, fill = " ") {
+  return text.slice(from, to).replace(/[^\n]/g, fill);
+}
+
 /**
  * Mask comment text (preserving quotes and newlines) so commented-out code never triggers findings.
  */
 export function maskSource(src, ext = ".tsx") {
   const allowHtmlComment = HTML_COMMENT_EXTS.has(ext);
   const allowSlashComment = SLASH_COMMENT_EXTS.has(ext);
-  const allowBacktick = ext !== ".css" && ext !== ".scss" && ext !== ".less" && ext !== ".svg";
+  const allowJsLiterals = JS_EXTS.has(ext) || ext === ".astro";
   const allowNestedBlock = ext === ".swift";
+  const isHtmlTemplate = HTML_TEMPLATE_EXTS.has(ext);
+  const htmlLike = isHtmlTemplate || ext === ".svg";
+  const jsxLike = ext === ".tsx" || ext === ".jsx" || ext === ".astro";
 
-  if (!src.includes("/*") && (!allowSlashComment || !src.includes("//")) && (!allowHtmlComment || !src.includes("<!--"))) {
+  if (!src.includes("/*") && !src.includes("<!--") && (!src.includes("//") || (!allowSlashComment && !isHtmlTemplate))) {
     return src;
   }
 
-  const ranges = [];
+  const edits = [];
   let i = 0;
+  let inHtmlTag = false;
   while (i < src.length) {
     const c = src[i];
-    if (c === '"' || c === "'" || (allowBacktick && c === "`")) {
-      i = skipQuoted(src, i, { stopOnNewline: true });
+    if (htmlLike) {
+      if (isHtmlTemplate && !inHtmlTag && (c === "<") && (src[i + 1] === "s" || src[i + 1] === "S")) {
+        EMBED_OPEN_RE.lastIndex = i;
+        const em = EMBED_OPEN_RE.exec(src);
+        if (em) {
+          const tag = em[1].toLowerCase();
+          const bodyStart = i + em[0].length;
+          const closeRe = tag === "script" ? /<\/script\s*>/gi : /<\/style\s*>/gi;
+          closeRe.lastIndex = bodyStart;
+          const cm = closeRe.exec(src);
+          const bodyEnd = cm ? cm.index : src.length;
+          const subExt = tag === "script" ? ".ts" : /\blang\s*=\s*["']?(?:scss|sass|less)\b/i.test(em[2]) ? ".scss" : ".css";
+          const inner = src.slice(bodyStart, bodyEnd);
+          const maskedInner = maskSource(inner, subExt);
+          if (maskedInner !== inner) edits.push([bodyStart, bodyEnd, maskedInner]);
+          i = cm ? cm.index + cm[0].length : src.length;
+          continue;
+        }
+      }
+      if (c === "<" && !src.startsWith("<!--", i) && /[A-Za-z/]/.test(src[i + 1] ?? "")) {
+        inHtmlTag = true;
+      } else if (c === ">" && inHtmlTag) {
+        inHtmlTag = false;
+      }
+    }
+    if (c === '"' || c === "'") {
+      if (htmlLike && !inHtmlTag) {
+        i++;
+        continue;
+      }
+      if (c === "'" && (jsxLike || htmlLike) && i > 0 && /[A-Za-z0-9]/.test(src[i - 1])) {
+        i++;
+        continue;
+      }
+      i = skipQuoted(src, i, { stopOnNewline: true, requireCloseOnLine: jsxLike });
+      continue;
+    }
+    if (allowJsLiterals && c === "`") {
+      i = skipTemplateLiteral(src, i);
+      continue;
+    }
+    if (allowJsLiterals && c === "/" && isRegexStart(src, i)) {
+      i = skipRegexLiteral(src, i);
       continue;
     }
     if (allowHtmlComment && src.startsWith("<!--", i)) {
       const end = src.indexOf("-->", i + 4);
       const stop = end === -1 ? src.length : end + 3;
-      ranges.push([i, stop]);
+      edits.push([i, stop, replaceSliceKeepingNewlines(src, i, stop)]);
       i = stop;
       continue;
     }
@@ -334,48 +493,46 @@ export function maskSource(src, ext = ".tsx") {
           j += 2;
         } else j++;
       }
-      ranges.push([i, j]);
+      edits.push([i, j, replaceSliceKeepingNewlines(src, i, j)]);
       i = j;
       continue;
     }
     if (allowSlashComment && src.startsWith("//", i)) {
-      if (src[i - 1] === ":") {
+      if (src[i - 1] === ":" && /(?:^|[\s(=,])(?:https?|wss?|ftp|file):$/i.test(src.slice(Math.max(0, i - 10), i))) {
         i += 2;
         continue;
       }
       const end = src.indexOf("\n", i + 2);
       const stop = end === -1 ? src.length : end;
-      ranges.push([i, stop]);
+      edits.push([i, stop, replaceSliceKeepingNewlines(src, i, stop)]);
       i = stop;
       continue;
     }
     i++;
   }
 
-  if (ranges.length === 0) return src;
+  if (edits.length === 0) return src;
   const chunks = [];
   let cursor = 0;
-  for (const [from, to] of ranges) {
+  for (const [from, to, text] of edits) {
     if (from > cursor) chunks.push(src.slice(cursor, from));
-    chunks.push(src.slice(from, to).replace(/[^\n]/g, " "));
+    chunks.push(text);
     cursor = to;
   }
   if (cursor < src.length) chunks.push(src.slice(cursor));
   return chunks.join("");
 }
 
-function isIgnoredByComment(rawLines, lineNum, rule) {
-  for (const idx of [lineNum - 1, lineNum - 2]) {
-    if (idx < 0 || idx >= rawLines.length) continue;
-    const m = /ui-slop-ignore(?:\s+([a-z0-9-,\s]+))?/i.exec(rawLines[idx]);
+function isIgnoredByComment(src, starts, lineNum, rule) {
+  for (const line of [lineNum, lineNum - 1]) {
+    if (line < 1 || line > starts.length) continue;
+    const text = getLineText(src, starts, line);
+    const m = /\bui-slop-ignore\b(?:\s*:)?(?:[ \t]+([a-z0-9-,\s]+))?/i.exec(text);
     if (!m) continue;
+    if (!/(?:\/\/|\/\*|<!--)/.test(text.slice(0, m.index))) continue;
     const list = m[1]?.trim();
     if (!list) return true;
-    const ids = list
-      .split(/[,\s]+/)
-      .map((s) => s.trim())
-      .filter((s) => RULE_SET.has(s));
-    if (ids.length === 0 || ids.includes(rule)) return true;
+    if (list.toLowerCase().split(/[,\s]+/).includes(rule)) return true;
   }
   return false;
 }
@@ -431,7 +588,7 @@ function isNeutralCssColor(raw) {
   return false;
 }
 
-function splitTopLevel(val, sepRe, { trim = false } = {}) {
+function splitTopLevel(val, sepRe) {
   const parts = [];
   let cur = "";
   let depth = 0;
@@ -440,19 +597,19 @@ function splitTopLevel(val, sepRe, { trim = false } = {}) {
     if (c === "(") depth++;
     else if (c === ")" && depth > 0) depth--;
     if (depth === 0 && sepRe.test(c)) {
-      const token = trim ? cur.trim() : cur;
+      const token = cur.trim();
       if (token) parts.push(token);
       cur = "";
     } else cur += c;
   }
-  const tail = trim ? cur.trim() : cur;
+  const tail = cur.trim();
   if (tail) parts.push(tail);
   return parts;
 }
 
 function parseBorderDecl(val) {
   const s = val.trim();
-  if (/^(?:none|hidden|0(?:px|rem|em)?)$/i.test(s)) return { widthPx: 0, style: "none", color: "" };
+  if (/^(?:none|hidden|0(?:px|rem|em)?)$/i.test(s)) return { widthPx: 0, color: "" };
   let widthPx = null;
   let style = "";
   const colorParts = [];
@@ -469,45 +626,75 @@ function parseBorderDecl(val) {
     }
     colorParts.push(part);
   }
-  if (style === "none" || style === "hidden") return { widthPx: 0, style, color: "" };
+  if (style === "none" || style === "hidden") return { widthPx: 0, color: "" };
   const color = colorParts.join(" ").trim();
-  if (color.toLowerCase() === "transparent") return { widthPx: 0, style, color: "transparent" };
-  return { widthPx: widthPx ?? 1, style, color };
+  if (color.toLowerCase() === "transparent") return { widthPx: 0, color: "transparent" };
+  return { widthPx: widthPx ?? 1, color };
 }
 
-function extractEdgeBorder(first, phys, logical) {
-  const decl = first(phys) ?? first(logical);
-  const wDecl = first(`${phys}-width`) ?? first(`${logical}-width`);
-  const cDecl = first(`${phys}-color`) ?? first(`${logical}-color`);
+function extractEdgeBorder(last, phys, logical) {
+  const pick = (prop) => {
+    const a = last(prop);
+    const b = last(prop.replace(phys, logical));
+    if (!a) return b;
+    if (!b) return a;
+    return a.order >= b.order ? a : b;
+  };
+  const decl = pick(phys);
+  const wDecl = pick(`${phys}-width`);
+  const cDecl = pick(`${phys}-color`);
   const parsed = decl ? parseBorderDecl(decl.value) : null;
   let widthPx = parsed?.widthPx ?? 0;
-  const color = cDecl?.value || parsed?.color || "";
-  if (wDecl) {
+  let color = parsed?.color || "";
+  if (cDecl && (!decl || cDecl.order >= decl.order)) {
+    color = cDecl.value;
+    if (color.trim().toLowerCase() === "transparent") widthPx = 0;
+  }
+  if (wDecl && (!decl || wDecl.order >= decl.order)) {
     const px = parseLengthPx(wDecl.value);
     if (px !== null) widthPx = px;
   }
-  return { decl, wDecl, cDecl, widthPx, color, offset: decl?.offset ?? wDecl?.offset ?? cDecl?.offset ?? 0 };
+  let offset = decl?.offset ?? 0;
+  let maxOrder = decl ? decl.order : -1;
+  if (wDecl && wDecl.order > maxOrder) {
+    maxOrder = wDecl.order;
+    offset = wDecl.offset;
+  }
+  if (cDecl && cDecl.order > maxOrder) {
+    offset = cDecl.offset;
+  }
+  return { decl, wDecl, cDecl, widthPx, color, offset };
 }
 
 function hasNonZeroRadius(decls, leftOnly) {
   const cornerRe = leftOnly
     ? /^border-(?:top-left|bottom-left|start-start|end-start)-radius$/
     : /^border-(?:top|bottom|start|end)-(?:left|right|start|end)-radius$/;
+  let hasShorthand = false;
+  const corners = new Map();
   for (const d of decls) {
-    if (cornerRe.test(d.prop)) {
-      const px = parseLengthPx(d.value.split(/\s+/)[0]);
-      if (px === null || px > 0) return true;
-    }
     if (d.prop === "border-radius") {
       const horiz = d.value.split("/")[0].trim();
-      if (!horiz || horiz === "0" || horiz === "0px" || horiz === "none") continue;
+      if (!horiz || horiz === "0" || horiz === "0px" || horiz === "none") {
+        hasShorthand = false;
+        corners.clear();
+        continue;
+      }
       const vals = horiz.split(/\s+/).map(parseLengthPx);
-      if (vals.some((v) => v === null)) return true;
-      const check = !leftOnly ? vals : vals.length >= 4 ? [vals[0], vals[3]] : vals.slice(0, 2);
-      if (check.some((v) => v > 0)) return true;
+      if (vals.some((v) => v === null)) hasShorthand = true;
+      else {
+        const check = !leftOnly ? vals : vals.length >= 4 ? [vals[0], vals[3]] : vals.slice(0, 2);
+        hasShorthand = check.some((v) => v > 0);
+      }
+    } else if (cornerRe.test(d.prop)) {
+      const px = parseLengthPx(d.value.split(/\s+/)[0]);
+      corners.set(d.prop, px === null || px > 0);
     }
   }
-  return false;
+  for (const active of corners.values()) {
+    if (active) return true;
+  }
+  return hasShorthand;
 }
 
 /** Parse CSS declarations from a block's direct text (ignoring nested `{...}`). */
@@ -546,11 +733,26 @@ function parseDeclarations(text, baseOffset) {
   return decls;
 }
 
+function resolveCssSelector(parentSel, childSel) {
+  if (!parentSel) return childSel;
+  if (childSel.includes("&")) return childSel.replace(/&/g, parentSel);
+  return `${parentSel} ${childSel}`;
+}
+
 /** Extract leaf/direct CSS rule blocks `{ selector, decls }` using balanced braces. */
-function parseCssBlocks(cssText, baseOffset) {
+function parseCssBlocks(cssText, baseOffset, { includeTopLevel = false } = {}) {
   const blocks = [];
   const stack = [];
+  const topDecls = [];
+  const topMediaBlocks = [];
+  let topLastPos = 0;
   let headerStart = 0;
+
+  const flushSpan = (target, from, to) => {
+    const span = cssText.slice(from, to);
+    if (span.includes(":")) target.push(...parseDeclarations(span, baseOffset + from));
+  };
+
   let i = 0;
   while (i < cssText.length) {
     const c = cssText[i];
@@ -561,36 +763,103 @@ function parseCssBlocks(cssText, baseOffset) {
     if (c === ";") {
       headerStart = i + 1;
     } else if (c === "{") {
-      if (stack.length > 0) stack[stack.length - 1].directParts.push([stack[stack.length - 1].lastPos, i]);
-      stack.push({ selector: cssText.slice(headerStart, i).trim(), lastPos: i + 1, directParts: [] });
+      const parent = stack[stack.length - 1];
+      if (parent) flushSpan(parent.directDecls, parent.lastPos, i);
+      else if (includeTopLevel) flushSpan(topDecls, topLastPos, i);
+      const rawSelector = cssText.slice(headerStart, i).trim();
+      const parentSel = parent?.effectiveSelector ?? (includeTopLevel ? ":scope" : "");
+      const isAt = rawSelector.startsWith("@");
+      const isTransparentAt = isAt && /^@(?:media|supports|layer|container|scope|starting-style)\b/i.test(rawSelector);
+      const effectiveSelector = isAt ? (isTransparentAt ? parentSel : "") : resolveCssSelector(parent?.effectiveSelector ?? "", rawSelector);
+      stack.push({
+        isTransparentAt,
+        effectiveSelector,
+        lastPos: i + 1,
+        directDecls: [],
+        pendingMediaBlocks: [],
+      });
       headerStart = i + 1;
     } else if (c === "}" && stack.length > 0) {
       const frame = stack.pop();
-      frame.directParts.push([frame.lastPos, i]);
-      if (!frame.selector.startsWith("@")) {
-        const decls = [];
-        for (const [s, e] of frame.directParts) decls.push(...parseDeclarations(cssText.slice(s, e), baseOffset + s));
-        if (decls.length > 0) blocks.push({ selector: frame.selector, decls });
+      flushSpan(frame.directDecls, frame.lastPos, i);
+      if (frame.effectiveSelector) {
+        if (frame.isTransparentAt) {
+          const parent = stack[stack.length - 1];
+          const targetQueue = parent ? parent.pendingMediaBlocks : includeTopLevel ? topMediaBlocks : null;
+          if (targetQueue) {
+            if (frame.directDecls.length > 0) targetQueue.push({ selector: frame.effectiveSelector, decls: frame.directDecls });
+            for (const sub of frame.pendingMediaBlocks) {
+              targetQueue.push({ selector: sub.selector, decls: [...frame.directDecls, ...sub.decls] });
+            }
+          }
+        } else {
+          if (frame.directDecls.length > 0) blocks.push({ selector: frame.effectiveSelector, decls: frame.directDecls });
+          for (const child of frame.pendingMediaBlocks) {
+            blocks.push({ selector: child.selector, decls: [...frame.directDecls, ...child.decls] });
+          }
+        }
       }
       headerStart = i + 1;
       if (stack.length > 0) stack[stack.length - 1].lastPos = i + 1;
+      else topLastPos = i + 1;
     }
     i++;
   }
+
+  if (includeTopLevel) {
+    flushSpan(topDecls, topLastPos, cssText.length);
+    if (topDecls.length > 0) blocks.unshift({ selector: ":scope", decls: topDecls });
+    for (const child of topMediaBlocks) {
+      blocks.push({ selector: child.selector, decls: [...topDecls, ...child.decls] });
+    }
+  }
+
   return blocks;
 }
 
 function getCssSegments(masked, ext) {
-  if (CSS_EXTS.has(ext)) return [{ text: masked, offset: 0 }];
+  if (CSS_EXTS.has(ext)) return [{ text: masked, offset: 0, includeTopLevel: false }];
   const segments = [];
-  if (ext === ".html" || ext === ".htm" || ext === ".astro" || ext === ".vue" || ext === ".svelte" || ext === ".svg") {
+  if (STYLE_TAG_EXTS.has(ext)) {
     for (const m of masked.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
-      segments.push({ text: m[1], offset: m.index + m[0].indexOf(">") + 1 });
+      segments.push({ text: m[1], offset: m.index + m[0].indexOf(">") + 1, includeTopLevel: false });
     }
   }
-  if (ext === ".js" || ext === ".mjs" || ext === ".ts" || ext === ".tsx" || ext === ".jsx") {
-    for (const m of masked.matchAll(/`([\s\S]*?)`/g)) {
-      if (m[1].includes("{") && m[1].includes(":")) segments.push({ text: m[1], offset: m.index + 1 });
+  if (JS_EXTS.has(ext) && masked.includes("`")) {
+    let i = 0;
+    while (i < masked.length) {
+      const c = masked[i];
+      if (c === '"' || c === "'") {
+        i = skipQuoted(masked, i, { stopOnNewline: true });
+        continue;
+      }
+      if (c === "/" && isRegexStart(masked, i)) {
+        i = skipRegexLiteral(masked, i);
+        continue;
+      }
+      if (c === "`") {
+        const chunks = [];
+        const end = scanTemplateLiteral(masked, i, {
+          onStatic: (s, e) => chunks.push(masked.slice(s, e)),
+          onInterp: (s, e) => chunks.push(replaceSliceKeepingNewlines(masked, s, e, "_")),
+        });
+        if (chunks.length > 0) {
+          const body = chunks.join("");
+          if (body.includes(":")) {
+            const prefix = masked.slice(Math.max(0, i - 64), i);
+            const isTaggedCss = /(?:styled(?:\.[A-Za-z0-9_$]+|\([^)]*\))|css|createGlobalStyle|injectGlobal)\s*$/.test(prefix);
+            if (isTaggedCss || body.includes("{")) {
+              const cleaned = body.includes("/*") ? maskSource(body, ".css") : body;
+              if (cleaned.includes(":") && (isTaggedCss || cleaned.includes("{"))) {
+                segments.push({ text: cleaned, offset: i + 1, includeTopLevel: isTaggedCss });
+              }
+            }
+          }
+        }
+        i = end;
+        continue;
+      }
+      i++;
     }
   }
   return segments;
@@ -604,14 +873,20 @@ function parseBoxAlpha(colorText) {
     const num = parseFloat(slashAlpha[1]);
     return slashAlpha[2] ? num / 100 : num;
   }
-  const rgba = /rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*(0?\.\d+|1(?:\.0+)?)\s*\)/.exec(s);
+  const rgba = /rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*(0(?:\.\d+)?|1(?:\.0+)?)\s*\)/.exec(s);
   if (rgba) return parseFloat(rgba[1]);
   const mix = /color-mix\([^,]+,\s*[^,)]+\s+(\d+(?:\.\d+)?)%/.exec(s);
   if (mix) return parseFloat(mix[1]) / 100;
   return 1;
 }
 
-function evaluateLeftBorder({ offset, widthPx, isAccent, hasLeftRadius, isBlockquote, isNavRail, isAllSideBorder, remedies }, emit) {
+function extractBlurPx(decl) {
+  if (!decl) return null;
+  const bm = CSS_BLUR_RE.exec(decl.value);
+  return bm ? { raw: bm[1], px: parseLengthPx(bm[1]) ?? 0 } : null;
+}
+
+function evaluateLeftBorder({ offset, widthPx, isAccent, hasLeftRadius, isBlockquote, isNavRail, suppressThinColorBar, remedies }, emit) {
   if (isNavRail) return false;
   if (widthPx >= 2) {
     if (isBlockquote && !isAccent && widthPx <= 3) return false;
@@ -629,7 +904,7 @@ function evaluateLeftBorder({ offset, widthPx, isAccent, hasLeftRadius, isBlockq
     );
     return true;
   }
-  if (isAccent && !isAllSideBorder && !isBlockquote) {
+  if (isAccent && !suppressThinColorBar && !isBlockquote) {
     if (hasLeftRadius) {
       emit(offset, "rounded-accent-border", "fix", "Combines rounded corners with a colored left border.", remedies.rounded);
       return true;
@@ -643,26 +918,25 @@ function evaluateLeftBorder({ offset, widthPx, isAccent, hasLeftRadius, isBlockq
 function checkDeclarations(decls, { selector = "", tagName = "", syntax = "css", fallbackOffset = 0 }, emit) {
   const selLow = (selector || tagName).replace(/\s+/g, " ").trim().toLowerCase();
   const byProp = new Map();
-  for (const d of decls) {
-    if (!byProp.has(d.prop)) byProp.set(d.prop, []);
-    byProp.get(d.prop).push(d);
+  for (let idx = 0; idx < decls.length; idx++) {
+    byProp.set(decls[idx].prop, { ...decls[idx], order: idx });
   }
-  const first = (prop) => byProp.get(prop)?.[0];
+  const last = (prop) => byProp.get(prop);
 
   const isCssRule = Boolean(selector);
   const isBlockquote = isCssRule
     ? /(?:^|[\s>+~])blockquote(?:\b|$)/i.test(selLow) && !/(?:alert|callout|card|banner|notice)/i.test(selLow)
     : selLow === "blockquote";
-  const isNavRail = /(?:aria-current|aria-selected|\.toc\b|nav\b|tab\b|:hover\b|:focus)/i.test(selLow);
-  const isTriangle = parseLengthPx(first("width")?.value) === 0 && parseLengthPx(first("height")?.value) === 0;
+  const isNavRail = /(?:aria-current|aria-selected|\.toc\b|\bnav\b|\btab\b)/i.test(selLow);
+  const isTriangle = parseLengthPx(last("width")?.value) === 0 && parseLengthPx(last("height")?.value) === 0;
 
   let cachedLeftRadius = null;
   const getLeftRadius = () => (cachedLeftRadius ??= hasNonZeroRadius(decls, true));
   const getAnyRadius = () => (getLeftRadius() ? true : hasNonZeroRadius(decls, false));
 
   // 1. Left border / inline-start border + 4-value border-width shorthand
-  let left = extractEdgeBorder(first, "border-left", "border-inline-start");
-  const bwDecl = first("border-width");
+  let left = extractEdgeBorder(last, "border-left", "border-inline-start");
+  const bwDecl = last("border-width");
   if (!left.decl && !left.wDecl && bwDecl) {
     const parts = bwDecl.value.split(/\s+/).map(parseLengthPx);
     if (parts.length === 4 && parts.every((v) => v !== null) && parts[3] >= 2 && parts[3] > parts[0] && parts[3] > parts[1] && parts[3] > parts[2]) {
@@ -671,7 +945,7 @@ function checkDeclarations(decls, { selector = "", tagName = "", syntax = "css",
   }
 
   let emittedLeft = false;
-  if (!isTriangle && (left.widthPx >= 2 || left.cDecl)) {
+  if (!isTriangle && (left.widthPx >= 2 || left.cDecl || (left.widthPx >= 1 && !isNeutralCssColor(left.color)))) {
     const hasLeftRadius = getLeftRadius();
     emittedLeft = evaluateLeftBorder(
       {
@@ -681,7 +955,7 @@ function checkDeclarations(decls, { selector = "", tagName = "", syntax = "css",
         hasLeftRadius,
         isBlockquote,
         isNavRail,
-        isAllSideBorder: Boolean(left.decl || left.wDecl),
+        suppressThinColorBar: false,
         remedies: {
           rounded: syntax === "jsx-inline" ? RULE_REMEDIES["rounded-accent-border"].inline : RULE_REMEDIES["rounded-accent-border"].css,
           left: RULE_REMEDIES["left-accent-bar"].css,
@@ -696,7 +970,7 @@ function checkDeclarations(decls, { selector = "", tagName = "", syntax = "css",
 
   // 2. Top border >= 3px on rounded non-tab cards
   if (!emittedLeft && !isTriangle && !/(?:tab|nav|tooltip|caret|arrow)/i.test(selLow)) {
-    const top = extractEdgeBorder(first, "border-top", "border-block-start");
+    const top = extractEdgeBorder(last, "border-top", "border-block-start");
     if (top.widthPx >= 3 && (!isNeutralCssColor(top.color) || top.widthPx >= 4) && getAnyRadius()) {
       emit(
         top.offset || fallbackOffset,
@@ -711,17 +985,17 @@ function checkDeclarations(decls, { selector = "", tagName = "", syntax = "css",
 
   // 3. CSS rule-only pseudo-element left vertical bar
   if (isCssRule && !emittedLeft && /::?(?:before|after)\b/i.test(selLow)) {
-    const [insetTop, insetRight = insetTop, insetBot = insetTop, insetLeft = insetRight] = (first("inset")?.value ?? "").split(/\s+/);
-    const leftPos = parseLengthPx(first("left")?.value ?? first("inset-inline-start")?.value ?? (insetLeft || undefined));
-    const rightVal = (first("right")?.value ?? first("inset-inline-end")?.value ?? insetRight ?? "").toLowerCase();
+    const [insetTop, insetRight = insetTop, insetBot = insetTop, insetLeft = insetRight] = (last("inset")?.value ?? "").split(/\s+/);
+    const leftPos = parseLengthPx(last("left")?.value ?? last("inset-inline-start")?.value ?? (insetLeft || undefined));
+    const rightVal = (last("right")?.value ?? last("inset-inline-end")?.value ?? insetRight ?? "").toLowerCase();
     const hasRight = Boolean(rightVal && rightVal !== "auto");
-    const wPx = parseLengthPx(first("width")?.value);
-    const hVal = first("height")?.value;
+    const wPx = parseLengthPx(last("width")?.value);
+    const hVal = last("height")?.value;
     const hPx = parseLengthPx(hVal) ?? 0;
-    const topVal = first("top")?.value ?? insetTop;
-    const botVal = first("bottom")?.value ?? insetBot;
-    const insetBlock = first("inset-block")?.value;
-    const hasBg = Boolean(first("background") || first("background-color"));
+    const topVal = last("top")?.value ?? insetTop;
+    const botVal = last("bottom")?.value ?? insetBot;
+    const insetBlock = last("inset-block")?.value;
+    const hasBg = Boolean(last("background") || last("background-color"));
     const stretchesY =
       (Boolean(topVal && topVal !== "auto") && Boolean(botVal && botVal !== "auto")) ||
       Boolean(insetBlock && insetBlock !== "auto") ||
@@ -729,7 +1003,7 @@ function checkDeclarations(decls, { selector = "", tagName = "", syntax = "css",
       (hPx >= 24 && wPx !== null && hPx > wPx * 4);
     if (leftPos === 0 && !hasRight && wPx !== null && wPx >= 2 && wPx <= 8 && stretchesY && hasBg) {
       emit(
-        (first("width") ?? decls[0]).offset || fallbackOffset,
+        (last("width") ?? decls[0]).offset || fallbackOffset,
         "left-accent-bar",
         "fix",
         `Pseudo-element draws a ${wPx}px vertical bar on the left edge.`,
@@ -738,19 +1012,20 @@ function checkDeclarations(decls, { selector = "", tagName = "", syntax = "css",
     }
   }
 
-  // 4. box-shadow: inset left stripe AND neon-glow-shadow
-  for (const d of byProp.get("box-shadow") ?? []) {
+  // 4. box-shadow: inset left stripe AND neon-glow-shadow (use last box-shadow decl)
+  const boxShadowDecl = last("box-shadow");
+  if (boxShadowDecl && boxShadowDecl.value.toLowerCase() !== "none") {
     let glowLayers = 0;
     let strongGlow = false;
-    for (const layer of splitTopLevel(d.value, /,/, { trim: true })) {
+    for (const layer of splitTopLevel(boxShadowDecl.value, /,/)) {
       if (/^inset\b/i.test(layer)) {
-        const insetMatch = new RegExp(`^inset\\s+${CSS_LENGTH_RE}\\s+0(?:px)?\\s+${CSS_LENGTH_RE}?`, "i").exec(layer);
+        const insetMatch = CSS_INSET_SHADOW_RE.exec(layer);
         if (insetMatch) {
           const xPx = parseLengthPx(insetMatch[1]) ?? 0;
           const blurPx = insetMatch[2] ? parseLengthPx(insetMatch[2]) ?? 0 : 0;
           if (xPx >= 2 && xPx <= 8 && blurPx <= 2 && !/transparent\s*$/i.test(layer)) {
             emit(
-              d.offset || fallbackOffset,
+              boxShadowDecl.offset || fallbackOffset,
               "left-accent-bar",
               "fix",
               `Inset horizontal box-shadow (${insetMatch[1]} 0) fakes a left accent stripe.`,
@@ -760,7 +1035,7 @@ function checkDeclarations(decls, { selector = "", tagName = "", syntax = "css",
         }
         continue;
       }
-      const gm = new RegExp(`^0(?:px)?\\s+0(?:px)?\\s+${CSS_LENGTH_RE}(?:\\s+[\\d.]+(?:px|rem|em))?\\s+(.+)$`, "i").exec(layer);
+      const gm = CSS_OUTER_GLOW_RE.exec(layer);
       if (!gm) continue;
       const color = gm[2].trim();
       if ((parseLengthPx(gm[1]) ?? 0) >= 20 && !isNeutralCssColor(color)) {
@@ -769,64 +1044,59 @@ function checkDeclarations(decls, { selector = "", tagName = "", syntax = "css",
       }
     }
     if (glowLayers >= 2 || strongGlow) {
-      emit(d.offset || fallbackOffset, "neon-glow-shadow", "review", "Strong colored outer glow box-shadow.", RULE_REMEDIES["neon-glow-shadow"]);
+      emit(boxShadowDecl.offset || fallbackOffset, "neon-glow-shadow", "review", "Strong colored outer glow box-shadow.", RULE_REMEDIES["neon-glow-shadow"]);
     }
   }
 
   // 5. linear-gradient left stripe
-  for (const prop of ["background", "background-image"]) {
-    for (const d of byProp.get(prop) ?? []) {
-      if (/linear-gradient\(\s*(?:90deg|to\s+right)\s*,[^,]+?\s+(?:[2-8])px\s*,\s*transparent/i.test(d.value)) {
-        emit(d.offset || fallbackOffset, "left-accent-bar", "fix", "Gradient background paints a thin vertical stripe on the left edge.", RULE_REMEDIES["left-accent-bar"].css);
-      }
-    }
+  const bgDecl = last("background-image") ?? last("background");
+  if (bgDecl && /linear-gradient\(\s*(?:90deg|to\s+right)\s*,[^,]+?\s+(?:[2-8])px\s*,\s*transparent/i.test(bgDecl.value)) {
+    emit(bgDecl.offset || fallbackOffset, "left-accent-bar", "fix", "Gradient background paints a thin vertical stripe on the left edge.", RULE_REMEDIES["left-accent-bar"].css);
   }
 
   // 6. gradient-text
-  const clip = first("background-clip") ?? first("-webkit-background-clip");
+  const clip = last("background-clip") ?? last("-webkit-background-clip");
   if (clip && clip.value.toLowerCase() === "text") {
-    const bg = `${first("background")?.value ?? ""} ${first("background-image")?.value ?? ""}`;
+    const bg = `${last("background")?.value ?? ""} ${last("background-image")?.value ?? ""}`;
     if (/gradient\(/i.test(bg)) {
       emit(clip.offset || fallbackOffset, "gradient-text", "review", "Uses background-clip: text with a gradient fill.", RULE_REMEDIES["gradient-text"]);
     }
   }
 
   // 7. ambient-gradient-blob
-  const filterDecl = first("filter");
-  if (filterDecl) {
-    const bm = new RegExp(`blur\\(\\s*${CSS_LENGTH_RE}\\s*\\)`, "i").exec(filterDecl.value);
-    if (bm && (parseLengthPx(bm[1]) ?? 0) >= 48) {
-      emit(filterDecl.offset || fallbackOffset, "ambient-gradient-blob", "review", `Large ${bm[1]} blur filter creates an ambient decorative orb.`, RULE_REMEDIES["ambient-gradient-blob"]);
-    }
+  const filterDecl = last("filter");
+  const filterBlur = extractBlurPx(filterDecl);
+  if (filterBlur && filterBlur.px >= 48) {
+    emit(filterDecl.offset || fallbackOffset, "ambient-gradient-blob", "review", `Large ${filterBlur.raw} blur filter creates an ambient decorative orb.`, RULE_REMEDIES["ambient-gradient-blob"]);
   }
 
   // 8. heavy-glass-panel
-  const bdFilter = first("backdrop-filter") ?? first("-webkit-backdrop-filter");
-  const pos = first("position")?.value?.toLowerCase();
+  const bdFilter = last("backdrop-filter") ?? last("-webkit-backdrop-filter");
+  const pos = last("position")?.value?.toLowerCase();
   if (bdFilter && pos !== "sticky" && pos !== "fixed" && !/(?:header|nav|navbar|modal|dialog|overlay|scrim|backdrop|drawer)/i.test(selLow)) {
-    const bm = new RegExp(`blur\\(\\s*${CSS_LENGTH_RE}\\s*\\)`, "i").exec(bdFilter.value);
-    if (bm && (parseLengthPx(bm[1]) ?? 0) >= 16) {
-      emit(bdFilter.offset || fallbackOffset, "heavy-glass-panel", "review", `Heavy ${bm[1]} backdrop blur on a static surface.`, RULE_REMEDIES["heavy-glass-panel"]);
+    const bdBlur = extractBlurPx(bdFilter);
+    if (bdBlur && bdBlur.px >= 16) {
+      emit(bdFilter.offset || fallbackOffset, "heavy-glass-panel", "review", `Heavy ${bdBlur.raw} backdrop blur on a static surface.`, RULE_REMEDIES["heavy-glass-panel"]);
     }
   }
 
   // 9. hover-scale-card (CSS rule-only)
-  if (isCssRule && /:hover\b/i.test(selLow) && !/(?:^|[\s>+~])(?:img|svg|a|button)|icon|avatar|logo|\.btn/i.test(selLow)) {
-    const tr = first("transform")?.value ?? "";
-    const sc = first("scale")?.value ?? "";
+  if (isCssRule && /:hover\b/i.test(selLow) && !/(?:^|[\s>+~])(?:img|svg|a|button)\b|icon|avatar|logo|\.btn/i.test(selLow)) {
+    const tr = last("transform")?.value ?? "";
+    const sc = last("scale")?.value ?? "";
     const sm = /scale(?:3d|x|y)?\(\s*(1\.\d+)/i.exec(tr) ?? /^(1\.\d+)/.exec(sc);
     if (sm && parseFloat(sm[1]) >= 1.04) {
-      emit((first("transform") ?? first("scale")).offset || fallbackOffset, "hover-scale-card", "review", `Scales element (${sm[1]}) on hover.`, RULE_REMEDIES["hover-scale-card"]);
+      emit((last("transform") ?? last("scale")).offset || fallbackOffset, "hover-scale-card", "review", `Scales element (${sm[1]}) on hover.`, RULE_REMEDIES["hover-scale-card"]);
     }
   }
 
   // 10. transition-all
-  const trans = first("transition");
-  const transProp = first("transition-property");
-  if (trans && /(?:^|,)\s*all\b/i.test(trans.value) && !/^none$/i.test(trans.value)) {
-    emit(trans.offset || fallbackOffset, "transition-all", "fix", "Uses `transition: all` instead of explicit properties.", RULE_REMEDIES["transition-all"].css);
-  } else if (transProp && /(?:^|,)\s*all\b/i.test(transProp.value)) {
-    emit(transProp.offset || fallbackOffset, "transition-all", "fix", "Uses `transition-property: all` instead of explicit properties.", RULE_REMEDIES["transition-all"].css);
+  const trans = last("transition");
+  const transProp = last("transition-property");
+  const effectiveTrans = transProp && (!trans || transProp.order > trans.order) ? transProp : trans;
+  if (effectiveTrans && /(?:^|,)\s*all\b/i.test(effectiveTrans.value) && !/^none$/i.test(effectiveTrans.value)) {
+    const propName = effectiveTrans === transProp ? "transition-property: all" : "transition: all";
+    emit(effectiveTrans.offset || fallbackOffset, "transition-all", "fix", `Uses \`${propName}\` instead of explicit properties.`, RULE_REMEDIES["transition-all"].css);
   }
 }
 
@@ -860,6 +1130,23 @@ function parseTwOpacity(token) {
   return m ? parseFloat(m[1]) / 100 : 1;
 }
 
+function isNarrowBarToken(b) {
+  return /^(?:w-0\.5|w-1|w-1\.5|w-\[[2-8]px\]|min-w-\[[2-8]px\])$/.test(b);
+}
+
+function isStretchBarToken(b) {
+  return /^(?:h-full|self-stretch|inset-y-[012])$/.test(b);
+}
+
+function isSolidBgToken(b) {
+  return b.startsWith("bg-") && b !== "bg-transparent";
+}
+
+function parseBorderWidthSuffix(suffix) {
+  const wm = TW_BORDER_WIDTH_RE.exec(suffix);
+  return wm ? parseFloat(wm[2] ?? wm[1]) : null;
+}
+
 function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagText, emit) {
   if (tokens.length === 0) return null;
   const tagLow = (tagName ?? "").toLowerCase();
@@ -875,8 +1162,6 @@ function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagText, em
   let leftBorderColor = "";
   let topWidth = 0;
   let topBorderColor = "";
-  let hasPing = false;
-  let hasPulse = false;
   let hasTinyWidth = false;
   let hasTinyHeight = false;
   let hasSizeToken = false;
@@ -896,25 +1181,33 @@ function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagText, em
   let hasAnimateOrCursor = false;
 
   for (const tok of tokens) {
-    const b = stripVariantPrefix(tok);
-    baseSet.add(b);
-
     if (tok.startsWith("before:") || tok.startsWith("after:")) {
       const pseudo = tok.startsWith("before:") ? "before" : "after";
       const sub = tok.slice(pseudo.length + 1);
       if (!pseudoSides.has(pseudo)) pseudoSides.set(pseudo, { edge: false, narrow: false, stretch: false, bg: false });
       const st = pseudoSides.get(pseudo);
       if (sub === "left-0" || sub === "start-0") st.edge = true;
-      else if (/^(?:w-0\.5|w-1|w-1\.5|w-\[[2-8]px\])$/.test(sub)) st.narrow = true;
-      else if (sub === "inset-y-0" || sub === "h-full" || sub === "top-0") st.stretch = true;
-      else if (sub.startsWith("bg-")) st.bg = true;
+      else if (isNarrowBarToken(sub)) st.narrow = true;
+      else if (sub === "top-0" || isStretchBarToken(sub)) st.stretch = true;
+      else if (isSolidBgToken(sub)) st.bg = true;
+      continue;
     }
 
-    if (/(?:^|:)hover:/.test(tok) && (b === "scale-105" || b === "scale-110" || (/^scale-\[(1\.\d+)\]$/.test(b) && parseFloat(b.slice(7, -1)) >= 1.04))) {
+    const b = stripVariantPrefix(tok);
+    baseSet.add(b);
+
+    const scaleMatch = /^scale-\[(1\.\d+)\]$/.exec(b);
+    if (/(?:^|:)hover:/.test(tok) && (b === "scale-105" || b === "scale-110" || (scaleMatch && parseFloat(scaleMatch[1]) >= 1.04))) {
       hoverScaleToken = tok;
     }
 
-    if (!b.endsWith("-none") && /^rounded(?:-(?:xs|sm|md|lg|xl|2xl|3xl|full|l|s|tl|bl|ss|es)(?:-[a-z0-9[\].]+)?|-\[[^\]]+\])?$/.test(b)) {
+    if (b === "rounded-none") {
+      hasLeftRadius = false;
+      hasAnyRadius = false;
+      hasCardRadius = false;
+    } else if (/^rounded-(?:l|s|tl|bl|ss|es)-none$/.test(b)) {
+      hasLeftRadius = false;
+    } else if (!b.endsWith("-none") && /^rounded(?:-(?:xs|sm|md|lg|xl|2xl|3xl|full|l|s|tl|bl|ss|es)(?:-[a-z0-9[\].]+)?|-\[[^\]]+\])?$/.test(b)) {
       hasLeftRadius = true;
       hasAnyRadius = true;
     } else if (!b.endsWith("-none") && /^rounded(?:-[a-z0-9[\].-]+)?$/.test(b)) {
@@ -928,23 +1221,25 @@ function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagText, em
       const edge = /^border-([lst])-(.+)$/.exec(b);
       if (edge) {
         const [, side, rest] = edge;
-        const wm = TW_BORDER_WIDTH_RE.exec(rest);
-        if (wm) {
-          const px = wm[2] ? parseFloat(wm[2]) : parseFloat(wm[1]);
+        const px = parseBorderWidthSuffix(rest);
+        if (px !== null) {
           if (side === "t") topWidth = Math.max(topWidth, px);
           else leftWidth = Math.max(leftWidth, px);
         } else if (!TW_BORDER_STYLES.has(rest)) {
           if (side === "t") topBorderColor = rest;
           else leftBorderColor = rest;
         }
-      } else if (/^border(?:-(?:0|2|4|8|\[[^\]]+\]))?$/.test(b)) {
-        hasAllSideBorder = true;
-      } else if (
-        b.startsWith("border-") &&
-        !/^border-(?:0|1|2|4|8|x|y|t|r|b|l|s|e|solid|dashed|dotted|double|none|collapse|separate|spacing|\[[\d.]+px\])$/.test(b) &&
-        !/^border-(?:x|y|r|b|e)-/.test(b)
-      ) {
-        borderColors.push(b.slice("border-".length));
+      } else if (b.startsWith("border")) {
+        const bwSuffix = b.startsWith("border-") ? b.slice("border-".length) : "";
+        if (b === "border" || TW_BORDER_WIDTH_RE.test(bwSuffix) || /^\[[\d.]+(?:rem|em|pt)\]$|^\[length:/i.test(bwSuffix)) {
+          hasAllSideBorder = true;
+        } else if (
+          bwSuffix &&
+          !TW_BORDER_STYLES.has(bwSuffix) &&
+          !/^(?:x|y|t|r|b|l|s|e|spacing|collapse|separate)(?:-|$)/.test(bwSuffix)
+        ) {
+          borderColors.push(bwSuffix);
+        }
       }
     }
 
@@ -958,8 +1253,6 @@ function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagText, em
       colorShadowToken = b;
     }
 
-    if (b === "animate-ping") hasPing = true;
-    else if (b === "animate-pulse") hasPulse = true;
     if (/^size-(?:1|1\.5|2|2\.5)$/.test(b)) {
       hasTinyWidth = true;
       hasTinyHeight = true;
@@ -968,19 +1261,21 @@ function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagText, em
     if (/^h-(?:1|1\.5|2|2\.5)$/.test(b)) hasTinyHeight = true;
     if (b.startsWith("size-")) hasSizeToken = true;
 
-    if (b === "blur-3xl" || (/^blur-\[(\d+)px\]$/.test(b) && parseInt(b.slice(6, -3), 10) >= 48)) hasHugeBlur = true;
-    if (b.startsWith("backdrop-blur")) {
+    const blurArb = /^blur-\[(\d+)px\]$/.exec(b);
+    if (b === "blur-3xl" || (blurArb && parseInt(blurArb[1], 10) >= 48)) hasHugeBlur = true;
+    if (b.startsWith("backdrop-blur") && b !== "backdrop-blur-none") {
       hasBackdropBlur = true;
-      if (/^backdrop-blur-(?:xl|2xl|3xl)$/.test(b) || (/^backdrop-blur-\[(\d+)px\]$/.test(b) && parseInt(b.slice(15, -3), 10) >= 16)) {
+      const bdArb = /^backdrop-blur-\[(\d+)px\]$/.exec(b);
+      if (/^backdrop-blur-(?:xl|2xl|3xl)$/.test(b) || (bdArb && parseInt(bdArb[1], 10) >= 16)) {
         heavyBlurTw = true;
       }
     }
     if (/^bg-white\/(?:5|10|15|\[0\.0\d+\])$/.test(b)) hasFrostedWhiteBg = true;
     if (b.startsWith("bg-black/")) hasBlackAlphaBg = true;
 
-    if (/^(?:w-0\.5|w-1|w-1\.5|w-\[[2-6]px\]|min-w-\[[2-6]px\])$/.test(b)) barNarrow = true;
-    if (/^(?:h-full|self-stretch|inset-y-[012])$/.test(b)) barStretch = true;
-    if (b.startsWith("bg-") && b !== "bg-transparent") barBg = true;
+    if (isNarrowBarToken(b)) barNarrow = true;
+    if (isStretchBarToken(b)) barStretch = true;
+    if (isSolidBgToken(b)) barBg = true;
     if (b.startsWith("animate-") || b.startsWith("cursor-")) hasAnimateOrCursor = true;
   }
 
@@ -989,9 +1284,9 @@ function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagText, em
   const effectiveTopColor = topBorderColor || fallbackColor;
   const isNavOrTab = /role=["']?(?:tab|tablist)|aria-current|aria-selected/i.test(fullTagText);
 
-  let emittedLeft = false;
+  let emittedBorderStripe = false;
   if (leftWidth > 0 || leftBorderColor) {
-    emittedLeft = evaluateLeftBorder(
+    emittedBorderStripe = evaluateLeftBorder(
       {
         offset,
         widthPx: leftWidth,
@@ -999,7 +1294,7 @@ function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagText, em
         hasLeftRadius,
         isBlockquote: tagLow === "blockquote",
         isNavRail: isNavOrTab,
-        isAllSideBorder: hasAllSideBorder && !leftBorderColor,
+        suppressThinColorBar: hasAllSideBorder && !leftBorderColor,
         remedies: {
           rounded: RULE_REMEDIES["rounded-accent-border"].tw,
           left: RULE_REMEDIES["left-accent-bar"].tw,
@@ -1011,30 +1306,27 @@ function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagText, em
     );
   }
 
-  if (!emittedLeft && hasAnyRadius && topWidth >= 3 && isAccentTwColor(effectiveTopColor) && !isNavOrTab) {
+  if (!emittedBorderStripe && hasAnyRadius && topWidth >= 3 && isAccentTwColor(effectiveTopColor) && !isNavOrTab) {
     emit(offset, "rounded-accent-border", "fix", `Combines rounded corners with ${topWidth}px top accent border.`, RULE_REMEDIES["rounded-accent-border"].tw);
-    emittedLeft = true;
+    emittedBorderStripe = true;
   }
 
   for (const [pseudo, st] of pseudoSides) {
     if (st.edge && st.narrow && st.stretch && st.bg) {
       emit(offset, "left-accent-bar", "fix", `Pseudo-element \`${pseudo}:\` draws a vertical left stripe.`, RULE_REMEDIES["left-accent-bar"].tw);
-      emittedLeft = true;
     }
   }
 
   if (insetTw) {
     emit(offset, "left-accent-bar", "fix", `Inset shadow \`${insetTw}\` draws a left edge stripe.`, RULE_REMEDIES["left-accent-bar"].tw);
-    emittedLeft = true;
   }
 
-  if (!emittedLeft && isEmptyTag && (tagLow === "div" || tagLow === "span") && !hasAnimateOrCursor && barNarrow && barStretch && barBg && !/splitter|resize|divider|separator|cursor|caret/i.test(fullTagText)) {
+  if (!emittedBorderStripe && isEmptyTag && (tagLow === "div" || tagLow === "span") && !hasAnimateOrCursor && barNarrow && barStretch && barBg && !/splitter|resize|divider|separator|cursor|caret/i.test(fullTagText)) {
     emit(offset, "left-accent-bar", "fix", "Empty thin stretched element renders a decorative vertical bar.", RULE_REMEDIES["left-accent-bar"].tw);
   }
 
-  const isStateGatedPulse = hasPulse && /\?[^}]*animate-pulse|&&[^}]*animate-pulse/.test(fullTagText);
-  if ((hasPing || (hasPulse && !isStateGatedPulse)) && baseSet.has("rounded-full") && hasTinyWidth && hasTinyHeight) {
-    emit(offset, "pulsing-kicker-badge", "review", "Pulsing dot inside a status/eyebrow badge.", RULE_REMEDIES["pulsing-kicker-badge"]);
+  if ((baseSet.has("animate-ping") || baseSet.has("animate-pulse")) && baseSet.has("rounded-full") && hasTinyWidth && hasTinyHeight) {
+    emit(offset, "pulsing-kicker-badge", "review", "Blinking or pulsing dot inside a badge or indicator.", RULE_REMEDIES["pulsing-kicker-badge"].dot);
   }
 
   if (baseSet.has("bg-clip-text") && baseSet.has("text-transparent")) {
@@ -1081,25 +1373,57 @@ function parseInlineStyleObject(text, baseOffset) {
   return decls;
 }
 
-/** Find matching `>` for an HTML/JSX opening tag, respecting quotes and `{...}` braces. */
+/** Find matching `>` for an HTML/JSX opening tag, bounded by `TAG_SCAN_LIMIT`. */
 function findTagEnd(src, start) {
+  const limit = Math.min(src.length, start + TAG_SCAN_LIMIT);
   let i = start;
-  let braceDepth = 0;
-  while (i < src.length) {
+  while (i < limit) {
     const c = src[i];
-    if (c === '"' || c === "'" || c === "`") {
-      i = skipQuoted(src, i);
+    if (c === '"' || c === "'") {
+      i = skipQuoted(src, i, { stopOnNewline: true });
       continue;
     }
-    if (c === "{") braceDepth++;
-    else if (c === "}" && braceDepth > 0) braceDepth--;
-    else if (braceDepth === 0) {
-      if (c === ">") return i;
-      if (c === ";" || c === "<" || (c === "&" && src[i + 1] === "&") || (c === "|" && src[i + 1] === "|")) return -1;
+    if (c === "`") {
+      i = skipTemplateLiteral(src, i, limit);
+      continue;
     }
+    if (c === "{") {
+      const end = findBalancedEnd(src, i, "{", "}", limit - i);
+      if (end === -1) return -1;
+      i = end + 1;
+      continue;
+    }
+    if (c === ">") return i;
+    if (c === ";" || c === "<" || (c === "&" && src[i + 1] === "&") || (c === "|" && src[i + 1] === "|")) return -1;
     i++;
   }
   return -1;
+}
+
+function readAttrValue(tagText, start) {
+  const ch = tagText[start];
+  if (ch === '"' || ch === "'") {
+    const end = skipQuoted(tagText, start);
+    const closed = tagText[end - 1] === ch;
+    return { kind: "quoted", body: tagText.slice(start + 1, closed ? end - 1 : end), contentStart: start + 1 };
+  }
+  if (ch === "{") {
+    const end = findBalancedEnd(tagText, start, "{", "}");
+    if (end !== -1) return { kind: "expr", body: tagText.slice(start + 1, end), contentStart: start + 1 };
+  }
+  return null;
+}
+
+function hasSameTagOpen(snippet, tagLow) {
+  const low = snippet.toLowerCase();
+  const needle = `<${tagLow}`;
+  let idx = 0;
+  while ((idx = low.indexOf(needle, idx)) !== -1) {
+    const ch = low[idx + needle.length] ?? "";
+    if (!ch || /[\s/>]/.test(ch)) return true;
+    idx += needle.length;
+  }
+  return false;
 }
 
 /** Extract string literal and static template-literal chunks from a JS/TS expression. */
@@ -1114,31 +1438,15 @@ function extractJsStringChunks(expr) {
       i = end;
       continue;
     }
+    if (c === "/" && isRegexStart(expr, i)) {
+      i = skipRegexLiteral(expr, i);
+      continue;
+    }
     if (c === "`") {
-      i++;
-      let segStart = i;
-      while (i < expr.length && expr[i] !== "`") {
-        if (expr[i] === "\\") {
-          i += 2;
-          continue;
-        }
-        if (expr[i] === "$" && expr[i + 1] === "{") {
-          chunks.push(expr.slice(segStart, i));
-          const exprEnd = findBalancedEnd(expr, i + 1, "{", "}");
-          if (exprEnd === -1) {
-            i = expr.length;
-            segStart = i;
-            break;
-          }
-          chunks.push(...extractJsStringChunks(expr.slice(i + 2, exprEnd)));
-          i = exprEnd + 1;
-          segStart = i;
-          continue;
-        }
-        i++;
-      }
-      if (segStart < i) chunks.push(expr.slice(segStart, i));
-      if (expr[i] === "`") i++;
+      i = scanTemplateLiteral(expr, i, {
+        onStatic: (s, e) => chunks.push(expr.slice(s, e)),
+        onInterp: (s, e) => chunks.push(...extractJsStringChunks(expr.slice(s + 2, e - (expr[e - 1] === "}" ? 1 : 0)))),
+      });
       continue;
     }
     i++;
@@ -1158,16 +1466,11 @@ function tokenizeClassLiterals(chunks) {
 
 function extractTagClasses(tagText) {
   const chunks = [];
-  for (const m of tagText.matchAll(/\b(?:class|className)\s*=\s*/g)) {
-    const start = m.index + m[0].length;
-    const ch = tagText[start];
-    if (ch === '"' || ch === "'") {
-      const end = skipQuoted(tagText, start);
-      chunks.push(tagText.slice(start + 1, end - 1));
-    } else if (ch === "{") {
-      const end = findBalancedEnd(tagText, start, "{", "}");
-      if (end !== -1) chunks.push(...extractJsStringChunks(tagText.slice(start + 1, end)));
-    }
+  for (const m of tagText.matchAll(/(?<![\w-])(?:class|className)\s*=\s*/g)) {
+    const val = readAttrValue(tagText, m.index + m[0].length);
+    if (!val) continue;
+    if (val.kind === "quoted") chunks.push(val.body);
+    else chunks.push(...extractJsStringChunks(val.body));
   }
   return tokenizeClassLiterals(chunks);
 }
@@ -1178,8 +1481,7 @@ function scanMarkupTags(masked, ext, emit) {
   while (i < masked.length) {
     const lt = masked.indexOf("<", i);
     if (lt === -1) break;
-    const nextChar = masked[lt + 1];
-    if (!nextChar || !/[A-Za-z]/.test(nextChar) || (lt > 0 && /[A-Za-z0-9_$]/.test(masked[lt - 1]))) {
+    if (lt > 0 && /[A-Za-z0-9_$]/.test(masked[lt - 1])) {
       i = lt + 1;
       continue;
     }
@@ -1210,7 +1512,7 @@ function scanMarkupTags(masked, ext, emit) {
       if (localClose !== -1 && localClose < 500) {
         const snippetBetween = masked.slice(gt + 1, gt + 1 + localClose);
         if (!snippetBetween.trim()) isEmptyTag = true;
-        if (!/<[A-Za-z]/.test(snippetBetween) || (isLeafUiTag && !new RegExp(`<${tagName}\\b`, "i").test(snippetBetween))) {
+        if (!/<[A-Za-z]/.test(snippetBetween) || (isLeafUiTag && !hasSameTagOpen(snippetBetween, tagLow))) {
           innerText = snippetBetween.replace(/<[^>]+>/g, " ").trim();
         }
       }
@@ -1219,22 +1521,13 @@ function scanMarkupTags(masked, ext, emit) {
     const tokens = extractTagClasses(tagText);
     const baseSet = analyzeClassTokens(tokens, lt, tagName, isEmptyTag, tagText, emit);
 
-    const styleAttr = /\bstyle\s*=\s*/.exec(tagText);
-    if (styleAttr) {
-      const valStart = styleAttr.index + styleAttr[0].length;
-      const ch = tagText[valStart];
-      let isCssInline = false;
-      let body = "";
-      if (ch === '"' || ch === "'") {
-        isCssInline = true;
-        const valEnd = skipQuoted(tagText, valStart);
-        body = tagText.slice(valStart + 1, valEnd - 1);
-      } else if (ch === "{") {
-        const outerEnd = findBalancedEnd(tagText, valStart, "{", "}");
-        if (outerEnd !== -1) body = tagText.slice(valStart + 1, outerEnd);
-      }
+    const styleAttr = /(?<![\w-])style\s*=\s*/.exec(tagText);
+    const styleVal = styleAttr ? readAttrValue(tagText, styleAttr.index + styleAttr[0].length) : null;
+    if (styleVal) {
+      const isCssInline = styleVal.kind === "quoted";
       const styleOffset = lt + styleAttr.index;
-      const decls = isCssInline ? parseDeclarations(body, styleOffset) : parseInlineStyleObject(body, styleOffset);
+      const bodyOffset = lt + styleVal.contentStart;
+      const decls = isCssInline ? parseDeclarations(styleVal.body, bodyOffset) : parseInlineStyleObject(styleVal.body, bodyOffset);
       if (decls.length > 0) {
         checkDeclarations(decls, { tagName, syntax: isCssInline ? "css-inline" : "jsx-inline", fallbackOffset: styleOffset }, emit);
       }
@@ -1253,7 +1546,7 @@ function scanMarkupTags(masked, ext, emit) {
       MIDDOT_KICKER_RE.test(innerText) &&
       ([...baseSet].some((b) => /^tracking-(?:widest|wider|\[)/.test(b)) || /kicker|eyebrow|badge|pill/i.test(tagText))
     ) {
-      emit(lt, "pulsing-kicker-badge", "review", "Uppercase middot-separated SaaS eyebrow kicker.", RULE_REMEDIES["pulsing-kicker-badge"]);
+      emit(lt, "pulsing-kicker-badge", "review", "Uppercase middot-separated SaaS eyebrow kicker.", RULE_REMEDIES["pulsing-kicker-badge"].kicker);
     }
 
     if (
@@ -1268,7 +1561,7 @@ function scanMarkupTags(masked, ext, emit) {
   }
 
   // Also inspect Tailwind utility strings assigned to JS/TS variables outside JSX tags.
-  if (ext === ".ts" || ext === ".tsx" || ext === ".js" || ext === ".jsx" || ext === ".mjs") {
+  if (JS_EXTS.has(ext)) {
     let rangeCursor = 0;
     for (const m of masked.matchAll(/(?:"([^"\n]{8,300})"|'([^'\n]{8,300})'|`([^`]{8,300})`)/g)) {
       while (rangeCursor < tagRanges.length && tagRanges[rangeCursor][1] <= m.index) rangeCursor++;
@@ -1330,20 +1623,18 @@ function checkSvgFile(masked, emit) {
 }
 
 function checkFile(file, src, ruleFilter) {
-  if (hasOversizedLine(src)) return [];
+  if (isMinifiedSource(src)) return [];
   const ext = path.extname(file).toLowerCase();
   const masked = maskSource(src, ext);
   const findings = [];
   const seen = new Set();
   let lineStarts = null;
-  let rawLines = null;
 
   const emit = (offset, rule, confidence, problem, remedy) => {
     if (ruleFilter && !ruleFilter.has(rule)) return;
     lineStarts ??= buildLineStarts(src);
-    rawLines ??= src.split(/\r?\n/);
     const line = lineFromStarts(lineStarts, offset);
-    if (isIgnoredByComment(rawLines, line, rule)) return;
+    if (isIgnoredByComment(src, lineStarts, line, rule)) return;
     const key = `${line}:${rule}`;
     if (seen.has(key)) return;
     seen.add(key);
@@ -1352,7 +1643,7 @@ function checkFile(file, src, ruleFilter) {
       line,
       rule,
       confidence,
-      snippet: normalizeSnippet(rawLines[line - 1] ?? ""),
+      snippet: normalizeSnippet(getLineText(src, lineStarts, line)),
       problem,
       suggestion: remedy.suggestion,
       example: remedy.example,
@@ -1360,7 +1651,7 @@ function checkFile(file, src, ruleFilter) {
   };
 
   for (const segment of getCssSegments(masked, ext)) {
-    for (const block of parseCssBlocks(segment.text, segment.offset)) {
+    for (const block of parseCssBlocks(segment.text, segment.offset, { includeTopLevel: segment.includeTopLevel })) {
       checkDeclarations(block.decls, { selector: block.selector }, emit);
     }
   }
@@ -1371,10 +1662,15 @@ function checkFile(file, src, ruleFilter) {
   return findings;
 }
 
+function isAuditableFileName(name, includeTests) {
+  if (!CODE_EXTS.has(path.extname(name).toLowerCase()) || name.includes(".min.") || name.endsWith(".d.ts")) return false;
+  return includeTests || !TEST_FILE_RE.test(name);
+}
+
 function collectFiles(root, includeTests) {
   const stat = fs.statSync(root);
   if (stat.isFile()) {
-    return CODE_EXTS.has(path.extname(root).toLowerCase()) && stat.size <= MAX_FILE_BYTES ? [path.resolve(root)] : [];
+    return isAuditableFileName(path.basename(root), includeTests) && stat.size <= MAX_FILE_BYTES ? [path.resolve(root)] : [];
   }
   const files = [];
   const walk = (dir) => {
@@ -1386,9 +1682,7 @@ function collectFiles(root, includeTests) {
         if (!includeTests && (TEST_DIRS.has(entry.name) || entry.name.endsWith("Tests"))) continue;
         walk(full);
       } else if (entry.isFile()) {
-        const name = entry.name;
-        if (!CODE_EXTS.has(path.extname(name).toLowerCase()) || name.includes(".min.") || name.endsWith(".d.ts")) continue;
-        if (!includeTests && TEST_FILE_RE.test(name)) continue;
+        if (!isAuditableFileName(entry.name, includeTests)) continue;
         if (fs.statSync(full).size <= MAX_FILE_BYTES) files.push(path.resolve(full));
       }
     }
