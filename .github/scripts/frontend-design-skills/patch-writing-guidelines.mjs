@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 // Turn the Vercel writing command into a vendor-neutral skill that links the repo-owned product pages reference.
 const [source, target] = process.argv.slice(2)
 const intro = 'Review the files or patterns provided by the user for compliance.'
-const pointer = 'For landing pages, marketing sections and product docs, also apply [product pages and docs](references/product-pages.md).'
+const pointer = 'For interface copy, landing pages, marketing sections and product docs, also apply [product pages and docs](references/product-pages.md).'
 const lineDrops = [
   /^- Every page has a plan.*\n/gm,
   /^- Content type declared in `meta\.contentType`.*\n/gm,

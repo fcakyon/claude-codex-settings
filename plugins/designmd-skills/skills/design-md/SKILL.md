@@ -65,6 +65,6 @@ Target `errors: 0` and `warnings: 0`.
 
 - Define light-default `primary` directly under `colors:` (`colors.primary`), with dark tokens nested under `colors.dark:` and explicitly referenced (`{colors.dark.*}`) inside `components:` so neither `missing-primary` nor `orphaned-tokens` warns.
 - Keep EVERY `components.<name>` entry limited to the 8 recognized properties (`backgroundColor`, `textColor`, `typography`, `rounded`, `padding`, `size`, `height`, `width`). Describe borders or shadows in prose rather than putting `borderColor` in YAML.
-- Check every `(backgroundColor, textColor)` pair in `components:` for WCAG AA `>= 4.5:1` contrast (for example, do not pair white text with saturated orange `#ff5317`).
+- Check every `(backgroundColor, textColor)` pair in `components:` for WCAG AA `>= 4.5:1` contrast (use soft accent tints with accessible text tokens for text chips or pills, and pure white `#ffffff` for compact checkboxes, filled icon badges, and numeric count circles on vivid brand accent instead of black text on orange).
 - Bind comparison charts and Open Graph social preview images to the documented brand palette tokens (`colors.primary` / `{colors.brand.*}`) with linear proportion scales and official stack SVGs, keeping `DESIGN.md` free of arbitrary off-brand accent hexes.
 - Wire `DESIGN.md` from the repository's `AGENTS.md` / `CLAUDE.md` so UI agents read it before modifying components, docs, stores, or social preview cards (`og-image.png`).

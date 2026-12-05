@@ -38,7 +38,11 @@ Reject generic SaaS page patterns:
 
 Read the existing design document and inspect shipping screens, assets and controls. For a new product, work from the audience, task and representative content. Choose hierarchy, type, spacing, color roles, icons and density together. When a change is accepted, update the existing design rules and their token or component references. Keep product-specific placements and brand choices there.
 
-Place frequent actions where people use them. Keep related controls aligned as the layout wraps. Use verified integration marks and a readable account identifier when people must choose among connections. Give icon-only controls accessible names. See [bad vs good control examples](references/control-examples.md) for OTP slots, OAuth consent, brand-colored bar comparisons, mobile tab strips and account rows.
+Place frequent actions where people use them and keep related controls aligned as the layout wraps. Never repeat an active navigation tab label as a duplicate `H1` below the tab: promote live page context (such as a single-line `Intl.DateTimeFormat.formatRange` date heading) or omit the redundant heading.
+
+Keep peer toolbar controls at a uniform `32px` height spaced `8px` apart (`gap-2`), with square `32x32` icon-only actions (`Sync`, `+`) named by tooltip and `aria-label`. Split chooser left and utility actions right on phones (`390 px` and `320 px`), and omit empty action wrappers in read-only or fixture modes. Render compact numeric counts on vivid brand accent as a standalone `28px` circle with crisp white `#ffffff` tabular digits (`aria-label` plus tooltip) instead of muddy full-button tints or dark text on orange, keeping keyboard focus shadows intact.
+
+Use verified integration marks and a readable account identifier when people must choose among connections. See [bad vs good control examples](references/control-examples.md) for view headings, responsive toolbars, accent count triggers, OTP slots, OAuth consent, brand-colored bar comparisons, mobile tab strips and account rows.
 
 Reuse the platform's shared controls and theme tokens. Check the actual font, focus ring, control boundary, checkbox tick and mixed mark at their rendered size in each supported theme. Check ordinary text at 4.5:1 and essential control boundaries at 3:1 against adjacent colors. Give status a signal beyond color.
 
@@ -61,7 +65,7 @@ On an entry page, demonstrate the product with a real component or sample. Lead 
 
 ## Verify the journey
 
-Exercise the primary action, its failure and recovery with keyboard, pointer and touch where supported. Try an empty view and a realistically crowded one with long labels. Check focus after dismissal, the selected item after Back, and access to the final action while the list scrolls. Use `frontend-testing-debugging` for desktop, `390 px` mobile, light/dark PNG, and `360 px` OG verification and show actual captures with representative data. Label recreations and state what remains unverified.
+Exercise the primary action, its failure and recovery with keyboard, pointer and touch where supported. Try an empty view and a realistically crowded one with long labels. Check focus after dismissal, the selected item after Back, and access to the final action while the list scrolls. Use `frontend-testing-debugging` for desktop, `390 px` and `320 px` mobile (single-line headings and nav rows with `scrollWidth <= innerWidth`, centering the active day or item in horizontally scrollable mobile views), light/dark PNG, and `360 px` OG verification and show actual captures with representative data. Label recreations and state what remains unverified.
 
 ## Static UI-slop audit
 

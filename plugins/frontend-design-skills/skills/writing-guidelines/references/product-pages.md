@@ -31,3 +31,13 @@ Review product docs against these rules:
 - An instruction needed on several pages lives on one canonical page, and the others link to it with a one-line summary instead of repeating its steps
 - Give privacy choices such as opting out of analytics in one clear instruction. State what is collected, who receives it, how long it is kept and how to remove it once in the policy
 - Flag a quoted label the UI no longer shows
+
+## Interface labels and chrome
+
+Apply these checks when reviewing app headers, toolbar actions, status controls and compact indicators:
+
+- **Drop duplicate tab headings**: never repeat the active top navigation tab (`Calendar`, `Emails`) as the main `H1` right below the tab bar when live context (such as the active date range) serves as a single-line heading
+- **Trim filler nouns from self-evident controls**: use a standalone count circle (`1` with tooltip and accessible label `1 invite to answer`) instead of `Invites 1`, and an icon-only `Sync` or `+` toolbar button with a tooltip instead of repeating `Sync` text next to the icon
+- **Keep loading text off spinner buttons**: show the spinner alone (`aria-label="Syncing…"`) instead of squeezing `Syncing…` beside an icon inside a fixed toolbar button
+- **Format date ranges concisely**: use `Intl.DateTimeFormat.formatRange` with short weekday and month names (`Sat, Dec 5, 2026` or `Nov 30 – Dec 6, 2026`) so ranges stay on one line down to `320 px` viewports
+- **Contrast exception rule**: pair pure white `#ffffff` only with compact brand glyphs or numeric count circles on vivid brand accent (`>= 3:1`), and keep body copy and status labels on soft surfaces at `>= 4.5:1` rather than white or black text on solid accent fills

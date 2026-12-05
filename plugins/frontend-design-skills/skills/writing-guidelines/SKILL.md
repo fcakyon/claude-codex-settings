@@ -10,7 +10,7 @@ license: MIT
 
 Review the files or patterns provided by the user for compliance.
 
-For landing pages, marketing sections and product docs, also apply [product pages and docs](references/product-pages.md).
+For interface copy, landing pages, marketing sections and product docs, also apply [product pages and docs](references/product-pages.md).
 
 Read files, check against rules below. Output concise but comprehensive: sacrifice grammar for brevity. High signal-to-noise.
 
