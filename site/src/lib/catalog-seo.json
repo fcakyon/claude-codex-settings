@@ -184,8 +184,8 @@
       "description": "Design MCP-native web apps with stateless HTTP, OAuth 2.1, Skills over MCP, async tasks, elicitation, and interactive views. Run static build checks."
     },
     "compliance": {
-      "title": "Security, privacy, and Google CASA AL1 compliance audits",
-      "description": "Audit web and OAuth apps for CASA AL1 controls, OWASP response headers, secret leaks, vulnerabilities, containers, and privacy policy disclosures."
+      "title": "Security, privacy, Google CASA AL1 and Zoom review audits",
+      "description": "Audit web and OAuth apps for Google CASA AL1, Zoom App Marketplace review, security headers, secret leaks, vulnerabilities, containers, and legal pages."
     },
     "reusable-app-components": {
       "title": "Reusable app authentication, emails and support chat",
@@ -303,12 +303,17 @@
     "compliance/casa-audit": {
       "title": "Audit OAuth web apps for Google CASA AL1",
       "description": "Run deterministic HTTP header, secret hygiene, dependency vulnerability, container, and Google Limited Use checks before CASA AL1 review.",
-      "related": ["qa/run-qa", "remote-mcp-skills/remote-mcp", "modern-web-guidance/modern-web-guidance"]
+      "related": ["compliance/zoom-app-publish", "qa/run-qa", "remote-mcp-skills/remote-mcp"]
     },
     "compliance/google-oauth-verification-demo": {
       "title": "Record a Google OAuth verification demo",
       "description": "Record Google consent screens and the features that use each scope. Protect personal details and verify the reviewer can play the unlisted video.",
       "related": ["compliance/casa-audit", "agent-browser/agent-browser"]
+    },
+    "compliance/zoom-app-publish": {
+      "title": "Prepare and submit a Zoom App Marketplace listing",
+      "description": "Diagnose external Zoom OAuth failures, verify root legal URLs and data rights disclosures, rotate secrets safely, and complete Technical Design review.",
+      "related": ["compliance/casa-audit", "compliance/google-oauth-verification-demo", "qa/run-qa"]
     },
     "cloudflare-skills/agents-sdk": {
       "title": "Cloudflare Agents SDK development skill",
