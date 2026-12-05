@@ -477,7 +477,7 @@
       "name": "gcloud-tools",
       "source": "./plugins/gcloud-tools",
       "description": "Query Google Cloud logs, metrics, and traces through the Cloud Observability MCP.",
-      "version": "2.0.7",
+      "version": "2.0.8",
       "author": {
         "name": "Fatih C. Akyon"
       },
