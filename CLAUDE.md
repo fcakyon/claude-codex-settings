@@ -411,7 +411,7 @@ This repo contains config files (JSON settings, allowlist rules, hooks) rather t
 - Always name the concrete object you're acting on. "fix: add license fields" is useless (to what?). "fix: add license field to plugin manifests" tells the next reader exactly what changed
 - Keep PR bodies short: lead with why, short scannable bullets (one point each), a diff or snippet, numbers over adjectives
 - PR titles and bodies must read standalone months later: never reference session shorthand ("PR-cf", "the last orphan content PR"), only real PR numbers (`#176`)
-- Site design changes need before/after visuals in the PR body, never a text description of the change. Never commit visuals into the repo and never upload them to release assets: pass local paths via `gh pr create|edit --body-file ... --attach before.png --attach after.png` (`gh >= 2.99.0`) referencing them inline in the body table so `gh` uploads them to GitHub `user-attachments`.
+- Site design changes need before/after visuals in the PR body, and design-related skill or guideline PRs (such as `frontend-design-skills` and `designmd-skills`) should preferably attach before/after or bad/good example visuals rather than a text description alone. Never commit visuals into the repo and never upload them to release assets: pass local paths via `gh pr create|edit --body-file ... --attach before.png --attach after.png` (`gh >= 2.99.0`) referencing them inline in the body so `gh` uploads them to GitHub `user-attachments`.
 
 ## Validation
 
