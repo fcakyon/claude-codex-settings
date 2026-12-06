@@ -38,13 +38,15 @@
       "read_url(antigravity.google)",
       "read_url(arxiv.org)",
       "read_url(pypi.org)",
-      "read_url(docs.ultralytics.com)"
+      "read_url(docs.ultralytics.com)",
+      "command(regex:git push origin (ext-)?v[0-9]+\\.[0-9]+\\.[0-9]+)"
     ],
     "deny": [
       "command(git push --force)",
       "command(git push --force-with-lease)",
       "command(git push -f)",
-      "command(git rebase)"
+      "command(git rebase)",
+      "command(regex:git push origin (ext-)?v[0-9]+\\.[0-9]+\\.[0-9]+ .+)"
     ]
   }
 }
