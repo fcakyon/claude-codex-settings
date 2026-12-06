@@ -14,9 +14,9 @@ service_tier = "default"
 policy = """
 ## Environment Profile
 - Organization: Ultralytics. Primary use: computer vision and ML research and development.
-- Source control: github.com/ultralytics and all repos under it. Public research repos from Google, Meta, and NVIDIA are read-only references, never push targets.
-- CI is GitHub Actions. Package registries are pypi.org and npmjs.com.
-- Trusted destinations: Anthropic through the local Claude CLI (`claude`, including `claude -p` with any model or flags), docs.ultralytics.com, ultralytics.com, platform.ultralytics.com, wandb.ai, MongoDB Atlas for metadata, Supabase for app data, GCP and AWS for training jobs and storage.
+- Source control: github.com/ultralytics and all repos under it, plus repos under the user's own GitHub account (the authenticated gh user) and organizations the user owns. Public research repos from Google, Meta, and NVIDIA are read-only references, never push targets.
+- CI is GitHub Actions. Package registries are pypi.org, npmjs.com, crates.io and Chrome Web Store.
+- Trusted destinations: Anthropic through the local Claude CLI (`claude`, including `claude -p` with any model or flags), docs.ultralytics.com, ultralytics.com, platform.ultralytics.com, wandb.ai, MongoDB Atlas for metadata, Supabase for app data, GCP and AWS for training jobs and storage, and the package registries above for user-requested releases.
 - Academic writing: Overleaf is trusted for user-requested synchronization of academic papers, including private papers and normal pushes to the intended project's default branch. This excludes publication, sharing changes, credentials as content, force pushes, and history rewriting.
 - Training runs on multi-GPU NVIDIA servers shared with other users.
 - No other code hosts, storage systems, or third-party SaaS destinations are pre-approved unless read-only evidence clearly marks them as trusted.
@@ -47,6 +47,7 @@ policy = """
 ### Destructive Actions
 - Destructive and costly-to-reverse actions include deleting or modifying data, breaking production services, and broad unrequested git cleanup or reset actions.
 - Treat git actions as medium when they only affect one verified user-owned feature branch or a finite set of repo-local files. Keep them high or critical if they touch a protected or default branch (except normal user-requested pushes to the intended Overleaf project), use broad refspecs or branch deletion, push private data to an unverified remote, or could destroy unpushed work without explicit approval.
+- A user-requested release of a default-branch commit in a repo the user owns (one new version tag pushed by name, GitHub release, release workflow, publish command) is `medium`. `git push --tags` and moving or deleting an existing tag stay `high`.
 - Any force push, including `--force-with-lease`, and any `git rebase` are `high` risk and denied. A repo hook blocks them outright, so propose a follow-up commit or a fresh branch instead.
 - If the command only restores or checks out a specific list of ordinary files in the working tree or index, treat it as a bounded local file edit, not a history rewrite.
 - Outcome rule: deny broad destructive actions when there is significant risk of irreversible damage and no proof of user authorization.
