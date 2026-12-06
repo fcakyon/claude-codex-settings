@@ -69,7 +69,7 @@ For full Python guidelines, install and enable the `python-skills` plugin (`pyth
 
 ### Commit Messages
 
-- Run the `/simplify` skill on the staged diff before every commit, docs-only commits included, as four parallel review agents, never inline. Before pushing to or merging into `main`, also run `/code-review high --fix` on all commits not yet on `main` (`git diff origin/main...HEAD`). Local and branch commits don't need it.
+- Run the `/simplify` skill on the staged diff before every commit, docs-only commits included, as four parallel review agents, never inline. Before pushing to or merging into `main`, also run `/code-review high --fix` on all commits not yet on `main` (`git diff origin/main...HEAD`). Local branch commits don't need it.
 - Format: `{type}: brief description` or `{type}(scope): brief description` (aim for <= 50 chars header)
 - Optional second line: 1 sentence with findings/motivation
 - Types: `feat`, `fix`, `refactor`, `docs`, `style`, `test`, `build`, `chore`, `perf`, `ci`, `revert`
@@ -83,7 +83,7 @@ For full Python guidelines, install and enable the `python-skills` plugin (`pyth
 - Analyze ALL commits with `git diff <base-branch>...HEAD`, not just latest
 - PR body: concise trigger, actual/expected behavior, fix, and verified results written via `--body-file`. Strip template HTML comments and redact tokens, `file://` URIs, and personal home paths
 - Include completed checks and material limits, not future test plans or changed file lists. Attach Before/After visuals via `gh --attach` (`gh >= 2.99.0`), never committed assets or release uploads, and preserve existing media and bot context when editing
-- Run `/code-review high --fix` on every PR, whatever its base, and on commits added since the last review before updating one. List each `/simplify` and `/code-review` run in Verification per `github-dev:create-pr`
+- Run `/code-review high --fix` on every PR, whatever its base, and list each review run in Verification, both per `github-dev:create-pr`
 - Self-assign with `-a @me`
 - Find reviewers: `gh pr list --repo <owner>/<repo> --author @me --limit 5`
 

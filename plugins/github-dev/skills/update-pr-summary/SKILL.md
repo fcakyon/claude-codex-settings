@@ -5,6 +5,6 @@ description: This skill should be used when user asks to "update PR summary", "u
 
 # Update PR Summary
 
-Use [Refresh an existing PR](../create-pr/SKILL.md#refresh-an-existing-pr) for the specified PR and requested edits. This entry point only updates published PR metadata.
+Use [Refresh an existing PR](../create-pr/SKILL.md#refresh-an-existing-pr) for the specified PR and requested edits. This entry point only updates published PR metadata, plus the review of unreviewed commits that refresh step 1 requires.
 
 Before the first `gh pr edit` (or its MCP equivalent) in a session, and again after three hours, run `echo github-dev:skill-loaded update-pr-summary` as its own shell command. Until it runs, the github-dev hook blocks these writes.

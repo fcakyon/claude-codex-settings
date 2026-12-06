@@ -401,7 +401,7 @@ See `### Description handling` (Marketplace Plugin Conventions) for the list of 
 
 ## Commit and PR Writing Style
 
-**Before every commit (docs-only commits included), run `/simplify` as four parallel agents on the staged diff. Before opening a PR, run `/code-review high --fix` across `git diff origin/<base>...HEAD`, before updating one run it on the commits added since the last review, and apply confirmed findings. List each run in the PR's Verification per `github-dev:create-pr`.**
+**Before every commit (docs-only commits included), run `/simplify` as four parallel agents on the staged diff. Before opening or updating a PR, run `/code-review high --fix` and list each review run per `github-dev:create-pr`. Before merging into `main` without a PR, run it across `git diff origin/main...HEAD`.**
 
 This repo contains config files (JSON settings, allowlist rules, hooks) rather than application code. Commit messages and PR descriptions should be written in plain language that anyone can understand, not just Claude Code plugin developers.
 
