@@ -198,7 +198,7 @@
       "name": "github-dev",
       "source": "./plugins/github-dev",
       "description": "Create issues, commits, and PRs, review diffs, babysit CI, and triage feedback.",
-      "version": "2.12.0",
+      "version": "2.12.1",
       "license": "Apache-2.0"
     },
     {

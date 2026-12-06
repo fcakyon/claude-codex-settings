@@ -10,8 +10,21 @@ import sys
 
 from gh_command import GhAction, deny, gh_actions, image_targets, strip_fenced_code
 
-DESIGN = re.compile(r"\.(?:astro|css|scss|sass|less|html|vue|svelte|tsx|jsx|swift)$")
-TEST_OR_STORY = re.compile(r"(?:\.test\.|\.spec\.|\.stories\.|_test\.)")
+STYLE = r"className|style=|StyleSheet\.create|styled[.(]|<(?:svg|rect|path|circle|text|g)\b|\b(?:fill|stroke|viewBox)="
+# A file counts as UI when one of its changed lines matches the pattern for its suffix
+UI_LINES = {
+    **dict.fromkeys((".astro", ".css", ".scss", ".sass", ".less", ".html", ".vue", ".svelte"), re.compile("")),
+    **dict.fromkeys((".jsx", ".tsx"), re.compile(rf"(?<![\w.$])</?[A-Za-z][\w.]*[\s/>]|^[+-]\s+[A-Za-z][\w-]*=[{{\"']|{STYLE}")),
+    **dict.fromkeys((".js", ".ts", ".mjs", ".cjs", ".mts", ".cts"), re.compile(STYLE)),
+    ".swift": re.compile(
+        r":\s*View\b|\bsome View\b|\b(?:NS|UI)(?:View|Window|Menu|StatusItem|Image|Color|Font)\b"
+        r"|\.(?:padding|frame|font|foregroundStyle|foregroundColor|background|overlay)\("
+        r"|(?<![\w.])(?:Text|Image|Label|Button|Toggle|[HVZ]Stack)\s*[({]"
+    ),
+}
+UI_PATHSPECS = [f":(top)*{suffix}" for suffix in UI_LINES] + [
+    f":(top,exclude)*{part}*" for part in (".test.", ".spec.", ".stories.", "_test.")
+]
 RECORDING_LINK = re.compile(
     r"\[[^\]\n]+\]\(<?(https://[^\s()<>?#]+\.(?:webm|mp4|mov)(?:[?#][^\s()<>]*)?)>?\)",
     re.I,
@@ -69,22 +82,30 @@ def _resolve_base_ref(action: GhAction) -> str | None:
 
 
 def _changed_design_files(action: GhAction) -> list[str]:
-    """Return UI files changed between the target base ref and HEAD."""
+    """Return non-test files whose changes between the target base ref and HEAD touch UI markup, styles or views."""
     base_ref = _resolve_base_ref(action)
     if not base_ref:
         return []
     try:
         proc = subprocess.run(
-            ["git", "-C", action.cwd or ".", "-c", "core.quotePath=false", "diff", "--name-only", f"{base_ref}...HEAD"],
+            ["git", "-C", action.cwd or ".", "-c", "core.quotePath=false", "diff", "-U0", "--no-color", "--no-ext-diff", "--no-relative", "--src-prefix=a/", "--dst-prefix=b/", f"{base_ref}...HEAD", "--", *UI_PATHSPECS],
             capture_output=True,
             text=True,
+            errors="replace",
             timeout=5,
         )
     except (OSError, subprocess.SubprocessError):
         return []
     if proc.returncode != 0:
         return []
-    return [path for path in proc.stdout.splitlines() if DESIGN.search(path) and not TEST_OR_STORY.search(path)]
+    design = []
+    for chunk in re.split(r"^diff --git .*\n", proc.stdout, flags=re.M)[1:]:
+        header, _, hunks = chunk.partition("\n@@")
+        paths = re.findall(r"^(?:--- a|\+\+\+ b)/(.+?)\t?$", header, re.M)
+        changed = (line for line in hunks.splitlines() if line[:1] in "+-")
+        if paths and any(map(UI_LINES["." + paths[-1].rpartition(".")[2]].search, changed)):
+            design.append(paths[-1])
+    return design
 
 
 def main() -> None:

@@ -35,7 +35,7 @@ For an already published PR, use [Refresh an existing PR](#refresh-an-existing-p
 4. **Publish and verify**
    - Push the branch. Check reviewer conventions with `gh pr list --author @me --limit 5 --json reviewRequests` before tagging reviewers.
    - For a text-only PR (no rendered UI or visual asset changes), use `pull_request_create` when the host provides it for the target repository, otherwise run `gh pr create --base <base> --head <branch> --title "<title>" --body-file <file> -a @me`.
-   - For rendered UI changes (such as `.astro`, `.css`, `.scss`, `.sass`, `.less`, `.html`, `.vue`, `.svelte`, `.tsx`, `.jsx`, `.swift` excluding test/story files, or `DESIGN.md` updates that alter rendered UI or visual assets), attach visuals via `gh pr create --body-file <file> --attach <path>` per [Visual Proof](#visual-proof) instead of text-only `pull_request_create`.
+   - For rendered UI changes (non-test changes to `.astro`, `.css`, `.scss`, `.sass`, `.less`, `.html`, `.vue` or `.svelte` files, script or Swift lines that touch markup, styles, SVG or views, or `DESIGN.md` updates that alter rendered UI or visual assets), attach visuals via `gh pr create --body-file <file> --attach <path>` per [Visual Proof](#visual-proof) instead of text-only `pull_request_create`.
    - Read back the published description with `pull_request_read` (include `body`) or `gh pr view <pr> --json body,url`, verify attached visuals resolved to `https://github.com/user-attachments/assets/...` (when `--attach` was used), and open the evidence links. Link the PR with `link_pull_request` when the host provides it.
 
 ## Refresh an existing PR
