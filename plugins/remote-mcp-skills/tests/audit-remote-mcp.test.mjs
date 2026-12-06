@@ -18,9 +18,9 @@ const runFile = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLI_PATH = path.resolve(__dirname, "../skills/remote-mcp/scripts/audit-remote-mcp.mjs");
 
-async function runCli(args) {
+async function runCli(args, env = process.env) {
   try {
-    const res = await runFile(process.execPath, [CLI_PATH, ...args], { env: process.env });
+    const res = await runFile(process.execPath, [CLI_PATH, ...args], { env });
     return { status: 0, stdout: res.stdout, stderr: res.stderr };
   } catch (err) {
     return { status: typeof err.code === "number" ? err.code : 2, stdout: err.stdout || "", stderr: err.stderr || "" };
@@ -754,4 +754,149 @@ test("live probing emits medium/low warnings for duplicate Origin bypass, missin
   const invalid = await auditLiveEndpoint({ url: "not-a-url" });
   assert.equal(invalid[0].id, "live-url");
   assert.equal(invalid[0].status, "FAIL");
+});
+
+const TOKEN = "secret-audit-token-123";
+const ANNOTATIONS = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const GOOD_TOOLS = [
+  { name: "acme_list_invoices", title: "List invoices", description: "List invoices for the signed in workspace with optional status filters.", annotations: ANNOTATIONS, inputSchema: { type: "object", properties: {} } },
+  {
+    name: "acme_update_invoice",
+    title: "Update invoice",
+    description: "Update the fields of one invoice and leave every omitted field unchanged.",
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    inputSchema: { type: "object", properties: { id: {}, note: {}, status: {}, due: {} }, required: ["id"] },
+  },
+  {
+    name: "acme_show_invoice",
+    title: "Show invoice",
+    description: "Open the invoice view for one invoice so the user can review it visually.",
+    annotations: ANNOTATIONS,
+    _meta: { ui: { resourceUri: "ui://acme/invoice.html" } },
+    inputSchema: { type: "object", properties: { id: {} }, required: ["id"] },
+  },
+];
+
+async function startFakeMcp(t, { tools = GOOD_TOOLS, instructions = "Short instructions.", discover = true, pageSize = 2, sse = false } = {}) {
+  const seen = [];
+  const { baseUrl } = await startMockServer(t, (req, res) => {
+    let raw = "";
+    req.on("data", (chunk) => (raw += chunk));
+    req.on("end", () => {
+      const authed = req.headers.authorization === `Bearer ${TOKEN}`;
+      if (new URL(req.url, baseUrl).pathname !== "/mcp" || req.method !== "POST" || !authed) {
+        res.writeHead(req.url.startsWith("/mcp") ? 401 : 404, { "WWW-Authenticate": `Bearer resource_metadata="${baseUrl}/.well-known/oauth-protected-resource/mcp"` });
+        res.end();
+        return;
+      }
+      const rpc = JSON.parse(raw);
+      seen.push({ method: rpc.method, headers: req.headers, params: rpc.params });
+      let result;
+      if (rpc.method === "server/discover" && discover) result = { instructions };
+      else if (rpc.method === "initialize") result = { instructions, protocolVersion: "2025-11-25" };
+      else if (rpc.method === "tools/list") {
+        const start = Number(rpc.params.cursor || 0);
+        result = { tools: tools.slice(start, start + pageSize), ...(start + pageSize < tools.length && { nextCursor: String(start + pageSize) }) };
+      }
+      const body = JSON.stringify(result ? { jsonrpc: "2.0", id: rpc.id, result } : { jsonrpc: "2.0", id: rpc.id, error: { code: -32601, message: "Method not found" } });
+      res.writeHead(200, { "Content-Type": sse ? "text/event-stream" : "application/json" });
+      res.end(sse ? `event: message\ndata: ${body}\n\n` : body);
+    });
+  });
+  return { baseUrl, seen };
+}
+
+const toolFindings = (findings) => Object.fromEntries(findings.filter((f) => f.id.startsWith("live-tools-")).map((f) => [f.id, f]));
+
+test("--token live mode passes a compliant tool surface, follows nextCursor, and sends stateless headers", async (t) => {
+  const { baseUrl, seen } = await startFakeMcp(t);
+  const findings = toolFindings(await auditLiveEndpoint({ url: `${baseUrl}/mcp`, token: TOKEN }));
+  assert.deepEqual(Object.keys(findings).sort(), [
+    "live-tools-annotations",
+    "live-tools-list",
+    "live-tools-metadata",
+    "live-tools-required-schema",
+    "live-tools-size",
+    "live-tools-ui-meta",
+  ]);
+  for (const f of Object.values(findings)) assert.equal(f.status, "PASS", `${f.id}: ${f.detail}`);
+  assert.match(findings["live-tools-list"].detail, /^3 tools/);
+  assert.deepEqual(seen.map((r) => r.method), ["server/discover", "tools/list", "tools/list"]);
+  assert.equal(seen[1].headers["mcp-protocol-version"], "2026-07-28");
+  assert.equal(seen[1].headers["mcp-method"], "tools/list");
+  assert.equal(seen[2].params.cursor, "2");
+});
+
+test("--token live mode flags annotation, size, metadata, view, and field-wipe smells", async (t) => {
+  const bulk = Array.from({ length: 31 }, (_, i) => ({ name: `acme_tool_${i}`, title: "T", description: "x ".repeat(8) + "y".repeat(1100), annotations: ANNOTATIONS }));
+  const bad = [
+    { name: "acme_contradictory", title: "C", description: "A tool that claims to be both read only and destructive.", annotations: { readOnlyHint: true, destructiveHint: true } },
+    { name: "acme_bare", description: "Short desc", inputSchema: { type: "object" } },
+    { name: "acme_search_things", title: "Search", description: "Search things and also render a widget on every call.", annotations: ANNOTATIONS, _meta: { ui: { resourceUri: "ui://a" } } },
+    { name: "acme_wipe", title: "Wipe", description: "Replace all fields of one record with the given values.", annotations: { readOnlyHint: false }, inputSchema: { type: "object", properties: { a: {}, b: {}, c: {}, d: {} }, required: ["a", "b", "c", "d"] } },
+    ...bulk,
+  ];
+  const { baseUrl } = await startFakeMcp(t, { tools: bad, instructions: `${"A".repeat(600)}\n\nSecond paragraph.`, discover: false, pageSize: 100 });
+  const findings = toolFindings(await auditLiveEndpoint({ url: baseUrl, token: TOKEN }));
+
+  assert.equal(findings["live-tools-list"].status, "PASS");
+  assert.equal(findings["live-tools-annotations"].status, "FAIL");
+  assert.equal(findings["live-tools-annotations"].severity, "high");
+  assert.match(findings["live-tools-annotations"].detail, /missing annotations: acme_bare/);
+  assert.match(findings["live-tools-annotations"].detail, /both true: acme_contradictory/);
+  assert.equal(findings["live-tools-size"].status, "WARN");
+  assert.match(findings["live-tools-size"].detail, /tools\/list is \d+\.\d KB \(limit 32 KB\); 35 tools \(limit 30\)/);
+  assert.equal(findings["live-tools-metadata"].status, "WARN");
+  assert.match(findings["live-tools-metadata"].detail, /missing title: acme_bare/);
+  assert.match(findings["live-tools-metadata"].detail, /under 8 words: acme_bare/);
+  assert.match(findings["live-tools-metadata"].detail, /first paragraph of instructions is 600 chars/);
+  assert.equal(findings["live-tools-ui-meta"].status, "WARN");
+  assert.match(findings["live-tools-ui-meta"].detail, /data tools carry a view: acme_search_things/);
+  assert.equal(findings["live-tools-required-schema"].status, "WARN");
+  assert.match(findings["live-tools-required-schema"].detail, /acme_wipe/);
+});
+
+test("--token live mode warns when more than two tools carry a view, reads SSE replies, and fails on a rejected token", async (t) => {
+  const views = ["a", "b", "c"].map((n) => ({ ...GOOD_TOOLS[2], name: `acme_show_${n}` }));
+  const { baseUrl } = await startFakeMcp(t, { tools: views });
+  const warned = toolFindings(await auditLiveEndpoint({ url: baseUrl, token: TOKEN }));
+  assert.match(warned["live-tools-ui-meta"].detail, /3 tools carry _meta\.ui\.resourceUri/);
+
+  const streamed = await startFakeMcp(t, { sse: true });
+  assert.equal(toolFindings(await auditLiveEndpoint({ url: streamed.baseUrl, token: TOKEN }))["live-tools-list"].status, "PASS");
+
+  const rejected = toolFindings(await auditLiveEndpoint({ url: baseUrl, token: "wrong" }));
+  assert.deepEqual(Object.keys(rejected), ["live-tools-list"]);
+  assert.equal(rejected["live-tools-list"].status, "FAIL");
+  assert.match(rejected["live-tools-list"].detail, /HTTP 401/);
+});
+
+test("CLI --token-env feeds the report and actions without ever printing the token", async (t) => {
+  const { baseUrl } = await startFakeMcp(t, { tools: [{ name: "acme_bare", description: "Short", inputSchema: { type: "object" } }] });
+  const env = { ...process.env, ACME_MCP_TOKEN: TOKEN };
+
+  const [md, json] = await Promise.all([
+    runCli(["--url", `${baseUrl}/mcp`, "--token-env", "ACME_MCP_TOKEN", "--markdown", "--fail-on", "none"], env),
+    runCli(["--url", baseUrl, "--token", TOKEN, "--json", "--fail-on", "none"]),
+  ]);
+  assert.equal(md.status, 0);
+  assert.match(md.stdout, /Authenticated tools\/list succeeded/);
+  assert.match(md.stdout, /\*\*\[P0\]\*\* `live-tools-annotations`/);
+
+  assert.equal(json.status, 0);
+  assert.ok(JSON.parse(json.stdout).actions.some((a) => a.id === "live-tools-annotations" && a.priority === "P0"));
+
+  for (const out of [md, json]) assert.ok(!(out.stdout + out.stderr).includes(TOKEN));
+});
+
+test("CLI rejects --token without --url, both token flags, and an empty --token-env variable", async () => {
+  for (const [args, pattern] of [
+    [["--repo", ".", "--token", "x"], /require --url/],
+    [["--url", "http://127.0.0.1:1", "--token", "x", "--token-env", "X"], /not both/],
+    [["--url", "http://127.0.0.1:1", "--token-env", "ACME_EMPTY_TOKEN"], /ACME_EMPTY_TOKEN is empty/],
+  ]) {
+    const res = await runCli(args, { ...process.env, ACME_EMPTY_TOKEN: "" });
+    assert.equal(res.status, 2);
+    assert.match(res.stderr, pattern);
+  }
 });

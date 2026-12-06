@@ -16,6 +16,13 @@ const SEVERITY_RANK = { high: 3, medium: 2, low: 1, none: 0 };
 const SEVERITY_PRIORITY = { high: "P0", medium: "P1", low: "P2" };
 const DEFAULT_MAX_WIDGET_BYTES = 512_000;
 const DEFAULT_TIMEOUT_MS = 8000;
+const STATELESS_VERSION = "2026-07-28";
+const MAX_TOOLS_LIST_BYTES = 32 * 1024;
+const MAX_TOOLS = 30;
+const MAX_TOOL_PAGES = 50;
+const MIN_DESCRIPTION_WORDS = 8;
+const MAX_INSTRUCTIONS_PARAGRAPH_CHARS = 512;
+const DATA_TOOL_WORDS = new Set(["list", "search", "read", "get", "find", "ask"]);
 const DISCOVER_RPC_BODY = '{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{}}';
 const SKIP_DIR_RE =
   /(?:^|[/\\])(?:\.git|node_modules|dist|build|\.next|\.nuxt|\.turbo|\.astro|\.svelte-kit|\.venv|venv|vendor|coverage|target|out)(?:[/\\]|$)/;
@@ -902,6 +909,134 @@ async function probeMcpAuthMethods(mcpUrl, timeoutMs) {
       );
 }
 
+async function rpcCall(mcpUrl, { token, timeoutMs, method, params = {}, version = STATELESS_VERSION }) {
+  const res = await fetchProbe(mcpUrl, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      "MCP-Protocol-Version": version,
+      "Mcp-Method": method,
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method,
+      params: {
+        ...params,
+        _meta: {
+          "io.modelcontextprotocol/protocolVersion": version,
+          "io.modelcontextprotocol/clientInfo": { name: "audit-remote-mcp", version: "1" },
+          "io.modelcontextprotocol/clientCapabilities": {},
+        },
+      },
+    }),
+    timeoutMs,
+  });
+  const payload = parseJsonObject({ text: res.text.match(/^data:\s*(\{.*\})\s*$/m)?.[1] ?? res.text });
+  return { result: payload?.result, failure: res.error || payload?.error?.message || `HTTP ${res.status}` };
+}
+
+function toolFinding(id, title, problems, { status = "WARN", severity = "low", action }) {
+  const found = problems.filter(Boolean);
+  return found.length
+    ? makeFinding(id, "live", status, severity, title, `${found.join("; ")}.`, action)
+    : makeFinding(id, "live", "PASS", "none", title, "No issues found.");
+}
+
+function listTools(label, tools) {
+  if (!tools.length) return "";
+  const shown = tools.slice(0, 5).map((t) => String(t.name)).join(", ");
+  return `${label}: ${shown}${tools.length > 5 ? ` (+${tools.length - 5} more)` : ""}`;
+}
+
+function checkToolSurface(tools, instructions) {
+  const bytes = Buffer.byteLength(JSON.stringify(tools));
+  const noAnnotations = tools.filter((t) => !t.annotations || typeof t.annotations !== "object");
+  const contradictory = tools.filter((t) => t.annotations?.readOnlyHint === true && t.annotations?.destructiveHint === true);
+  const noTitle = tools.filter((t) => !isNonEmptyString(t.title) && !isNonEmptyString(t.annotations?.title));
+  const shortDescription = tools.filter((t) => String(t.description || "").split(/\s+/).filter(Boolean).length < MIN_DESCRIPTION_WORDS);
+  const firstParagraph = String(instructions || "").trim().split(/\r?\n\s*\r?\n/)[0];
+  const withView = tools.filter((t) => isNonEmptyString(t._meta?.ui?.resourceUri) || isNonEmptyString(t._meta?.["ui/resourceUri"]));
+  const dataViews = withView.filter((t) =>
+    String(t.name).replace(/([a-z\d])([A-Z])/g, "$1_$2").toLowerCase().split(/[^a-z\d]+/).some((w) => DATA_TOOL_WORDS.has(w)),
+  );
+  const fieldWipe = tools.filter((t) => {
+    if (t.annotations?.readOnlyHint === true) return false;
+    const props = Object.keys(t.inputSchema?.properties ?? {});
+    return props.length >= 4 && props.every((p) => [].concat(t.inputSchema.required ?? []).includes(p));
+  });
+
+  return [
+    toolFinding(
+      "live-tools-annotations",
+      "Tool annotations",
+      [listTools("missing annotations", noAnnotations), listTools("readOnlyHint and destructiveHint both true", contradictory)],
+      { status: "FAIL", severity: "high", action: "Set annotations on every tool and never mark one both readOnlyHint and destructiveHint." },
+    ),
+    toolFinding(
+      "live-tools-size",
+      "tools/list size and count",
+      [
+        bytes > MAX_TOOLS_LIST_BYTES && `tools/list is ${(bytes / 1024).toFixed(1)} KB (limit ${MAX_TOOLS_LIST_BYTES / 1024} KB)`,
+        tools.length > MAX_TOOLS && `${tools.length} tools (limit ${MAX_TOOLS})`,
+      ],
+      { action: "Merge fine-grained tools into workflow tools and trim schemas so hosts keep a compact catalog." },
+    ),
+    toolFinding(
+      "live-tools-metadata",
+      "Tool titles, descriptions, and instructions",
+      [
+        listTools("missing title", noTitle),
+        listTools(`description under ${MIN_DESCRIPTION_WORDS} words`, shortDescription),
+        firstParagraph.length > MAX_INSTRUCTIONS_PARAGRAPH_CHARS && `first paragraph of instructions is ${firstParagraph.length} chars (limit ${MAX_INSTRUCTIONS_PARAGRAPH_CHARS})`,
+      ],
+      { action: "Give every tool a title and a description that says what it does and when to use it. Keep the first instructions paragraph short." },
+    ),
+    toolFinding(
+      "live-tools-ui-meta",
+      "MCP App views on tools",
+      [
+        withView.length > 2 && listTools(`${withView.length} tools carry _meta.ui.resourceUri`, withView),
+        listTools("data tools carry a view", dataViews),
+      ],
+      { severity: "medium", action: "Attach _meta.ui.resourceUri only to explicit show or open tools. Let the view page and mutate through callServerTool against data tools without a view." },
+    ),
+    toolFinding(
+      "live-tools-required-schema",
+      "Write tool required fields",
+      [listTools("every property is required on", fieldWipe)],
+      { severity: "medium", action: "Mark only truly required fields as required and treat absent keys as unchanged in write handlers so clients cannot wipe fields with empty strings." },
+    ),
+  ];
+}
+
+async function probeToolSurface(mcpUrl, token, timeoutMs) {
+  const call = (method, params, version) => rpcCall(mcpUrl, { token, timeoutMs, method, params, version });
+  let discovered = await call("server/discover");
+  if (!discovered.result) {
+    discovered = await call("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "audit-remote-mcp", version: "1" } }, "2025-11-25");
+  }
+  const tools = [];
+  let cursor;
+  for (let page = 0; page < MAX_TOOL_PAGES; page++) {
+    const res = await call("tools/list", cursor ? { cursor } : {});
+    if (!Array.isArray(res.result?.tools)) {
+      return [
+        makeFinding("live-tools-list", "live", "FAIL", "high", "Authenticated tools/list failed", `${mcpUrl}: ${res.failure}.`, "Verify the bearer token is valid for this resource and that tools/list answers stateless 2026-07-28 JSON-RPC."),
+      ];
+    }
+    for (const t of res.result.tools) if (t && typeof t === "object") tools.push(t);
+    cursor = res.result.nextCursor;
+    if (!cursor) break;
+  }
+  return [
+    makeFinding("live-tools-list", "live", "PASS", "none", "Authenticated tools/list succeeded", `${tools.length} tools listed from ${mcpUrl}.`),
+    ...checkToolSurface(tools, discovered.result?.instructions),
+  ];
+}
+
 async function probeOriginGuard(baseUrl, mcpUrl, timeoutMs) {
   const postOpts = {
     method: "POST",
@@ -1298,7 +1433,7 @@ async function probeServerCard(baseUrl, mcpUrl, timeoutMs) {
 }
 
 /** Probe a live remote MCP server over HTTP(S) for auth, Origin, PRM, ASM/OIDC, authorize, and Server Card compliance. */
-export async function auditLiveEndpoint({ url, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+export async function auditLiveEndpoint({ url, timeoutMs = DEFAULT_TIMEOUT_MS, token } = {}) {
   const targets = resolveLiveTargets(url);
   if (!targets) {
     return [
@@ -1315,7 +1450,7 @@ export async function auditLiveEndpoint({ url, timeoutMs = DEFAULT_TIMEOUT_MS } 
   }
 
   const { baseUrl, mcpPath, mcpUrl } = targets;
-  const [authFinding, originFinding, prmFinding, asmBundle, cardFinding] = await Promise.all([
+  const [authFinding, originFinding, prmFinding, asmBundle, cardFinding, toolFindings] = await Promise.all([
     probeMcpAuthMethods(mcpUrl, timeoutMs),
     probeOriginGuard(baseUrl, mcpUrl, timeoutMs),
     probePrm(baseUrl, mcpPath, timeoutMs),
@@ -1324,9 +1459,10 @@ export async function auditLiveEndpoint({ url, timeoutMs = DEFAULT_TIMEOUT_MS } 
       authorizeFinding: await probeAuthorizeHeaders(authorizationEndpoint, timeoutMs),
     })),
     probeServerCard(baseUrl, mcpUrl, timeoutMs),
+    token ? probeToolSurface(mcpUrl, token, timeoutMs) : [],
   ]);
 
-  return [authFinding, originFinding, prmFinding, asmBundle.asmFinding, asmBundle.authorizeFinding, cardFinding];
+  return [authFinding, originFinding, prmFinding, asmBundle.asmFinding, asmBundle.authorizeFinding, cardFinding, ...toolFindings];
 }
 
 function summarizeReport(findings, failOn = "high") {
@@ -1386,7 +1522,7 @@ export async function runRemoteMcpAuditAsync(opts = {}) {
     maxWidgetBytes: opts.maxWidgetBytes,
   });
   if (opts.url) {
-    findings.push(...(await auditLiveEndpoint({ url: opts.url, timeoutMs: opts.timeoutMs })));
+    findings.push(...(await auditLiveEndpoint({ url: opts.url, timeoutMs: opts.timeoutMs, token: opts.token })));
   }
   if (findings.length === 0) {
     findings.push(makeFinding("no-targets", "audit", "SKIP", "none", "No checks executed", "Provide --repo, --url, --widget-file, or --skills-dir."));
@@ -1410,6 +1546,8 @@ function parseArgs(argv) {
       repo: { type: "string" },
       url: { type: "string" },
       "timeout-ms": { type: "string" },
+      token: { type: "string" },
+      "token-env": { type: "string" },
       "skills-dir": { type: "string" },
       "widget-file": { type: "string", multiple: true },
       "max-widget-bytes": { type: "string" },
@@ -1426,6 +1564,8 @@ function parseArgs(argv) {
     [values.repo, "--repo"],
     [values.url, "--url"],
     [values["skills-dir"], "--skills-dir"],
+    [values.token, "--token"],
+    [values["token-env"], "--token-env"],
     [values.format, "--format"],
     [values["fail-on"], "--fail-on"],
   ]) {
@@ -1441,6 +1581,12 @@ function parseArgs(argv) {
   if (values.url !== undefined && !resolveLiveTargets(url)) {
     throw new Error(`Invalid --url value "${values.url}". Expected http:// or https:// URL.`);
   }
+  if (values.token !== undefined && values["token-env"] !== undefined) throw new Error("Pass either --token or --token-env, not both.");
+  const token = (values.token ?? (values["token-env"] && process.env[values["token-env"]]) ?? "").trim();
+  if ((values.token !== undefined || values["token-env"] !== undefined) && !token) {
+    throw new Error(values["token-env"] !== undefined ? `Environment variable ${values["token-env"]} is empty.` : "Empty --token value.");
+  }
+  if (token && !url) throw new Error("--token and --token-env require --url.");
   const timeoutMs = values["timeout-ms"] !== undefined ? parsePositiveInt(values["timeout-ms"], "--timeout-ms") : DEFAULT_TIMEOUT_MS;
   const maxWidgetBytes =
     values["max-widget-bytes"] !== undefined ? parsePositiveInt(values["max-widget-bytes"], "--max-widget-bytes") : DEFAULT_MAX_WIDGET_BYTES;
@@ -1448,7 +1594,7 @@ function parseArgs(argv) {
   const skillsDir = values["skills-dir"] || "";
   const repo = values.repo || (!url && !widgetFiles.length && !skillsDir ? process.cwd() : "");
 
-  return { repo, url, timeoutMs, widgetFiles, skillsDir, maxWidgetBytes, format, failOn, help: false };
+  return { repo, url, token, timeoutMs, widgetFiles, skillsDir, maxWidgetBytes, format, failOn, help: false };
 }
 
 function formatMarkdown(report) {
@@ -1492,6 +1638,8 @@ function formatText(report) {
 const HELP_TEXT = `Usage: audit-remote-mcp.mjs [options]
   --repo <dir>                   Check Go/Node SDK versions, server code, and built widgets
   --url <url>                    Probe live MCP endpoint, Origin guard, PRM, ASM, /authorize, and Server Card
+  --token <bearer>               Add authenticated tool-surface checks (needs --url, visible in process lists)
+  --token-env <VAR>              Read the bearer token from environment variable VAR instead (preferred)
   --timeout-ms <n>               HTTP probe timeout in milliseconds (default: 8000)
   --widget-file <file>           Check built singlefile widget HTML bundle (repeatable)
   --skills-dir <path>            Check Skills over MCP SKILL.md frontmatter and body size

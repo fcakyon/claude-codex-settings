@@ -18,6 +18,9 @@ Use OAuth 2.1 authorization code with S256 PKCE for account access. Tie each cod
 ## Incremental scopes and Enterprise-Managed Authorization
 
 - **Incremental scope consent (`SEP-835`)**: When a token lacks privileges for a sensitive tool, respond with `403 Forbidden` and `WWW-Authenticate: Bearer error="insufficient_scope", scope="<required scopes>"`. Because several chat hosts still handle mid-session re-consent unevenly, request core baseline scopes during initial sign-in and reserve step-up scopes for clearly isolated admin or destructive actions.
+- **Prefer a small coarse scope set**: Use scopes such as `<app>:read` and `<app>:write`, requested by default on one consent screen, over many fine-grained scopes that hosts handle unevenly.
+- **Migrate renamed scopes**: Ship a migration that deletes grants holding the old scope names, so clients get a clean `401` and reconnect once instead of hitting silent `insufficient_scope`.
+- **No scope inheritance for fallback tokens**: Never let a non-OAuth token type (such as a web session JWT) inherit every scope on `/mcp`.
 
 ### Enterprise-Managed Authorization (SEP-990) and Claude auto-connect
 

@@ -2,6 +2,8 @@
 
 Use November 2026 MCP extensions so agents learn workflows on demand, run slow operations safely in the background, ask users before risky mutations, and move files without filling the context window.
 
+Official SDKs may not ship the Skills or Tasks extensions yet, so verify SDK support before planning either.
+
 ## Skills over MCP (`io.modelcontextprotocol/skills`, Public Beta)
 
 Skills over MCP (`SEP-2640`) lets a remote server distribute operational playbooks (`SKILL.md` plus optional reference files) alongside tools so hosts load multi-step guidance only when a task needs it.
@@ -32,6 +34,8 @@ Elicitation lets tools pause cleanly for confirmations, cost approvals, or missi
 - **Transport path**: Under `2026-07-28`, run elicitation through stateless MRTR (`resultType: "input_required"` + `inputRequests` containing `elicitation/create` + `requestState`) or via a task in `input_required` status resolved through `tasks/update`.
 - **Form mode (`mode: "form"`)**: Send a clear human-readable `message` and a flat `requestedSchema` object containing primitive fields (`string`, `number`, `boolean`, `enum`) for confirmations, typed repo/project names before deletion, or missing choices.
 - **URL mode (`mode: "url"`)**: Redirect users out-of-band to an HTTPS app route for billing checkout, payment confirmation, API keys, or third-party OAuth so sensitive credentials never pass through the chat host or LLM context.
+- **Fallback when the client cannot elicit**: Elicit through MRTR only when the client negotiated `2026-07-28` AND advertises the elicitation capability. Otherwise run the tool directly and rely on host tool approval plus `destructiveHint`, and return URL-mode targets (such as an OAuth connect link) in the result text.
+- **Bind `requestState`**: Use an HMAC over user, grant, tool, and canonical arguments with a short expiry, and reject a retry whose arguments differ.
 - **Handle every user action**: Support `"accept"`, `"decline"`, and `"cancel"` in `inputResponses`, returning a clear non-mutating result if the user declines or cancels.
 
 ## File uploads and downloads (`io.modelcontextprotocol/files`, Experimental Draft)
