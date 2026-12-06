@@ -526,8 +526,8 @@ def gh_actions_from_commands(entries: list[dict]) -> list[GhAction]:
         if (
             len(args) >= 2
             and args[0] in ("pr", "issue")
-            and args[1] in ("create", "edit", "comment", "review", "merge", "close")
-            and (action := _parse_cli_flags(entry, args[0], args[1], args[2:]))
+            and args[1] in ("create", "new", "edit", "comment", "review", "merge", "close")
+            and (action := _parse_cli_flags(entry, args[0], "create" if args[1] == "new" else args[1], args[2:]))
         ):
             actions.append(action)
         elif args[:1] == ["api"]:

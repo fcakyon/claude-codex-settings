@@ -10,7 +10,6 @@ deny reason names the skill but not the signal, so an agent has to load the skil
 from __future__ import annotations
 
 import json
-import os
 import sys
 import time
 from functools import cache
@@ -31,33 +30,27 @@ SKILLS = {skill for skills in OWNERS.values() for skill in skills}
 def marker_dir(session: str | None, cwd: str) -> Path:
     """Return the marker folder for a session, or for the Git toplevel or working folder when no session id is sent."""
     import subprocess
+    from getpass import getuser
     from hashlib import sha256
+    from tempfile import gettempdir
 
     key = session or (
         subprocess.run(["git", "-C", cwd, "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
         or cwd
     )
-    return Path(os.environ.get("TMPDIR", "/tmp")) / "github-dev-skills" / sha256(key.encode()).hexdigest()[:16]
+    return Path(gettempdir()) / f"github-dev-skills-{getuser()}" / sha256(key.encode()).hexdigest()[:16]
 
 
 def main() -> None:
-    """Record a skill signal or deny a PR or issue write whose owning skill has no fresh marker."""
+    """Deny a PR or issue write whose owning skill has no fresh marker, then record any skill signal."""
+    from commit_message import shell_commands
+    from gh_command import deny, gh_actions
+
     data = json.load(sys.stdin)
     command = (data.get("tool_input") or {}).get("command") or ""
     session, cwd = data.get("session_id"), data.get("cwd") or "."
-    if SIGNAL in command:
-        from commit_message import shell_commands
-
-        for entry in shell_commands(command, cwd, names={"echo"}):
-            if len(args := entry["args"]) == 2 and args[0] == SIGNAL and args[1] in SKILLS:
-                marker_dir(session, cwd).mkdir(parents=True, exist_ok=True)
-                (marker_dir(session, cwd) / args[1]).touch()
-    if "gh" not in command and not (data.get("tool_name") or "").startswith(("mcp__", "MCP:")):
-        return
-
-    from gh_command import deny, gh_actions
-
-    for action in gh_actions(data):
+    commands = shell_commands(command, cwd, names={"gh", "echo"}) if command else []
+    for action in gh_actions(data, commands):
         skills = OWNERS.get((action.kind, action.verb))
         if not skills or (action.verb == "edit" and not action.has_text):
             continue
@@ -67,7 +60,12 @@ def main() -> None:
                 f"Load the github-dev:{skills[0]} skill (or read its SKILL.md) and follow it before this "
                 f"{action.kind} {action.verb}, then retry."
             )
-
+    for entry in commands:
+        words = " ".join(entry["args"]).split() if entry["name"] == "echo" else []
+        if len(words) == 2 and words[0] == SIGNAL and words[1] in SKILLS:
+            marker = marker_dir(session, cwd)
+            marker.mkdir(parents=True, exist_ok=True)
+            (marker / words[1]).touch()
 
 if __name__ == "__main__":
     main()

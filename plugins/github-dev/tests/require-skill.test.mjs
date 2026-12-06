@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
 import {mkdtempSync, readdirSync, rmSync, utimesSync} from 'node:fs'
-import {tmpdir} from 'node:os'
+import {tmpdir, userInfo} from 'node:os'
 import path from 'node:path'
 import {test} from 'node:test'
 import {fileURLToPath} from 'node:url'
@@ -20,7 +20,7 @@ function setup(t) {
     assert.equal(result.status, 0, result.stderr)
     return result.stdout ? JSON.parse(result.stdout).hookSpecificOutput.permissionDecisionReason : ''
   }
-  return {run, markers: path.join(temp, 'github-dev-skills')}
+  return {run, markers: path.join(temp, `github-dev-skills-${userInfo().username}`)}
 }
 
 const bash = command => ({tool_name: 'Bash', tool_input: {command}})
@@ -33,7 +33,9 @@ test('a PR write is denied until its skill signal runs in the same session', t =
   assert.match(run({tool_name: 'mcp__t3-code__pull_request_create', tool_input: {title: 'Fix x', body: 'y'}}), /create-pr/)
   assert.equal(run(bash('echo github-dev:skill-loaded ../escape')), '')
   assert.match(run(bash("gh pr create --title 'Fix x' --body 'y'")), /create-pr/)
-  assert.equal(run(bash("bash -lc 'echo github-dev:skill-loaded create-pr'")), '')
+  assert.match(run(bash("gh pr new -t 'Fix x' -b y; echo github-dev:skill-loaded create-pr")), /create-pr/)
+  assert.match(run(bash("gh pr create --title 'Fix x' --body 'y'")), /create-pr/)
+  assert.equal(run(bash("bash -lc 'echo \"github-dev:skill-loaded create-pr\"'")), '')
   assert.equal(run(bash("gh pr create --title 'Fix x' --body 'y'")), '')
   assert.equal(run({tool_name: 'mcp__t3-code__pull_request_create', tool_input: {title: 'Fix x', body: 'y'}}), '')
   assert.match(run(bash("gh pr create --title 'Fix x' --body 'y'"), 'session-b'), /create-pr/)
