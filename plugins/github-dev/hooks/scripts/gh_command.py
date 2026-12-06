@@ -272,8 +272,8 @@ def _split_long_flag(arg: str) -> tuple[str, str | None]:
     return arg, None
 
 
-def _parse_cli_flags(entry: dict, kind: str, verb: str, rest: list[str]) -> GhAction:
-    """Parse gh pr/issue flags respecting subcommand option specs and clustered short flags."""
+def _parse_cli_flags(entry: dict, kind: str, verb: str, rest: list[str]) -> GhAction | None:
+    """Parse gh pr/issue flags respecting subcommand option specs and clustered short flags, or None for help."""
     from commit_message import expand_heredocs, join_dir, read_input_source
 
     title = ""
@@ -323,6 +323,8 @@ def _parse_cli_flags(entry: dict, kind: str, verb: str, rest: list[str]) -> GhAc
                 val = eq_val if eq_val is not None else (rest[i + 1] if i + 1 < len(rest) else "")
                 apply_flag(flag, val)
                 i += 1 if eq_val is not None else 2
+            elif flag == "--help":
+                return None
             else:
                 i += 1
             continue
@@ -331,6 +333,8 @@ def _parse_cli_flags(entry: dict, kind: str, verb: str, rest: list[str]) -> GhAc
             chars = arg[1:]
             step = 1
             for idx, ch in enumerate(chars):
+                if ch == "h":
+                    return None
                 if ch in short_value_chars:
                     remainder = chars[idx + 1 :]
                     if remainder:
@@ -523,9 +527,9 @@ def gh_actions_from_commands(entries: list[dict]) -> list[GhAction]:
             len(args) >= 2
             and args[0] in ("pr", "issue")
             and args[1] in ("create", "edit", "comment", "review", "merge", "close")
-            and not {"-h", "--help"} & set(args)
+            and (action := _parse_cli_flags(entry, args[0], args[1], args[2:]))
         ):
-            actions.append(_parse_cli_flags(entry, args[0], args[1], args[2:]))
+            actions.append(action)
         elif args[:1] == ["api"]:
             api_action = _parse_api_flags(entry, args[1:])
             if api_action:

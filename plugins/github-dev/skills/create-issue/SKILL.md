@@ -5,9 +5,9 @@ description: This skill should be used when the user asks to "create an issue", 
 
 # Create or Revise an Issue
 
-Describe a concrete problem or missing capability clearly enough for a maintainer to reproduce and act on. Keep issue writing separate from PR descriptions (use [create-pr](../create-pr/SKILL.md) for PRs).
+Describe a concrete problem or missing capability clearly enough for a maintainer to reproduce and act on. Keep issue writing separate from PR descriptions (use [create-pr](../create-pr/SKILL.md) for PRs). Follow the target repository's issue forms and any title or body format the skill that sent you here requires.
 
-Before the first `gh issue create` or `gh issue edit` (or its MCP equivalent) in a session, run `echo github-dev:skill-loaded create-issue` as its own shell command. Until it runs, the github-dev hook blocks these writes.
+Before the first `gh issue create` or `gh issue edit` (or its MCP equivalent) in a session, and again after three hours, run `echo github-dev:skill-loaded create-issue` as its own shell command. Until it runs, the github-dev hook blocks these writes.
 
 ## Title
 

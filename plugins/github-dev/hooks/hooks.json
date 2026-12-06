@@ -1,5 +1,5 @@
 {
-  "description": "Git workflow guards: block AI attribution, unverified or invalid commit headers, missing UI visual proof, and secret or path leaks",
+  "description": "Git workflow guards: block AI attribution, unverified or invalid commit headers, missing UI visual proof, secret or path leaks, and PR or issue writes made without their github-dev skill",
   "hooks": {
     "PreToolUse": [
       {

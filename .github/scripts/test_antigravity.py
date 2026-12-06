@@ -177,8 +177,10 @@ class HookTests(unittest.TestCase):
         (answer,) = self.decisions("github-dev", "run_command", {"CommandLine": 'git commit -m "fix: tidy"'})
         self.assertEqual(answer["decision"], "deny")
         self.assertIn("verification:", answer["reason"])
+        env = {"CLAUDECODE": "1", "TMPDIR": str(self.base)}
+        self.decisions("github-dev", "run_command", {"CommandLine": "echo github-dev:skill-loaded create-pr"}, env)
         for command in ('git commit -m "fix: tidy" -m "verification: none (docs)"', "gh pr create --title t --body b"):
-            answers = self.decisions("github-dev", "run_command", {"CommandLine": command}, {"CLAUDECODE": "1"})
+            answers = self.decisions("github-dev", "run_command", {"CommandLine": command}, env)
             self.assertEqual([a["decision"] for a in answers], ["allow"], command)
 
     def test_humanize_checks_writes_edits_and_commands(self):
