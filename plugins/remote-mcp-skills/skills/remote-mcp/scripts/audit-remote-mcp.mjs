@@ -935,7 +935,8 @@ async function rpcCall(mcpUrl, { token, timeoutMs, method, params = {}, version 
     timeoutMs,
   });
   const payload = parseJsonObject({ text: res.text.match(/^data:\s*(\{.*\})\s*$/m)?.[1] ?? res.text });
-  return { result: payload?.result, failure: res.error || payload?.error?.message || `HTTP ${res.status}` };
+  const failure = res.error || payload?.error?.message || `HTTP ${res.status}`;
+  return { result: payload?.result, failure: failure.replaceAll(token, "[token]") };
 }
 
 function toolFinding(id, title, problems, { status = "WARN", severity = "low", action }) {
@@ -1024,7 +1025,7 @@ async function probeToolSurface(mcpUrl, token, timeoutMs) {
     const res = await call("tools/list", cursor ? { cursor } : {});
     if (!Array.isArray(res.result?.tools)) {
       return [
-        makeFinding("live-tools-list", "live", "FAIL", "high", "Authenticated tools/list failed", `${mcpUrl}: ${res.failure}.`, "Verify the bearer token is valid for this resource and that tools/list answers stateless 2026-07-28 JSON-RPC."),
+        makeFinding("live-tools-list", "live", "FAIL", "high", "Authenticated tools/list failed", `${mcpUrl}: ${res.failure}`, "Verify the bearer token is valid for this resource and that tools/list answers stateless 2026-07-28 JSON-RPC."),
       ];
     }
     for (const t of res.result.tools) if (t && typeof t === "object") tools.push(t);

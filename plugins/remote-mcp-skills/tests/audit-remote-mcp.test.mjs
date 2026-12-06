@@ -856,7 +856,7 @@ test("--token live mode flags annotation, size, metadata, view, and field-wipe s
   assert.match(findings["live-tools-required-schema"].detail, /acme_wipe/);
 });
 
-test("--token live mode warns when more than two tools carry a view, reads SSE replies, and fails on a rejected token", async (t) => {
+test("--token live mode warns when more than two tools carry a view, reads SSE replies, and fails on a rejected or malformed token", async (t) => {
   const views = ["a", "b", "c"].map((n) => ({ ...GOOD_TOOLS[2], name: `acme_show_${n}` }));
   const { baseUrl } = await startFakeMcp(t, { tools: views });
   const warned = toolFindings(await auditLiveEndpoint({ url: baseUrl, token: TOKEN }));
@@ -869,6 +869,10 @@ test("--token live mode warns when more than two tools carry a view, reads SSE r
   assert.deepEqual(Object.keys(rejected), ["live-tools-list"]);
   assert.equal(rejected["live-tools-list"].status, "FAIL");
   assert.match(rejected["live-tools-list"].detail, /HTTP 401/);
+
+  const malformed = toolFindings(await auditLiveEndpoint({ url: baseUrl, token: "bad\ntoken-SECRET" }));
+  assert.equal(malformed["live-tools-list"].status, "FAIL");
+  assert.ok(!malformed["live-tools-list"].detail.includes("token-SECRET"));
 });
 
 test("CLI --token-env feeds the report and actions without ever printing the token", async (t) => {
