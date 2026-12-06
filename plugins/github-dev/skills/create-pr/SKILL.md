@@ -62,7 +62,7 @@ End Verification with one line per `/simplify` or `/code-review` run on the bran
 
 ## Title and Body Rules
 
-- **Title** starts with a capitalized verb naming concrete behavior, such as `Fix pasted commands losing line breaks`. Use a Conventional Commit prefix when the repo squash-merges and recent merged titles use one.
+- **Title** starts with a capitalized verb naming concrete behavior, such as `Fix pasted commands losing line breaks`. Use a Conventional Commit prefix when the repo squash-merges and its recent merged PR titles use one (or its commit subjects, if it has no merged PRs).
 - Open with the user action, the observed problem and the expected outcome. Explain the change that accounts for the result. When several components changed, say why the fix needs each one.
 - Give the shortest reproduction a reviewer can repeat. Name the relevant platform or version, supply the fixture or link, and show the command or clicks. For a feature, use its normal entry point. For a prose or metadata correction, a rendered before/after or a single relevant validator invocation and its output can cover both reproduction and proof.
 - Put inspectable proof beside the claim. For a visual change, use the captures below. For a CLI, API, or backend change, paste the decisive redacted output or link to the exact log step. For docs or prompts, show the rendered example, a sample response to the same input, or the relevant validator output for the claim being made.

@@ -79,7 +79,7 @@ For full Python guidelines, install and enable the `python-skills` plugin (`pyth
 
 ### Pull Requests
 
-- PR titles: start with a capitalized verb and name concrete behavior, adding a Conventional Commits prefix (`fix: ...`) only when the repo squash-merges
+- PR titles: follow the Title rule in `github-dev:create-pr`
 - Analyze ALL commits with `git diff <base-branch>...HEAD`, not just latest
 - PR body: concise trigger, actual/expected behavior, fix, and verified results written via `--body-file`. Strip template HTML comments and redact tokens, `file://` URIs, and personal home paths
 - Include completed checks and material limits, not future test plans or changed file lists. Attach Before/After visuals via `gh --attach` (`gh >= 2.99.0`), never committed assets or release uploads, and preserve existing media and bot context when editing
