@@ -61,7 +61,7 @@ PLACEHOLDER_USERS = {
 
 def _check_action(action: GhAction) -> None:
     """Deny a PR or issue write action if its title or body leaks sensitive or unfinished text."""
-    if not action.title and action.body is None:
+    if not action.has_text:
         return
     raw_text = f"{action.title}\n{action.body or ''}"
 

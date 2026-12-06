@@ -7,6 +7,8 @@ description: This skill should be used when the user asks to "create an issue", 
 
 Describe a concrete problem or missing capability clearly enough for a maintainer to reproduce and act on. Keep issue writing separate from PR descriptions (use [create-pr](../create-pr/SKILL.md) for PRs).
 
+Before the first `gh issue create` or `gh issue edit` (or its MCP equivalent) in a session, run `echo github-dev:skill-loaded create-issue` as its own shell command. Until it runs, the github-dev hook blocks these writes.
+
 ## Title
 
 Write a short factual statement of the broken or missing behavior rather than a task command ("Fix...", "Add...", "Enable...").

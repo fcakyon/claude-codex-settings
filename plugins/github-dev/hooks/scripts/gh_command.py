@@ -108,6 +108,11 @@ class GhAction:
     _attached_direct: set[str] | None = field(default=None, init=False, repr=False)
     _attached_real: set[str] | None = field(default=None, init=False, repr=False)
 
+    @property
+    def has_text(self) -> bool:
+        """Return True when the action sets a title or body."""
+        return bool(self.title) or self.body is not None
+
     def _ensure_attach_cache(self) -> tuple[set[str], set[str]]:
         """Build cached normalized and symlink-resolved attach sets lazily."""
         if self._attached_direct is not None and self._attached_real is not None:
@@ -518,6 +523,7 @@ def gh_actions_from_commands(entries: list[dict]) -> list[GhAction]:
             len(args) >= 2
             and args[0] in ("pr", "issue")
             and args[1] in ("create", "edit", "comment", "review", "merge", "close")
+            and not {"-h", "--help"} & set(args)
         ):
             actions.append(_parse_cli_flags(entry, args[0], args[1], args[2:]))
         elif args[:1] == ["api"]:

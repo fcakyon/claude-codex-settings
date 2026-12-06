@@ -7,6 +7,8 @@ description: This skill should be used when user asks to "create a PR", "make a 
 
 Open a pull request a reviewer can understand and check without reading the chat history. Follow the target repository's rules and template.
 
+Before the first `gh pr create` or `gh pr edit` (or its MCP equivalent) in a session, run `echo github-dev:skill-loaded create-pr` as its own shell command. Until it runs, the github-dev hook blocks these writes.
+
 These rules apply to pull requests. For problem reports, use [create-issue](../create-issue/SKILL.md).
 
 For an already published PR, use [Refresh an existing PR](#refresh-an-existing-pr) directly.
