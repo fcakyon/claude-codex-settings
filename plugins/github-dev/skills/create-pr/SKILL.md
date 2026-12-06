@@ -22,7 +22,7 @@ For an already published PR, use [Refresh an existing PR](#refresh-an-existing-p
    - Never push commits directly to the default branch. Keep each PR focused on one coherent change.
 
 2. **Finish and verify the branch**
-   - Commit staged work per [commit-staged](../commit-staged/SKILL.md). When `/code-review` is installed and you are pushing to or targeting the default branch (or repo rules require it), run `/code-review --fix` across `git diff <remote>/<base>...HEAD`. Feature-branch commits do not require it.
+   - Commit staged work per [commit-staged](../commit-staged/SKILL.md). When `/code-review` is installed, run `/code-review --fix` across `git diff <remote>/<base>...HEAD` before opening the PR, whatever its base.
    - Update docs only when the branch changes documented behavior or setup.
    - Read the full diff against the intended base. Exercise the changed behavior on the final head and save the output or captures while you have them. For a regression, use the same input on the base when feasible.
 
@@ -40,7 +40,7 @@ For an already published PR, use [Refresh an existing PR](#refresh-an-existing-p
 
 ## Refresh an existing PR
 
-1. Read the published title, body, base, current head, full diff and checks. Use `pull_request_read` with `body, diff, checks` or `gh pr view <pr> --json title,body,url,baseRefName,headRefOid,statusCheckRollup` and `gh pr diff <pr>`.
+1. When commits landed since the last reviewed head, first run `/code-review --fix` on just those commits. Read the published title, body, base, current head, full diff and checks. Use `pull_request_read` with `body, diff, checks` or `gh pr view <pr> --json title,body,url,baseRefName,headRefOid,statusCheckRollup` and `gh pr diff <pr>`.
 2. Apply the [body outline](#body-outline) and [reviewer check](#reviewer-check) to the requested sections. Preserve still-valid attachments, valid links, bot blocks, and still-relevant checks. Replace stale results. Whenever rendered UI changed after the previous capture, preserve still-valid `Before` `user-attachments` URLs (recapture `Before` only if the base or fixture changed) and recapture fresh `After` visuals from the current build per [Visual Proof](#visual-proof). Label earlier proof by its revision or fixture. [CodexBar example](https://github.com/steipete/CodexBar/pull/5081)
 3. Re-read the remote body immediately before editing and incorporate concurrent edits. Use `pull_request_update` for text-only updates, or run `gh pr edit <pr> --body-file <file> --attach <path>` per [Visual Proof](#visual-proof) whenever uploading new visuals. Add `--title` for a title change and apply the same redaction rules as for a new PR.
 4. Read back the title, body and URL. Check heading order, verify any newly attached visuals resolved to `https://github.com/user-attachments/assets/...` and all links resolve, and report any missing verification or upload.
@@ -54,9 +54,11 @@ Use the requested format or the target repository’s template. On refresh, keep
 | Problem          | The triggering action and what happened.                       |
 | Change           | How this PR addresses it.                                      |
 | Before and after | The same input on base and head, with the observed difference. |
-| Verification     | The command or steps, result, and material limits.             |
+| Verification     | The command or steps, result, limits, and reviews run.         |
 
 Omit Before and after when there is no meaningful baseline. Show the new behavior under Change and its observed result under Verification.
+
+End Verification with one line per `/simplify` or `/code-review` run on the branch: the level, what it fixed, and each skipped finding with its reason, for example `/code-review high: fixed 5 (help flag, wrapped echo, ...), skipped gh api bypass (outside scope)`.
 
 ## Title and Body Rules
 

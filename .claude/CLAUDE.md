@@ -83,6 +83,7 @@ For full Python guidelines, install and enable the `python-skills` plugin (`pyth
 - Analyze ALL commits with `git diff <base-branch>...HEAD`, not just latest
 - PR body: concise trigger, actual/expected behavior, fix, and verified results written via `--body-file`. Strip template HTML comments and redact tokens, `file://` URIs, and personal home paths
 - Include completed checks and material limits, not future test plans or changed file lists. Attach Before/After visuals via `gh --attach` (`gh >= 2.99.0`), never committed assets or release uploads, and preserve existing media and bot context when editing
+- Run `/code-review high --fix` on every PR, whatever its base, and on commits added since the last review before updating one. List each `/simplify` and `/code-review` run in Verification per `github-dev:create-pr`
 - Self-assign with `-a @me`
 - Find reviewers: `gh pr list --repo <owner>/<repo> --author @me --limit 5`
 

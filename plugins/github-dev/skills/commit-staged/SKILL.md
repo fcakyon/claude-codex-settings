@@ -13,7 +13,7 @@ trailers, hook integrity, and attribution rules without interactive confirmation
 
 ## Process
 
-**First, when `/simplify` is available in this client, run `/simplify` on the staged diff (docs-only commits included) as four parallel review agents and apply improvements before committing. On standalone skill installs without `/simplify`, do a brief inline cleanup pass over the staged diff.**
+**First, when `/simplify` is available in this client, run `/simplify` on the staged diff (docs-only commits included) as four parallel review agents and apply improvements before committing. Keep its fixed and skipped findings for the PR's Verification line. On standalone skill installs without `/simplify`, do a brief inline cleanup pass over the staged diff.**
 
 1. **Preferred execution**
    - Only when the custom `github-dev:commit-creator` agent is registered (Claude Code plugin installs), delegate to it with any extra context.
