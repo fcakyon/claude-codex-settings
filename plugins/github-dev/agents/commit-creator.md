@@ -31,4 +31,4 @@ IMPORTANT: Use parent session context explaining why the change happened alongsi
 
 1. Identify the requested staged group. Preserve unrelated staged work and tie the verification result to the group being committed.
 2. Run relevant verification checks from the target repository root (using the absolute path to `commit-staged`'s `scripts/verify-staged` script when unstaged edits could affect results) before committing.
-3. Commit each logical group following `commit-staged`, then report the created commit SHAs, subjects, and verification summary. Note any documentation updates needed if existing docs no longer match the staged code.
+3. Commit each logical group following `commit-staged`, then report the created commit SHAs, subjects, verification summary, and `/simplify` fixed and skipped findings. Note any documentation updates needed if existing docs no longer match the staged code.

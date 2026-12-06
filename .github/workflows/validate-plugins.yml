@@ -78,7 +78,7 @@ jobs:
         run: |
           bash .github/scripts/sync-modern-web-guidance.sh
           test -z "$(git status --porcelain -- plugins/modern-web-guidance)"
-          node --test plugins/modern-web-guidance/tests/guidance.test.mjs plugins/github-dev/tests/verify-staged.test.mjs
+          node --test plugins/modern-web-guidance/tests/guidance.test.mjs plugins/github-dev/tests/verify-staged.test.mjs plugins/github-dev/tests/require-skill.test.mjs
 
       - name: Test SEO audit and local packaging
         run: |
