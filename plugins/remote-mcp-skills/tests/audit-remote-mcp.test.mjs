@@ -927,7 +927,6 @@ function createValidPluginBundle(dir) {
   fs.writeFileSync(path.join(dir, "mcp.json"), JSON.stringify({ mcpServers: { acme: { type: "streamable-http", url: "https://example.com/mcp" } } }));
   fs.writeFileSync(path.join(dir, "mcp_config.json"), JSON.stringify({ mcpServers: { acme: { serverUrl: "https://example.com/mcp" } } }));
   fs.writeFileSync(path.join(dir, ".claude-plugin/plugin.json"), JSON.stringify({ name: "acme", version: "1.0.0", mcpServers: "./mcp.json" }));
-  fs.writeFileSync(path.join(dir, "gemini-extension.json"), JSON.stringify({ name: "acme", version: "1.0.0", mcpServers: { acme: { httpUrl: "https://example.com/mcp" } } }));
   fs.writeFileSync(
     path.join(dir, "server.json"),
     JSON.stringify({ name: "com.example/acme", version: "1.0.0", remotes: [{ type: "streamable-http", url: "https://example.com/mcp" }] }),
@@ -1023,10 +1022,6 @@ test("--plugin-dir flags http transport, missing logo, Agent Plugins redundant k
     }),
   );
   fs.writeFileSync(path.join(edgeDir, ".claude-plugin/plugin.json"), JSON.stringify({ name: "acme", version: "1.0.0", mcpServers: [] }));
-  fs.writeFileSync(
-    path.join(edgeDir, "gemini-extension.json"),
-    JSON.stringify({ name: "acme", version: "1.0.0", mcpServers: { acme: { httpUrl: "https://example.com/mcp" } } }),
-  );
   fs.writeFileSync(
     path.join(edgeDir, "server.json"),
     JSON.stringify({ name: "com.example/acme", version: "1.0.0", remotes: [{ type: "streamable-http", url: "http://example.com/mcp" }] }),
