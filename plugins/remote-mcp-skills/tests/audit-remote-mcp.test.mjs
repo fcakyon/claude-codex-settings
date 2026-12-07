@@ -964,7 +964,14 @@ function createValidPluginBundle(dir) {
       },
     }),
   );
-  fs.writeFileSync(path.join(dir, "mcp.json"), JSON.stringify({ mcpServers: { acme: { type: "streamable-http", url: "https://example.com/mcp" } } }));
+  const auth = { type: "oauth", client: { mode: "cimd" }, authorizationUrl: "https://example.com/oauth/authorize", tokenUrl: "https://example.com/oauth/token" };
+  fs.writeFileSync(
+    path.join(dir, "mcp.json"),
+    JSON.stringify({
+      $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+      mcpServers: { acme: { type: "streamable-http", url: "https://example.com/mcp", extensions: { "com.openai": { auth } } } },
+    }),
+  );
   fs.writeFileSync(path.join(dir, "mcp_config.json"), JSON.stringify({ mcpServers: { acme: { serverUrl: "https://example.com/mcp" } } }));
   fs.writeFileSync(path.join(dir, ".claude-plugin/plugin.json"), JSON.stringify({ name: "acme", version: "1.0.0", mcpServers: "./mcp.json" }));
   fs.writeFileSync(
@@ -1165,4 +1172,13 @@ test("--plugin-dir validates OpenAI listing metadata, review cases, and the MCP 
   delete root.extensions;
   fs.writeFileSync(manifestPath, JSON.stringify(root));
   assert.equal(listing().status, "PASS");
+
+  // OpenAI reads no MCP server without the mcp $schema, and rejects servers without auth.type or OAuth endpoints.
+  createValidPluginBundle(dir);
+  fs.writeFileSync(path.join(dir, "mcp.json"), JSON.stringify({ mcpServers: { acme: { type: "streamable-http", url: "https://example.com/mcp", extensions: { "com.openai": { auth: { type: "oauth" } } } } } }));
+  const byId = Object.fromEntries(auditRepoConfig({ pluginDir: dir }).map((f) => [f.id, f]));
+  assert.match(byId["plugin-mcp-config"].detail, /mcp\.json missing "\$schema"/);
+  assert.match(byId["plugin-openai-listing"].detail, /OAuth needs https:\/\/ authorizationUrl and tokenUrl/);
+  fs.writeFileSync(path.join(dir, "mcp.json"), JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", mcpServers: { acme: { type: "streamable-http", url: "https://example.com/mcp" } } }));
+  assert.match(listing().detail, /missing extensions\.com\.openai\.auth\.type/);
 });

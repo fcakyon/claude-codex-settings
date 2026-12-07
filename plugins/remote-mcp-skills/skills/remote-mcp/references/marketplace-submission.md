@@ -18,10 +18,10 @@ Third-party directory submissions across ChatGPT, Claude, Antigravity, and the M
 
 ## Multi-host layout rules
 
-Follow these rules so one plugin directory validates cleanly with zero warnings across `agy plugin validate --strict`, `claude plugin validate`, and OpenAI ZIP packaging:
+Follow these rules so one plugin directory validates across `agy plugin validate --strict`, `claude plugin validate`, and OpenAI ZIP packaging. The only expected strict warning is that Antigravity ignores the OpenAI `extensions` block in `mcp.json`:
 
 1. **Agent Plugins 1.0.0 root manifest (`plugin.json`)**: Set `"$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"`, lowercase kebab-case `name`, product `displayName` (never starting with `Antigravity`, `Gemini`, `Claude`, `Cursor`, or `ChatGPT`), semver `version`, `description`, bundled 1:1 square `logo` (such as `assets/logo.svg`), up to 3 `suggestedPrompts`, `author`, `homepage`, `repository`, `license`, `keywords`, and the full `extensions.com.openai` block from the [bundle template](dependencies-and-schemas.md#multi-host-plugin-marketplace-bundle). Omit root `mcpServers` and `skills` fields from `plugin.json` because Agent Plugins 1.0.0 discovers `mcp.json` and `skills/*/SKILL.md` automatically and strict validators warn on redundant keys.
-2. **Remote MCP configs (`mcp.json` and `mcp_config.json`)**: Ship both `mcp.json` (`"type": "streamable-http"`, never `"type": "http"`) and `mcp_config.json` (`"serverUrl"`) without any plaintext `clientSecret`. Pre-register or allowlist both `https://antigravity.google/oauth-callback` (plus CIMD `https://antigravity.google/oauth/client-metadata.json`) and `https://antigravity.google.com/oauth/callback`.
+2. **Remote MCP configs (`mcp.json` and `mcp_config.json`)**: Ship both `mcp.json` (`"$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"`, `"type": "streamable-http"`, never `"type": "http"`, and each server's `extensions.com.openai.auth`) and `mcp_config.json` (`"serverUrl"`) without any plaintext `clientSecret`. Pre-register or allowlist both `https://antigravity.google/oauth-callback` (plus CIMD `https://antigravity.google/oauth/client-metadata.json`) and `https://antigravity.google.com/oauth/callback`.
 3. **Claude and MCP Registry manifests**: Keep `.claude-plugin/plugin.json` pointing to `"mcpServers": "./mcp.json"` rather than shipping a duplicate root `.mcp.json` file (which warns under strict Antigravity validation), and include `server.json` in the same directory. Skip `gemini-extension.json`, since Antigravity CLI replaced Gemini CLI and imports old extensions with `agy plugin import gemini`.
 
 ## ChatGPT and Codex
@@ -62,13 +62,15 @@ Source: OpenAI "Upload and submit your plugin" guide.
 **Auth and domain**
 
 - The portal supports no auth, OAuth, and mixed access. It has no API-key flow.
+- `mcp.json` must declare `"$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"`. Without it OpenAI reads no MCP server. The platform upload fails with "Plugin-level test_cases require exactly one MCP server", and a ChatGPT web "Upload plugin archive" attaches no MCP app and shows a generic placeholder icon.
+- Each server declares `extensions.com.openai.auth.type` (`none`, `oauth`, `mixed`). OAuth also needs `authorizationUrl` and `tokenUrl`, even when discovery supplies them, plus `client.mode` (`cimd`, `dcr`, or `provided` with a `clientId`). See the [bundle template](dependencies-and-schemas.md#multi-host-plugin-marketplace-bundle).
 - Never put `clientSecret` or a token in `mcp.json`. Public submission rejects nonempty server `headers`.
-- Host the exact token from the portal as plain text at `https://<host>/.well-known/openai-apps-challenge`. Return only the token, not JSON.
+- Host the exact token from the portal as plain text at `https://<host>/.well-known/openai-apps-challenge`. Return only the token, not JSON. Serve it from an env var route that returns 404 when unset, not a static file, so self-hosted copies never serve your token.
 
 **Gotchas**
 
 - "Upload new version" rejects a ZIP unless `plugin.json` `version` is bumped.
-- A ChatGPT web "Upload plugin archive" keeps only the skills. It attaches no MCP app and shows a generic placeholder icon. Test icons and MCP through the platform.openai.com Plugins dashboard, which connects `mcp.json` after domain verification.
+- Confirm the MCP connection in the platform.openai.com Plugins dashboard, which connects after domain verification, rather than through a ChatGPT web archive upload.
 - A ChatGPT custom MCP app cannot edit its URL or icon after creation, so get both right first.
 - After publication, OpenAI scans the hosted MCP server daily. Tool changes need no new ZIP, and **Rescan** runs a scan on demand. Metadata and skill changes need a new ZIP. Changing the MCP URL of a published plugin needs OpenAI support.
 

@@ -46,6 +46,7 @@ const VITE_DEV_ENTRY_RE =
   /<script\b[^>]*\btype\s*=\s*["']?module["']?[^>]*\bsrc\s*=\s*["']\.?\/src\/|<script\b[^>]*\bsrc\s*=\s*["']\.?\/src\/[^>]*\btype\s*=\s*["']?module["']?/i;
 const STATIC_WELL_KNOWN_RE = /(?:^|[/\\])(?:\.well-known[/\\]ai-catalog\.json|server-card(?:\.json)?)$/i;
 const AGENT_PLUGINS_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
+const AGENT_PLUGINS_MCP_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json";
 const KEBAB_CASE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const RESERVED_BRAND_PREFIX_RE = /^(?:antigravity|gemini|claude|cursor|chatgpt)\b/i;
@@ -870,7 +871,8 @@ function validateOpenAiIcon(absDir, ui, key) {
   return width !== height || width < 48 ? `${key} must be square and at least 48x48 (found ${width}x${height})` : "";
 }
 
-function checkOpenAiListing(absDir, doc, hasMcpServers) {
+function checkOpenAiListing(absDir, doc, mcpServers) {
+  const hasMcpServers = Object.keys(mcpServers).length > 0;
   // OpenAI reads .codex-plugin/plugin.json only when root plugin.json has no extensions.com.openai.
   const codex = doc.extensions?.["com.openai"] ? null : readJsonObjectFile(path.join(absDir, ".codex-plugin", "plugin.json")).doc;
   const openai = codex ? { ...codex.extensions?.["com.openai"], interface: codex.interface } : doc.extensions?.["com.openai"];
@@ -899,6 +901,14 @@ function checkOpenAiListing(absDir, doc, hasMcpServers) {
     if (problem) errors.push(problem);
   }
   const cases = openai?.review?.test_cases;
+  // The OpenAI upload rejects an MCP server without its own auth declaration, and OAuth without explicit endpoints.
+  for (const [name, entry] of Object.entries(mcpServers)) {
+    const auth = entry?.extensions?.["com.openai"]?.auth;
+    if (!isNonEmptyString(auth?.type)) errors.push(`mcp.json server "${name}" missing extensions.com.openai.auth.type`);
+    else if (["oauth", "mixed"].includes(auth.type) && !(isHttpsUrl(auth.authorizationUrl) && isHttpsUrl(auth.tokenUrl))) {
+      errors.push(`mcp.json server "${name}" OAuth needs https:// authorizationUrl and tokenUrl`);
+    }
+  }
   if (hasMcpServers && isPlainObject(cases) && Object.keys(cases).length > 0) {
     const [positive, negative] = [cases?.positive, cases?.negative].map((list) => (Array.isArray(list) ? list : []));
     if (positive.length !== 5 || negative.length !== 3) errors.push(`review.test_cases needs exactly 5 positive and 3 negative cases (found ${positive.length} and ${negative.length})`);
@@ -919,7 +929,7 @@ function checkOpenAiListing(absDir, doc, hasMcpServers) {
       "high",
       "OpenAI listing metadata invalid for ChatGPT and Codex submission",
       errors.join("; "),
-      "Fix extensions.com.openai.interface and review in plugin.json, then rebuild the ZIP with a bumped version.",
+      "Fix extensions.com.openai in plugin.json and each mcp.json server, then rebuild the ZIP with a bumped version.",
     );
   }
   return warnings.length > 0
@@ -992,6 +1002,10 @@ function checkPluginDirectory(findings, absDir, alreadyCheckedSkillsDir = "") {
   const mcpProblems = [];
   const mcpJsonUrls = mcpJson.doc ? collectMcpUrls(mcpJson.doc.mcpServers, "url", mcpProblems, "mcp.json", { requireStreamableType: true }) : [`mcp.json: ${mcpJson.error}`];
   const mcpCfgUrls = mcpConfig.doc ? collectMcpUrls(mcpConfig.doc.mcpServers, "serverUrl", mcpProblems, "mcp_config.json") : [`mcp_config.json: ${mcpConfig.error}`];
+  // Without the Agent Plugins mcp $schema, OpenAI reads no MCP server from the bundle.
+  if (mcpJson.doc && doc?.$schema === AGENT_PLUGINS_SCHEMA && mcpJson.doc.$schema !== AGENT_PLUGINS_MCP_SCHEMA) {
+    mcpProblems.push(`mcp.json missing "$schema": "${AGENT_PLUGINS_MCP_SCHEMA}"`);
+  }
   if (mcpJsonUrls.length > 0 && mcpCfgUrls.length > 0) {
     const primarySet = new Set(mcpJsonUrls);
     const cfgSet = new Set(mcpCfgUrls);
@@ -1009,12 +1023,12 @@ function checkPluginDirectory(findings, absDir, alreadyCheckedSkillsDir = "") {
           "high",
           "Plugin MCP configuration invalid",
           mcpProblems.join("; "),
-          'Ship both mcp.json (type "streamable-http") and mcp_config.json (serverUrl) with matching https:// URLs and no plaintext clientSecret.',
+          'Ship both mcp.json (the Agent Plugins mcp $schema, type "streamable-http") and mcp_config.json (serverUrl) with matching https:// URLs and no plaintext clientSecret.',
         )
       : makeFinding("plugin-mcp-config", "extensions", "PASS", "none", "Plugin MCP configuration valid", "Verified mcp.json and mcp_config.json."),
   );
 
-  if (doc) findings.push(checkOpenAiListing(absDir, doc, isPlainObject(mcpJson.doc?.mcpServers) && Object.keys(mcpJson.doc.mcpServers).length > 0));
+  if (doc) findings.push(checkOpenAiListing(absDir, doc, isPlainObject(mcpJson.doc?.mcpServers) ? mcpJson.doc.mcpServers : {}));
 
   if (fs.statSync(path.join(absDir, ".mcp.json"), { throwIfNoEntry: false })?.isFile()) {
     findings.push(
