@@ -759,19 +759,19 @@ test("live probing emits medium/low warnings for duplicate Origin bypass, missin
 const TOKEN = "secret-audit-token-123";
 const ANNOTATIONS = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const GOOD_TOOLS = [
-  { name: "acme_list_invoices", title: "List invoices", description: "List invoices for the signed in workspace with optional status filters.", annotations: ANNOTATIONS, inputSchema: { type: "object", properties: {} } },
+  { name: "acme_list_invoices", title: "List invoices", description: "List invoices for the signed in workspace with optional status filters.", annotations: { ...ANNOTATIONS, title: "List invoices" }, inputSchema: { type: "object", properties: {} } },
   {
     name: "acme_update_invoice",
     title: "Update invoice",
     description: "Update the fields of one invoice and leave every omitted field unchanged.",
-    annotations: { readOnlyHint: false, destructiveHint: false },
+    annotations: { title: "Update invoice", readOnlyHint: false, destructiveHint: false },
     inputSchema: { type: "object", properties: { id: {}, note: {}, status: {}, due: {} }, required: ["id"] },
   },
   {
     name: "acme_show_invoice",
     title: "Show invoice",
     description: "Open the invoice view for one invoice so the user can review it visually.",
-    annotations: ANNOTATIONS,
+    annotations: { ...ANNOTATIONS, title: "Show invoice" },
     _meta: { ui: { resourceUri: "ui://acme/invoice.html" } },
     inputSchema: { type: "object", properties: { id: {} }, required: ["id"] },
   },
@@ -848,6 +848,7 @@ test("--token live mode flags annotation, size, metadata, view, and field-wipe s
   assert.match(findings["live-tools-size"].detail, /tools\/list is \d+\.\d KB \(limit 32 KB\); 35 tools \(limit 30\)/);
   assert.equal(findings["live-tools-metadata"].status, "WARN");
   assert.match(findings["live-tools-metadata"].detail, /missing title: acme_bare/);
+  assert.match(findings["live-tools-metadata"].detail, /missing annotations\.title: acme_contradictory, acme_search_things/);
   assert.match(findings["live-tools-metadata"].detail, /under 8 words: acme_bare/);
   assert.match(findings["live-tools-metadata"].detail, /first paragraph of instructions is 600 chars/);
   assert.equal(findings["live-tools-ui-meta"].status, "WARN");
