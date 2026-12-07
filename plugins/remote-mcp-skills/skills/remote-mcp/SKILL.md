@@ -1,6 +1,6 @@
 ---
 name: remote-mcp
-description: This skill should be used when user asks to "build a remote MCP server", "add MCP to an existing web app", "design an MCP-native web app", "add MCP OAuth", "add Claude auto-connect", "set up Claude as a trusted issuer", "implement Enterprise-Managed Authorization", "build an MCP App UI", "publish Skills over MCP", "implement MCP tasks or elicitation", "add MCP subscriptions or notifications", "add an MCP server card", "audit a remote MCP server", "fix ChatGPT or Claude connector issues", or "support MCP 2026-07-28".
+description: This skill should be used when user asks to "build a remote MCP server", "add MCP to an existing web app", "design an MCP-native web app", "add MCP OAuth", "add Claude auto-connect", "set up Claude as a trusted issuer", "implement Enterprise-Managed Authorization", "build an MCP App UI", "publish Skills over MCP", "implement MCP tasks or elicitation", "add MCP subscriptions or notifications", "add an MCP server card", "audit a remote MCP server", "package an Agent Plugin", "submit an MCP plugin or connector", "fix ChatGPT or Claude connector issues", or "support MCP 2026-07-28".
 ---
 
 # Remote MCP
@@ -17,11 +17,13 @@ Design and ship MCP-native web apps and remote connectors on the `2026-07-28` sp
      --url https://example.com/mcp \
      --timeout-ms 8000 \
      --skills-dir ./skills \
+     --plugin-dir ./plugins/acme \
      --markdown
    ```
-   Add `--token-env ACME_MCP_TOKEN` (or `--token <bearer>`) with `--url` to also audit the authenticated `tools/list` surface (annotations, size, titles, views, required fields). The token is never printed.
+   Add `--token-env ACME_MCP_TOKEN` (or `--token <bearer>`) with `--url` to also audit the authenticated `tools/list` surface (annotations, size, titles, views, required fields). The token is never printed. Pass `--plugin-dir` to validate multi-host marketplace manifests (`plugin.json`, `mcp.json`, `mcp_config.json`, `.claude-plugin/plugin.json`, `gemini-extension.json`, `server.json`, and bundled `logo`).
    When `--repo` runs without `--widget-file`, built singlefile widget bundles (such as `dist-widget/*.html`, `public/mcp-app.html`, `pb_public/widget.html`, or `widget/widget.html`) are discovered automatically while Vite dev source entry HTML files are skipped. Pass `--widget-file` to target specific bundles explicitly. With `--url`, the auditor also probes unauthenticated `GET`/`POST`/`DELETE` auth challenges, evil/`null`/duplicate `Origin` rejections, RFC 9728 protected resource metadata, RFC 8414 and OIDC discovery parity, `/authorize` open-redirect and framing/cache headers, and SEP-2127 Server Card and icon responses. Work through the prioritized `P0`/`P1`/`P2` `actions` list before deploying.
 5. **Verify live endpoints with `qa` and `compliance`, then test chat hosts**: Run tracked `qa.mcp` journeys (`qa` plugin: OAuth/CIMD, Server Card, stateless `2026-07-28`, tools, Skills, Tasks, and MCP Apps) and OAuth/OWASP header and privacy checks (`compliance` plugin's `casa-audit`), then verify consent, displayed account, first rendered view, interactive action, and reconnect in each supported chat host.
+6. **Package and submit to public MCP and plugin marketplaces**: Bundle one multi-host plugin directory (Agent Plugins 1.0.0 `plugin.json` plus companion host manifests, bundled logo, `skills/`, and `README.md`), verify with `audit-remote-mcp.mjs --plugin-dir` and `agy plugin validate --strict`, and submit through the official portals in [Branding and host UX](references/branding-and-host-ux.md).
 
 ## References
 

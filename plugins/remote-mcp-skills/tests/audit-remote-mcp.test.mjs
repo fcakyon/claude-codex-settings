@@ -904,3 +904,146 @@ test("CLI rejects --token without --url, both token flags, and an empty --token-
     assert.match(res.stderr, pattern);
   }
 });
+
+function createValidPluginBundle(dir) {
+  fs.mkdirSync(path.join(dir, ".claude-plugin"), { recursive: true });
+  fs.mkdirSync(path.join(dir, "assets"), { recursive: true });
+  fs.mkdirSync(path.join(dir, "skills/triage"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "assets/logo.svg"), '<svg viewBox="0 0 16 16"></svg>');
+  fs.writeFileSync(path.join(dir, "skills/triage/SKILL.md"), "---\nname: triage\ndescription: Triage pending workspace items.\n---\n\nCheck open items.\n");
+  fs.writeFileSync(
+    path.join(dir, "plugin.json"),
+    JSON.stringify({
+      $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+      name: "acme",
+      displayName: "Acme",
+      version: "1.0.0",
+      description: "Manage Acme tasks and meetings.",
+      logo: "assets/logo.svg",
+      suggestedPrompts: ["List my open Acme tasks"],
+      extensions: { "com.openai": { interface: { shortDescription: "Workspace tasks", longDescription: "Search and manage Acme tasks." } } },
+    }),
+  );
+  fs.writeFileSync(path.join(dir, "mcp.json"), JSON.stringify({ mcpServers: { acme: { type: "streamable-http", url: "https://example.com/mcp" } } }));
+  fs.writeFileSync(path.join(dir, "mcp_config.json"), JSON.stringify({ mcpServers: { acme: { serverUrl: "https://example.com/mcp" } } }));
+  fs.writeFileSync(path.join(dir, ".claude-plugin/plugin.json"), JSON.stringify({ name: "acme", version: "1.0.0", mcpServers: "./mcp.json" }));
+  fs.writeFileSync(path.join(dir, "gemini-extension.json"), JSON.stringify({ name: "acme", version: "1.0.0", mcpServers: { acme: { httpUrl: "https://example.com/mcp" } } }));
+  fs.writeFileSync(
+    path.join(dir, "server.json"),
+    JSON.stringify({ name: "com.example/acme", version: "1.0.0", remotes: [{ type: "streamable-http", url: "https://example.com/mcp" }] }),
+  );
+}
+
+test("--plugin-dir passes compliant multi-host bundles cleanly via API and CLI", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-plugin-ok-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  createValidPluginBundle(dir);
+
+  const report = runRemoteMcpAudit({ pluginDir: dir });
+  assert.equal(report.passed, true);
+  assert.equal(report.counts.fail, 0);
+  assert.equal(report.counts.warn, 0);
+  const byId = Object.fromEntries(report.findings.map((f) => [f.id, f]));
+  assert.equal(byId["plugin-manifest"].status, "PASS");
+  assert.equal(byId["plugin-mcp-config"].status, "PASS");
+  assert.equal(byId["plugin-sibling-manifests"].status, "PASS");
+  assert.equal(byId["plugin-skills"].status, "PASS");
+
+  const cliRun = await runCli(["--plugin-dir", dir, "--json"]);
+  assert.equal(cliRun.status, 0);
+  assert.equal(JSON.parse(cliRun.stdout).counts.pass, 4);
+});
+
+test("--plugin-dir flags http transport, missing logo, Agent Plugins redundant keys, root .mcp.json, plaintext secrets, and sibling drift", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-plugin-bad-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  createValidPluginBundle(dir);
+
+  fs.unlinkSync(path.join(dir, "assets/logo.svg"));
+  fs.writeFileSync(
+    path.join(dir, "plugin.json"),
+    JSON.stringify({
+      $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+      name: "Acme_Bad",
+      displayName: "Claude Acme",
+      version: "v1",
+      logo: "assets/logo.svg",
+      suggestedPrompts: ["1", "2", "3", "4"],
+      mcpServers: "./mcp.json",
+      skills: "./skills/",
+    }),
+  );
+  fs.writeFileSync(path.join(dir, "mcp.json"), JSON.stringify({ mcpServers: { acme: { type: "http", url: "http://example.com/mcp" } } }));
+  fs.writeFileSync(
+    path.join(dir, "mcp_config.json"),
+    JSON.stringify({ mcpServers: { acme: { serverUrl: "https://other.example/mcp", oauth: { clientSecret: "secret-123" } } } }),
+  );
+  fs.writeFileSync(path.join(dir, ".mcp.json"), "{}");
+  fs.writeFileSync(path.join(dir, "server.json"), JSON.stringify({ name: "badname", version: "9.9.9", remotes: [] }));
+
+  const findings = auditRepoConfig({ pluginDir: dir });
+  const byId = Object.fromEntries(findings.map((f) => [f.id, f]));
+  assert.equal(byId["plugin-manifest"].status, "FAIL");
+  assert.match(byId["plugin-manifest"].detail, /kebab-case/);
+  assert.match(byId["plugin-manifest"].detail, /host brand name/);
+  assert.match(byId["plugin-manifest"].detail, /logo file missing/);
+  assert.match(byId["plugin-manifest"].detail, /extensions\.com\.openai\.interface/);
+  assert.equal(byId["plugin-mcp-config"].status, "FAIL");
+  assert.match(byId["plugin-mcp-config"].detail, /uses type "http"/);
+  assert.match(byId["plugin-mcp-config"].detail, /plaintext clientSecret/);
+  assert.equal(byId["plugin-claude-mcp"].status, "WARN");
+  assert.equal(byId["plugin-sibling-manifests"].status, "FAIL");
+
+  const warnDir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-plugin-warn-"));
+  t.after(() => fs.rmSync(warnDir, { recursive: true, force: true }));
+  createValidPluginBundle(warnDir);
+  const warnManifest = JSON.parse(fs.readFileSync(path.join(warnDir, "plugin.json"), "utf8"));
+  warnManifest.mcpServers = "./mcp.json";
+  warnManifest.skills = "./skills/";
+  fs.writeFileSync(path.join(warnDir, "plugin.json"), JSON.stringify(warnManifest));
+  const warnFindings = Object.fromEntries(auditRepoConfig({ pluginDir: warnDir }).map((f) => [f.id, f]));
+  assert.equal(warnFindings["plugin-manifest"].status, "WARN");
+  assert.match(warnFindings["plugin-manifest"].detail, /remove root "mcpServers"/);
+
+  const edgeDir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-plugin-edge-"));
+  t.after(() => fs.rmSync(edgeDir, { recursive: true, force: true }));
+  createValidPluginBundle(edgeDir);
+  const outsideFile = path.join(os.tmpdir(), `outside-logo-${process.pid}-${Date.now()}.svg`);
+  fs.writeFileSync(outsideFile, "<svg></svg>");
+  t.after(() => fs.rmSync(outsideFile, { force: true }));
+  fs.unlinkSync(path.join(edgeDir, "assets/logo.svg"));
+  fs.symlinkSync(outsideFile, path.join(edgeDir, "assets/logo.svg"));
+  fs.writeFileSync(
+    path.join(edgeDir, "mcp_config.json"),
+    JSON.stringify({
+      mcpServers: {
+        acme: { serverUrl: "https://example.com/mcp" },
+        extra: { serverUrl: "https://extra.example/mcp" },
+      },
+    }),
+  );
+  fs.writeFileSync(path.join(edgeDir, ".claude-plugin/plugin.json"), JSON.stringify({ name: "acme", version: "1.0.0", mcpServers: [] }));
+  fs.writeFileSync(
+    path.join(edgeDir, "gemini-extension.json"),
+    JSON.stringify({ name: "acme", version: "1.0.0", mcpServers: { acme: { httpUrl: "https://example.com/mcp" } } }),
+  );
+  fs.writeFileSync(
+    path.join(edgeDir, "server.json"),
+    JSON.stringify({ name: "com.example/acme", version: "1.0.0", remotes: [{ type: "streamable-http", url: "http://example.com/mcp" }] }),
+  );
+  const edgeReport = runRemoteMcpAudit({ pluginDir: edgeDir });
+  assert.equal(edgeReport.passed, false);
+  const edgeById = Object.fromEntries(edgeReport.findings.map((f) => [f.id, f]));
+  assert.equal(edgeById["plugin-manifest"].status, "FAIL");
+  assert.match(edgeById["plugin-manifest"].detail, /logo file missing or outside plugin directory/);
+  assert.equal(edgeById["plugin-mcp-config"].status, "FAIL");
+  assert.match(edgeById["plugin-mcp-config"].detail, /server URLs differ/);
+  assert.equal(edgeById["plugin-sibling-manifests"].status, "FAIL");
+  assert.equal(edgeById["plugin-sibling-manifests"].severity, "high");
+  assert.match(edgeById["plugin-sibling-manifests"].detail, /\.claude-plugin\/plugin\.json should reference/);
+  assert.match(edgeById["plugin-sibling-manifests"].detail, /server\.json remote entry missing https:\/\/ url/);
+
+  const missing = auditRepoConfig({ pluginDir: path.join(dir, "does-not-exist") });
+  assert.equal(missing[0].id, "plugin-dir");
+  assert.equal(missing[0].status, "FAIL");
+});

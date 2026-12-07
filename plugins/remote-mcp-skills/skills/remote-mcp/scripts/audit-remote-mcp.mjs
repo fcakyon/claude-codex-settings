@@ -45,6 +45,10 @@ const BUILT_WIDGET_PATH_RE =
 const VITE_DEV_ENTRY_RE =
   /<script\b[^>]*\btype\s*=\s*["']?module["']?[^>]*\bsrc\s*=\s*["']\.?\/src\/|<script\b[^>]*\bsrc\s*=\s*["']\.?\/src\/[^>]*\btype\s*=\s*["']?module["']?/i;
 const STATIC_WELL_KNOWN_RE = /(?:^|[/\\])(?:\.well-known[/\\]ai-catalog\.json|server-card(?:\.json)?)$/i;
+const AGENT_PLUGINS_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
+const KEBAB_CASE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+const RESERVED_BRAND_PREFIX_RE = /^(?:antigravity|gemini|claude|cursor|chatgpt)\b/i;
 
 const GO_HEADER_GET_ORIGIN_RE = /\bHeader\.Get\(\s*["'`]origin["'`]\s*\)/i;
 const GO_HEADER_VALUES_ORIGIN_RE = /\bHeader\.Values\(\s*["'`]origin["'`]\s*\)/i;
@@ -58,6 +62,18 @@ const REVERSE_DNS_NAME_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-
 
 function makeFinding(id, category, status, severity, title, detail, action = "") {
   return action ? { id, category, status, severity, title, detail, action } : { id, category, status, severity, title, detail };
+}
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function resolveCanonicalPath(targetPath) {
+  try {
+    return fs.realpathSync(targetPath);
+  } catch {
+    return path.resolve(targetPath);
+  }
 }
 
 function compareSemver(actual, minimum) {
@@ -635,11 +651,11 @@ function parseFrontmatter(fm) {
   return result;
 }
 
-function checkSkillsDirectory(findings, absDir) {
+function checkSkillsDirectory(findings, absDir, findingId = "skills-dir") {
   const dirStat = fs.statSync(absDir, { throwIfNoEntry: false });
   if (!dirStat) {
     findings.push(
-      makeFinding("skills-dir", "extensions", "FAIL", "high", "Skills directory not found", absDir, `Verify --skills-dir points to an existing folder or SKILL.md file (${absDir}).`),
+      makeFinding(findingId, "extensions", "FAIL", "high", "Skills directory not found", absDir, `Verify directory points to an existing folder or SKILL.md file (${absDir}).`),
     );
     return;
   }
@@ -659,7 +675,7 @@ function checkSkillsDirectory(findings, absDir) {
   if (candidates.length === 0) {
     findings.push(
       makeFinding(
-        "skills-dir",
+        findingId,
         "extensions",
         "WARN",
         "low",
@@ -688,7 +704,7 @@ function checkSkillsDirectory(findings, absDir) {
     const fields = parseFrontmatter(fm);
     const name = fields.name || "";
     const desc = fields.description || "";
-    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || name.length > 64) {
+    if (!KEBAB_CASE_RE.test(name) || name.length > 64) {
       errors.push(`${path.basename(path.dirname(skillPath))}: invalid name "${name}"`);
     }
     if (!desc || desc.length > 1024) {
@@ -701,9 +717,9 @@ function checkSkillsDirectory(findings, absDir) {
 
   findings.push(
     errors.length === 0
-      ? makeFinding("skills-dir", "extensions", "PASS", "none", "Server skills frontmatter valid", `Verified ${candidates.length} skill(s).`)
+      ? makeFinding(findingId, "extensions", "PASS", "none", "Server skills frontmatter valid", `Verified ${candidates.length} skill(s).`)
       : makeFinding(
-          "skills-dir",
+          findingId,
           "extensions",
           "FAIL",
           "medium",
@@ -714,8 +730,266 @@ function checkSkillsDirectory(findings, absDir) {
   );
 }
 
-/** Audit repository MCP SDK versions, stateless/Origin handlers, built widget HTML, and SKILL.md manifests. */
-export function auditRepoConfig({ repoDir, widgetFiles = [], skillsDir, maxWidgetBytes = DEFAULT_MAX_WIDGET_BYTES } = {}) {
+function readJsonObjectFile(filePath) {
+  let text;
+  try {
+    text = fs.readFileSync(filePath, "utf8");
+  } catch (err) {
+    if (err?.code === "ENOENT" || err?.code === "ENOTDIR") {
+      return { exists: false, doc: null, error: "missing" };
+    }
+    return { exists: true, doc: null, error: err?.code === "EISDIR" ? "not a file" : `unreadable (${err?.message || err})` };
+  }
+  try {
+    const parsed = JSON.parse(text.replace(/^\uFEFF/, ""));
+    if (!isPlainObject(parsed)) {
+      return { exists: true, doc: null, error: "not a JSON object" };
+    }
+    return { exists: true, doc: parsed, error: "" };
+  } catch (err) {
+    return { exists: true, doc: null, error: `invalid JSON (${err.message})` };
+  }
+}
+
+function collectMcpUrls(serversObj, key, problems, label, { requireStreamableType = false } = {}) {
+  const urls = [];
+  if (!isPlainObject(serversObj) || Object.keys(serversObj).length === 0) {
+    problems.push(`${label} missing non-empty mcpServers map`);
+    return urls;
+  }
+  for (const [name, entry] of Object.entries(serversObj)) {
+    if (!isPlainObject(entry)) {
+      problems.push(`${label} server "${name}" must be an object`);
+      continue;
+    }
+    if (isNonEmptyString(entry.clientSecret) || isNonEmptyString(entry.oauth?.clientSecret)) {
+      problems.push(`${label} server "${name}" contains plaintext clientSecret`);
+    }
+    if (requireStreamableType) {
+      if (entry.type === "http") {
+        problems.push(`${label} server "${name}" uses type "http" (must be "streamable-http")`);
+      } else if (entry.type !== "streamable-http") {
+        problems.push(`${label} server "${name}" type is "${entry.type ?? ""}" (expected "streamable-http")`);
+      }
+    }
+    const rawUrl = entry[key];
+    if (!isNonEmptyString(rawUrl) || !/^https:\/\//i.test(rawUrl.trim())) {
+      problems.push(`${label} server "${name}" missing https:// ${key}`);
+    } else {
+      urls.push(rawUrl.trim());
+    }
+  }
+  return urls;
+}
+
+function validateSiblingManifests(absDir, pluginDoc, primaryUrls) {
+  const problems = [];
+  const primarySet = new Set(primaryUrls);
+  const checkUrlParity = (label, urls) => {
+    const urlSet = new Set(urls);
+    for (const url of urlSet) {
+      if (!primarySet.has(url)) problems.push(`${label} URL "${url}" does not match mcp.json`);
+    }
+    for (const url of primarySet) {
+      if (!urlSet.has(url)) problems.push(`${label} is missing mcp.json URL "${url}"`);
+    }
+  };
+
+  const claude = readJsonObjectFile(path.join(absDir, ".claude-plugin", "plugin.json"));
+  if (claude.exists) {
+    if (claude.error) problems.push(`.claude-plugin/plugin.json: ${claude.error}`);
+    else {
+      if (isNonEmptyString(pluginDoc?.name) && claude.doc.name !== pluginDoc.name) problems.push(`.claude-plugin/plugin.json name "${claude.doc.name ?? ""}" mismatches plugin.json`);
+      if (isNonEmptyString(pluginDoc?.version) && claude.doc.version !== pluginDoc.version) problems.push(`.claude-plugin/plugin.json version "${claude.doc.version ?? ""}" mismatches plugin.json`);
+      if (claude.doc.mcpServers !== "./mcp.json" && !isPlainObject(claude.doc.mcpServers)) {
+        problems.push('.claude-plugin/plugin.json should reference "mcpServers": "./mcp.json"');
+      }
+    }
+  }
+
+  const gemini = readJsonObjectFile(path.join(absDir, "gemini-extension.json"));
+  if (gemini.exists) {
+    if (gemini.error) problems.push(`gemini-extension.json: ${gemini.error}`);
+    else {
+      const geminiUrls = collectMcpUrls(gemini.doc.mcpServers, "httpUrl", problems, "gemini-extension.json");
+      if (geminiUrls.length > 0) checkUrlParity("gemini-extension.json", geminiUrls);
+    }
+  }
+
+  const registry = readJsonObjectFile(path.join(absDir, "server.json"));
+  if (registry.exists) {
+    if (registry.error) problems.push(`server.json: ${registry.error}`);
+    else {
+      if (!isNonEmptyString(registry.doc.name) || !REVERSE_DNS_NAME_RE.test(registry.doc.name.trim())) {
+        problems.push(`server.json name "${registry.doc.name ?? ""}" is not reverse-DNS`);
+      }
+      if (isNonEmptyString(pluginDoc?.version) && registry.doc.version !== pluginDoc.version) {
+        problems.push(`server.json version "${registry.doc.version ?? ""}" mismatches plugin.json`);
+      }
+      const remotes = Array.isArray(registry.doc.remotes) ? registry.doc.remotes : [];
+      if (remotes.length === 0) {
+        problems.push("server.json missing non-empty remotes array");
+      } else {
+        const remoteUrls = [];
+        for (const remote of remotes) {
+          if (!isPlainObject(remote) || !isNonEmptyString(remote.url) || !/^https:\/\//i.test(remote.url.trim())) {
+            problems.push("server.json remote entry missing https:// url");
+          } else {
+            remoteUrls.push(remote.url.trim());
+          }
+        }
+        if (remoteUrls.length > 0) checkUrlParity("server.json", remoteUrls);
+      }
+    }
+  }
+
+  return { problems, hasSiblings: claude.exists || gemini.exists || registry.exists };
+}
+
+function checkPluginDirectory(findings, absDir, alreadyCheckedSkillsDir = "") {
+  const dirStat = fs.statSync(absDir, { throwIfNoEntry: false });
+  if (!dirStat || !dirStat.isDirectory()) {
+    findings.push(
+      makeFinding("plugin-dir", "extensions", "FAIL", "high", "Plugin directory not found", absDir, `Verify --plugin-dir points to a plugin directory (${absDir}).`),
+    );
+    return;
+  }
+
+  const manifestRes = readJsonObjectFile(path.join(absDir, "plugin.json"));
+  const manifestErrors = [];
+  const manifestWarnings = [];
+  const doc = manifestRes.doc;
+  if (!manifestRes.exists || !doc) {
+    manifestErrors.push(`plugin.json: ${manifestRes.error}`);
+  } else {
+    if (typeof doc.name !== "string" || !KEBAB_CASE_RE.test(doc.name)) manifestErrors.push("name must be lowercase kebab-case");
+    if (!isNonEmptyString(doc.displayName)) manifestErrors.push("missing displayName");
+    else if (RESERVED_BRAND_PREFIX_RE.test(doc.displayName.trim())) manifestErrors.push("displayName cannot start with a host brand name");
+    if (typeof doc.version !== "string" || !SEMVER_RE.test(doc.version)) manifestErrors.push("version must be valid semver");
+    if (!isNonEmptyString(doc.description)) manifestErrors.push("missing description");
+
+    if (!isNonEmptyString(doc.logo)) {
+      manifestErrors.push("missing bundled logo path");
+    } else {
+      const logoRel = doc.logo;
+      const resolvedLogo = path.resolve(absDir, logoRel);
+      const realRoot = resolveCanonicalPath(absDir);
+      const realRootPrefix = realRoot.endsWith(path.sep) ? realRoot : `${realRoot}${path.sep}`;
+      const logoStat = fs.statSync(resolvedLogo, { throwIfNoEntry: false });
+      const realLogo = logoStat?.isFile() ? resolveCanonicalPath(resolvedLogo) : "";
+      const insideDir = Boolean(realLogo) && realLogo.startsWith(realRootPrefix);
+      if (logoRel !== logoRel.trim() || path.isAbsolute(logoRel) || !insideDir) {
+        manifestErrors.push(`logo file missing or outside plugin directory (${logoRel})`);
+      }
+    }
+
+    if (doc.suggestedPrompts !== undefined) {
+      if (!Array.isArray(doc.suggestedPrompts) || doc.suggestedPrompts.length > 3 || doc.suggestedPrompts.some((p) => !isNonEmptyString(p))) {
+        manifestErrors.push("suggestedPrompts must be an array of up to 3 non-empty strings");
+      }
+    }
+    const openaiUi = doc.extensions?.["com.openai"]?.interface;
+    if (!isNonEmptyString(openaiUi?.shortDescription) || !isNonEmptyString(openaiUi?.longDescription)) {
+      manifestErrors.push("extensions.com.openai.interface requires shortDescription and longDescription");
+    }
+    if (doc.$schema === AGENT_PLUGINS_SCHEMA) {
+      if ("mcpServers" in doc) manifestWarnings.push('remove root "mcpServers" from Agent Plugins 1.0.0 plugin.json');
+      if ("skills" in doc) manifestWarnings.push('remove root "skills" from Agent Plugins 1.0.0 plugin.json');
+    }
+  }
+
+  findings.push(
+    manifestErrors.length > 0
+      ? makeFinding(
+          "plugin-manifest",
+          "extensions",
+          "FAIL",
+          "high",
+          "Plugin manifest incomplete for marketplaces",
+          manifestErrors.join("; "),
+          "Fix plugin.json metadata, bundled logo asset, and extensions.com.openai.interface fields.",
+        )
+      : manifestWarnings.length > 0
+        ? makeFinding(
+            "plugin-manifest",
+            "extensions",
+            "WARN",
+            "medium",
+            "Plugin manifest has strict-validation warnings",
+            manifestWarnings.join("; "),
+            "Remove root mcpServers and skills fields when using the Agent Plugins 1.0.0 schema so auto-discovery runs cleanly.",
+          )
+        : makeFinding("plugin-manifest", "extensions", "PASS", "none", "Plugin manifest valid for marketplaces", `Verified ${path.basename(absDir)}/plugin.json.`),
+  );
+
+  const mcpJson = readJsonObjectFile(path.join(absDir, "mcp.json"));
+  const mcpConfig = readJsonObjectFile(path.join(absDir, "mcp_config.json"));
+  const mcpProblems = [];
+  const mcpJsonUrls = mcpJson.doc ? collectMcpUrls(mcpJson.doc.mcpServers, "url", mcpProblems, "mcp.json", { requireStreamableType: true }) : [`mcp.json: ${mcpJson.error}`];
+  const mcpCfgUrls = mcpConfig.doc ? collectMcpUrls(mcpConfig.doc.mcpServers, "serverUrl", mcpProblems, "mcp_config.json") : [`mcp_config.json: ${mcpConfig.error}`];
+  if (mcpJsonUrls.length > 0 && mcpCfgUrls.length > 0) {
+    const primarySet = new Set(mcpJsonUrls);
+    const cfgSet = new Set(mcpCfgUrls);
+    if (primarySet.size !== cfgSet.size || [...cfgSet].some((u) => !primarySet.has(u))) {
+      mcpProblems.push("mcp.json and mcp_config.json server URLs differ");
+    }
+  }
+
+  findings.push(
+    mcpProblems.length > 0
+      ? makeFinding(
+          "plugin-mcp-config",
+          "extensions",
+          "FAIL",
+          "high",
+          "Plugin MCP configuration invalid",
+          mcpProblems.join("; "),
+          'Ship both mcp.json (type "streamable-http") and mcp_config.json (serverUrl) with matching https:// URLs and no plaintext clientSecret.',
+        )
+      : makeFinding("plugin-mcp-config", "extensions", "PASS", "none", "Plugin MCP configuration valid", "Verified mcp.json and mcp_config.json."),
+  );
+
+  if (fs.statSync(path.join(absDir, ".mcp.json"), { throwIfNoEntry: false })?.isFile()) {
+    findings.push(
+      makeFinding(
+        "plugin-claude-mcp",
+        "extensions",
+        "WARN",
+        "medium",
+        "Separate root .mcp.json triggers strict Antigravity warnings",
+        `${path.basename(absDir)}/.mcp.json is warned by agy plugin validate --strict.`,
+        'Remove root .mcp.json and set "mcpServers": "./mcp.json" in .claude-plugin/plugin.json.',
+      ),
+    );
+  }
+
+  const { problems: siblingProblems, hasSiblings } = validateSiblingManifests(absDir, doc, mcpJsonUrls);
+  if (siblingProblems.length > 0) {
+    findings.push(
+      makeFinding(
+        "plugin-sibling-manifests",
+        "extensions",
+        "FAIL",
+        "high",
+        "Sibling marketplace manifests out of sync",
+        siblingProblems.join("; "),
+        "Align .claude-plugin/plugin.json, gemini-extension.json, and server.json with plugin.json and mcp.json.",
+      ),
+    );
+  } else if (hasSiblings) {
+    findings.push(
+      makeFinding("plugin-sibling-manifests", "extensions", "PASS", "none", "Sibling marketplace manifests aligned", "Verified Claude, Gemini CLI, and MCP Registry manifests."),
+    );
+  }
+
+  const pluginSkillsDir = path.join(absDir, "skills");
+  if ((!alreadyCheckedSkillsDir || resolveCanonicalPath(alreadyCheckedSkillsDir) !== resolveCanonicalPath(pluginSkillsDir)) && fs.statSync(pluginSkillsDir, { throwIfNoEntry: false })?.isDirectory()) {
+    checkSkillsDirectory(findings, pluginSkillsDir, "plugin-skills");
+  }
+}
+
+/** Audit repository MCP SDK versions, stateless/Origin handlers, built widget HTML, SKILL.md manifests, and plugin bundles. */
+export function auditRepoConfig({ repoDir, widgetFiles = [], skillsDir, pluginDir, maxWidgetBytes = DEFAULT_MAX_WIDGET_BYTES } = {}) {
   const findings = [];
   let absRepo = "";
   let repoExists = false;
@@ -766,7 +1040,9 @@ export function auditRepoConfig({ repoDir, widgetFiles = [], skillsDir, maxWidge
     }
   }
 
-  if (skillsDir) checkSkillsDirectory(findings, path.resolve(skillsDir));
+  const resolvedSkillsDir = skillsDir ? path.resolve(skillsDir) : "";
+  if (resolvedSkillsDir) checkSkillsDirectory(findings, resolvedSkillsDir);
+  if (pluginDir) checkPluginDirectory(findings, path.resolve(pluginDir), resolvedSkillsDir);
   return findings;
 }
 
@@ -847,9 +1123,8 @@ function sendDuplicateOriginProbe(mcpUrl, origins, timeoutMs = DEFAULT_TIMEOUT_M
 
 function parseJsonObject(res) {
   try {
-    const parsed = JSON.parse(res.text);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-    return parsed;
+    const parsed = JSON.parse(String(res.text || "").replace(/^\uFEFF/, ""));
+    return isPlainObject(parsed) ? parsed : null;
   } catch {
     return null;
   }
@@ -954,7 +1229,7 @@ function listTools(label, tools) {
 
 function checkToolSurface(tools, instructions) {
   const bytes = Buffer.byteLength(JSON.stringify(tools));
-  const noAnnotations = tools.filter((t) => !t.annotations || typeof t.annotations !== "object");
+  const noAnnotations = tools.filter((t) => !isPlainObject(t.annotations));
   const contradictory = tools.filter((t) => t.annotations?.readOnlyHint === true && t.annotations?.destructiveHint === true);
   const noTitle = tools.filter((t) => !isNonEmptyString(t.title) && !isNonEmptyString(t.annotations?.title));
   const shortDescription = tools.filter((t) => String(t.description || "").split(/\s+/).filter(Boolean).length < MIN_DESCRIPTION_WORDS);
@@ -1028,7 +1303,7 @@ async function probeToolSurface(mcpUrl, token, timeoutMs) {
         makeFinding("live-tools-list", "live", "FAIL", "high", "Authenticated tools/list failed", `${mcpUrl}: ${res.failure}`, "Verify the bearer token is valid for this resource and that tools/list answers stateless 2026-07-28 JSON-RPC."),
       ];
     }
-    for (const t of res.result.tools) if (t && typeof t === "object") tools.push(t);
+    for (const t of res.result.tools) if (isPlainObject(t)) tools.push(t);
     cursor = res.result.nextCursor;
     if (!cursor) break;
   }
@@ -1506,10 +1781,11 @@ export function runRemoteMcpAudit(opts = {}) {
     repoDir: opts.repo,
     widgetFiles: opts.widgetFiles,
     skillsDir: opts.skillsDir,
+    pluginDir: opts.pluginDir,
     maxWidgetBytes: opts.maxWidgetBytes,
   });
   if (findings.length === 0) {
-    findings.push(makeFinding("no-targets", "audit", "SKIP", "none", "No checks executed", "Provide --repo, --widget-file, or --skills-dir."));
+    findings.push(makeFinding("no-targets", "audit", "SKIP", "none", "No checks executed", "Provide --repo, --widget-file, --skills-dir, or --plugin-dir."));
   }
   return summarizeReport(findings, opts.failOn || "high");
 }
@@ -1520,13 +1796,14 @@ export async function runRemoteMcpAuditAsync(opts = {}) {
     repoDir: opts.repo,
     widgetFiles: opts.widgetFiles,
     skillsDir: opts.skillsDir,
+    pluginDir: opts.pluginDir,
     maxWidgetBytes: opts.maxWidgetBytes,
   });
   if (opts.url) {
     findings.push(...(await auditLiveEndpoint({ url: opts.url, timeoutMs: opts.timeoutMs, token: opts.token })));
   }
   if (findings.length === 0) {
-    findings.push(makeFinding("no-targets", "audit", "SKIP", "none", "No checks executed", "Provide --repo, --url, --widget-file, or --skills-dir."));
+    findings.push(makeFinding("no-targets", "audit", "SKIP", "none", "No checks executed", "Provide --repo, --url, --widget-file, --skills-dir, or --plugin-dir."));
   }
   return summarizeReport(findings, opts.failOn || "high");
 }
@@ -1550,6 +1827,7 @@ function parseArgs(argv) {
       token: { type: "string" },
       "token-env": { type: "string" },
       "skills-dir": { type: "string" },
+      "plugin-dir": { type: "string" },
       "widget-file": { type: "string", multiple: true },
       "max-widget-bytes": { type: "string" },
       format: { type: "string" },
@@ -1565,6 +1843,7 @@ function parseArgs(argv) {
     [values.repo, "--repo"],
     [values.url, "--url"],
     [values["skills-dir"], "--skills-dir"],
+    [values["plugin-dir"], "--plugin-dir"],
     [values.token, "--token"],
     [values["token-env"], "--token-env"],
     [values.format, "--format"],
@@ -1593,9 +1872,10 @@ function parseArgs(argv) {
     values["max-widget-bytes"] !== undefined ? parsePositiveInt(values["max-widget-bytes"], "--max-widget-bytes") : DEFAULT_MAX_WIDGET_BYTES;
   const widgetFiles = values["widget-file"] || [];
   const skillsDir = values["skills-dir"] || "";
-  const repo = values.repo || (!url && !widgetFiles.length && !skillsDir ? process.cwd() : "");
+  const pluginDir = values["plugin-dir"] || "";
+  const repo = values.repo || (!url && !widgetFiles.length && !skillsDir && !pluginDir ? process.cwd() : "");
 
-  return { repo, url, token, timeoutMs, widgetFiles, skillsDir, maxWidgetBytes, format, failOn, help: false };
+  return { repo, url, token, timeoutMs, widgetFiles, skillsDir, pluginDir, maxWidgetBytes, format, failOn, help: false };
 }
 
 function formatMarkdown(report) {
@@ -1644,6 +1924,7 @@ const HELP_TEXT = `Usage: audit-remote-mcp.mjs [options]
   --timeout-ms <n>               HTTP probe timeout in milliseconds (default: 8000)
   --widget-file <file>           Check built singlefile widget HTML bundle (repeatable)
   --skills-dir <path>            Check Skills over MCP SKILL.md frontmatter and body size
+  --plugin-dir <path>            Check multi-host Agent Plugin and marketplace manifests
   --max-widget-bytes <n>         Max widget HTML size in bytes (default: 512000)
   --format text|json|markdown    Output format (or --json / --markdown)
   --fail-on high|medium|low|none Exit code threshold (default: high)
