@@ -807,15 +807,6 @@ function validateSiblingManifests(absDir, pluginDoc, primaryUrls) {
     }
   }
 
-  const gemini = readJsonObjectFile(path.join(absDir, "gemini-extension.json"));
-  if (gemini.exists) {
-    if (gemini.error) problems.push(`gemini-extension.json: ${gemini.error}`);
-    else {
-      const geminiUrls = collectMcpUrls(gemini.doc.mcpServers, "httpUrl", problems, "gemini-extension.json");
-      if (geminiUrls.length > 0) checkUrlParity("gemini-extension.json", geminiUrls);
-    }
-  }
-
   const registry = readJsonObjectFile(path.join(absDir, "server.json"));
   if (registry.exists) {
     if (registry.error) problems.push(`server.json: ${registry.error}`);
@@ -843,7 +834,7 @@ function validateSiblingManifests(absDir, pluginDoc, primaryUrls) {
     }
   }
 
-  return { problems, hasSiblings: claude.exists || gemini.exists || registry.exists };
+  return { problems, hasSiblings: claude.exists || registry.exists };
 }
 
 function checkPluginDirectory(findings, absDir, alreadyCheckedSkillsDir = "") {
@@ -973,12 +964,12 @@ function checkPluginDirectory(findings, absDir, alreadyCheckedSkillsDir = "") {
         "high",
         "Sibling marketplace manifests out of sync",
         siblingProblems.join("; "),
-        "Align .claude-plugin/plugin.json, gemini-extension.json, and server.json with plugin.json and mcp.json.",
+        "Align .claude-plugin/plugin.json and server.json with plugin.json and mcp.json.",
       ),
     );
   } else if (hasSiblings) {
     findings.push(
-      makeFinding("plugin-sibling-manifests", "extensions", "PASS", "none", "Sibling marketplace manifests aligned", "Verified Claude, Gemini CLI, and MCP Registry manifests."),
+      makeFinding("plugin-sibling-manifests", "extensions", "PASS", "none", "Sibling marketplace manifests aligned", "Verified Claude and MCP Registry manifests."),
     );
   }
 

@@ -209,7 +209,7 @@ Token response for `ema_issuer:manage` (single-use setup token without `refresh_
 
 ## Multi-host plugin marketplace bundle
 
-`plugin.json`, `mcp.json`, `mcp_config.json`, `.claude-plugin/plugin.json`, `gemini-extension.json`, and `server.json` side by side in one bundle directory:
+`plugin.json`, `mcp.json`, `mcp_config.json`, `.claude-plugin/plugin.json`, and `server.json` side by side in one bundle directory:
 
 ```json
 {
@@ -254,7 +254,7 @@ Token response for `ema_issuer:manage` (single-use setup token without `refresh_
 }
 ```
 
-`.claude-plugin/plugin.json`, `gemini-extension.json`, and `server.json`:
+`.claude-plugin/plugin.json` and `server.json`:
 
 ```json
 {
@@ -272,16 +272,7 @@ Token response for `ema_issuer:manage` (single-use setup token without `refresh_
 
 ```json
 {
-  "name": "acme",
-  "version": "1.0.0",
-  "description": "Manage Acme records, tasks, and alerts directly from your workspace.",
-  "mcpServers": { "acme": { "httpUrl": "https://example.com/mcp" } }
-}
-```
-
-```json
-{
-  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "com.example/acme",
   "title": "Acme",
   "description": "Manage Acme records, tasks, and alerts directly from your workspace.",
