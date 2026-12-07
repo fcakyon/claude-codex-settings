@@ -918,7 +918,8 @@ function checkOpenAiListing(absDir, doc, mcpServers) {
   }
   if (hasKeyDeep(openai, ["test_credentials", "reviewer_instructions"])) errors.push("test_credentials and reviewer_instructions are rejected in the package (enter them in the dashboard)");
   const warnings = [];
-  if (hasMcpServers && (cases === undefined || !isNonEmptyString(openai?.review?.demo_recording_url))) warnings.push("review.test_cases or review.demo_recording_url missing (required before MCP review)");
+  if (hasMcpServers && cases === undefined) warnings.push("review.test_cases missing (required before MCP review)");
+  if (hasMcpServers && openai?.review?.demo_recording_url !== undefined && !isNonEmptyString(openai.review.demo_recording_url)) warnings.push("Provide a walkthrough URL or omit demo_recording_url and enter it in Review details.");
   if (missingIcons.length > 0) warnings.push(`${missingIcons.join(" and ")} missing (Codex validation needs both, and the dashboard needs a primary icon before submission)`);
 
   if (errors.length > 0) {
@@ -933,8 +934,8 @@ function checkOpenAiListing(absDir, doc, mcpServers) {
     );
   }
   return warnings.length > 0
-    ? makeFinding("plugin-openai-listing", "extensions", "WARN", "medium", "OpenAI listing metadata incomplete for review", warnings.join("; "), "Add review.test_cases, demo_recording_url, logo and composerIcon before submitting.")
-    : makeFinding("plugin-openai-listing", "extensions", "PASS", "none", "OpenAI listing metadata valid", "Verified extensions.com.openai interface, icons, and review fields.");
+    ? makeFinding("plugin-openai-listing", "extensions", "WARN", "medium", "OpenAI listing metadata incomplete for review", warnings.join("; "), "Check the listed fields before submitting.")
+    : makeFinding("plugin-openai-listing", "extensions", "PASS", "none", "OpenAI listing metadata valid", "Checked the interface, icons, and review fields supplied in the package.");
 }
 
 function checkPluginDirectory(findings, absDir, alreadyCheckedSkillsDir = "") {

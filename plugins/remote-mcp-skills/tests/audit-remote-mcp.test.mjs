@@ -1148,6 +1148,10 @@ test("--plugin-dir validates OpenAI listing metadata, review cases, and the MCP 
 
   createValidPluginBundle(dir);
   const bare = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  delete bare.extensions["com.openai"].review.demo_recording_url;
+  fs.writeFileSync(manifestPath, JSON.stringify(bare));
+  assert.equal(listing().status, "PASS");
+
   delete bare.extensions["com.openai"].review;
   fs.writeFileSync(manifestPath, JSON.stringify(bare));
   const warn = listing();
