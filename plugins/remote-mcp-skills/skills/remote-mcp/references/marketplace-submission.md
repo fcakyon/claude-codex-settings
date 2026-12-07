@@ -54,7 +54,8 @@ Source: OpenAI "Upload and submit your plugin" guide.
 **Reviewer materials**
 
 - `review.test_cases`: exactly 5 positive and 3 negative cases. A positive case needs `description`, `prompt`, `tools_triggered`, and `expected_behavior`. A negative case needs `description` and `prompt`.
-- `review.demo_recording_url`: a walkthrough video the reviewers can open. Use an unlisted YouTube URL.
+- To record the walkthrough in ChatGPT web, reuse the custom plugin for your endpoint. If you need to create one, open **Plugins** → **Add** → **Add custom MCP server**, enter the HTTPS MCP URL and authentication settings, then select **Create as a plugin**. [Connect and test your plugin](https://developers.openai.com/plugins/deploy/connect-chatgpt#add-the-mcp-server)
+- Install the plugin, connect the reviewer test account if it requires sign-in, and select **Try in chat**. Record the review prompts and their results. Provide a reviewer-accessible video URL in **Review details** or include `review.demo_recording_url` in the ZIP.
 - `publication.release_notes` and `publication.countries`.
 - Never put `test_credentials` or `reviewer_instructions` in the ZIP. The upload rejects them. Enter reviewer access in the dashboard **Review details** form.
 - The reviewer test account must work without MFA, email or SMS codes, magic links, or private-network access. Fill it with synthetic sample data.
@@ -70,7 +71,7 @@ Source: OpenAI "Upload and submit your plugin" guide.
 **Gotchas**
 
 - "Upload new version" rejects a ZIP unless `plugin.json` `version` is bumped.
-- Confirm the MCP connection in the platform.openai.com Plugins dashboard, which connects after domain verification, rather than through a ChatGPT web archive upload.
+- Confirm the submission’s MCP connection in the OpenAI Plugins dashboard after domain verification.
 - A ChatGPT custom MCP app cannot edit its URL or icon after creation, so get both right first.
 - After publication, OpenAI scans the hosted MCP server daily. Tool changes need no new ZIP, and **Rescan** runs a scan on demand. Metadata and skill changes need a new ZIP. Changing the MCP URL of a published plugin needs OpenAI support.
 
