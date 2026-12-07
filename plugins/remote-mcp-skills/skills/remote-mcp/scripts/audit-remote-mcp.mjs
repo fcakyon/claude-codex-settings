@@ -1222,7 +1222,8 @@ function checkToolSurface(tools, instructions) {
   const bytes = Buffer.byteLength(JSON.stringify(tools));
   const noAnnotations = tools.filter((t) => !isPlainObject(t.annotations));
   const contradictory = tools.filter((t) => t.annotations?.readOnlyHint === true && t.annotations?.destructiveHint === true);
-  const noTitle = tools.filter((t) => !isNonEmptyString(t.title) && !isNonEmptyString(t.annotations?.title));
+  const noTitle = tools.filter((t) => !isNonEmptyString(t.title));
+  const noAnnotationTitle = tools.filter((t) => isPlainObject(t.annotations) && !isNonEmptyString(t.annotations.title));
   const shortDescription = tools.filter((t) => String(t.description || "").split(/\s+/).filter(Boolean).length < MIN_DESCRIPTION_WORDS);
   const firstParagraph = String(instructions || "").trim().split(/\r?\n\s*\r?\n/)[0];
   const withView = tools.filter((t) => isNonEmptyString(t._meta?.ui?.resourceUri) || isNonEmptyString(t._meta?.["ui/resourceUri"]));
@@ -1256,10 +1257,11 @@ function checkToolSurface(tools, instructions) {
       "Tool titles, descriptions, and instructions",
       [
         listTools("missing title", noTitle),
+        listTools("missing annotations.title", noAnnotationTitle),
         listTools(`description under ${MIN_DESCRIPTION_WORDS} words`, shortDescription),
         firstParagraph.length > MAX_INSTRUCTIONS_PARAGRAPH_CHARS && `first paragraph of instructions is ${firstParagraph.length} chars (limit ${MAX_INSTRUCTIONS_PARAGRAPH_CHARS})`,
       ],
-      { action: "Give every tool a title and a description that says what it does and when to use it. Keep the first instructions paragraph short." },
+      { action: "Give every tool a title, repeat it in annotations.title for the Claude Directory listing, and write a description that says what it does and when to use it. Keep the first instructions paragraph short." },
     ),
     toolFinding(
       "live-tools-ui-meta",

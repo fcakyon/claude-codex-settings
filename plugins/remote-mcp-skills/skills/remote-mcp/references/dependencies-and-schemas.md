@@ -62,7 +62,7 @@ export async function handleStatelessMcpPost(req: Request): Promise<Response> {
       title: "Search items",
       description: "Search workspace items by query and optional status filter.",
       inputSchema: z.object({ query: z.string().min(1), status: z.enum(["open", "closed"]).optional() }),
-      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      annotations: { title: "Search items", readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
     async ({ query, status }) => ({ content: [{ type: "text", text: `Searched ${query} (${status ?? "all"})` }] }),
   );

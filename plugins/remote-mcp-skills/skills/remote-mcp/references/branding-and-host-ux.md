@@ -9,7 +9,7 @@ Keep the first paragraph of `instructions` at or below 512 characters and make i
 ## Profile, annotations, and security schemes
 
 - Expose one authenticated read-only `whoami` (or equivalent) tool with an empty input object, an `outputSchema`, and `_meta["openai/profile"] = true`. Return a stable opaque profile ID in `structuredContent.id` with optional display `name`, `email`, or `nickname`, plus the same JSON in a text content block for older clients. Verify with two distinct test accounts and confirm reconnecting the same account returns the identical ID. [OpenAI profile tool requirements](https://developers.openai.com/plugins/build/auth)
-- Give every tool a human-readable `title`, a clear description (> 8 words covering purpose, alternatives, and input examples), and accurate `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint` annotations. Never mark a tool both `readOnlyHint: true` and `destructiveHint: true`.
+- Give every tool a human-readable `title` and the same `annotations.title` (the Claude Directory flags tools without it and shows it as the tool name), a clear description (> 8 words covering purpose, alternatives, and input examples), and accurate `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint` annotations. Never mark a tool both `readOnlyHint: true` and `destructiveHint: true`.
 - Publish `securitySchemes` on tools when hosts read them, and always enforce scopes server-side inside every tool handler. [MCP tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)
 
 ## Host compatibility checks

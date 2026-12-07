@@ -1,6 +1,6 @@
 {
   "name": "remote-mcp-skills",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "description": "Build and audit remote MCP servers with OAuth, skills, tasks, and app views.",
   "homepage": "https://github.com/fcakyon/claude-codex-settings#plugins",
   "repository": "https://github.com/fcakyon/claude-codex-settings",
