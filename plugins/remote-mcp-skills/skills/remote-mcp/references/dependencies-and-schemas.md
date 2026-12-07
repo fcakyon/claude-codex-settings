@@ -228,13 +228,47 @@ Token response for `ema_issuer:manage` (single-use setup token without `refresh_
   "extensions": {
     "com.openai": {
       "interface": {
-        "shortDescription": "Workspace assistant and task tracker",
-        "longDescription": "Search records, manage open tasks, and save drafts over remote MCP."
+        "displayName": "Acme",
+        "shortDescription": "Manage Acme tasks and records",
+        "longDescription": "Search Acme records, manage open tasks, and save drafts over remote MCP. Acme only accesses data available to your connected account.",
+        "developerName": "Acme Corp",
+        "category": "Productivity",
+        "websiteURL": "https://example.com",
+        "supportURL": "https://example.com/support",
+        "privacyPolicyURL": "https://example.com/privacy",
+        "termsOfServiceURL": "https://example.com/terms",
+        "defaultPrompt": ["List my open Acme tasks"],
+        "brandColor": "#2357C6",
+        "composerIcon": "./assets/icon.png",
+        "composerIconDark": "./assets/icon-dark.png",
+        "logo": "./assets/logo.png",
+        "logoDark": "./assets/logo-dark.png"
+      },
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "List open tasks",
+              "prompt": "List my open Acme tasks.",
+              "tools_triggered": "acme_list_tasks",
+              "expected_behavior": "Return the open tasks of the test account with links."
+            }
+          ],
+          "negative": [{ "description": "Unsupported payment", "prompt": "Transfer $100 to another account." }]
+        },
+        "demo_recording_url": "https://www.youtube.com/watch?v=example",
+        "commerce": false
+      },
+      "publication": {
+        "countries": ["US", "GB"],
+        "release_notes": "Initial release."
       }
     }
   }
 }
 ```
+
+The template shows one test case of each kind to stay short. [Marketplace submission](marketplace-submission.md) lists the counts and limits a submission needs.
 
 `mcp.json` (`type: "streamable-http"`) and `mcp_config.json` (`serverUrl`):
 

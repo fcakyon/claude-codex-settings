@@ -773,7 +773,7 @@ function collectMcpUrls(serversObj, key, problems, label, { requireStreamableTyp
       }
     }
     const rawUrl = entry[key];
-    if (!isNonEmptyString(rawUrl) || !/^https:\/\//i.test(rawUrl.trim())) {
+    if (!isHttpsUrl(rawUrl)) {
       problems.push(`${label} server "${name}" missing https:// ${key}`);
     } else {
       urls.push(rawUrl.trim());
@@ -814,6 +814,9 @@ function validateSiblingManifests(absDir, pluginDoc, primaryUrls) {
       if (!isNonEmptyString(registry.doc.name) || !REVERSE_DNS_NAME_RE.test(registry.doc.name.trim())) {
         problems.push(`server.json name "${registry.doc.name ?? ""}" is not reverse-DNS`);
       }
+      if (isNonEmptyString(registry.doc.description) && registry.doc.description.length > 100) {
+        problems.push(`server.json description is ${registry.doc.description.length} characters (MCP Registry allows at most 100)`);
+      }
       if (isNonEmptyString(pluginDoc?.version) && registry.doc.version !== pluginDoc.version) {
         problems.push(`server.json version "${registry.doc.version ?? ""}" mismatches plugin.json`);
       }
@@ -823,7 +826,7 @@ function validateSiblingManifests(absDir, pluginDoc, primaryUrls) {
       } else {
         const remoteUrls = [];
         for (const remote of remotes) {
-          if (!isPlainObject(remote) || !isNonEmptyString(remote.url) || !/^https:\/\//i.test(remote.url.trim())) {
+          if (!isHttpsUrl(remote?.url)) {
             problems.push("server.json remote entry missing https:// url");
           } else {
             remoteUrls.push(remote.url.trim());
@@ -835,6 +838,93 @@ function validateSiblingManifests(absDir, pluginDoc, primaryUrls) {
   }
 
   return { problems, hasSiblings: claude.exists || registry.exists };
+}
+
+function resolvePluginFile(absDir, rel) {
+  if (!isNonEmptyString(rel) || rel !== rel.trim() || path.isAbsolute(rel)) return "";
+  const resolved = path.resolve(absDir, rel);
+  if (!fs.statSync(resolved, { throwIfNoEntry: false })?.isFile()) return "";
+  const realRoot = resolveCanonicalPath(absDir);
+  const realFile = resolveCanonicalPath(resolved);
+  return realFile.startsWith(realRoot.endsWith(path.sep) ? realRoot : `${realRoot}${path.sep}`) ? realFile : "";
+}
+
+function hasKeyDeep(value, keys) {
+  if (Array.isArray(value)) return value.some((v) => hasKeyDeep(v, keys));
+  return isPlainObject(value) && Object.entries(value).some(([k, v]) => keys.includes(k) || hasKeyDeep(v, keys));
+}
+
+function validateOpenAiIcon(absDir, ui, key) {
+  const file = resolvePluginFile(absDir, ui[key]);
+  if (!file) return `${key} file missing or outside plugin directory (${ui[key] ?? ""})`;
+  const ext = path.extname(file).slice(1).toLowerCase();
+  if (!["png", "jpg", "jpeg", "webp", "svg"].includes(ext)) return `${key} must be png, jpg, jpeg, webp, or svg`;
+  if (fs.statSync(file).size > 5 * 1024 * 1024) return `${key} is larger than 5 MiB`;
+  if (ext !== "png") return "";
+  const png = Buffer.alloc(24);
+  const fd = fs.openSync(file, "r");
+  fs.readSync(fd, png, 0, 24, 0);
+  fs.closeSync(fd);
+  if (png.toString("latin1", 12, 16) !== "IHDR") return `${key} is not a valid PNG`;
+  const [width, height] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+  return width !== height || width < 48 ? `${key} must be square and at least 48x48 (found ${width}x${height})` : "";
+}
+
+function checkOpenAiListing(absDir, doc, hasMcpServers) {
+  // OpenAI reads .codex-plugin/plugin.json only when root plugin.json has no extensions.com.openai.
+  const codex = doc.extensions?.["com.openai"] ? null : readJsonObjectFile(path.join(absDir, ".codex-plugin", "plugin.json")).doc;
+  const openai = codex ? { ...codex.extensions?.["com.openai"], interface: codex.interface } : doc.extensions?.["com.openai"];
+  const ui = isPlainObject(openai?.interface) ? openai.interface : {};
+  const errors = [];
+  const limit = (label, value, max) => {
+    if (!isNonEmptyString(value)) errors.push(`missing ${label}`);
+    else if (value.length > max) errors.push(`${label} is over ${max} characters`);
+  };
+  limit("displayName", ui.displayName ?? doc.displayName, 30);
+  limit("shortDescription", ui.shortDescription, 30);
+  limit("longDescription", ui.longDescription, 4000);
+  for (const key of ["developerName", "category"]) if (!isNonEmptyString(ui[key])) errors.push(`missing ${key}`);
+  const prompts = [].concat(ui.defaultPrompt ?? []);
+  if (prompts.length > 3 || new Set(prompts).size !== prompts.length || prompts.some((p) => !isNonEmptyString(p) || p.length > 128)) {
+    errors.push("defaultPrompt must be at most 3 unique strings of at most 128 characters");
+  }
+  if (hasMcpServers) {
+    for (const key of ["websiteURL", "supportURL", "privacyPolicyURL", "termsOfServiceURL"]) {
+      if (!isHttpsUrl(ui[key])) errors.push(`${key} must be an https:// URL`);
+    }
+  }
+  const missingIcons = ["logo", "composerIcon"].filter((key) => !isNonEmptyString(ui[key]));
+  for (const key of ["logo", "composerIcon", "logoDark", "composerIconDark"].filter((k) => isNonEmptyString(ui[k]))) {
+    const problem = validateOpenAiIcon(absDir, ui, key);
+    if (problem) errors.push(problem);
+  }
+  const cases = openai?.review?.test_cases;
+  if (hasMcpServers && isPlainObject(cases) && Object.keys(cases).length > 0) {
+    const [positive, negative] = [cases?.positive, cases?.negative].map((list) => (Array.isArray(list) ? list : []));
+    if (positive.length !== 5 || negative.length !== 3) errors.push(`review.test_cases needs exactly 5 positive and 3 negative cases (found ${positive.length} and ${negative.length})`);
+    const missing = (list, kind, keys) => list.forEach((c, i) => keys.filter((k) => !isNonEmptyString(c?.[k])).forEach((k) => errors.push(`${kind} test case ${i + 1} missing ${k}`)));
+    missing(positive, "positive", ["description", "prompt", "tools_triggered", "expected_behavior"]);
+    missing(negative, "negative", ["description", "prompt"]);
+  }
+  if (hasKeyDeep(openai, ["test_credentials", "reviewer_instructions"])) errors.push("test_credentials and reviewer_instructions are rejected in the package (enter them in the dashboard)");
+  const warnings = [];
+  if (hasMcpServers && (cases === undefined || !isNonEmptyString(openai?.review?.demo_recording_url))) warnings.push("review.test_cases or review.demo_recording_url missing (required before MCP review)");
+  if (missingIcons.length > 0) warnings.push(`${missingIcons.join(" and ")} missing (Codex validation needs both, and the dashboard needs a primary icon before submission)`);
+
+  if (errors.length > 0) {
+    return makeFinding(
+      "plugin-openai-listing",
+      "extensions",
+      "FAIL",
+      "high",
+      "OpenAI listing metadata invalid for ChatGPT and Codex submission",
+      errors.join("; "),
+      "Fix extensions.com.openai.interface and review in plugin.json, then rebuild the ZIP with a bumped version.",
+    );
+  }
+  return warnings.length > 0
+    ? makeFinding("plugin-openai-listing", "extensions", "WARN", "medium", "OpenAI listing metadata incomplete for review", warnings.join("; "), "Add review.test_cases, demo_recording_url, logo and composerIcon before submitting.")
+    : makeFinding("plugin-openai-listing", "extensions", "PASS", "none", "OpenAI listing metadata valid", "Verified extensions.com.openai interface, icons, and review fields.");
 }
 
 function checkPluginDirectory(findings, absDir, alreadyCheckedSkillsDir = "") {
@@ -859,29 +949,13 @@ function checkPluginDirectory(findings, absDir, alreadyCheckedSkillsDir = "") {
     if (typeof doc.version !== "string" || !SEMVER_RE.test(doc.version)) manifestErrors.push("version must be valid semver");
     if (!isNonEmptyString(doc.description)) manifestErrors.push("missing description");
 
-    if (!isNonEmptyString(doc.logo)) {
-      manifestErrors.push("missing bundled logo path");
-    } else {
-      const logoRel = doc.logo;
-      const resolvedLogo = path.resolve(absDir, logoRel);
-      const realRoot = resolveCanonicalPath(absDir);
-      const realRootPrefix = realRoot.endsWith(path.sep) ? realRoot : `${realRoot}${path.sep}`;
-      const logoStat = fs.statSync(resolvedLogo, { throwIfNoEntry: false });
-      const realLogo = logoStat?.isFile() ? resolveCanonicalPath(resolvedLogo) : "";
-      const insideDir = Boolean(realLogo) && realLogo.startsWith(realRootPrefix);
-      if (logoRel !== logoRel.trim() || path.isAbsolute(logoRel) || !insideDir) {
-        manifestErrors.push(`logo file missing or outside plugin directory (${logoRel})`);
-      }
-    }
+    if (!isNonEmptyString(doc.logo)) manifestErrors.push("missing bundled logo path");
+    else if (!resolvePluginFile(absDir, doc.logo)) manifestErrors.push(`logo file missing or outside plugin directory (${doc.logo})`);
 
     if (doc.suggestedPrompts !== undefined) {
       if (!Array.isArray(doc.suggestedPrompts) || doc.suggestedPrompts.length > 3 || doc.suggestedPrompts.some((p) => !isNonEmptyString(p))) {
         manifestErrors.push("suggestedPrompts must be an array of up to 3 non-empty strings");
       }
-    }
-    const openaiUi = doc.extensions?.["com.openai"]?.interface;
-    if (!isNonEmptyString(openaiUi?.shortDescription) || !isNonEmptyString(openaiUi?.longDescription)) {
-      manifestErrors.push("extensions.com.openai.interface requires shortDescription and longDescription");
     }
     if (doc.$schema === AGENT_PLUGINS_SCHEMA) {
       if ("mcpServers" in doc) manifestWarnings.push('remove root "mcpServers" from Agent Plugins 1.0.0 plugin.json');
@@ -898,7 +972,7 @@ function checkPluginDirectory(findings, absDir, alreadyCheckedSkillsDir = "") {
           "high",
           "Plugin manifest incomplete for marketplaces",
           manifestErrors.join("; "),
-          "Fix plugin.json metadata, bundled logo asset, and extensions.com.openai.interface fields.",
+          "Fix plugin.json metadata and the bundled logo asset.",
         )
       : manifestWarnings.length > 0
         ? makeFinding(
@@ -939,6 +1013,8 @@ function checkPluginDirectory(findings, absDir, alreadyCheckedSkillsDir = "") {
         )
       : makeFinding("plugin-mcp-config", "extensions", "PASS", "none", "Plugin MCP configuration valid", "Verified mcp.json and mcp_config.json."),
   );
+
+  if (doc) findings.push(checkOpenAiListing(absDir, doc, isPlainObject(mcpJson.doc?.mcpServers) && Object.keys(mcpJson.doc.mcpServers).length > 0));
 
   if (fs.statSync(path.join(absDir, ".mcp.json"), { throwIfNoEntry: false })?.isFile()) {
     findings.push(
@@ -1123,6 +1199,10 @@ function parseJsonObject(res) {
 
 function isNonEmptyString(val) {
   return typeof val === "string" && val.trim().length > 0;
+}
+
+function isHttpsUrl(val) {
+  return isNonEmptyString(val) && /^https:\/\//i.test(val.trim());
 }
 
 async function probeMcpAuthMethods(mcpUrl, timeoutMs) {
@@ -1917,7 +1997,7 @@ const HELP_TEXT = `Usage: audit-remote-mcp.mjs [options]
   --timeout-ms <n>               HTTP probe timeout in milliseconds (default: 8000)
   --widget-file <file>           Check built singlefile widget HTML bundle (repeatable)
   --skills-dir <path>            Check Skills over MCP SKILL.md frontmatter and body size
-  --plugin-dir <path>            Check multi-host Agent Plugin and marketplace manifests
+  --plugin-dir <path>            Check multi-host Agent Plugin manifests, OpenAI listing metadata, and server.json
   --max-widget-bytes <n>         Max widget HTML size in bytes (default: 512000)
   --format text|json|markdown    Output format (or --json / --markdown)
   --fail-on high|medium|low|none Exit code threshold (default: high)

@@ -906,11 +906,29 @@ test("CLI rejects --token without --url, both token flags, and an empty --token-
   }
 });
 
+// The auditor reads only the PNG signature and IHDR size, so a 24-byte header stands in for a full image.
+function tinyPng(size) {
+  const png = Buffer.alloc(24);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]).copy(png);
+  png.write("IHDR", 12, "latin1");
+  png.writeUInt32BE(size, 16);
+  png.writeUInt32BE(size, 20);
+  return png;
+}
+
+function reviewCases(positive = 5, negative = 3) {
+  return {
+    positive: Array.from({ length: positive }, (_, i) => ({ description: `Case ${i}`, prompt: `Prompt ${i}`, tools_triggered: "acme_search_items", expected_behavior: "Returns matching items." })),
+    negative: Array.from({ length: negative }, (_, i) => ({ description: `Refuse ${i}`, prompt: `Unsupported ${i}` })),
+  };
+}
+
 function createValidPluginBundle(dir) {
   fs.mkdirSync(path.join(dir, ".claude-plugin"), { recursive: true });
   fs.mkdirSync(path.join(dir, "assets"), { recursive: true });
   fs.mkdirSync(path.join(dir, "skills/triage"), { recursive: true });
   fs.writeFileSync(path.join(dir, "assets/logo.svg"), '<svg viewBox="0 0 16 16"></svg>');
+  for (const icon of ["logo", "logo-dark", "icon", "icon-dark"]) fs.writeFileSync(path.join(dir, `assets/${icon}.png`), tinyPng(64));
   fs.writeFileSync(path.join(dir, "skills/triage/SKILL.md"), "---\nname: triage\ndescription: Triage pending workspace items.\n---\n\nCheck open items.\n");
   fs.writeFileSync(
     path.join(dir, "plugin.json"),
@@ -922,7 +940,28 @@ function createValidPluginBundle(dir) {
       description: "Manage Acme tasks and meetings.",
       logo: "assets/logo.svg",
       suggestedPrompts: ["List my open Acme tasks"],
-      extensions: { "com.openai": { interface: { shortDescription: "Workspace tasks", longDescription: "Search and manage Acme tasks." } } },
+      extensions: {
+        "com.openai": {
+          interface: {
+            displayName: "Acme",
+            shortDescription: "Workspace tasks",
+            longDescription: "Search and manage Acme tasks.",
+            developerName: "Acme Corp",
+            category: "Productivity",
+            websiteURL: "https://example.com",
+            supportURL: "https://example.com/support",
+            privacyPolicyURL: "https://example.com/privacy",
+            termsOfServiceURL: "https://example.com/terms",
+            defaultPrompt: ["List my open Acme tasks"],
+            composerIcon: "./assets/icon.png",
+            composerIconDark: "./assets/icon-dark.png",
+            logo: "./assets/logo.png",
+            logoDark: "./assets/logo-dark.png",
+          },
+          review: { test_cases: reviewCases(), demo_recording_url: "https://www.youtube.com/watch?v=example", commerce: false },
+          publication: { countries: ["US"], release_notes: "Initial release." },
+        },
+      },
     }),
   );
   fs.writeFileSync(path.join(dir, "mcp.json"), JSON.stringify({ mcpServers: { acme: { type: "streamable-http", url: "https://example.com/mcp" } } }));
@@ -945,13 +984,14 @@ test("--plugin-dir passes compliant multi-host bundles cleanly via API and CLI",
   assert.equal(report.counts.warn, 0);
   const byId = Object.fromEntries(report.findings.map((f) => [f.id, f]));
   assert.equal(byId["plugin-manifest"].status, "PASS");
+  assert.equal(byId["plugin-openai-listing"].status, "PASS");
   assert.equal(byId["plugin-mcp-config"].status, "PASS");
   assert.equal(byId["plugin-sibling-manifests"].status, "PASS");
   assert.equal(byId["plugin-skills"].status, "PASS");
 
   const cliRun = await runCli(["--plugin-dir", dir, "--json"]);
   assert.equal(cliRun.status, 0);
-  assert.equal(JSON.parse(cliRun.stdout).counts.pass, 4);
+  assert.equal(JSON.parse(cliRun.stdout).counts.pass, 5);
 });
 
 test("--plugin-dir flags http transport, missing logo, Agent Plugins redundant keys, root .mcp.json, plaintext secrets, and sibling drift", (t) => {
@@ -987,7 +1027,7 @@ test("--plugin-dir flags http transport, missing logo, Agent Plugins redundant k
   assert.match(byId["plugin-manifest"].detail, /kebab-case/);
   assert.match(byId["plugin-manifest"].detail, /host brand name/);
   assert.match(byId["plugin-manifest"].detail, /logo file missing/);
-  assert.match(byId["plugin-manifest"].detail, /extensions\.com\.openai\.interface/);
+  assert.equal(byId["plugin-openai-listing"].status, "FAIL");
   assert.equal(byId["plugin-mcp-config"].status, "FAIL");
   assert.match(byId["plugin-mcp-config"].detail, /uses type "http"/);
   assert.match(byId["plugin-mcp-config"].detail, /plaintext clientSecret/);
@@ -1042,4 +1082,87 @@ test("--plugin-dir flags http transport, missing logo, Agent Plugins redundant k
   const missing = auditRepoConfig({ pluginDir: path.join(dir, "does-not-exist") });
   assert.equal(missing[0].id, "plugin-dir");
   assert.equal(missing[0].status, "FAIL");
+});
+
+test("--plugin-dir validates OpenAI listing metadata, review cases, and the MCP Registry description limit", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-plugin-listing-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  createValidPluginBundle(dir);
+  const manifestPath = path.join(dir, "plugin.json");
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  const { interface: ui, review } = manifest.extensions["com.openai"];
+  const listing = () => Object.fromEntries(auditRepoConfig({ pluginDir: dir }).map((f) => [f.id, f]))["plugin-openai-listing"];
+
+  fs.writeFileSync(path.join(dir, "assets/small.png"), tinyPng(32));
+  fs.writeFileSync(path.join(dir, "assets/icon.gif"), "GIF89a");
+  Object.assign(ui, {
+    displayName: "A".repeat(31),
+    shortDescription: "B".repeat(31),
+    longDescription: "",
+    developerName: undefined,
+    category: undefined,
+    defaultPrompt: ["a", "b", "c", "d"],
+    privacyPolicyURL: "http://example.com/privacy",
+    termsOfServiceURL: undefined,
+    logo: "./assets/small.png",
+    composerIcon: "./assets/icon.gif",
+  });
+  review.test_cases = reviewCases(4, 3);
+  delete review.test_cases.positive[0].prompt;
+  delete review.test_cases.negative[0].description;
+  manifest.extensions["com.openai"].test_credentials = { user: "reviewer" };
+  fs.writeFileSync(manifestPath, JSON.stringify(manifest));
+  const fail = listing();
+  assert.equal(fail.status, "FAIL");
+  for (const pattern of [
+    /displayName is over 30/,
+    /shortDescription is over 30/,
+    /missing longDescription/,
+    /missing developerName/,
+    /missing category/,
+    /defaultPrompt must be at most 3/,
+    /privacyPolicyURL must be an https/,
+    /termsOfServiceURL must be an https/,
+    /logo must be square and at least 48x48 \(found 32x32\)/,
+    /composerIcon must be png/,
+    /exactly 5 positive and 3 negative cases \(found 4 and 3\)/,
+    /positive test case 1 missing prompt/,
+    /negative test case 1 missing description/,
+    /test_credentials and reviewer_instructions/,
+  ]) {
+    assert.match(fail.detail, pattern);
+  }
+
+  const warnManifest = JSON.parse(fs.readFileSync(path.join(dir, "server.json"), "utf8"));
+  fs.writeFileSync(path.join(dir, "server.json"), JSON.stringify({ ...warnManifest, description: "x".repeat(101) }));
+  const sibling = auditRepoConfig({ pluginDir: dir }).find((f) => f.id === "plugin-sibling-manifests");
+  assert.equal(sibling.status, "FAIL");
+  assert.match(sibling.detail, /description is 101 characters/);
+
+  createValidPluginBundle(dir);
+  const bare = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  delete bare.extensions["com.openai"].review;
+  fs.writeFileSync(manifestPath, JSON.stringify(bare));
+  const warn = listing();
+  assert.equal(warn.status, "WARN");
+  assert.match(warn.detail, /required before MCP review/);
+
+  // null keeps the dashboard cases and missing icons can be added in the dashboard, so neither fails the package.
+  createValidPluginBundle(dir);
+  const kept = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  kept.extensions["com.openai"].review.test_cases = null;
+  delete kept.extensions["com.openai"].interface.composerIcon;
+  fs.writeFileSync(manifestPath, JSON.stringify(kept));
+  assert.equal(listing().status, "WARN");
+  assert.match(listing().detail, /composerIcon missing/);
+
+  // Without extensions.com.openai in plugin.json, OpenAI reads the listing from .codex-plugin/plugin.json.
+  createValidPluginBundle(dir);
+  const root = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  const { interface: codexUi, ...rest } = root.extensions["com.openai"];
+  fs.mkdirSync(path.join(dir, ".codex-plugin"), { recursive: true });
+  fs.writeFileSync(path.join(dir, ".codex-plugin/plugin.json"), JSON.stringify({ name: "acme", interface: codexUi, extensions: { "com.openai": rest } }));
+  delete root.extensions;
+  fs.writeFileSync(manifestPath, JSON.stringify(root));
+  assert.equal(listing().status, "PASS");
 });
