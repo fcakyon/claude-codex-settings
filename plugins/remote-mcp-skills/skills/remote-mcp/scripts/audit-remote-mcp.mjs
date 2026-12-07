@@ -16,6 +16,13 @@ const SEVERITY_RANK = { high: 3, medium: 2, low: 1, none: 0 };
 const SEVERITY_PRIORITY = { high: "P0", medium: "P1", low: "P2" };
 const DEFAULT_MAX_WIDGET_BYTES = 512_000;
 const DEFAULT_TIMEOUT_MS = 8000;
+const STATELESS_VERSION = "2026-07-28";
+const MAX_TOOLS_LIST_BYTES = 32 * 1024;
+const MAX_TOOLS = 30;
+const MAX_TOOL_PAGES = 50;
+const MIN_DESCRIPTION_WORDS = 8;
+const MAX_INSTRUCTIONS_PARAGRAPH_CHARS = 512;
+const DATA_TOOL_WORDS = new Set(["list", "search", "read", "get", "find", "ask"]);
 const DISCOVER_RPC_BODY = '{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{}}';
 const SKIP_DIR_RE =
   /(?:^|[/\\])(?:\.git|node_modules|dist|build|\.next|\.nuxt|\.turbo|\.astro|\.svelte-kit|\.venv|venv|vendor|coverage|target|out)(?:[/\\]|$)/;
@@ -38,6 +45,10 @@ const BUILT_WIDGET_PATH_RE =
 const VITE_DEV_ENTRY_RE =
   /<script\b[^>]*\btype\s*=\s*["']?module["']?[^>]*\bsrc\s*=\s*["']\.?\/src\/|<script\b[^>]*\bsrc\s*=\s*["']\.?\/src\/[^>]*\btype\s*=\s*["']?module["']?/i;
 const STATIC_WELL_KNOWN_RE = /(?:^|[/\\])(?:\.well-known[/\\]ai-catalog\.json|server-card(?:\.json)?)$/i;
+const AGENT_PLUGINS_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
+const KEBAB_CASE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+const RESERVED_BRAND_PREFIX_RE = /^(?:antigravity|gemini|claude|cursor|chatgpt)\b/i;
 
 const GO_HEADER_GET_ORIGIN_RE = /\bHeader\.Get\(\s*["'`]origin["'`]\s*\)/i;
 const GO_HEADER_VALUES_ORIGIN_RE = /\bHeader\.Values\(\s*["'`]origin["'`]\s*\)/i;
@@ -51,6 +62,18 @@ const REVERSE_DNS_NAME_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-
 
 function makeFinding(id, category, status, severity, title, detail, action = "") {
   return action ? { id, category, status, severity, title, detail, action } : { id, category, status, severity, title, detail };
+}
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function resolveCanonicalPath(targetPath) {
+  try {
+    return fs.realpathSync(targetPath);
+  } catch {
+    return path.resolve(targetPath);
+  }
 }
 
 function compareSemver(actual, minimum) {
@@ -628,11 +651,11 @@ function parseFrontmatter(fm) {
   return result;
 }
 
-function checkSkillsDirectory(findings, absDir) {
+function checkSkillsDirectory(findings, absDir, findingId = "skills-dir") {
   const dirStat = fs.statSync(absDir, { throwIfNoEntry: false });
   if (!dirStat) {
     findings.push(
-      makeFinding("skills-dir", "extensions", "FAIL", "high", "Skills directory not found", absDir, `Verify --skills-dir points to an existing folder or SKILL.md file (${absDir}).`),
+      makeFinding(findingId, "extensions", "FAIL", "high", "Skills directory not found", absDir, `Verify directory points to an existing folder or SKILL.md file (${absDir}).`),
     );
     return;
   }
@@ -652,7 +675,7 @@ function checkSkillsDirectory(findings, absDir) {
   if (candidates.length === 0) {
     findings.push(
       makeFinding(
-        "skills-dir",
+        findingId,
         "extensions",
         "WARN",
         "low",
@@ -681,7 +704,7 @@ function checkSkillsDirectory(findings, absDir) {
     const fields = parseFrontmatter(fm);
     const name = fields.name || "";
     const desc = fields.description || "";
-    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || name.length > 64) {
+    if (!KEBAB_CASE_RE.test(name) || name.length > 64) {
       errors.push(`${path.basename(path.dirname(skillPath))}: invalid name "${name}"`);
     }
     if (!desc || desc.length > 1024) {
@@ -694,9 +717,9 @@ function checkSkillsDirectory(findings, absDir) {
 
   findings.push(
     errors.length === 0
-      ? makeFinding("skills-dir", "extensions", "PASS", "none", "Server skills frontmatter valid", `Verified ${candidates.length} skill(s).`)
+      ? makeFinding(findingId, "extensions", "PASS", "none", "Server skills frontmatter valid", `Verified ${candidates.length} skill(s).`)
       : makeFinding(
-          "skills-dir",
+          findingId,
           "extensions",
           "FAIL",
           "medium",
@@ -707,8 +730,266 @@ function checkSkillsDirectory(findings, absDir) {
   );
 }
 
-/** Audit repository MCP SDK versions, stateless/Origin handlers, built widget HTML, and SKILL.md manifests. */
-export function auditRepoConfig({ repoDir, widgetFiles = [], skillsDir, maxWidgetBytes = DEFAULT_MAX_WIDGET_BYTES } = {}) {
+function readJsonObjectFile(filePath) {
+  let text;
+  try {
+    text = fs.readFileSync(filePath, "utf8");
+  } catch (err) {
+    if (err?.code === "ENOENT" || err?.code === "ENOTDIR") {
+      return { exists: false, doc: null, error: "missing" };
+    }
+    return { exists: true, doc: null, error: err?.code === "EISDIR" ? "not a file" : `unreadable (${err?.message || err})` };
+  }
+  try {
+    const parsed = JSON.parse(text.replace(/^\uFEFF/, ""));
+    if (!isPlainObject(parsed)) {
+      return { exists: true, doc: null, error: "not a JSON object" };
+    }
+    return { exists: true, doc: parsed, error: "" };
+  } catch (err) {
+    return { exists: true, doc: null, error: `invalid JSON (${err.message})` };
+  }
+}
+
+function collectMcpUrls(serversObj, key, problems, label, { requireStreamableType = false } = {}) {
+  const urls = [];
+  if (!isPlainObject(serversObj) || Object.keys(serversObj).length === 0) {
+    problems.push(`${label} missing non-empty mcpServers map`);
+    return urls;
+  }
+  for (const [name, entry] of Object.entries(serversObj)) {
+    if (!isPlainObject(entry)) {
+      problems.push(`${label} server "${name}" must be an object`);
+      continue;
+    }
+    if (isNonEmptyString(entry.clientSecret) || isNonEmptyString(entry.oauth?.clientSecret)) {
+      problems.push(`${label} server "${name}" contains plaintext clientSecret`);
+    }
+    if (requireStreamableType) {
+      if (entry.type === "http") {
+        problems.push(`${label} server "${name}" uses type "http" (must be "streamable-http")`);
+      } else if (entry.type !== "streamable-http") {
+        problems.push(`${label} server "${name}" type is "${entry.type ?? ""}" (expected "streamable-http")`);
+      }
+    }
+    const rawUrl = entry[key];
+    if (!isNonEmptyString(rawUrl) || !/^https:\/\//i.test(rawUrl.trim())) {
+      problems.push(`${label} server "${name}" missing https:// ${key}`);
+    } else {
+      urls.push(rawUrl.trim());
+    }
+  }
+  return urls;
+}
+
+function validateSiblingManifests(absDir, pluginDoc, primaryUrls) {
+  const problems = [];
+  const primarySet = new Set(primaryUrls);
+  const checkUrlParity = (label, urls) => {
+    const urlSet = new Set(urls);
+    for (const url of urlSet) {
+      if (!primarySet.has(url)) problems.push(`${label} URL "${url}" does not match mcp.json`);
+    }
+    for (const url of primarySet) {
+      if (!urlSet.has(url)) problems.push(`${label} is missing mcp.json URL "${url}"`);
+    }
+  };
+
+  const claude = readJsonObjectFile(path.join(absDir, ".claude-plugin", "plugin.json"));
+  if (claude.exists) {
+    if (claude.error) problems.push(`.claude-plugin/plugin.json: ${claude.error}`);
+    else {
+      if (isNonEmptyString(pluginDoc?.name) && claude.doc.name !== pluginDoc.name) problems.push(`.claude-plugin/plugin.json name "${claude.doc.name ?? ""}" mismatches plugin.json`);
+      if (isNonEmptyString(pluginDoc?.version) && claude.doc.version !== pluginDoc.version) problems.push(`.claude-plugin/plugin.json version "${claude.doc.version ?? ""}" mismatches plugin.json`);
+      if (claude.doc.mcpServers !== "./mcp.json" && !isPlainObject(claude.doc.mcpServers)) {
+        problems.push('.claude-plugin/plugin.json should reference "mcpServers": "./mcp.json"');
+      }
+    }
+  }
+
+  const gemini = readJsonObjectFile(path.join(absDir, "gemini-extension.json"));
+  if (gemini.exists) {
+    if (gemini.error) problems.push(`gemini-extension.json: ${gemini.error}`);
+    else {
+      const geminiUrls = collectMcpUrls(gemini.doc.mcpServers, "httpUrl", problems, "gemini-extension.json");
+      if (geminiUrls.length > 0) checkUrlParity("gemini-extension.json", geminiUrls);
+    }
+  }
+
+  const registry = readJsonObjectFile(path.join(absDir, "server.json"));
+  if (registry.exists) {
+    if (registry.error) problems.push(`server.json: ${registry.error}`);
+    else {
+      if (!isNonEmptyString(registry.doc.name) || !REVERSE_DNS_NAME_RE.test(registry.doc.name.trim())) {
+        problems.push(`server.json name "${registry.doc.name ?? ""}" is not reverse-DNS`);
+      }
+      if (isNonEmptyString(pluginDoc?.version) && registry.doc.version !== pluginDoc.version) {
+        problems.push(`server.json version "${registry.doc.version ?? ""}" mismatches plugin.json`);
+      }
+      const remotes = Array.isArray(registry.doc.remotes) ? registry.doc.remotes : [];
+      if (remotes.length === 0) {
+        problems.push("server.json missing non-empty remotes array");
+      } else {
+        const remoteUrls = [];
+        for (const remote of remotes) {
+          if (!isPlainObject(remote) || !isNonEmptyString(remote.url) || !/^https:\/\//i.test(remote.url.trim())) {
+            problems.push("server.json remote entry missing https:// url");
+          } else {
+            remoteUrls.push(remote.url.trim());
+          }
+        }
+        if (remoteUrls.length > 0) checkUrlParity("server.json", remoteUrls);
+      }
+    }
+  }
+
+  return { problems, hasSiblings: claude.exists || gemini.exists || registry.exists };
+}
+
+function checkPluginDirectory(findings, absDir, alreadyCheckedSkillsDir = "") {
+  const dirStat = fs.statSync(absDir, { throwIfNoEntry: false });
+  if (!dirStat || !dirStat.isDirectory()) {
+    findings.push(
+      makeFinding("plugin-dir", "extensions", "FAIL", "high", "Plugin directory not found", absDir, `Verify --plugin-dir points to a plugin directory (${absDir}).`),
+    );
+    return;
+  }
+
+  const manifestRes = readJsonObjectFile(path.join(absDir, "plugin.json"));
+  const manifestErrors = [];
+  const manifestWarnings = [];
+  const doc = manifestRes.doc;
+  if (!manifestRes.exists || !doc) {
+    manifestErrors.push(`plugin.json: ${manifestRes.error}`);
+  } else {
+    if (typeof doc.name !== "string" || !KEBAB_CASE_RE.test(doc.name)) manifestErrors.push("name must be lowercase kebab-case");
+    if (!isNonEmptyString(doc.displayName)) manifestErrors.push("missing displayName");
+    else if (RESERVED_BRAND_PREFIX_RE.test(doc.displayName.trim())) manifestErrors.push("displayName cannot start with a host brand name");
+    if (typeof doc.version !== "string" || !SEMVER_RE.test(doc.version)) manifestErrors.push("version must be valid semver");
+    if (!isNonEmptyString(doc.description)) manifestErrors.push("missing description");
+
+    if (!isNonEmptyString(doc.logo)) {
+      manifestErrors.push("missing bundled logo path");
+    } else {
+      const logoRel = doc.logo;
+      const resolvedLogo = path.resolve(absDir, logoRel);
+      const realRoot = resolveCanonicalPath(absDir);
+      const realRootPrefix = realRoot.endsWith(path.sep) ? realRoot : `${realRoot}${path.sep}`;
+      const logoStat = fs.statSync(resolvedLogo, { throwIfNoEntry: false });
+      const realLogo = logoStat?.isFile() ? resolveCanonicalPath(resolvedLogo) : "";
+      const insideDir = Boolean(realLogo) && realLogo.startsWith(realRootPrefix);
+      if (logoRel !== logoRel.trim() || path.isAbsolute(logoRel) || !insideDir) {
+        manifestErrors.push(`logo file missing or outside plugin directory (${logoRel})`);
+      }
+    }
+
+    if (doc.suggestedPrompts !== undefined) {
+      if (!Array.isArray(doc.suggestedPrompts) || doc.suggestedPrompts.length > 3 || doc.suggestedPrompts.some((p) => !isNonEmptyString(p))) {
+        manifestErrors.push("suggestedPrompts must be an array of up to 3 non-empty strings");
+      }
+    }
+    const openaiUi = doc.extensions?.["com.openai"]?.interface;
+    if (!isNonEmptyString(openaiUi?.shortDescription) || !isNonEmptyString(openaiUi?.longDescription)) {
+      manifestErrors.push("extensions.com.openai.interface requires shortDescription and longDescription");
+    }
+    if (doc.$schema === AGENT_PLUGINS_SCHEMA) {
+      if ("mcpServers" in doc) manifestWarnings.push('remove root "mcpServers" from Agent Plugins 1.0.0 plugin.json');
+      if ("skills" in doc) manifestWarnings.push('remove root "skills" from Agent Plugins 1.0.0 plugin.json');
+    }
+  }
+
+  findings.push(
+    manifestErrors.length > 0
+      ? makeFinding(
+          "plugin-manifest",
+          "extensions",
+          "FAIL",
+          "high",
+          "Plugin manifest incomplete for marketplaces",
+          manifestErrors.join("; "),
+          "Fix plugin.json metadata, bundled logo asset, and extensions.com.openai.interface fields.",
+        )
+      : manifestWarnings.length > 0
+        ? makeFinding(
+            "plugin-manifest",
+            "extensions",
+            "WARN",
+            "medium",
+            "Plugin manifest has strict-validation warnings",
+            manifestWarnings.join("; "),
+            "Remove root mcpServers and skills fields when using the Agent Plugins 1.0.0 schema so auto-discovery runs cleanly.",
+          )
+        : makeFinding("plugin-manifest", "extensions", "PASS", "none", "Plugin manifest valid for marketplaces", `Verified ${path.basename(absDir)}/plugin.json.`),
+  );
+
+  const mcpJson = readJsonObjectFile(path.join(absDir, "mcp.json"));
+  const mcpConfig = readJsonObjectFile(path.join(absDir, "mcp_config.json"));
+  const mcpProblems = [];
+  const mcpJsonUrls = mcpJson.doc ? collectMcpUrls(mcpJson.doc.mcpServers, "url", mcpProblems, "mcp.json", { requireStreamableType: true }) : [`mcp.json: ${mcpJson.error}`];
+  const mcpCfgUrls = mcpConfig.doc ? collectMcpUrls(mcpConfig.doc.mcpServers, "serverUrl", mcpProblems, "mcp_config.json") : [`mcp_config.json: ${mcpConfig.error}`];
+  if (mcpJsonUrls.length > 0 && mcpCfgUrls.length > 0) {
+    const primarySet = new Set(mcpJsonUrls);
+    const cfgSet = new Set(mcpCfgUrls);
+    if (primarySet.size !== cfgSet.size || [...cfgSet].some((u) => !primarySet.has(u))) {
+      mcpProblems.push("mcp.json and mcp_config.json server URLs differ");
+    }
+  }
+
+  findings.push(
+    mcpProblems.length > 0
+      ? makeFinding(
+          "plugin-mcp-config",
+          "extensions",
+          "FAIL",
+          "high",
+          "Plugin MCP configuration invalid",
+          mcpProblems.join("; "),
+          'Ship both mcp.json (type "streamable-http") and mcp_config.json (serverUrl) with matching https:// URLs and no plaintext clientSecret.',
+        )
+      : makeFinding("plugin-mcp-config", "extensions", "PASS", "none", "Plugin MCP configuration valid", "Verified mcp.json and mcp_config.json."),
+  );
+
+  if (fs.statSync(path.join(absDir, ".mcp.json"), { throwIfNoEntry: false })?.isFile()) {
+    findings.push(
+      makeFinding(
+        "plugin-claude-mcp",
+        "extensions",
+        "WARN",
+        "medium",
+        "Separate root .mcp.json triggers strict Antigravity warnings",
+        `${path.basename(absDir)}/.mcp.json is warned by agy plugin validate --strict.`,
+        'Remove root .mcp.json and set "mcpServers": "./mcp.json" in .claude-plugin/plugin.json.',
+      ),
+    );
+  }
+
+  const { problems: siblingProblems, hasSiblings } = validateSiblingManifests(absDir, doc, mcpJsonUrls);
+  if (siblingProblems.length > 0) {
+    findings.push(
+      makeFinding(
+        "plugin-sibling-manifests",
+        "extensions",
+        "FAIL",
+        "high",
+        "Sibling marketplace manifests out of sync",
+        siblingProblems.join("; "),
+        "Align .claude-plugin/plugin.json, gemini-extension.json, and server.json with plugin.json and mcp.json.",
+      ),
+    );
+  } else if (hasSiblings) {
+    findings.push(
+      makeFinding("plugin-sibling-manifests", "extensions", "PASS", "none", "Sibling marketplace manifests aligned", "Verified Claude, Gemini CLI, and MCP Registry manifests."),
+    );
+  }
+
+  const pluginSkillsDir = path.join(absDir, "skills");
+  if ((!alreadyCheckedSkillsDir || resolveCanonicalPath(alreadyCheckedSkillsDir) !== resolveCanonicalPath(pluginSkillsDir)) && fs.statSync(pluginSkillsDir, { throwIfNoEntry: false })?.isDirectory()) {
+    checkSkillsDirectory(findings, pluginSkillsDir, "plugin-skills");
+  }
+}
+
+/** Audit repository MCP SDK versions, stateless/Origin handlers, built widget HTML, SKILL.md manifests, and plugin bundles. */
+export function auditRepoConfig({ repoDir, widgetFiles = [], skillsDir, pluginDir, maxWidgetBytes = DEFAULT_MAX_WIDGET_BYTES } = {}) {
   const findings = [];
   let absRepo = "";
   let repoExists = false;
@@ -759,7 +1040,9 @@ export function auditRepoConfig({ repoDir, widgetFiles = [], skillsDir, maxWidge
     }
   }
 
-  if (skillsDir) checkSkillsDirectory(findings, path.resolve(skillsDir));
+  const resolvedSkillsDir = skillsDir ? path.resolve(skillsDir) : "";
+  if (resolvedSkillsDir) checkSkillsDirectory(findings, resolvedSkillsDir);
+  if (pluginDir) checkPluginDirectory(findings, path.resolve(pluginDir), resolvedSkillsDir);
   return findings;
 }
 
@@ -840,9 +1123,8 @@ function sendDuplicateOriginProbe(mcpUrl, origins, timeoutMs = DEFAULT_TIMEOUT_M
 
 function parseJsonObject(res) {
   try {
-    const parsed = JSON.parse(res.text);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-    return parsed;
+    const parsed = JSON.parse(String(res.text || "").replace(/^\uFEFF/, ""));
+    return isPlainObject(parsed) ? parsed : null;
   } catch {
     return null;
   }
@@ -900,6 +1182,135 @@ async function probeMcpAuthMethods(mcpUrl, timeoutMs) {
         `${mcpUrl}: ${problems.join("; ")}.`,
         "Mount bearer auth middleware ahead of GET, POST, and DELETE on /mcp returning 401 with WWW-Authenticate: Bearer resource_metadata=\"...\".",
       );
+}
+
+async function rpcCall(mcpUrl, { token, timeoutMs, method, params = {}, version = STATELESS_VERSION }) {
+  const res = await fetchProbe(mcpUrl, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      "MCP-Protocol-Version": version,
+      "Mcp-Method": method,
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method,
+      params: {
+        ...params,
+        _meta: {
+          "io.modelcontextprotocol/protocolVersion": version,
+          "io.modelcontextprotocol/clientInfo": { name: "audit-remote-mcp", version: "1" },
+          "io.modelcontextprotocol/clientCapabilities": {},
+        },
+      },
+    }),
+    timeoutMs,
+  });
+  const payload = parseJsonObject({ text: res.text.match(/^data:\s*(\{.*\})\s*$/m)?.[1] ?? res.text });
+  const failure = res.error || payload?.error?.message || `HTTP ${res.status}`;
+  return { result: payload?.result, failure: failure.replaceAll(token, "[token]") };
+}
+
+function toolFinding(id, title, problems, { status = "WARN", severity = "low", action }) {
+  const found = problems.filter(Boolean);
+  return found.length
+    ? makeFinding(id, "live", status, severity, title, `${found.join("; ")}.`, action)
+    : makeFinding(id, "live", "PASS", "none", title, "No issues found.");
+}
+
+function listTools(label, tools) {
+  if (!tools.length) return "";
+  const shown = tools.slice(0, 5).map((t) => String(t.name)).join(", ");
+  return `${label}: ${shown}${tools.length > 5 ? ` (+${tools.length - 5} more)` : ""}`;
+}
+
+function checkToolSurface(tools, instructions) {
+  const bytes = Buffer.byteLength(JSON.stringify(tools));
+  const noAnnotations = tools.filter((t) => !isPlainObject(t.annotations));
+  const contradictory = tools.filter((t) => t.annotations?.readOnlyHint === true && t.annotations?.destructiveHint === true);
+  const noTitle = tools.filter((t) => !isNonEmptyString(t.title) && !isNonEmptyString(t.annotations?.title));
+  const shortDescription = tools.filter((t) => String(t.description || "").split(/\s+/).filter(Boolean).length < MIN_DESCRIPTION_WORDS);
+  const firstParagraph = String(instructions || "").trim().split(/\r?\n\s*\r?\n/)[0];
+  const withView = tools.filter((t) => isNonEmptyString(t._meta?.ui?.resourceUri) || isNonEmptyString(t._meta?.["ui/resourceUri"]));
+  const dataViews = withView.filter((t) =>
+    String(t.name).replace(/([a-z\d])([A-Z])/g, "$1_$2").toLowerCase().split(/[^a-z\d]+/).some((w) => DATA_TOOL_WORDS.has(w)),
+  );
+  const fieldWipe = tools.filter((t) => {
+    if (t.annotations?.readOnlyHint === true) return false;
+    const props = Object.keys(t.inputSchema?.properties ?? {});
+    return props.length >= 4 && props.every((p) => [].concat(t.inputSchema.required ?? []).includes(p));
+  });
+
+  return [
+    toolFinding(
+      "live-tools-annotations",
+      "Tool annotations",
+      [listTools("missing annotations", noAnnotations), listTools("readOnlyHint and destructiveHint both true", contradictory)],
+      { status: "FAIL", severity: "high", action: "Set annotations on every tool and never mark one both readOnlyHint and destructiveHint." },
+    ),
+    toolFinding(
+      "live-tools-size",
+      "tools/list size and count",
+      [
+        bytes > MAX_TOOLS_LIST_BYTES && `tools/list is ${(bytes / 1024).toFixed(1)} KB (limit ${MAX_TOOLS_LIST_BYTES / 1024} KB)`,
+        tools.length > MAX_TOOLS && `${tools.length} tools (limit ${MAX_TOOLS})`,
+      ],
+      { action: "Merge fine-grained tools into workflow tools and trim schemas so hosts keep a compact catalog." },
+    ),
+    toolFinding(
+      "live-tools-metadata",
+      "Tool titles, descriptions, and instructions",
+      [
+        listTools("missing title", noTitle),
+        listTools(`description under ${MIN_DESCRIPTION_WORDS} words`, shortDescription),
+        firstParagraph.length > MAX_INSTRUCTIONS_PARAGRAPH_CHARS && `first paragraph of instructions is ${firstParagraph.length} chars (limit ${MAX_INSTRUCTIONS_PARAGRAPH_CHARS})`,
+      ],
+      { action: "Give every tool a title and a description that says what it does and when to use it. Keep the first instructions paragraph short." },
+    ),
+    toolFinding(
+      "live-tools-ui-meta",
+      "MCP App views on tools",
+      [
+        withView.length > 2 && listTools(`${withView.length} tools carry _meta.ui.resourceUri`, withView),
+        listTools("data tools carry a view", dataViews),
+      ],
+      { severity: "medium", action: "Attach _meta.ui.resourceUri only to explicit show or open tools. Let the view page and mutate through callServerTool against data tools without a view." },
+    ),
+    toolFinding(
+      "live-tools-required-schema",
+      "Write tool required fields",
+      [listTools("every property is required on", fieldWipe)],
+      { severity: "medium", action: "Mark only truly required fields as required and treat absent keys as unchanged in write handlers so clients cannot wipe fields with empty strings." },
+    ),
+  ];
+}
+
+async function probeToolSurface(mcpUrl, token, timeoutMs) {
+  const call = (method, params, version) => rpcCall(mcpUrl, { token, timeoutMs, method, params, version });
+  let discovered = await call("server/discover");
+  if (!discovered.result) {
+    discovered = await call("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "audit-remote-mcp", version: "1" } }, "2025-11-25");
+  }
+  const tools = [];
+  let cursor;
+  for (let page = 0; page < MAX_TOOL_PAGES; page++) {
+    const res = await call("tools/list", cursor ? { cursor } : {});
+    if (!Array.isArray(res.result?.tools)) {
+      return [
+        makeFinding("live-tools-list", "live", "FAIL", "high", "Authenticated tools/list failed", `${mcpUrl}: ${res.failure}`, "Verify the bearer token is valid for this resource and that tools/list answers stateless 2026-07-28 JSON-RPC."),
+      ];
+    }
+    for (const t of res.result.tools) if (isPlainObject(t)) tools.push(t);
+    cursor = res.result.nextCursor;
+    if (!cursor) break;
+  }
+  return [
+    makeFinding("live-tools-list", "live", "PASS", "none", "Authenticated tools/list succeeded", `${tools.length} tools listed from ${mcpUrl}.`),
+    ...checkToolSurface(tools, discovered.result?.instructions),
+  ];
 }
 
 async function probeOriginGuard(baseUrl, mcpUrl, timeoutMs) {
@@ -1298,7 +1709,7 @@ async function probeServerCard(baseUrl, mcpUrl, timeoutMs) {
 }
 
 /** Probe a live remote MCP server over HTTP(S) for auth, Origin, PRM, ASM/OIDC, authorize, and Server Card compliance. */
-export async function auditLiveEndpoint({ url, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+export async function auditLiveEndpoint({ url, timeoutMs = DEFAULT_TIMEOUT_MS, token } = {}) {
   const targets = resolveLiveTargets(url);
   if (!targets) {
     return [
@@ -1315,7 +1726,7 @@ export async function auditLiveEndpoint({ url, timeoutMs = DEFAULT_TIMEOUT_MS } 
   }
 
   const { baseUrl, mcpPath, mcpUrl } = targets;
-  const [authFinding, originFinding, prmFinding, asmBundle, cardFinding] = await Promise.all([
+  const [authFinding, originFinding, prmFinding, asmBundle, cardFinding, toolFindings] = await Promise.all([
     probeMcpAuthMethods(mcpUrl, timeoutMs),
     probeOriginGuard(baseUrl, mcpUrl, timeoutMs),
     probePrm(baseUrl, mcpPath, timeoutMs),
@@ -1324,9 +1735,10 @@ export async function auditLiveEndpoint({ url, timeoutMs = DEFAULT_TIMEOUT_MS } 
       authorizeFinding: await probeAuthorizeHeaders(authorizationEndpoint, timeoutMs),
     })),
     probeServerCard(baseUrl, mcpUrl, timeoutMs),
+    token ? probeToolSurface(mcpUrl, token, timeoutMs) : [],
   ]);
 
-  return [authFinding, originFinding, prmFinding, asmBundle.asmFinding, asmBundle.authorizeFinding, cardFinding];
+  return [authFinding, originFinding, prmFinding, asmBundle.asmFinding, asmBundle.authorizeFinding, cardFinding, ...toolFindings];
 }
 
 function summarizeReport(findings, failOn = "high") {
@@ -1369,10 +1781,11 @@ export function runRemoteMcpAudit(opts = {}) {
     repoDir: opts.repo,
     widgetFiles: opts.widgetFiles,
     skillsDir: opts.skillsDir,
+    pluginDir: opts.pluginDir,
     maxWidgetBytes: opts.maxWidgetBytes,
   });
   if (findings.length === 0) {
-    findings.push(makeFinding("no-targets", "audit", "SKIP", "none", "No checks executed", "Provide --repo, --widget-file, or --skills-dir."));
+    findings.push(makeFinding("no-targets", "audit", "SKIP", "none", "No checks executed", "Provide --repo, --widget-file, --skills-dir, or --plugin-dir."));
   }
   return summarizeReport(findings, opts.failOn || "high");
 }
@@ -1383,13 +1796,14 @@ export async function runRemoteMcpAuditAsync(opts = {}) {
     repoDir: opts.repo,
     widgetFiles: opts.widgetFiles,
     skillsDir: opts.skillsDir,
+    pluginDir: opts.pluginDir,
     maxWidgetBytes: opts.maxWidgetBytes,
   });
   if (opts.url) {
-    findings.push(...(await auditLiveEndpoint({ url: opts.url, timeoutMs: opts.timeoutMs })));
+    findings.push(...(await auditLiveEndpoint({ url: opts.url, timeoutMs: opts.timeoutMs, token: opts.token })));
   }
   if (findings.length === 0) {
-    findings.push(makeFinding("no-targets", "audit", "SKIP", "none", "No checks executed", "Provide --repo, --url, --widget-file, or --skills-dir."));
+    findings.push(makeFinding("no-targets", "audit", "SKIP", "none", "No checks executed", "Provide --repo, --url, --widget-file, --skills-dir, or --plugin-dir."));
   }
   return summarizeReport(findings, opts.failOn || "high");
 }
@@ -1410,7 +1824,10 @@ function parseArgs(argv) {
       repo: { type: "string" },
       url: { type: "string" },
       "timeout-ms": { type: "string" },
+      token: { type: "string" },
+      "token-env": { type: "string" },
       "skills-dir": { type: "string" },
+      "plugin-dir": { type: "string" },
       "widget-file": { type: "string", multiple: true },
       "max-widget-bytes": { type: "string" },
       format: { type: "string" },
@@ -1426,6 +1843,9 @@ function parseArgs(argv) {
     [values.repo, "--repo"],
     [values.url, "--url"],
     [values["skills-dir"], "--skills-dir"],
+    [values["plugin-dir"], "--plugin-dir"],
+    [values.token, "--token"],
+    [values["token-env"], "--token-env"],
     [values.format, "--format"],
     [values["fail-on"], "--fail-on"],
   ]) {
@@ -1441,14 +1861,21 @@ function parseArgs(argv) {
   if (values.url !== undefined && !resolveLiveTargets(url)) {
     throw new Error(`Invalid --url value "${values.url}". Expected http:// or https:// URL.`);
   }
+  if (values.token !== undefined && values["token-env"] !== undefined) throw new Error("Pass either --token or --token-env, not both.");
+  const token = (values.token ?? (values["token-env"] && process.env[values["token-env"]]) ?? "").trim();
+  if ((values.token !== undefined || values["token-env"] !== undefined) && !token) {
+    throw new Error(values["token-env"] !== undefined ? `Environment variable ${values["token-env"]} is empty.` : "Empty --token value.");
+  }
+  if (token && !url) throw new Error("--token and --token-env require --url.");
   const timeoutMs = values["timeout-ms"] !== undefined ? parsePositiveInt(values["timeout-ms"], "--timeout-ms") : DEFAULT_TIMEOUT_MS;
   const maxWidgetBytes =
     values["max-widget-bytes"] !== undefined ? parsePositiveInt(values["max-widget-bytes"], "--max-widget-bytes") : DEFAULT_MAX_WIDGET_BYTES;
   const widgetFiles = values["widget-file"] || [];
   const skillsDir = values["skills-dir"] || "";
-  const repo = values.repo || (!url && !widgetFiles.length && !skillsDir ? process.cwd() : "");
+  const pluginDir = values["plugin-dir"] || "";
+  const repo = values.repo || (!url && !widgetFiles.length && !skillsDir && !pluginDir ? process.cwd() : "");
 
-  return { repo, url, timeoutMs, widgetFiles, skillsDir, maxWidgetBytes, format, failOn, help: false };
+  return { repo, url, token, timeoutMs, widgetFiles, skillsDir, pluginDir, maxWidgetBytes, format, failOn, help: false };
 }
 
 function formatMarkdown(report) {
@@ -1492,9 +1919,12 @@ function formatText(report) {
 const HELP_TEXT = `Usage: audit-remote-mcp.mjs [options]
   --repo <dir>                   Check Go/Node SDK versions, server code, and built widgets
   --url <url>                    Probe live MCP endpoint, Origin guard, PRM, ASM, /authorize, and Server Card
+  --token <bearer>               Add authenticated tool-surface checks (needs --url, visible in process lists)
+  --token-env <VAR>              Read the bearer token from environment variable VAR instead (preferred)
   --timeout-ms <n>               HTTP probe timeout in milliseconds (default: 8000)
   --widget-file <file>           Check built singlefile widget HTML bundle (repeatable)
   --skills-dir <path>            Check Skills over MCP SKILL.md frontmatter and body size
+  --plugin-dir <path>            Check multi-host Agent Plugin and marketplace manifests
   --max-widget-bytes <n>         Max widget HTML size in bytes (default: 512000)
   --format text|json|markdown    Output format (or --json / --markdown)
   --fail-on high|medium|low|none Exit code threshold (default: high)

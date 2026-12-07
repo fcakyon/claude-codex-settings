@@ -11,6 +11,15 @@ Mount the remote MCP handler directly inside the application backend instead of 
 - **Separate auth boundary**: Never accept ambient browser session cookies on `/mcp`. Require audience-bound OAuth 2.1 bearer tokens mapped to the same internal user, tenant, and RBAC checks.
 - **Clean subpath mounting**: Keep `/mcp` on the app's canonical API or product origin alongside `/.well-known/oauth-protected-resource/mcp`, `<endpoint>/server-card`, and `/.well-known/ai-catalog.json`.
 
+## Keep APIs and MCP in sync
+
+Drift between REST, in-app chat or agent operations, and `/mcp` comes from duplicated side-effect code, so remove the duplicates instead of reviewing them.
+
+- **One domain function per mutation**: It owns every side effect (audit history, derived projections, analytics or feedback logs, validation). HTTP routes, in-app agent ops, and MCP tools all call it, and route handlers hold no side-effect code of their own.
+- **One internal tool registry**: Keep a single list of specs (name, JSON Schema, read-only flag, handler) and project an explicit allowlist of it onto `/mcp` through per-spec exposure fields (scope, title, destructive, idempotent, openWorld, confirm, view). Never hand-write a second copy of tool definitions for MCP, and never mirror REST 1:1.
+- **One guard test**: Snapshot the exposed tool set (name, scope, readOnly, destructive, view) so a rename or flag change fails CI. Hosts often cache `tools/list` for minutes, so an unreviewed change strands connected clients.
+- **Honest input schemas**: Mark only truly required fields as required, and make write handlers treat absent keys as unchanged. A schema with every field required makes schema-following clients send empty strings that wipe stored values.
+
 ## Workflow-oriented tool design
 
 Never expose database tables or REST CRUD endpoints 1:1 as MCP tools. Agents pick tools non-deterministically and pay a context tax for every tool definition.

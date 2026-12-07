@@ -84,9 +84,27 @@ import { defineConfig } from "vite";
 import { viteSingleFile } from "vite-plugin-singlefile";
 
 export default defineConfig({
-  plugins: [react(), viteSingleFile()],
+  plugins: [
+    react(),
+    {
+      name: "strip-mcp-schema-descriptions",
+      transform(code, id) {
+        if (!id.includes("@modelcontextprotocol/")) return null;
+        return code.replace(/\.describe\((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)\)/g, "");
+      },
+    },
+    viteSingleFile(),
+  ],
   publicDir: false,
-  build: { outDir: "dist-widget", rollupOptions: { input: "widget.html" } },
+  build: {
+    outDir: "dist-widget",
+    rollupOptions: {
+      input: "widget.html",
+      treeshake: {
+        moduleSideEffects: (id) => !id.includes("@modelcontextprotocol/") && !id.includes("/zod/"),
+      },
+    },
+  },
 });
 ```
 
@@ -186,5 +204,89 @@ Token response for `ema_issuer:manage` (single-use setup token without `refresh_
 ```json
 {
   "ema_issuer": "https://identity.anthropic.com/issuers/<issuer-id>"
+}
+```
+
+## Multi-host plugin marketplace bundle
+
+`plugin.json`, `mcp.json`, `mcp_config.json`, `.claude-plugin/plugin.json`, `gemini-extension.json`, and `server.json` side by side in one bundle directory:
+
+```json
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "acme",
+  "displayName": "Acme",
+  "version": "1.0.0",
+  "description": "Manage Acme records, tasks, and alerts directly from your workspace.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": ["List my open Acme tasks"],
+  "author": { "name": "Acme Corp", "url": "https://example.com" },
+  "homepage": "https://example.com/docs/mcp/",
+  "repository": "https://github.com/acme/acme",
+  "license": "MIT",
+  "keywords": ["acme", "tasks", "workspace"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "shortDescription": "Workspace assistant and task tracker",
+        "longDescription": "Search records, manage open tasks, and save drafts over remote MCP."
+      }
+    }
+  }
+}
+```
+
+`mcp.json` (`type: "streamable-http"`) and `mcp_config.json` (`serverUrl`):
+
+```json
+{
+  "mcpServers": {
+    "acme": { "type": "streamable-http", "url": "https://example.com/mcp" }
+  }
+}
+```
+
+```json
+{
+  "mcpServers": {
+    "acme": { "serverUrl": "https://example.com/mcp" }
+  }
+}
+```
+
+`.claude-plugin/plugin.json`, `gemini-extension.json`, and `server.json`:
+
+```json
+{
+  "name": "acme",
+  "version": "1.0.0",
+  "description": "Manage Acme records, tasks, and alerts directly from your workspace.",
+  "author": { "name": "Acme Corp", "url": "https://example.com" },
+  "homepage": "https://example.com/docs/mcp/",
+  "repository": "https://github.com/acme/acme",
+  "license": "MIT",
+  "keywords": ["acme", "tasks", "workspace"],
+  "mcpServers": "./mcp.json"
+}
+```
+
+```json
+{
+  "name": "acme",
+  "version": "1.0.0",
+  "description": "Manage Acme records, tasks, and alerts directly from your workspace.",
+  "mcpServers": { "acme": { "httpUrl": "https://example.com/mcp" } }
+}
+```
+
+```json
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
+  "name": "com.example/acme",
+  "title": "Acme",
+  "description": "Manage Acme records, tasks, and alerts directly from your workspace.",
+  "version": "1.0.0",
+  "websiteUrl": "https://example.com",
+  "remotes": [{ "type": "streamable-http", "url": "https://example.com/mcp" }]
 }
 ```
