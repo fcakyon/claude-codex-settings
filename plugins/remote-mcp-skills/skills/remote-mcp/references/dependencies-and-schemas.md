@@ -270,12 +270,26 @@ Token response for `ema_issuer:manage` (single-use setup token without `refresh_
 
 The template shows one test case of each kind to stay short. [Marketplace submission](marketplace-submission.md) lists the counts and limits a submission needs.
 
-`mcp.json` (`type: "streamable-http"`) and `mcp_config.json` (`serverUrl`):
+`mcp.json` (the Agent Plugins mcp `$schema`, `type: "streamable-http"`, and the OpenAI auth OpenAI's upload requires) and `mcp_config.json` (`serverUrl`):
 
 ```json
 {
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
   "mcpServers": {
-    "acme": { "type": "streamable-http", "url": "https://example.com/mcp" }
+    "acme": {
+      "type": "streamable-http",
+      "url": "https://example.com/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "client": { "mode": "cimd" },
+            "authorizationUrl": "https://example.com/oauth/authorize",
+            "tokenUrl": "https://example.com/oauth/token"
+          }
+        }
+      }
+    }
   }
 }
 ```
