@@ -612,7 +612,7 @@
       "name": "remote-mcp-skills",
       "source": "./plugins/remote-mcp-skills",
       "description": "Build and audit remote MCP servers with OAuth, skills, tasks, and app views.",
-      "version": "1.4.2",
+      "version": "1.4.3",
       "license": "Apache-2.0",
       "keywords": [
         "mcp",

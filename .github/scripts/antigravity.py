@@ -25,6 +25,7 @@ SCHEMA = "https://antigravity.google/schemas/v1/plugin.json"
 CONFIG_TEMPLATE = ROOT / ".gemini/config/config.json"
 SETTINGS_TEMPLATE = ROOT / ".gemini/antigravity-cli/settings.json"
 LOCAL_SETTINGS_KEYS = ("trustedWorkspaces", "model", "modelProvider", "gcp", "customModelsConfig")
+DEPRECATED_SETTINGS_KEYS = ("toolPermission",)
 HOOK_ADAPTER = ROOT / ".github/scripts/antigravity_hook.py"
 COPY_IGNORE = shutil.ignore_patterns("*.zip", "__pycache__", "node_modules")
 
@@ -153,7 +154,16 @@ def package_plugin(plugin: Path, target: Path) -> None:
     """
     target.mkdir()
     shutil.copyfile(plugin / MANIFEST, target / "plugin.json")
-    for name in ("skills", "scripts", "assets", "references", "package.json", "package-lock.json", "tsconfig.json", "LICENSE"):
+    for name in (
+        "skills",
+        "scripts",
+        "assets",
+        "references",
+        "package.json",
+        "package-lock.json",
+        "tsconfig.json",
+        "LICENSE",
+    ):
         source = plugin / name
         if source.is_dir():
             shutil.copytree(source, target / name, ignore=COPY_IGNORE)
@@ -210,25 +220,56 @@ def merge_plugin_config(existing: dict, template: dict) -> dict:
     return {**existing, "plugins": {**existing.get("plugins", {}), **template.get("plugins", {})}}
 
 
-def merge_settings(existing: dict, template: dict) -> dict:
+def _expand_permission_rule(rule: str, home: Path) -> str:
+    """Expand home-relative paths in file permission rules against the target home directory."""
+    if not isinstance(rule, str):
+        return rule
+    for prefix in ("read_file(", "write_file("):
+        if rule.startswith(prefix) and rule.endswith(")"):
+            target = rule[len(prefix) : -1]
+            if ")" in target:
+                return rule
+            if target in ("~", "~/"):
+                return f"{prefix}{home})"
+            if target.startswith("~/"):
+                rel = target[2:].lstrip("/")
+                return f"{prefix}{home / rel})" if rel else f"{prefix}{home})"
+    return rule
+
+
+def merge_settings(existing: dict, template: dict, *, home: Path | None = None) -> dict:
     """Merge Antigravity CLI defaults while preserving local machine keys and custom rules.
 
     Args:
         existing (dict): Existing ~/.gemini/antigravity-cli/settings.json contents.
         template (dict): Repository settings.json template.
+        home (Path | None): Target home directory used to expand `~/` file rules.
 
     Returns:
         (dict): Combined CLI settings.
     """
+    resolved_home = (home if home is not None else Path.home()).expanduser()
     merged = {**existing}
+    for deprecated_key in DEPRECATED_SETTINGS_KEYS:
+        if deprecated_key not in template:
+            merged.pop(deprecated_key, None)
     for key, value in template.items():
         if key in LOCAL_SETTINGS_KEYS and key in existing:
             continue
-        if key == "permissions" and isinstance(value, dict) and isinstance(existing.get("permissions"), dict):
-            perms = {**existing["permissions"]}
+        if key == "permissions" and isinstance(value, dict):
+            existing_perms = existing.get("permissions")
+            has_existing = isinstance(existing_perms, dict)
+            base_perms = existing_perms if has_existing else {}
+            perms = {**base_perms} if has_existing else {**value}
             for list_key in ("allow", "ask", "deny"):
-                if list_key in value or list_key in perms:
-                    perms[list_key] = _dedup_merge(perms.get(list_key, []), value.get(list_key, []))
+                raw_existing = base_perms.get(list_key, [])
+                existing_list = raw_existing if isinstance(raw_existing, list) else []
+                raw_template = value.get(list_key, [])
+                template_list = raw_template if isinstance(raw_template, list) else []
+                if list_key in value or list_key in base_perms:
+                    expanded_existing = [_expand_permission_rule(rule, resolved_home) for rule in existing_list]
+                    expanded_template = [_expand_permission_rule(rule, resolved_home) for rule in template_list]
+                    perms[list_key] = _dedup_merge(expanded_existing, expanded_template)
             merged["permissions"] = perms
         else:
             merged[key] = value
@@ -280,7 +321,11 @@ def sync_antigravity(
             _write_json(config_path, merged_config)
 
     if not skip_settings:
-        merged_settings = merge_settings(_read_json(settings_path), json.loads(SETTINGS_TEMPLATE.read_text()))
+        merged_settings = merge_settings(
+            _read_json(settings_path),
+            json.loads(SETTINGS_TEMPLATE.read_text()),
+            home=home,
+        )
         if dry_run:
             print(f"Would update {settings_path}")
         else:
@@ -303,7 +348,9 @@ def main() -> None:
     sync_parser.add_argument("--home", type=Path, default=Path.home())
     args = parser.parse_args()
     if args.action == "sync":
-        sync_antigravity(args.home, dry_run=args.dry_run, skip_plugins=args.skip_plugins, skip_settings=args.skip_settings)
+        sync_antigravity(
+            args.home, dry_run=args.dry_run, skip_plugins=args.skip_plugins, skip_settings=args.skip_settings
+        )
         return
     extra = () if args.action == "install" else ("--strict",)
     _run_agy_batch(args.plugins, args.action, *extra, env=agy_env())
