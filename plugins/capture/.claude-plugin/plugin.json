@@ -1,0 +1,8 @@
+{
+  "name": "capture",
+  "version": "1.0.0",
+  "description": "Record, edit, and share demos and annotated screenshots.",
+  "license": "Apache-2.0",
+  "homepage": "https://claudesettings.com/plugins/capture/",
+  "repository": "https://github.com/fcakyon/claude-codex-settings"
+}

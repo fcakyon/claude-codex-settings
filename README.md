@@ -103,6 +103,27 @@ ln -sfn CLAUDE.md AGENTS.md # Codex, Cursor, Antigravity, Copilot
 ## Plugins
 
 <details>
+<summary><strong>capture</strong> - Record, edit, and share demos and annotated screenshots.</summary>
+
+| Claude Code | Codex CLI | Cursor | Antigravity CLI |
+| --- | --- | --- | --- |
+| `claude plugin install capture@claude-settings` | `codex plugin add capture@claude-settings` | Run `agent`, enter `/plugin`, and install by name | `uv run .github/scripts/antigravity.py install capture` |
+
+```bash
+npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/capture --skill '*'
+```
+
+Plan a walkthrough, record the app, annotate screenshots, and edit or share the result. Capture downloads the Cirro build for your OS on first use. Recording and editing run offline after setup.
+
+- [Plan a demo](./plugins/capture/skills/plan-demo/SKILL.md) and [check or set your PR demo preference](./plugins/capture/skills/check-auto-capture/SKILL.md)
+- [Set up Cirro](./plugins/capture/skills/cirro-setup/SKILL.md), [record a demo](./plugins/capture/skills/capture-demo-video/SKILL.md), or [capture a screenshot](./plugins/capture/skills/capture-screenshot/SKILL.md)
+- [Edit a demo](./plugins/capture/skills/create-demo-video/SKILL.md), [offer a PR demo](./plugins/capture/skills/offer-pr-demo/SKILL.md), or [share reviewed media](./plugins/capture/skills/share-demo-video/SKILL.md)
+
+Pairs naturally with `github-dev` for pull requests and issues.
+
+</details>
+
+<details>
 <summary><strong>code-review</strong> - Find bugs in code changes, with optional local fixes and review comments</summary>
 
 | Codex CLI                                      | Cursor                                            | Antigravity CLI                                             |
@@ -838,7 +859,7 @@ Lab Rat, the ML research toolkit from [fcakyon/labrat](https://github.com/fcakyo
 npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/github-dev --skill '*'
 ```
 
-Git and GitHub automation across commits, issues, PRs, reviews, CI checks, and triage. Run the `setup` skill after install.
+Git and GitHub automation across commits, issues, PRs, reviews, CI checks, and triage. Run the `setup` skill before using GitHub operations.
 
 **Agents:**
 
@@ -868,6 +889,8 @@ Git and GitHub automation across commits, issues, PRs, reviews, CI checks, and t
 - [`require_visual_proof.py`](./plugins/github-dev/hooks/scripts/require_visual_proof.py) - Require `gh --attach` Before/After visuals on PRs whose changed lines touch markup, styles or views and block repo/release image URLs
 - [`block_pr_body_leaks.py`](./plugins/github-dev/hooks/scripts/block_pr_body_leaks.py) - Block secrets, `file://` URIs, personal home paths, and unstripped template comments in PR/issue writes
 - [`require_skill.py`](./plugins/github-dev/hooks/scripts/require_skill.py) - Block PR and issue create or rewrite until the matching github-dev skill (create-pr, update-pr-summary, create-issue) is loaded in the session
+
+Pairs naturally with `capture` for screenshots and demo videos.
 
 </details>
 

@@ -6,6 +6,13 @@
   },
   "plugins": [
     {
+      "name": "capture",
+      "source": "./plugins/capture",
+      "description": "Record, edit, and share demos and annotated screenshots.",
+      "version": "1.0.0",
+      "license": "Apache-2.0"
+    },
+    {
       "name": "heroui-skills",
       "source": "./plugins/heroui-skills",
       "description": "Build and migrate polished interfaces with HeroUI for React and React Native.",
@@ -198,7 +205,7 @@
       "name": "github-dev",
       "source": "./plugins/github-dev",
       "description": "Create issues, commits, and PRs, review diffs, babysit CI, and triage feedback.",
-      "version": "2.12.2",
+      "version": "2.13.0",
       "license": "Apache-2.0"
     },
     {

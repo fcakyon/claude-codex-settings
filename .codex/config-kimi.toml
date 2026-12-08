@@ -16,3 +16,6 @@ stream_idle_timeout_ms = 600000
 
 [plugins."remote-mcp-skills@claude-settings"]
 enabled = true
+
+[plugins."capture@claude-settings"]
+enabled = true

@@ -115,6 +115,9 @@ enabled = true
 [plugins."github-dev@claude-settings"]
 enabled = true
 
+[plugins."capture@claude-settings"]
+enabled = true
+
 [plugins."ultralytics-dev@claude-settings"]
 enabled = true
 

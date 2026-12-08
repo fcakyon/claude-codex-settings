@@ -37,6 +37,7 @@ For an already published PR, use [Refresh an existing PR](#refresh-an-existing-p
    - For a text-only PR (no rendered UI or visual asset changes), use `pull_request_create` when the host provides it for the target repository, otherwise run `gh pr create --base <base> --head <branch> --title "<title>" --body-file <file> -a @me`.
    - For rendered UI changes (non-test changes to `.astro`, `.css`, `.scss`, `.sass`, `.less`, `.html`, `.vue` or `.svelte` files, script or Swift lines that touch markup, styles, SVG or views, or `DESIGN.md` updates that alter rendered UI or visual assets), attach visuals via `gh pr create --body-file <file> --attach <path>` per [Visual Proof](#visual-proof) instead of text-only `pull_request_create`.
    - Read back the published description with `pull_request_read` (include `body`) or `gh pr view <pr> --json body,url`, verify attached visuals resolved to `https://github.com/user-attachments/assets/...` (when `--attach` was used), and open the evidence links. Link the PR with `link_pull_request` when the host provides it.
+   - After publishing a PR with a visible change, use `capture:offer-pr-demo` if the Capture plugin is available. Its local preference governs offers and any capture prepared for review.
 
 ## Refresh an existing PR
 
@@ -84,6 +85,7 @@ Examples from merged PRs:
 
 ## Visual Proof
 
+- If Capture is installed, use `capture:capture-screenshot` for stills and `capture:capture-demo-video` for interactions. Keep the user's requested media format.
 - For a visible change, compare the same state before and after across affected surfaces, viewports, and themes (such as desktop and narrow mobile web when responsive layout changes, light and dark themes when styling changes, and tight close-ups for compact controls). Consult `frontend-testing-debugging` or `ui-regression` when installed for web capture checklists. Put stills side by side in a Markdown table. For timing or interaction, link recordings at the action and say what to watch. A reviewer inspecting tab padding should see where the pointer lands and which tab becomes active. [Recorded interaction](https://github.com/pingdotgg/t3code/pull/47029)
 - To capture a clean `Before` baseline without losing local work, check out `origin/<base>` with `git worktree add --detach <tmp-dir> origin/<base>`, reuse dependencies when the lockfile matches `HEAD`, build and screenshot both revisions with deterministic inputs, then run `git worktree remove <tmp-dir>`.
 - **Never commit screenshots or assets into the repo** (including `.github/pr-assets/`) and **never upload visuals to GitHub releases (`releases/download/`)**.
