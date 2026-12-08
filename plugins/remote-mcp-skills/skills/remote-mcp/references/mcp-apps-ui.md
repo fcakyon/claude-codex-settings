@@ -16,7 +16,7 @@ Advertise the `io.modelcontextprotocol/ui` extension and serve MCP Apps resource
 - Use `callServerTool` for follow-up reads or user-triggered mutations through the authenticated bridge. Append paginated rows only when requested by the view, dedupe by stable ID, and reset local filters when the parent record changes.
 - Use `updateModelContext` for compact state facts the next model turn needs and `openLink` for explicit user navigation, handling host declines gracefully.
 - **WebMCP interoperability (`ext-apps` `2.1.0`)**: When a widget runs in a browser context exposing `document.modelContext`, `ext-apps` `2.1.0` bridges tools registered with `App.registerTool()` into WebMCP and exposes page-registered tools over the widget channel automatically.
-- Keep model-visible output and view metadata within 100,000 serialized characters across `content`, `structuredContent`, and `_meta`. Paginate server-side, strip verbose arrays, and serve heavy media through grant-scoped signed links or the experimental `io.modelcontextprotocol/files` download targets without exposing signed URLs in model text or logs.
+- Keep model-visible output and view metadata within 100,000 serialized characters across `content`, `structuredContent`, and `_meta`. Paginate server-side, strip verbose arrays, leave static sections out of later pages as absent keys rather than `null` so a view merging pages keeps its copies, and serve heavy media through grant-scoped signed links or the experimental `io.modelcontextprotocol/files` download targets without exposing signed URLs in model text or logs.
 
 ## Host theme
 

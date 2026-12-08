@@ -20,6 +20,8 @@ const STATELESS_VERSION = "2026-07-28";
 const MAX_TOOLS_LIST_BYTES = 32 * 1024;
 const MAX_TOOLS = 30;
 const MAX_TOOL_PAGES = 50;
+const MAX_TOOL_RESULT_CHARS = 100_000;
+const MAX_PAYLOAD_PROBES = 6;
 const MIN_DESCRIPTION_WORDS = 8;
 const MAX_INSTRUCTIONS_PARAGRAPH_CHARS = 512;
 const DATA_TOOL_WORDS = new Set(["list", "search", "read", "get", "find", "ask"]);
@@ -1494,6 +1496,37 @@ async function probeToolErrorContract(call, tools) {
   });
 }
 
+// Read tools that need no arguments run at their largest page, since a list that fits a test workspace can overflow a
+// real one once rows carry store fields or related records.
+async function probeReadToolPayloads(call, tools) {
+  const reads = tools
+    .filter(
+      (t) =>
+        isNonEmptyString(t.name) &&
+        t.annotations?.readOnlyHint === true &&
+        t.annotations?.openWorldHint !== true &&
+        !isNonEmptyString(t._meta?.ui?.resourceUri) &&
+        !t.inputSchema?.required?.length,
+    )
+    .slice(0, MAX_PAYLOAD_PROBES);
+  const problems = await Promise.all(
+    reads.map(async (t) => {
+      const max = t.inputSchema?.properties?.limit?.maximum;
+      const res = await call("tools/call", { name: t.name, arguments: Number.isFinite(max) ? { limit: max } : {} });
+      const chars = JSON.stringify(res.result ?? null).length;
+      if (res.result?.isError && /too (?:large|big)|smaller (?:page|limit)/i.test(extractErrorText(res))) {
+        return `${t.name} fails as too large at its default or maximum page`;
+      }
+      return chars > MAX_TOOL_RESULT_CHARS * 0.8 ? `${t.name} returned ${chars} of the ${MAX_TOOL_RESULT_CHARS} char cap` : "";
+    }),
+  );
+  return toolFinding("live-tools-read-payload", "Read tool result size", problems, {
+    severity: "medium",
+    action:
+      "Return client-facing fields instead of store records, keep the structured JSON near 40% of the cap since hosts also carry it as text, shrink lists in a stated order instead of failing, and return next_cursor or has_more when a page was trimmed.",
+  });
+}
+
 function toolFinding(id, title, problems, { status = "WARN", severity = "low", action }) {
   const found = problems.filter(Boolean);
   return found.length
@@ -1612,7 +1645,7 @@ async function probeToolSurface(mcpUrl, token, timeoutMs) {
   return [
     makeFinding("live-tools-list", "live", "PASS", "none", "Authenticated tools/list succeeded", `${tools.length} tools listed from ${mcpUrl}.`),
     ...checkToolSurface(tools, discovered.result?.instructions),
-    await probeToolErrorContract(call, tools),
+    ...(await Promise.all([probeToolErrorContract(call, tools), probeReadToolPayloads(call, tools)])),
   ];
 }
 

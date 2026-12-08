@@ -848,6 +848,7 @@ test("--token live mode passes a compliant tool surface, follows nextCursor, and
     "live-tools-error-contract",
     "live-tools-list",
     "live-tools-metadata",
+    "live-tools-read-payload",
     "live-tools-required-schema",
     "live-tools-schema-portability",
     "live-tools-size",
@@ -855,12 +856,36 @@ test("--token live mode passes a compliant tool surface, follows nextCursor, and
   ]);
   for (const f of Object.values(findings)) assert.equal(f.status, "PASS", `${f.id}: ${f.detail}`);
   assert.match(findings["live-tools-list"].detail, /^3 tools/);
-  assert.deepEqual(seen.map((r) => r.method), ["server/discover", "tools/list", "tools/list", "tools/call", "tools/call"]);
+  assert.deepEqual(seen.map((r) => r.method), ["server/discover", "tools/list", "tools/list", "tools/call", "tools/call", "tools/call"]);
   assert.equal(seen[1].headers["mcp-protocol-version"], "2026-07-28");
   assert.equal(seen[1].headers["mcp-method"], "tools/list");
   assert.equal(seen[2].params.cursor, "2");
   assert.equal(seen[3].params.name, "__audit_nonexistent_tool__");
   assert.equal(seen[4].params.name, "acme_show_invoice");
+  assert.equal(seen[5].params.name, "acme_list_invoices");
+});
+
+test("--token live mode flags read tools that fail as too large or crowd the result cap", async (t) => {
+  const read = (name, properties = {}) => ({ name, title: name, description: "List records for the signed in workspace with optional filters.", annotations: { ...ANNOTATIONS, title: name }, inputSchema: { type: "object", properties } });
+  const tools = [read("acme_list_todos", { limit: { type: "integer", maximum: 200 } }), read("acme_list_people"), read("acme_list_small"), { ...read("acme_sync_feed"), annotations: { ...ANNOTATIONS, openWorldHint: true } }];
+  const { baseUrl, seen } = await startFakeMcp(t, {
+    tools,
+    pageSize: 10,
+    callTool: ({ params }) =>
+      params.name === "acme_list_todos"
+        ? { result: { isError: true, content: [{ type: "text", text: "The result is too large for one reply. Call again with a smaller limit." }] } }
+        : params.name === "acme_list_people"
+          ? { result: { content: [{ type: "text", text: "x".repeat(55_000) }], structuredContent: { rows: "x".repeat(55_000) } } }
+          : { result: { content: [{ type: "text", text: "ok" }] } },
+  });
+  const finding = toolFindings(await auditLiveEndpoint({ url: `${baseUrl}/mcp`, token: TOKEN }))["live-tools-read-payload"];
+  assert.equal(finding.status, "WARN");
+  assert.equal(finding.severity, "medium");
+  assert.match(finding.detail, /acme_list_todos fails as too large/);
+  assert.match(finding.detail, /acme_list_people returned \d+ of the 100000 char cap/);
+  assert.doesNotMatch(finding.detail, /acme_list_small|acme_sync_feed/);
+  assert.deepEqual(seen.find((r) => r.params?.name === "acme_list_todos").params.arguments, { limit: 200 });
+  assert.ok(!seen.some((r) => r.params?.name === "acme_sync_feed"), "open world reads must not be called");
 });
 
 test("--token live mode flags non-portable tool schemas independently and checks error contracts", async (t) => {
