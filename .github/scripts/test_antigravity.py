@@ -123,7 +123,13 @@ class HookTests(unittest.TestCase):
 
     @staticmethod
     def run_hook(
-        command: str, cwd: Path, tool: str, args: dict, event: str = "PreToolUse", env: dict | None = None
+        command: str,
+        cwd: Path,
+        tool: str,
+        args: dict,
+        event: str = "PreToolUse",
+        env: dict | None = None,
+        conversation_id: str | None = None,
     ) -> dict:
         """Run a native hook command with an Antigravity tool call on stdin.
 
@@ -134,11 +140,14 @@ class HookTests(unittest.TestCase):
             args (dict): Antigravity tool arguments.
             event (str, optional): Antigravity hook event name.
             env (dict, optional): Extra environment variables for the hook process.
+            conversation_id (str, optional): Antigravity conversation ID for session isolation.
 
         Returns:
             (dict): Parsed hook answer.
         """
         payload = {"hookEventName": event, "cwd": str(cwd), "toolCall": {"name": tool, "args": args}}
+        if conversation_id is not None:
+            payload["conversationId"] = conversation_id
         result = subprocess.run(
             command,
             shell=True,
@@ -151,11 +160,15 @@ class HookTests(unittest.TestCase):
         )
         return json.loads(result.stdout)
 
-    def decisions(self, plugin: str, tool: str, args: dict, env: dict | None = None) -> list[dict]:
+    def decisions(
+        self, plugin: str, tool: str, args: dict, env: dict | None = None, conversation_id: str | None = None
+    ) -> list[dict]:
         """Return the answer of each converted PreToolUse hook group of a bundle that matches a tool call."""
         entries = json.loads((self.base / plugin / "hooks.json").read_text())[plugin]["PreToolUse"]
         return [
-            self.run_hook(entry["hooks"][0]["command"], self.base / plugin, tool, args, env=env)
+            self.run_hook(
+                entry["hooks"][0]["command"], self.base / plugin, tool, args, env=env, conversation_id=conversation_id
+            )
             for entry in entries
             if re.fullmatch(entry["matcher"], tool)
         ]
@@ -182,6 +195,44 @@ class HookTests(unittest.TestCase):
         for command in ('git commit -m "fix: tidy" -m "verification: none (docs)"', "gh pr create --title t --body b"):
             answers = self.decisions("github-dev", "run_command", {"CommandLine": command}, env)
             self.assertEqual([a["decision"] for a in answers], ["allow"], command)
+
+        mcp_calls = (
+            ("mcp_t3-code_tool_call", {"name": "pull_request_create", "arguments": {"title": "t", "body": "b"}}),
+            ("mcp_t3-code_pull_request_create", {"title": "t", "body": "b"}),
+            ("mcp_custom-gh_create_issue", {"title": "Bug", "body": "Details"}),
+            (
+                "call_mcp_tool",
+                {
+                    "ServerName": "t3-code",
+                    "ToolName": "tool_call",
+                    "Arguments": json.dumps({"name": "pull_request_create", "arguments": {"title": "t", "body": "b"}}),
+                },
+            ),
+        )
+        for tool, args in mcp_calls:
+            (answer,) = self.decisions("github-dev", tool, args, env, conversation_id="conv-1")
+            self.assertEqual(answer["decision"], "deny", tool)
+            expected_skill = "create-issue" if "issue" in tool else "create-pr"
+            self.assertIn(expected_skill, answer["reason"], tool)
+        for skill in ("create-pr", "create-issue"):
+            self.decisions(
+                "github-dev",
+                "run_command",
+                {"CommandLine": f"echo github-dev:skill-loaded {skill}"},
+                env,
+                conversation_id="conv-1",
+            )
+        for tool, args in mcp_calls:
+            self.assertEqual(
+                [a["decision"] for a in self.decisions("github-dev", tool, args, env, conversation_id="conv-1")],
+                ["allow"],
+                tool,
+            )
+            self.assertEqual(
+                [a["decision"] for a in self.decisions("github-dev", tool, args, env, conversation_id="conv-2")],
+                ["deny"],
+                tool,
+            )
 
     def test_humanize_checks_writes_edits_and_commands(self):
         """Deny buzzwords in written files, single and multi-chunk edits, and commit messages."""

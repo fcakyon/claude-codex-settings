@@ -457,9 +457,23 @@ def _mcp_body(args: dict, verb: str) -> str | None:
     return "\n\n".join(parts) if parts else None
 
 
+_MCP_SUFFIXES = tuple(sorted((*_MCP_TOOL_SPECS, "tool_call"), key=len, reverse=True))
+
+
 def is_mcp_tool(tool_name: str) -> bool:
-    """Return True for Claude/Codex mcp__* tools and Cursor MCP:* tools."""
-    return tool_name.startswith(("mcp__", "MCP:"))
+    """Return True for Claude/Codex mcp__* tools, Antigravity mcp_* tools, and Cursor MCP:* tools."""
+    return tool_name.startswith(("mcp_", "MCP:"))
+
+
+def _strip_mcp_prefix(name: str) -> str:
+    """Resolve an MCP tool name to its known spec key regardless of server prefix."""
+    lower = name.lower()
+    if lower in _MCP_SUFFIXES:
+        return lower
+    for spec in _MCP_SUFFIXES:
+        if lower.endswith(f"_{spec}"):
+            return spec
+    return lower
 
 
 def _mcp_actions(data: dict) -> list[GhAction]:
@@ -470,13 +484,11 @@ def _mcp_actions(data: dict) -> list[GhAction]:
     tool_input = data.get("tool_input") or {}
     cwd = data.get("cwd") or "."
 
-    if tool_name.startswith("MCP:"):
-        inner_name = tool_name[4:]
-    else:
-        inner_name = tool_name.rsplit("__", 1)[-1]
+    inner_name = tool_name.rsplit("__", 1)[-1] if tool_name.startswith("mcp__") else tool_name[4:]
 
-    if inner_name == "tool_call" and isinstance(tool_input.get("name"), str):
-        inner_name = tool_input["name"]
+    lower = _strip_mcp_prefix(inner_name)
+    if lower == "tool_call" and isinstance(tool_input.get("name"), str):
+        lower = _strip_mcp_prefix(tool_input["name"])
         raw_args = tool_input.get("arguments") or {}
         if isinstance(raw_args, str):
             try:
@@ -489,11 +501,6 @@ def _mcp_actions(data: dict) -> list[GhAction]:
         args = tool_input
     if not isinstance(args, dict):
         return []
-
-    lower = inner_name.lower()
-    for prefix in ("t3_code_", "github_"):
-        if lower.startswith(prefix):
-            lower = lower.removeprefix(prefix)
 
     spec = _MCP_TOOL_SPECS.get(lower)
     if spec is None:
