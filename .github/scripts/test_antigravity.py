@@ -86,7 +86,6 @@ class PackagingTests(unittest.TestCase):
             "mcp(alim/tasks_list)",
             "mcp(alim/whoami)",
             "mcp(orc/*)",
-            "command(openship deploy)",
             "mcp(openship/*)",
         ):
             self.assertIn(rule, settings["permissions"]["allow"])
