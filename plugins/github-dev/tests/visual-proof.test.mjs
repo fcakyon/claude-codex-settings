@@ -28,6 +28,14 @@ const CASES = [
   ['web/index.css', '.card { padding: 8px }', true],
   ['web/latin.css', '.card { content: "\xff" }', true],
   ['app/screens/Home.test.tsx', 'render(<Home />)', false],
+  ['apps/web/src/app/[lang]/faq/page.js', 'export default function Page() {\n  const items = [1, 2, 3, 4]\n  return <Faq items={items} />\n}', true, 'export default function Page() {\n  const items = [1, 2, 3]\n  return <Faq items={items} />\n}'],
+  ['apps/web/src/component/Banner.js', 'export const Banner = () => <section><h2>Hi</h2></section>', true],
+  ['apps/web/src/app/api/health/route.js', 'export async function GET() { return Response.json({ok: true}) }', false],
+  ['apps/web/src/util/compare.js', 'export const lt = (a, b) => a < b && b > 0', false],
+  ['apps/web/dictionaries/en.json', '{"faq": {"title_1": "Updated"}}', true],
+  ['apps/web/locales/pt-BR.json', '{"hello": "Ola"}', true],
+  ['apps/web/dictionaries/schema.json', '{"type": "object"}', false],
+  ['support/questions.json', '[{"question": "Hi"}]', false],
 ]
 
 test('only branches whose changed lines touch UI need visual proof', t => {
