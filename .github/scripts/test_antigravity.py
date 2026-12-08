@@ -85,6 +85,7 @@ class PackagingTests(unittest.TestCase):
             "mcp(alim/task_read)",
             "mcp(alim/tasks_list)",
             "mcp(alim/whoami)",
+            "mcp(orc/*)",
         ):
             self.assertIn(rule, settings["permissions"]["allow"])
         for disallowed in (

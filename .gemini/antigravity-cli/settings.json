@@ -106,7 +106,8 @@
       "mcp(alim/read_email_thread)",
       "mcp(alim/task_read)",
       "mcp(alim/tasks_list)",
-      "mcp(alim/whoami)"
+      "mcp(alim/whoami)",
+      "mcp(orc/*)"
     ],
     "deny": [
       "command(git push --force)",
