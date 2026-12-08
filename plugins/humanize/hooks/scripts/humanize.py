@@ -89,6 +89,8 @@ REDIRECT = re.compile(r"(?<![0-9&])>>?[ \t]*(\"[^\"]*\"|'[^']*'|[^\s'\"|&;<>]+)"
 # MCP input keys that carry human-facing message text, checked as markdown
 MESSAGE_KEYS = {"body", "text", "markdown_text", "content", "comment", "message"}
 TEXT_KEYS = MESSAGE_KEYS | {"description", "title", "subject", "note", "summary", "richtext", "rich_text"}
+MCP_PREFIXES = ("mcp__", "mcp_", "MCP:", "Slack__", "Linear__")
+MCP_WRITE_RE = re.compile(r"(?:slack_(?:send|schedule|create_canvas|update_canvas)|linear.*save_)", re.IGNORECASE)
 
 MD_EXT = {".md", ".markdown", ".mdx"}
 SHELL_EXT = {".sh", ".bash", ".zsh"}
@@ -379,12 +381,26 @@ def mcp_text(obj):
             yield from mcp_text(value)
 
 
+def _mcp_server(tool):
+    """Return the display server name for a matching MCP tool call."""
+    if tool.startswith("mcp__"):
+        parts = tool.split("__", 2)
+        namespace, name = parts[1], parts[2] if len(parts) > 2 else ""
+        return name.split("_", 1)[0] if namespace == "codex_apps" else namespace.removeprefix("claude_ai_")
+    if tool.startswith("mcp_"):
+        return tool.removeprefix("mcp_").removeprefix("claude_ai_").split("_", 1)[0]
+    if tool.startswith("MCP:"):
+        return tool.removeprefix("MCP:").split("_", 1)[0]
+    return tool.split("__", 1)[0]
+
+
 def extract(tool, tool_input, cwd="."):
     """Return source-preserving regions for a tool call."""
     command = tool_input.get("command", "")
-    if tool.startswith("mcp__"):
-        namespace, name = tool.split("__", 2)[1:]
-        server = name.split("_", 1)[0] if namespace == "codex_apps" else namespace.removeprefix("claude_ai_")
+    if tool.startswith(MCP_PREFIXES):
+        if not MCP_WRITE_RE.search(tool):
+            return []
+        server = _mcp_server(tool)
         regions = []
         for field, text in mcp_text(tool_input):
             kind = "message" if field in MESSAGE_KEYS else field.replace("_", " ")
