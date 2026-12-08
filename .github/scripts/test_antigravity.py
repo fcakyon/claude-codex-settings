@@ -61,6 +61,39 @@ class PackagingTests(unittest.TestCase):
         self.assertIn("read_url(*)", settings["permissions"]["allow"])
         self.assertIn("read_file(~/.local/bin)", settings["permissions"]["allow"])
         self.assertNotIn("read_file(~/.config/gh)", settings["permissions"]["allow"])
+        for rule in (
+            "mcp(slack/channels_list)",
+            "mcp(slack/channels_me)",
+            "mcp(slack/conversations_history)",
+            "mcp(slack/conversations_replies)",
+            "mcp(slack/conversations_search_messages)",
+            "mcp(slack/conversations_unreads)",
+            "mcp(slack/usergroups_list)",
+            "mcp(slack/users_search)",
+            "mcp(alim/calendar_events_list)",
+            "mcp(alim/connections_list)",
+            "mcp(alim/email_attachment_read)",
+            "mcp(alim/email_threads_list)",
+            "mcp(alim/entities_list)",
+            "mcp(alim/handoff_read)",
+            "mcp(alim/meeting_ask)",
+            "mcp(alim/meeting_read)",
+            "mcp(alim/meeting_screenshot_read)",
+            "mcp(alim/meetings_list)",
+            "mcp(alim/meetings_search)",
+            "mcp(alim/read_email_thread)",
+            "mcp(alim/task_read)",
+            "mcp(alim/tasks_list)",
+            "mcp(alim/whoami)",
+        ):
+            self.assertIn(rule, settings["permissions"]["allow"])
+        for disallowed in (
+            "mcp(slack/*)",
+            "mcp(alim/*)",
+            "mcp(slack/conversations_mark)",
+            "mcp(alim/task_create)",
+        ):
+            self.assertNotIn(disallowed, settings["permissions"]["allow"])
         self.assertNotIn("trustedWorkspaces", settings)
         self.assertNotIn("/home/", raw_settings)
         self.assertNotIn("/Users/", raw_settings)
