@@ -86,13 +86,27 @@ class PackagingTests(unittest.TestCase):
             "mcp(alim/tasks_list)",
             "mcp(alim/whoami)",
             "mcp(orc/*)",
+            "command(openship deploy)",
+            "mcp(openship/*)",
         ):
             self.assertIn(rule, settings["permissions"]["allow"])
+        self.assertIn("ask", settings["permissions"])
+        for ask_rule in (
+            "mcp(openship/delete_projects_by_id)",
+            "mcp(openship/delete_deployments_by_id)",
+            "mcp(openship/delete_system_servers_by_id)",
+            "mcp(openship/post_system_servers_by_id_exec)",
+            "mcp(openship/post_projects_by_id_services_by_serviceId_exec)",
+            "mcp(openship/post_system_remove)",
+            "mcp(openship/post_backup_restores_by_restoreId_apply)",
+        ):
+            self.assertIn(ask_rule, settings["permissions"]["ask"])
         for disallowed in (
             "mcp(slack/*)",
             "mcp(alim/*)",
             "mcp(slack/conversations_mark)",
             "mcp(alim/task_create)",
+            "mcp(openship/delete_projects_by_id)",
         ):
             self.assertNotIn(disallowed, settings["permissions"]["allow"])
         self.assertNotIn("trustedWorkspaces", settings)
