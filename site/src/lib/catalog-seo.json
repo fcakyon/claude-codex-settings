@@ -1,5 +1,9 @@
 {
   "plugins": {
+    "capture": {
+      "title": "Capture walkthroughs and screenshots for GitHub",
+      "description": "Plan product walkthroughs, record and edit demos, and annotate screenshots. Set up Cirro once, then capture and edit offline."
+    },
     "heroui-skills": {
       "title": "HeroUI skills for React and React Native",
       "description": "Build and theme HeroUI interfaces for web and mobile, and migrate existing React applications from HeroUI v2 to v3."
@@ -484,10 +488,45 @@
       "description": "Monitor open pull request checks, diagnose CI failures, address review threads and handle merge conflicts without polling loops until green.",
       "related": ["github-dev/resolve-pr-comments", "github-dev/review-pr"]
     },
-    "github-dev/capture": {
-      "title": "Record pull request demos and annotate screenshots",
-      "description": "Record a product change and edit the footage or annotate a screenshot. Set up Cirro for your OS once, then run the skill offline.",
-      "related": ["github-dev/create-pr", "github-dev/update-pr-summary"]
+    "capture/capture-demo-video": {
+      "title": "Record a product walkthrough for a pull request",
+      "description": "Capture a real browser or app workflow, keep each visible result readable, and collect synchronized pointer events when the recorder supports them.",
+      "related": ["capture/create-demo-video", "capture/cirro-setup"]
+    },
+    "capture/capture-screenshot": {
+      "title": "Capture and annotate screenshots for GitHub review",
+      "description": "Show a real UI state or match two revisions for a comparison. Add focused highlights, captions, and redactions before sharing.",
+      "related": ["capture/share-demo-video", "github-dev/create-issue"]
+    },
+    "capture/check-auto-capture": {
+      "title": "Set your local pull request demo preference",
+      "description": "Choose whether to offer a demo for visible pull request changes, record a local draft automatically, or skip automatic suggestions.",
+      "related": ["capture/offer-pr-demo"]
+    },
+    "capture/cirro-setup": {
+      "title": "Install the pinned Cirro recorder for your system",
+      "description": "Verify and cache the matching Cirro archive for Linux, macOS, or Windows. Run recording and editing offline once setup is complete.",
+      "related": ["capture/capture-demo-video", "capture/capture-screenshot"]
+    },
+    "capture/create-demo-video": {
+      "title": "Edit a walkthrough with captions and a clear cursor",
+      "description": "Trim pauses, add captions or masks, and render an edited demo. Animate the pointer from synchronized input events when available.",
+      "related": ["capture/capture-demo-video", "capture/share-demo-video"]
+    },
+    "capture/offer-pr-demo": {
+      "title": "Offer a demo when a pull request changes the UI",
+      "description": "Choose whether a still or recording would help reviewers see the change. Follow the user's local choice before preparing a demo.",
+      "related": ["capture/check-auto-capture", "github-dev/create-pr"]
+    },
+    "capture/plan-demo": {
+      "title": "Plan a short walkthrough of a visible change",
+      "description": "Choose the starting view, the actions to record, and the visible result. Give reviewers enough time to understand what changed.",
+      "related": ["capture/capture-demo-video", "capture/capture-screenshot"]
+    },
+    "capture/share-demo-video": {
+      "title": "Attach a reviewed recording to a pull request",
+      "description": "Share a checked video or screenshot on the requested GitHub pull request or issue. Verify the uploaded media in its published destination.",
+      "related": ["github-dev/create-pr", "github-dev/create-issue"]
     },
     "github-dev/clean-gone-branches": {
       "title": "Clean local Git branches removed from remote",

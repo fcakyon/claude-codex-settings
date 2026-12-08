@@ -3,7 +3,7 @@ set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/_helpers.sh"
 
-skill_path=plugins/github-dev/skills/capture
+skill_path=plugins/capture/skills/cirro-setup
 pin="$REPO_ROOT/$skill_path/cirro-release.lock"
 read -r current < "$pin"
 release="${1:-$current}"

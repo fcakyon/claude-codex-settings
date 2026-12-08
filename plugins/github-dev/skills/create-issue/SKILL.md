@@ -46,6 +46,8 @@ For an intermittent failure, give the conditions and frequency you observed. Att
 
 ## Redaction and Publishing
 
+For a visual reproduction, use `capture:capture-screenshot` or `capture:capture-demo-video` if Capture is installed. Show the observed failure and the action that triggered it.
+
 1. **Sanitize before publishing**: Scrub tokens, API keys, passwords, `Bearer` headers, `file://` URIs, and personal home directories (`/Users/<name>/`, `/home/<name>/`) to `~/` or `<repo>/`, including inside stack traces. Strip unused `<!-- ... -->` HTML template comments on create.
 2. **Attach visuals cleanly**: Verify `gh --version >= 2.99.0` (upgrade `gh` if older). Pass screenshots, plots, or recordings via `gh issue create|edit --body-file <path> --attach <img1>` (up to 50 files per command) and reference the exact local path inline (for example `![Failure](./shot.png)`) so `gh` uploads to `user-attachments`. Never commit screenshots or upload them to releases. If `gh >= 2.99.0` cannot be used or `--attach` fails, omit unuploaded local image links, never invent URLs, and hand the local file paths to the user for manual upload.
 3. **Publish**: For a text-only issue, use the host’s issue creation tool when available. Otherwise use `gh issue create --title "<title>" --body-file <file>` or `gh issue edit <issue> --body-file <file>`. Publish visuals by adding `--attach <path>` to the issue command. Link the issue to the thread if the host provides `link_issue`.

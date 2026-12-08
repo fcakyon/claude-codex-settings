@@ -1,6 +1,11 @@
+---
+name: cirro-setup
+description: This skill should be used when the user asks to "set up Cirro", "install the capture recorder", or "check whether Cirro runs", and before a Capture workflow needs the executable.
+---
+
 # Set up Cirro once
 
-On the host that will run Cirro, read [the release lock](../cirro-release.lock). Its first line is the OpenAI release ID. The remaining lines pin the SHA-256 for each archive.
+On the host that will run Cirro, read [the release lock](cirro-release.lock). Its first line is the OpenAI release ID. The remaining lines pin the SHA-256 for each archive.
 
 | Host | Archive |
 | --- | --- |

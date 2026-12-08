@@ -480,7 +480,7 @@ Modern Web Guidance syncs both GoogleChrome skills from the npm release pinned i
 `writing-guidelines/SKILL.md` is regenerated from the Vercel import by `frontend-design-skills/patch-writing-guidelines.mjs`. Keep custom writing rules in its repo-owned `references/` directory, which the sync never replaces. `test_frontend_skills_sync.mjs` runs the sync twice against local fixture upstreams and fails if custom content changes.
 OpenClaw test-audit keeps its detailed checklist in `references/audit.md`. Sync it alongside `SKILL.md` and `CAMPAIGN.md`, and adapt repository-specific workflow links in both the skill and checklist.
 
-GitHub Dev's Capture skill installs the matching Cirro build from OpenAI on first use. To refresh the pin, run `sync-cirro-skills.sh <version>-<commit12>`, review the checksum changes, and bump GitHub Dev's version. CCS releases package the skill and its lock in `capture.zip`.
+The Capture plugin installs the matching Cirro build from OpenAI on first use. To refresh the pin, run `sync-cirro-skills.sh <version>-<commit12>`, review the checksum changes, and bump Capture's version. CCS releases package the setup instructions and lock in `cirro-setup.zip`.
 
 #### When a sync script fails
 

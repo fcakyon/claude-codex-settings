@@ -5,6 +5,12 @@
   },
   "plugins": [
     {
+      "name": "capture",
+      "source": { "source": "local", "path": "./plugins/capture" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "development"
+    },
+    {
       "name": "heroui-skills",
       "source": {
         "source": "local",
