@@ -838,7 +838,7 @@ Lab Rat, the ML research toolkit from [fcakyon/labrat](https://github.com/fcakyo
 npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/github-dev --skill '*'
 ```
 
-Git and GitHub automation across commits, issues, PRs, reviews, CI checks, and triage. Run the `setup` skill before using GitHub operations. Capture can record and edit local demos with bundled Cirro on its own.
+Git and GitHub automation across commits, issues, PRs, reviews, CI checks, and triage. Run the `setup` skill before using GitHub operations. Capture downloads the Cirro build for your OS on first use, then records and edits local demos offline.
 
 ```bash
 npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/github-dev --skill capture
@@ -853,7 +853,7 @@ npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugin
 
 **Skills:**
 
-- [`capture`](./plugins/github-dev/skills/capture/SKILL.md) - Record a PR demo or annotate a screenshot offline with bundled Cirro. [Skill ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/capture.zip) · [Cirro and LGPL FFmpeg source](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/cirro-source.tar.gz)
+- [`capture`](./plugins/github-dev/skills/capture/SKILL.md) - Record a PR demo or annotate a screenshot with Cirro. [Skill ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/capture.zip)
 - [`commit-staged`](./plugins/github-dev/skills/commit-staged/SKILL.md) - Commit staged changes with Conventional Commits and a `verification:` trailer
 - [`create-issue`](./plugins/github-dev/skills/create-issue/SKILL.md) - Create or revise a scrubbed, reproducible problem report with `--attach` support
 - [`create-pr`](./plugins/github-dev/skills/create-pr/SKILL.md) - Create a sanitized pull request from the full branch diff with `--attach` visuals

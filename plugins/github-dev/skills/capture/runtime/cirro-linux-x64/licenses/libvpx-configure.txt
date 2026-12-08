@@ -1,9 +1,0 @@
---enable-shared
---disable-static
---enable-pic
---disable-examples
---disable-tools
---disable-unit-tests
---disable-docs
---disable-vp8
---disable-vp9-decoder

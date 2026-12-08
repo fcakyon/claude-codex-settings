@@ -1,7 +1,0 @@
---enable-shared
---disable-static
---with-pic
---disable-extra-programs
---disable-doc
---disable-rtcd
---host=aarch64-w64-mingw32

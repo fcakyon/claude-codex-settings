@@ -5,9 +5,9 @@ description: This skill should be used when the user asks to "record a demo", "c
 
 # Capture
 
-Use the bundled Cirro recorder and editor with an absolute path from the project directory. On macOS and Linux, run `bash <skill-dir>/scripts/cirro.sh` with the Cirro arguments. On Windows, run `& '<skill-dir>/runtime/cirro-windows-x64/cirro.exe'` with the same arguments in PowerShell. Use `cirro-windows-arm64` on ARM64. Check `[System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture` if needed.
+Use Cirro from the project directory. Follow the [one-time setup](references/setup.md) on the host that will record or edit. Reuse its cached executable for later requests.
 
-The bundle runs offline and includes its media libraries. It supports x64 and ARM64 on macOS 13+, Windows 11, and Ubuntu 24.04-compatible Linux. Recording needs an active graphical session on the host running Cirro. The Linux recorder uses X11. Rendering an existing file does not need a display.
+Recording and editing work offline after setup. Recording needs an active graphical session on the host running Cirro. The Linux recorder uses X11. Rendering an existing file does not need a display.
 
 ## Record the change
 
@@ -21,5 +21,3 @@ The bundle runs offline and includes its media libraries. It supports x64 and AR
 - For video edits, use `schema` to discover the screenplay format. Reference the recording relative to the screenplay and use timestamps from the source footage. Run `validate screenplay.json`, then `render screenplay.json --output demo.webm`. Use `frame screenplay.json --at-ms 2000 --output preview.png` to check the framing and overlays.
 - For screenshot annotations, use the [annotation format](references/annotations.md) and run `annotate screenshot.png annotations.json --output annotated.png`.
 - For a before-and-after pair, capture both versions with the same app state, window size, and sequence. Return local paths for review. Attach the result to a pull request or issue only when the user requests sharing, using the matching GitHub Dev workflow.
-
-Cirro uses bundled FFmpeg libraries under LGPL 2.1 or later. Download `cirro-source.tar.gz` from the [same CCS release](https://github.com/fcakyon/claude-codex-settings/releases) as your Capture skill ZIP for the matching recorder and media library source.

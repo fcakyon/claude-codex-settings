@@ -486,7 +486,7 @@
     },
     "github-dev/capture": {
       "title": "Record pull request demos and annotate screenshots",
-      "description": "Capture a product change on your computer and edit the footage or annotate a screenshot. The skill includes the Cirro recorder and runs offline.",
+      "description": "Record a product change and edit the footage or annotate a screenshot. Set up Cirro for your OS once, then run the skill offline.",
       "related": ["github-dev/create-pr", "github-dev/update-pr-summary"]
     },
     "github-dev/clean-gone-branches": {
