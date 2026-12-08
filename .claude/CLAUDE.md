@@ -44,6 +44,8 @@ Ask yourself: "What can I delete instead of add, and does this trace to what was
 
 Use `gh` CLI for all GitHub interactions. Never clone repositories to read code.
 
+When `CODEX_SANDBOX_NETWORK_DISABLED=1` or `gh` reports that a DNS socket is blocked, run the specific GitHub command with the tool's reviewed network access. Verify the active account with `gh api user --jq .login` before refreshing credentials. `gh auth status` can report an invalid token when the sandbox blocks DNS.
+
 - **Read file from repo**: `gh api repos/{owner}/{repo}/contents/{path} -q .content | base64 -d`
 - **Search code**: `gh search code "query" --repo {owner}/{repo}` or `gh search code "query" --language python`
 - **Search repos**: `gh search repos "query" --language python --sort stars`
