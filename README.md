@@ -1153,7 +1153,7 @@ Locally maintained SEO workflows, originally adapted from [Vercel’s SEO skills
 ---
 
 <details>
-<summary><strong>openship-skills</strong> - Deploy self-hosted OpenShip apps with the CLI and openship.json</summary>
+<summary><strong>openship-skills</strong> - Deploy and operate OpenShip apps with MCP and openship.json</summary>
 
 | Claude Code                                             | Codex CLI                                          | Cursor                                            | Antigravity CLI                                                 |
 | ------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------------------- |
@@ -1167,7 +1167,7 @@ npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugin
 
 Deploy applications to your own OpenShip instance with guidance drawn from its official documentation and source code.
 
-- Use native CLI commands first, with API calls for missing functionality.
+- Connect to the intended instance through OpenShip MCP and verify workspace access before deploying.
 - Design small `openship.json` files for builds, services, domains, and storage.
 - Verify the active deployment and public URL after deployment.
 - Keep server upgrades, backups, and restoration separate from application deploys.
@@ -1176,7 +1176,7 @@ Deploy applications to your own OpenShip instance with guidance drawn from its o
 
 | Skill                                                                          | Description                                             | ZIP                                                                                                                                                                    |
 | ------------------------------------------------------------------------------ | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`openship-deploy`](./plugins/openship-skills/skills/openship-deploy/SKILL.md) | Deploy and operate self-hosted OpenShip through the CLI | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/openship-deploy.zip) |
+| [`openship-deploy`](./plugins/openship-skills/skills/openship-deploy/SKILL.md) | Deploy and operate OpenShip through MCP                | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/openship-deploy.zip) |
 | [`openship-config`](./plugins/openship-skills/skills/openship-config/SKILL.md) | Design and validate openship.json                       | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/openship-config.zip) |
 
 References are tied to one upstream release. The two skills work together and can also be downloaded separately.

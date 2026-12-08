@@ -1,25 +1,24 @@
 ---
 name: openship-deploy
-description: This skill should be used when the user asks to "deploy with OpenShip", "manage a self-hosted OpenShip instance", "debug an OpenShip deployment", or manage its domains, storage, backups, or upgrades through the CLI.
+description: This skill should be used when the user asks to "deploy with OpenShip", "manage a self-hosted OpenShip instance", "debug an OpenShip deployment", or manage its domains, storage, backups, or upgrades.
 ---
 
 # Deploy and operate OpenShip
 
-Prefer the CLI and an existing self-hosted instance. Use a cloud or desktop workflow when the user requests it. Keep application deployments separate from installing or upgrading the OpenShip control plane.
+Use the connected OpenShip MCP server for application deployments and remote operations. Keep application deployments separate from installing or upgrading the OpenShip control plane.
 
-## Choose the instance and command
+## Connect and verify OpenShip
 
-- Check `openship --version` and `openship context list`. Select the intended self-hosted context before a remote operation. Never assume the active context points to the user's server.
-- Use native commands with the global `--json` flag. Read [CLI access](references/cli/access.mdx) for context and authentication details, and [automation](references/cli/automation.mdx) for CI logins and scripts that pass explicit project IDs. Do not print stored tokens.
-- Check the installed command's `--help`. Use `openship api` for routes without a working command, after checking the matching implementation. In v0.8.0, `server ssh` is a stub despite appearing in help. A successful help command does not prove an operation works.
-- [upstream.json](references/upstream.json) records the bundled release, exact source URLs, and hashes. If the installed CLI or server differs, verify the relevant source at that version before relying on a flag or API contract.
+- Use the MCP connection for the intended instance. If it is missing, copy the Streamable HTTP endpoint from OpenShip **Settings → MCP**, add it to the agent client, and complete the client's OAuth sign-in with access to the intended workspace and resources.
+- Check the workspace and target project using the connected server's read tools. [OpenShip's MCP guide](https://openship.io/docs/mcp) explains workspace discovery and how tools map to operations.
+- Use the dashboard for operations outside the MCP tool list. When the task requires a CLI-only operation, check the installed version and context before making a remote call. Use the bundled CLI references for [access](references/cli/access.mdx), [automation](references/cli/automation.mdx), [projects and services](references/cli/projects.mdx), and [traffic and monitoring](references/cli/edge.mdx). [upstream.json](references/upstream.json) records the bundled reference version.
 
 ## Deploy an application
 
-1. Inspect the repository, existing project link, build entry point, service topology, persistent volumes, and current domain ownership. Use [projects and services](references/cli/projects.mdx) for commands.
-2. Use the companion `openship-config` skill to author a small `openship.json`. When only this ZIP is installed, use the [official config guide](https://openship.io/docs/guides/openship-json). Keep repeatable build and routing choices in the repository. Keep actual credentials in the instance's environment settings.
-3. Run `openship --json config validate`, then use [deployment commands](references/cli/deploy.mdx) for the appropriate repository or folder deploy. A valid file does not prove its image builds or that the destination has sufficient capacity.
-4. Check deployment completion, the active deployment, service health, logs, and the public URL. Report the deployed revision and any checks still pending. Use [edge and monitoring](references/cli/edge.mdx) and [logs](references/guides/logs-monitoring.mdx) for diagnosis, and [build failures](references/troubleshooting/deployments.mdx) when the deploy goes red.
+1. Inspect the repository, existing project link, build entry point, service topology, and persistent volumes. Use MCP to check the project, deployment target, and current domain ownership.
+2. Use the companion `openship-config` skill to author and validate a small `openship.json`. The [official config guide](https://openship.io/docs/guides/openship-json) works if only this skill is installed. Keep repeatable build and routing choices in the repository and credentials in the instance's environment settings.
+3. Follow the repository's existing deployment workflow. For a manual deployment, use the matching MCP deployment tools or guided prompts when exposed. Use [an authenticated upload](references/cli/deploy.mdx) for archives that need to travel from your machine to the controller.
+4. Check the deployment status, revision, service health, and logs with MCP, then verify the public URL. Report the deployed revision and any checks still pending. See [logs](references/guides/logs-monitoring.mdx) and [build failures](references/troubleshooting/deployments.mdx) when the deployment fails.
 
 Read only the guide needed for the operation:
 
@@ -30,7 +29,7 @@ Read only the guide needed for the operation:
 
 ## Maintain the self-hosted instance
 
-Use [self-host infrastructure](references/cli/self-host.mdx) for servers and backups, and [running OpenShip](references/cli/run.mdx) for lifecycle commands. Inspect how the instance was installed and whether it has a custom updater before selecting an upgrade command.
+Use the CLI references for [self-hosted infrastructure](references/cli/self-host.mdx) and [host lifecycle commands](references/cli/run.mdx). Inspect how the instance was installed and whether it has a custom updater before selecting an upgrade command.
 
 - [Updates](references/guides/updating.mdx): CLI and server lifecycle.
 - [Backups and restore](references/guides/backups-restore.mdx): protection and recovery of application data.
