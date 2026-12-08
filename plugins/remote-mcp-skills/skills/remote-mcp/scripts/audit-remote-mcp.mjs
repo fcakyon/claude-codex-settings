@@ -376,6 +376,39 @@ function hasUnconditionalPublicSetCacheable(code) {
 
 const SOURCE_PREFILTER_RE =
   /(?:\borigin\b|NewStreamableHTTPHandler|WebStandardStreamableHTTPServerTransport|StreamableHTTPServerTransport|NewSSEHandler|SSEServerTransport|ui\/resourceUri|127\.0\.0\.1|oauth-authorization-server|openid-configuration|server-card|ai-catalog\.json|SetCacheable)/i;
+const NEXT_CONSENT_FILE_RE = /[/\\](?:next\.config\.[cm]?[jt]s|page\.[jt]sx)$/;
+
+function checkNextConsentReferrers(findings, pages, configs) {
+  for (const [root, { rel, code }] of configs) {
+    const policies = new Map();
+    for (const rule of code.matchAll(/\{\s*(?:source\s*:\s*(["'])(\/[^"']*)\1\s*,\s*)?headers\s*:\s*\[/g)) {
+      const start = rule.index + rule[0].length - 1;
+      const end = scanBalanced(code, start, "[", "]");
+      if (end < 0) continue;
+      const route = rule[2] ?? code.slice(end + 1).match(/^\s*,\s*source\s*:\s*(["'])(\/[^"']*)\1/)?.[2];
+      if (!route) continue;
+      for (const [header] of code.slice(start + 1, end).matchAll(/\{[^{}]*\}/g)) {
+        if (!/\bkey\s*:\s*(["'])Referrer-Policy\1/i.test(header)) continue;
+        const value = header.match(/\bvalue\s*:\s*(["'])([\w-]+)\1/)?.[2];
+        if (value) policies.set(route, value.toLowerCase());
+      }
+    }
+    for (const page of pages.get(root) ?? []) {
+      if (policies.get(page.route) !== "no-referrer") continue;
+      findings.push(
+        makeFinding(
+          uniqueId(findings, "repo-consent-referrer-policy", page.rel),
+          "repo",
+          "WARN",
+          "medium",
+          "Native OAuth consent form may send Origin: null",
+          `${rel} sets no-referrer on ${page.route}, which contains a native authorization POST form in ${page.rel}. Browsers send Origin: null for this navigation, so exact-Origin checks can reject consent.`,
+          "Set Referrer-Policy: same-origin on the consent document, keep the exact Origin check, and verify approve and cancel with real browser clicks.",
+        ),
+      );
+    }
+  }
+}
 
 function checkServerSourcePatterns(findings, absRepo, sourceFiles, staticWellKnownFiles = []) {
   const mcpFiles = [];
@@ -389,6 +422,8 @@ function checkServerSourcePatterns(findings, absRepo, sourceFiles, staticWellKno
   let hasServerCard = staticWellKnownFiles.some((f) => /(?:^|\/)server-card(?:\.json)?$/i.test(f));
   let hasAiCatalog = staticWellKnownFiles.some((f) => /(?:^|\/)\.well-known\/ai-catalog\.json$/i.test(f));
   const unconditionalPublicCacheFiles = [];
+  const nextConsentPages = new Map();
+  const nextConfigs = new Map();
 
   for (const file of sourceFiles) {
     let text;
@@ -399,13 +434,26 @@ function checkServerSourcePatterns(findings, absRepo, sourceFiles, staticWellKno
     } catch {
       continue;
     }
-    if (!SOURCE_PREFILTER_RE.test(text)) continue;
+    if (!SOURCE_PREFILTER_RE.test(text) && !(NEXT_CONSENT_FILE_RE.test(file) && /Referrer-Policy|<form\b/i.test(text))) continue;
 
     const ext = path.extname(file).toLowerCase();
     const code = stripComments(text, ext);
     const rel = path.relative(absRepo, file).replaceAll("\\", "/");
     const isTransport = TRANSPORT_SYMBOL_RE.test(code);
     const isMcpOrOauth = isTransport || MCP_OR_OAUTH_FILE_RE.test(rel);
+
+    const nextConfig = rel.match(/^(.*\/)?next\.config\.[cm]?[jt]s$/);
+    if (nextConfig && /Referrer-Policy/i.test(code)) nextConfigs.set(nextConfig[1] ?? "", { rel, code });
+    const nextPage = rel.match(/^(.*?\/)??(?:src\/)?app\/(.+)\/page\.[jt]sx$/);
+    if (nextPage && code.matchAll(/<form(?=[\s/>])[^>]*>/gi).some(([tag]) =>
+      /\smethod\s*=\s*(?:\{\s*)?(["'])post\1/i.test(tag) &&
+      /\saction\s*=\s*(?:\{\s*)?(["'])\/(?:[\w-]+\/)*authorize\1/i.test(tag)
+    )) {
+      const root = nextPage[1] ?? "";
+      const route = nextPage[2].split("/").filter((segment) => !/^\([^()]+\)$/.test(segment)).join("/");
+      if (!nextConsentPages.has(root)) nextConsentPages.set(root, []);
+      nextConsentPages.get(root).push({ route: `/${route}`, rel });
+    }
 
     if (ORIGIN_GUARD_RE.test(code) && (ORIGIN_HEADER_ACCESS_RE.test(code) || (isMcpOrOauth && /\borigin\b/i.test(code)))) {
       const priority = isTransport ? 3 : isMcpOrOauth ? 2 : 1;
@@ -449,6 +497,8 @@ function checkServerSourcePatterns(findings, absRepo, sourceFiles, staticWellKno
       unconditionalPublicCacheFiles.push(rel);
     }
   }
+
+  checkNextConsentReferrers(findings, nextConsentPages, nextConfigs);
 
   if (mcpFiles.length > 0) {
     const legacyHits = [];
@@ -1927,7 +1977,7 @@ async function probeAuthorizeHeaders(authorizationEndpoint, timeoutMs) {
     "PASS",
     "none",
     "Authorization endpoint rejects unregistered redirects with hardened headers",
-    `Returned HTTP ${res.status} with frame-ancestors/XFO and no-store cache headers.`,
+    `Returned HTTP ${res.status} with frame-ancestors/XFO and no-store cache headers. Verify authenticated consent separately with a real browser.`,
   );
 }
 

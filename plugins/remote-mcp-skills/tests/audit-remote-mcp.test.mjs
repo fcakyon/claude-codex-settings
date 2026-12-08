@@ -272,6 +272,32 @@ test("regression fixes: Stateless variable expression, false values, non-server 
   assert.equal(updatedById["repo-origin-single-header"], undefined);
 });
 
+test("warns when a native OAuth consent form is served with no-referrer", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-audit-consent-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const page = path.join(dir, "src/app/(account)/connect/authorize/page.tsx");
+  const config = path.join(dir, "next.config.ts");
+  fs.mkdirSync(path.dirname(page), { recursive: true });
+  for (const { policy, control, warned } of [
+    { policy: "no-referrer", control: '<form action="/authorize" method="post" />', warned: true },
+    { policy: "no-referrer", control: '<form action={"/authorize"} method={"post"} onSubmit={logConsent} />', warned: true },
+    { policy: "same-origin", control: '<form method="post" action="/authorize" />', warned: false },
+    { policy: "no-referrer", control: '<form data-method="post" data-action="/authorize" />', warned: false },
+    { policy: "no-referrer", control: '<form-panel method="post" action="/authorize" />', warned: false },
+    { policy: "no-referrer", control: '<button onClick={approve}>Connect</button>', warned: false },
+  ]) {
+    // A no-referrer rule on the POST response alone does not control form navigation.
+    fs.writeFileSync(config, `export default { async headers() { return [
+      { source: "/authorize", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] },
+      { headers: [{ value: "${policy}", key: "Referrer-Policy" }], source: "/connect/authorize" },
+    ] } }`);
+    fs.writeFileSync(page, `export default function Consent() { return ${control}; }`);
+    const finding = auditRepoConfig({ repoDir: dir }).find(({ id }) => id === "repo-consent-referrer-policy");
+    assert.equal(finding?.status, warned ? "WARN" : undefined);
+    if (warned) assert.match(finding.detail, /next\.config\.ts.*\/connect\/authorize.*Origin: null/);
+  }
+});
+
 test("new --repo checks flag deprecated ui/resourceUri, IPv4-only loopback, missing OIDC alias, missing Server Card, and unconditional public SetCacheable", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-audit-new-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
