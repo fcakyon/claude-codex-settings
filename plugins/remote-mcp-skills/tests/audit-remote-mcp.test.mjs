@@ -867,7 +867,7 @@ test("--token live mode passes a compliant tool surface, follows nextCursor, and
 
 test("--token live mode flags read tools that fail as too large or crowd the result cap", async (t) => {
   const read = (name, properties = {}) => ({ name, title: name, description: "List records for the signed in workspace with optional filters.", annotations: { ...ANNOTATIONS, title: name }, inputSchema: { type: "object", properties } });
-  const tools = [read("acme_list_todos", { limit: { type: "integer", maximum: 200 } }), read("acme_list_people"), read("acme_list_small"), { ...read("acme_sync_feed"), annotations: { ...ANNOTATIONS, openWorldHint: true } }];
+  const tools = [read("acme_list_todos", { limit: { type: "integer", maximum: 200 } }), read("acme_list_people"), read("acme_list_small"), { ...read("acme_sync_feed"), annotations: { readOnlyHint: true, title: "Sync feed" } }];
   const { baseUrl, seen } = await startFakeMcp(t, {
     tools,
     pageSize: 10,
@@ -882,10 +882,10 @@ test("--token live mode flags read tools that fail as too large or crowd the res
   assert.equal(finding.status, "WARN");
   assert.equal(finding.severity, "medium");
   assert.match(finding.detail, /acme_list_todos fails as too large/);
-  assert.match(finding.detail, /acme_list_people returned \d+ of the 100000 char cap/);
+  assert.match(finding.detail, /acme_list_people returned \d+ chars, over the 100000 char cap/);
   assert.doesNotMatch(finding.detail, /acme_list_small|acme_sync_feed/);
   assert.deepEqual(seen.find((r) => r.params?.name === "acme_list_todos").params.arguments, { limit: 200 });
-  assert.ok(!seen.some((r) => r.params?.name === "acme_sync_feed"), "open world reads must not be called");
+  assert.ok(!seen.some((r) => r.params?.name === "acme_sync_feed"), "reads without openWorldHint false must not be called");
 });
 
 test("--token live mode flags non-portable tool schemas independently and checks error contracts", async (t) => {

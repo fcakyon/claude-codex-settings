@@ -1496,7 +1496,7 @@ async function probeToolErrorContract(call, tools) {
   });
 }
 
-// Read tools that need no arguments run at their largest page, since a list that fits a test workspace can overflow a
+// Closed-world read tools that need no arguments run at their largest page, since a list that fits a test workspace can overflow a
 // real one once rows carry store fields or related records.
 async function probeReadToolPayloads(call, tools) {
   const reads = tools
@@ -1504,8 +1504,10 @@ async function probeReadToolPayloads(call, tools) {
       (t) =>
         isNonEmptyString(t.name) &&
         t.annotations?.readOnlyHint === true &&
-        t.annotations?.openWorldHint !== true &&
+        t.annotations?.destructiveHint !== true &&
+        t.annotations?.openWorldHint === false &&
         !isNonEmptyString(t._meta?.ui?.resourceUri) &&
+        !isNonEmptyString(t._meta?.["ui/resourceUri"]) &&
         !t.inputSchema?.required?.length,
     )
     .slice(0, MAX_PAYLOAD_PROBES);
@@ -1514,10 +1516,10 @@ async function probeReadToolPayloads(call, tools) {
       const max = t.inputSchema?.properties?.limit?.maximum;
       const res = await call("tools/call", { name: t.name, arguments: Number.isFinite(max) ? { limit: max } : {} });
       const chars = JSON.stringify(res.result ?? null).length;
-      if (res.result?.isError && /too (?:large|big)|smaller (?:page|limit)/i.test(extractErrorText(res))) {
+      if ((res.result?.isError || res.rpcError) && /too (?:large|big)|smaller (?:page|limit)/i.test(extractErrorText(res))) {
         return `${t.name} fails as too large at its default or maximum page`;
       }
-      return chars > MAX_TOOL_RESULT_CHARS * 0.8 ? `${t.name} returned ${chars} of the ${MAX_TOOL_RESULT_CHARS} char cap` : "";
+      return chars > MAX_TOOL_RESULT_CHARS ? `${t.name} returned ${chars} chars, over the ${MAX_TOOL_RESULT_CHARS} char cap` : "";
     }),
   );
   return toolFinding("live-tools-read-payload", "Read tool result size", problems, {
@@ -1645,7 +1647,8 @@ async function probeToolSurface(mcpUrl, token, timeoutMs) {
   return [
     makeFinding("live-tools-list", "live", "PASS", "none", "Authenticated tools/list succeeded", `${tools.length} tools listed from ${mcpUrl}.`),
     ...checkToolSurface(tools, discovered.result?.instructions),
-    ...(await Promise.all([probeToolErrorContract(call, tools), probeReadToolPayloads(call, tools)])),
+    await probeToolErrorContract(call, tools),
+    await probeReadToolPayloads(call, tools),
   ];
 }
 
