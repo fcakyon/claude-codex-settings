@@ -214,5 +214,9 @@ __marimo__/
 pyproject.toml
 *.zip
 
+# Keep the shared libraries Cirro needs when loaded from the installed skill.
+!/plugins/github-dev/skills/capture/runtime/cirro-*/lib/
+!/plugins/github-dev/skills/capture/runtime/cirro-*/lib/*
+
 # Audit script dependencies stay outside skill archives
 /plugins/seo-skills/skills/seo-audit/scripts/node_modules/

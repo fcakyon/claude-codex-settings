@@ -1,0 +1,10 @@
+--enable-shared
+--disable-static
+--enable-pic
+--disable-examples
+--disable-tools
+--disable-unit-tests
+--disable-docs
+--target=x86_64-darwin20-gcc
+--disable-vp8
+--disable-vp9-decoder

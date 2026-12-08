@@ -463,6 +463,7 @@ bash .github/scripts/sync-seo-skills.sh
 bash .github/scripts/sync-agent-browser-skills.sh
 bash .github/scripts/sync-anthropic-office-skills.sh
 bash .github/scripts/sync-openai-office-skills.sh
+bash .github/scripts/sync-cirro-skills.sh
 bash .github/scripts/sync-cloudflare-skills.sh
 bash .github/scripts/sync-hetzner-skills.sh
 bash .github/scripts/sync-dokploy-skills.sh
@@ -478,6 +479,8 @@ Modern Web Guidance syncs both GoogleChrome skills from the npm release pinned i
 `frontend-testing-debugging` is maintained locally. The frontend sync packages it without replacing it from upstream.
 `writing-guidelines/SKILL.md` is regenerated from the Vercel import by `frontend-design-skills/patch-writing-guidelines.mjs`. Keep custom writing rules in its repo-owned `references/` directory, which the sync never replaces. `test_frontend_skills_sync.mjs` runs the sync twice against local fixture upstreams and fails if custom content changes.
 OpenClaw test-audit keeps its detailed checklist in `references/audit.md`. Sync it alongside `SKILL.md` and `CAMPAIGN.md`, and adapt repository-specific workflow links in both the skill and checklist.
+
+GitHub Dev's Capture skill is maintained here. To refresh Cirro, update the release ID and reviewed SHA-256 checksums in `plugins/github-dev/skills/capture/cirro-release.lock`, run `sync-cirro-skills.sh`, and bump GitHub Dev's version. Commit the platform runtimes, generated checksum list, and matching source archive. The release script packages them into `capture.zip` and a separate `cirro-source.tar.gz` asset.
 
 #### When a sync script fails
 

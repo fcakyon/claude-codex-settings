@@ -1,0 +1,5 @@
+--enable-shared
+--disable-static
+--with-pic
+--disable-extra-programs
+--disable-doc

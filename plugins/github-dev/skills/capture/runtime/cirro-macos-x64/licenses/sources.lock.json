@@ -1,0 +1,55 @@
+{
+  "ffmpeg": {
+    "version": "8.1.3",
+    "url": "https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/refs/tags/n8.1.3",
+    "sha256": "09f990289327d3ebfedf4fc15cae3f884a65dab7a5aac7bbb5b01ff83900efd9",
+    "library_versions": {
+      "avcodec": [
+        62,
+        28,
+        103
+      ],
+      "avdevice": [
+        62,
+        3,
+        103
+      ],
+      "avfilter": [
+        11,
+        14,
+        103
+      ],
+      "avformat": [
+        62,
+        12,
+        103
+      ],
+      "avutil": [
+        60,
+        26,
+        103
+      ],
+      "swresample": [
+        6,
+        3,
+        103
+      ],
+      "swscale": [
+        9,
+        5,
+        103
+      ]
+    }
+  },
+  "libvpx": {
+    "version": "1.17.0",
+    "commit": "5e680f30801d03c21078f8c4b772464752516211",
+    "url": "https://codeload.github.com/webmproject/libvpx/tar.gz/5e680f30801d03c21078f8c4b772464752516211",
+    "sha256": "6fef3305b6759a6271e03a6c9441c47a194faee8b0ff279cdd0474dc006dfe10"
+  },
+  "opus": {
+    "version": "1.5.2",
+    "url": "https://downloads.xiph.org/releases/opus/opus-1.5.2.tar.gz",
+    "sha256": "65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1"
+  }
+}

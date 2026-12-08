@@ -45,6 +45,7 @@ create_all_skill_zips
 
 python3 - "$STAGING" <<'PY'
 import sys
+from hashlib import sha256
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -63,6 +64,24 @@ for skill in skills:
         actual = {name: zipped.read(name) for name in zipped.namelist() if not name.endswith("/")}
         assert actual == expected, f"ZIP contents differ from committed skill: {archive}"
 print(f"Verified {len(archives)} unique skill ZIPs against the committed source")
+
+capture = root / "plugins/github-dev/skills/capture"
+checksums = root / ".github/vendor/cirro/runtime.sha256"
+expected_paths = {
+    p.relative_to(capture).as_posix() for p in (capture / "runtime").rglob("*") if p.is_file()
+} | {"cirro-release.lock"}
+pinned_files = {}
+for line in checksums.read_text().splitlines():
+    checksum, name = line.split("  ", 1)
+    pinned_files[name] = checksum
+assert pinned_files.keys() == expected_paths, "Cirro runtime files differ from the synced payload"
+for name, checksum in pinned_files.items():
+    assert sha256((capture / name).read_bytes()).hexdigest() == checksum, f"Cirro sync mismatch: {name}"
+for platform in ("linux", "macos"):
+    for arch in ("x64", "arm64"):
+        binary = capture / f"runtime/cirro-{platform}-{arch}/cirro"
+        assert binary.stat().st_mode & 0o111, f"Cirro executable bit missing: {binary.name} for {platform}-{arch}"
+print("Verified the Capture runtime against its synced Cirro release")
 PY
 
 ZIP_FILES=()
@@ -71,9 +90,16 @@ do
   ZIP_FILES+=("$file")
 done < <(find "$STAGING/plugins" -name '*.zip' -print0)
 
+cirro_source="$STAGING/.github/vendor/cirro/cirro-source.tar.gz"
+cirro_lock="$STAGING/plugins/github-dev/skills/capture/cirro-release.lock"
+(
+  cd "$(dirname "$cirro_source")"
+  awk '$2 == "cirro-source.tar.gz"' "$cirro_lock" | shasum -a 256 --check --strict
+)
+
 if [ "${2:-}" = --dry-run ]
 then
-  echo "Dry run: $TAG at $COMMIT, ${#ZIP_FILES[@]} ZIPs. Nothing published."
+  echo "Dry run: $TAG at $COMMIT, ${#ZIP_FILES[@]} ZIPs and the Cirro source archive. Nothing published."
   exit 0
 fi
 
@@ -87,7 +113,7 @@ then
     -f target_commitish="$COMMIT" -q .body >> "$STAGING/release-notes.md"
 fi
 
-gh release create "$TAG" "${ZIP_FILES[@]}" --target "$COMMIT" \
+gh release create "$TAG" "${ZIP_FILES[@]}" "$cirro_source" --target "$COMMIT" \
   --title "$TAG" --notes-file "$STAGING/release-notes.md" --latest
 
 echo "Release $TAG created from $COMMIT"

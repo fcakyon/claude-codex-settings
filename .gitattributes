@@ -1,0 +1,2 @@
+plugins/github-dev/skills/capture/runtime/** -text -whitespace linguist-vendored linguist-generated=true
+plugins/github-dev/skills/capture/cirro-release.lock -text

@@ -484,6 +484,11 @@
       "description": "Monitor open pull request checks, diagnose CI failures, address review threads and handle merge conflicts without polling loops until green.",
       "related": ["github-dev/resolve-pr-comments", "github-dev/review-pr"]
     },
+    "github-dev/capture": {
+      "title": "Record pull request demos and annotate screenshots",
+      "description": "Capture a product change on your computer and edit the footage or annotate a screenshot. The skill includes the Cirro recorder and runs offline.",
+      "related": ["github-dev/create-pr", "github-dev/update-pr-summary"]
+    },
     "github-dev/clean-gone-branches": {
       "title": "Clean local Git branches removed from remote",
       "description": "Find local branches whose remote branches were deleted and remove obsolete checkouts. Follow the branch cleanup workflow while preserving unfinished work.",

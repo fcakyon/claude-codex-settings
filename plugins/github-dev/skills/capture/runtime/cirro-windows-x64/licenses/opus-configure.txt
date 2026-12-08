@@ -1,0 +1,6 @@
+--enable-shared
+--disable-static
+--with-pic
+--disable-extra-programs
+--disable-doc
+--host=x86_64-w64-mingw32
