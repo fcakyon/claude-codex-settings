@@ -157,7 +157,8 @@
       "mcp__alim__read_email_thread",
       "mcp__alim__task_read",
       "mcp__alim__tasks_list",
-      "mcp__alim__whoami"
+      "mcp__alim__whoami",
+      "mcp__orc__*"
     ]
   },
   "hooks": {
