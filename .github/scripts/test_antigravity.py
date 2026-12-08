@@ -221,7 +221,12 @@ class HookTests(unittest.TestCase):
         hooks = json.loads((self.base / "humanize/hooks.json").read_text())
         self.assertEqual(
             [entry["matcher"] for entry in hooks["humanize"]["PreToolUse"]],
-            ["write_file|write_to_file|edit_file|replace_file_content|multi_replace_file_content", "run_command"],
+            [
+                "write_file|write_to_file|edit_file|replace_file_content|multi_replace_file_content|"
+                "(?:mcp__|mcp_|MCP:).*(?:slack_(?:send|schedule|create_canvas|update_canvas)|linear.*save_).*|"
+                "call_mcp_tool",
+                "run_command",
+            ],
         )
         self.assertNotIn("CLAUDE_PLUGIN_ROOT", (self.base / "github-dev/hooks.json").read_text())
         self.assertEqual((self.base / "humanize/hooks/antigravity_hook.py").read_bytes(), HOOK_ADAPTER.read_bytes())
@@ -290,15 +295,49 @@ class HookTests(unittest.TestCase):
                 {"TargetFile": path, "TargetContent": "hello", "ReplacementContent": "we delve into"},
             ),
             (
+                "edit_file",
+                {
+                    "Path": path,
+                    "Edits": [
+                        {"Target": "hello", "Replacement": "hi"},
+                        {"Target": "world", "Replacement": "we delve into"},
+                    ],
+                },
+            ),
+            (
                 "multi_replace_file_content",
                 {"TargetFile": path, "ReplacementChunks": [{"TargetContent": "world", "ReplacementContent": "delve"}]},
             ),
             ("run_command", {"CommandLine": 'git commit -m "fix: delve into it"'}),
+            (
+                "call_mcp_tool",
+                {
+                    "ServerName": "slack",
+                    "ToolName": "slack_send_message",
+                    "Arguments": json.dumps({"message": "We delve into it."}),
+                },
+            ),
+            ("mcp_slack_slack_send_message", {"message": "We delve into it."}),
+            (
+                "call_mcp_tool",
+                {"ServerName": "linear", "ToolName": "save_issue", "Arguments": {"description": f"One{chr(59)} two"}},
+            ),
         ):
             with self.subTest(tool=tool):
                 self.assertEqual([a["decision"] for a in self.decisions("humanize", tool, args)], ["deny"])
-        (answer,) = self.decisions("humanize", "write_file", {"Path": path, "Content": "Plain words.\n"})
-        self.assertEqual(answer["decision"], "allow")
+        for tool, args in (
+            ("write_file", {"Path": path, "Content": "Plain words.\n"}),
+            (
+                "call_mcp_tool",
+                {
+                    "ServerName": "t3-code",
+                    "ToolName": "tool_call",
+                    "Arguments": json.dumps({"message": f"One{chr(59)} two"}),
+                },
+            ),
+        ):
+            with self.subTest(tool=tool):
+                self.assertEqual([a["decision"] for a in self.decisions("humanize", tool, args)], ["allow"])
 
     def test_adapter_maps_exit_codes_and_events(self):
         """Let a deny win, turn exit 2 into a deny and other failures into an allow, and answer PostToolUse with {}."""

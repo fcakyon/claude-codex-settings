@@ -146,6 +146,11 @@ class HumanizeTest(unittest.TestCase):
                 {"message": {"markdown_text": f"One{SEMICOLON} two"}},
                 "Slack message:1:4",
             ),
+            ("mcp_slack_slack_send_message", {"message": f"One{SEMICOLON} two"}, "Slack message:1:4"),
+            ("MCP:slack_send_message", {"message": f"One{SEMICOLON} two"}, "Slack message:1:4"),
+            ("Slack__slack_send_message", {"message": f"One{SEMICOLON} two"}, "Slack message:1:4"),
+            ("mcp__linear__save_issue", {"description": f"One{SEMICOLON} two"}, "Linear description:1:4"),
+            ("Linear__save_issue", {"description": f"One{SEMICOLON} two"}, "Linear description:1:4"),
             (
                 "Bash",
                 {"command": f"cat > notes.md <<'EOF'\nOne{SEMICOLON} two\nEOF"},
@@ -154,6 +159,11 @@ class HumanizeTest(unittest.TestCase):
         )
         for tool, tool_input, source in cases:
             self.assertIn(source, run_hook(tool, tool_input))
+        for tool, tool_input in (
+            ("mcp__t3-code__delegate_task", {"message": f"One{SEMICOLON} two"}),
+            ("mcp__slack__conversations_history", {"message": f"One{SEMICOLON} two"}),
+        ):
+            self.assertEqual(run_hook(tool, tool_input), "")
 
     def test_checks_github_close_comments(self):
         """Check close comments from shell calls."""
@@ -216,9 +226,7 @@ class HumanizeTest(unittest.TestCase):
     def test_reads_files_only_for_github_commands(self):
         """Leave other commands' input files alone."""
         for separator in (" && ", "|", SEMICOLON, "\n"):
-            self.assertEqual(
-                run_hook("Bash", {"command": f"gh pr list{separator}converter --input missing.json"}), ""
-            )
+            self.assertEqual(run_hook("Bash", {"command": f"gh pr list{separator}converter --input missing.json"}), "")
 
     def test_allows_formatted_code_references(self):
         """Allow semicolons in formatted code references."""

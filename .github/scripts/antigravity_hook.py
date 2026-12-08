@@ -35,15 +35,18 @@ def tool_input(tool: str, args: dict) -> dict:
     path = args.get("Path") or args.get("TargetFile", "")
     if tool == "Write":
         return {"file_path": path, "content": args.get("Content", args.get("CodeContent", ""))}
+    chunks = args.get("Edits") or args.get("ReplacementChunks") or [args]
     edits = [
         {
             "old_string": chunk.get("Target", chunk.get("TargetContent", "")),
             "new_string": chunk.get("Replacement", chunk.get("ReplacementContent", "")),
-            "replace_all": chunk.get("AllowMultiple", False),
+            "replace_all": chunk.get("AllowMultiple", "Target" in chunk and "TargetContent" not in chunk),
         }
-        for chunk in args.get("ReplacementChunks") or [args]
+        for chunk in chunks
     ]
-    return {"file_path": path, "edits": edits} if tool == "MultiEdit" else {"file_path": path, **edits[0]}
+    if tool == "MultiEdit" or "Edits" in args or len(edits) > 1:
+        return {"file_path": path, "edits": edits}
+    return {"file_path": path, **edits[0]}
 
 
 def decide(command: str, payload: str, env: dict) -> tuple[str, str]:
