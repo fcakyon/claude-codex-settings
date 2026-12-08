@@ -157,7 +157,25 @@
       "mcp__alim__task_read",
       "mcp__alim__tasks_list",
       "mcp__alim__whoami",
-      "mcp__orc__*"
+      "mcp__orc__*",
+      "mcp__openship__get_*",
+      "mcp__openship__post_*",
+      "mcp__openship__put_*",
+      "mcp__openship__patch_*"
+    ],
+    "ask": [
+      "mcp__openship__delete_*",
+      "mcp__openship__post_system_servers_by_id_exec",
+      "mcp__openship__post_projects_by_id_services_by_serviceId_exec",
+      "mcp__openship__post_system_remove",
+      "mcp__openship__post_backup_restores_by_restoreId_apply",
+      "mcp__openship__post_projects_by_id_disable",
+      "mcp__openship__post_projects_by_id_services_by_serviceId_stop",
+      "mcp__openship__post_system_servers_managed",
+      "mcp__openship__post_system_servers_by_id_resize",
+      "mcp__openship__put_system_servers_by_id_managed_ssh_key",
+      "mcp__openship__put_system_servers_by_id_managed_ssh_password",
+      "mcp__openship__post_system_servers_by_id_managed_runtime_api_rotate"
     ]
   },
   "hooks": {
