@@ -30,6 +30,8 @@ def tool_input(tool: str, args: dict) -> dict:
     """
     if tool == "Bash":
         return {"command": args.get("CommandLine") or ""}
+    if tool not in ("Write", "Edit", "MultiEdit"):
+        return args
     path = args.get("Path") or args.get("TargetFile", "")
     if tool == "Write":
         return {"file_path": path, "content": args.get("Content", args.get("CodeContent", ""))}
@@ -71,15 +73,28 @@ if __name__ == "__main__":
     data = json.load(sys.stdin)
     call = data.get("toolCall") or {}
     args = call.get("args") or {}
-    tool = TOOLS.get(call.get("name"), call.get("name"))
-    payload = json.dumps(
-        {
-            "hook_event_name": data.get("hookEventName"),
-            "cwd": args.get("Cwd") or data.get("cwd"),
-            "tool_name": tool,
-            "tool_input": tool_input(tool, args),
-        }
-    )
+    cwd = args.get("Cwd") or data.get("cwd")
+    name = call.get("name") or ""
+    if name == "call_mcp_tool" and isinstance(args.get("ServerName"), str) and isinstance(args.get("ToolName"), str):
+        tool = f"mcp__{args['ServerName']}__{args['ToolName']}"
+        raw_args = args.get("Arguments")
+        if isinstance(raw_args, str):
+            try:
+                raw_args = json.loads(raw_args)
+            except json.JSONDecodeError:
+                raw_args = {}
+        args = raw_args if isinstance(raw_args, dict) else {}
+    else:
+        tool = TOOLS.get(name, name)
+    payload_data = {
+        "hook_event_name": data.get("hookEventName"),
+        "cwd": cwd,
+        "tool_name": tool,
+        "tool_input": tool_input(tool, args),
+    }
+    if conversation_id := data.get("conversationId"):
+        payload_data["session_id"] = conversation_id
+    payload = json.dumps(payload_data)
     # agy started from a Claude Code session inherits CLAUDECODE, which turns on Claude-only ask prompts
     env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
     # like Claude Code, a deny from any hook wins over an ask, and an ask over an allow, so stop at the first deny

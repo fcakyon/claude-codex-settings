@@ -71,8 +71,54 @@ def parse_frontmatter(content: str) -> tuple[dict | None, str]:
         return None, content
 
 
+def _split_top_level_alternation(pattern: str) -> list[str]:
+    """Split a regex pattern on unparenthesized top-level `|` branches."""
+    parts, start, depth, escaped, in_class = [], 0, 0, False, False
+    for index, ch in enumerate(pattern):
+        if escaped:
+            escaped = False
+            continue
+        if ch == "\\":
+            escaped = True
+            continue
+        if in_class:
+            if ch == "]":
+                in_class = False
+            continue
+        if ch == "[":
+            in_class = True
+        elif ch == "(":
+            depth += 1
+        elif ch == ")" and depth > 0:
+            depth -= 1
+        elif ch == "|" and depth == 0:
+            parts.append(pattern[start:index])
+            start = index + 1
+    parts.append(pattern[start:])
+    return parts
+
+
+_PORTABLE_MCP_PREFIX = "(?:mcp__|MCP:)"
+
+
+def _convert_matcher(pattern: str) -> str:
+    """Map Claude/Codex tool matchers to Antigravity native and portable MCP tool matchers."""
+    branches = [native for native, tool in HOOK_TOOLS.items() if pattern == "*" or re.fullmatch(pattern, tool)]
+    if _PORTABLE_MCP_PREFIX in pattern:
+        has_mcp = False
+        for branch in _split_top_level_alternation(pattern):
+            anchor = "^" if branch.startswith("^") else ""
+            rest = branch[1:] if anchor else branch
+            if rest.startswith(_PORTABLE_MCP_PREFIX):
+                branches.append(f"{anchor}(?:mcp__|mcp_|MCP:){rest.removeprefix(_PORTABLE_MCP_PREFIX)}")
+                has_mcp = True
+        if has_mcp:
+            branches.append("call_mcp_tool")
+    return "|".join(branches)
+
+
 def convert_hooks(plugin: Path) -> dict:
-    """Convert Claude Code shell and file hooks to one Antigravity hook group that runs them via the adapter.
+    """Convert Claude Code shell, file, and portable MCP hooks to Antigravity hook groups.
 
     Args:
         plugin (Path): Source plugin directory.
@@ -85,7 +131,7 @@ def convert_hooks(plugin: Path) -> dict:
         for entry in source.get(event, []):
             # Claude Code treats a missing, empty or "*" matcher as every tool
             pattern = entry.get("matcher") or "*"
-            matcher = "|".join(native for native, tool in HOOK_TOOLS.items() if pattern == "*" or re.fullmatch(pattern, tool))
+            matcher = _convert_matcher(pattern)
             hooks = [hook for hook in entry["hooks"] if hook["type"] == "command"]
             if matcher and hooks:
                 commands = (shlex.quote(hook["command"].replace("${CLAUDE_PLUGIN_ROOT}", ".")) for hook in hooks)

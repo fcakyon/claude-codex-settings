@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
-import {mkdtempSync, readdirSync, rmSync, utimesSync} from 'node:fs'
+import {mkdtempSync, mkdirSync, readdirSync, rmSync, utimesSync} from 'node:fs'
 import {tmpdir, userInfo} from 'node:os'
 import path from 'node:path'
 import {test} from 'node:test'
@@ -59,4 +59,23 @@ test('a skill signal expires after three hours', t => {
   const old = Date.now() / 1000 - 4 * 3600
   for (const folder of readdirSync(markers)) utimesSync(path.join(markers, folder, 'create-pr'), old, old)
   assert.match(run(bash("gh pr create --title 'Fix x' --body 'y'")), /create-pr/)
+})
+
+test('cwd fallback follows cd into a subrepo and gates mcp_t3-code_tool_call', t => {
+  const {run} = setup(t)
+  const parent = mkdtempSync(path.join(tmpdir(), 'require-skill-cd-'))
+  t.after(() => rmSync(parent, {recursive: true, force: true}))
+  const subrepo = path.join(parent, 'subrepo')
+  mkdirSync(subrepo)
+  assert.equal(spawnSync('git', ['-C', subrepo, 'init', '-q']).status, 0)
+  assert.match(
+    run({cwd: parent, tool_name: 'mcp_t3-code_tool_call', tool_input: {name: 'pull_request_create', arguments: {title: 'Fix x', body: 'y'}}}, ''),
+    /create-pr/,
+  )
+  assert.equal(run({cwd: parent, ...bash('cd subrepo && echo github-dev:skill-loaded create-pr')}, ''), '')
+  assert.equal(run({cwd: parent, ...bash("cd subrepo && gh pr create --title 'Fix x' --body 'y'")}, ''), '')
+  assert.equal(
+    run({cwd: subrepo, tool_name: 'mcp_t3-code_tool_call', tool_input: {name: 'pull_request_create', arguments: {title: 'Fix x', body: 'y'}}}, ''),
+    '',
+  )
 })

@@ -54,7 +54,7 @@ def main() -> None:
         skills = OWNERS.get((action.kind, action.verb))
         if not skills or (action.verb == "edit" and not action.has_text):
             continue
-        markers = (marker_dir(session, cwd) / skill for skill in skills)
+        markers = (marker_dir(session, action.cwd or cwd) / skill for skill in skills)
         if not any(m.exists() and time.time() - m.stat().st_mtime < TTL_SECONDS for m in markers):
             deny(
                 f"Load the github-dev:{skills[0]} skill (or read its SKILL.md) and follow it before this "
@@ -63,7 +63,7 @@ def main() -> None:
     for entry in commands:
         words = " ".join(entry["args"]).split() if entry["name"] == "echo" else []
         if len(words) == 2 and words[0] == SIGNAL and words[1] in SKILLS:
-            marker = marker_dir(session, cwd)
+            marker = marker_dir(session, entry["cwd"])
             marker.mkdir(parents=True, exist_ok=True)
             (marker / words[1]).touch()
 
