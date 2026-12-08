@@ -55,8 +55,12 @@ class PackagingTests(unittest.TestCase):
         raw_settings = SETTINGS_TEMPLATE.read_text()
         settings = json.loads(raw_settings)
         self.assertEqual(settings["agentMode"], "auto")
-        self.assertEqual(settings["toolPermission"], "proceed-in-sandbox")
+        self.assertIs(settings["enableTerminalSandbox"], False)
+        self.assertNotIn("toolPermission", settings)
         self.assertIn("allow", settings["permissions"])
+        self.assertIn("read_url(*)", settings["permissions"]["allow"])
+        self.assertIn("read_file(~/.local/bin)", settings["permissions"]["allow"])
+        self.assertNotIn("read_file(~/.config/gh)", settings["permissions"]["allow"])
         self.assertNotIn("trustedWorkspaces", settings)
         self.assertNotIn("/home/", raw_settings)
         self.assertNotIn("/Users/", raw_settings)
@@ -75,20 +79,59 @@ class PackagingTests(unittest.TestCase):
             {
                 "trustedWorkspaces": ["/tmp/work"],
                 "model": "custom-model",
-                "permissions": {"allow": ["command(custom)", "command(git status)"]},
+                "toolPermission": "proceed-in-sandbox",
+                "permissions": {
+                    "allow": [
+                        "command(custom)",
+                        "command(git status)",
+                        "read_file(~/.config/gh)",
+                    ]
+                },
             },
             {
                 "agentMode": "auto",
-                "permissions": {"allow": ["command(git status)", "command(rg)"]},
+                "permissions": {
+                    "allow": [
+                        "command(git status)",
+                        "command(rg)",
+                        "read_url(*)",
+                        "read_file(~/.config/gh)",
+                        "read_file(~/.local)",
+                        "read_file(~//etc/passwd)",
+                        "command(~/ignored)",
+                        "write_file(~)",
+                    ],
+                    "deny": ["write_file(~/.ssh)"],
+                },
             },
+            home=Path("/tmp/fake-home"),
         )
         self.assertEqual(merged_settings["trustedWorkspaces"], ["/tmp/work"])
         self.assertEqual(merged_settings["model"], "custom-model")
+        self.assertNotIn("toolPermission", merged_settings)
         self.assertEqual(merged_settings["agentMode"], "auto")
         self.assertEqual(
             merged_settings["permissions"]["allow"],
-            ["command(custom)", "command(git status)", "command(rg)"],
+            [
+                "command(custom)",
+                "command(git status)",
+                "read_file(/tmp/fake-home/.config/gh)",
+                "command(rg)",
+                "read_url(*)",
+                "read_file(/tmp/fake-home/.local)",
+                "read_file(/tmp/fake-home/etc/passwd)",
+                "command(~/ignored)",
+                "write_file(/tmp/fake-home)",
+            ],
         )
+        self.assertEqual(merged_settings["permissions"]["deny"], ["write_file(/tmp/fake-home/.ssh)"])
+
+        fresh_settings = merge_settings(
+            {"trustedWorkspaces": ["/tmp/work"]},
+            {"agentMode": "auto", "permissions": {"ask": ["read_file(~/.secrets)"]}},
+            home=Path("~"),
+        )
+        self.assertNotIn("~/", fresh_settings["permissions"]["ask"][0])
 
     def test_sync_antigravity_dry_run_and_settings_write(self):
         """Verify dry-run writes nothing and skip-plugins merges settings into target home."""
@@ -107,6 +150,7 @@ class PackagingTests(unittest.TestCase):
             written = json.loads(settings_path.read_text())
             self.assertEqual(written["trustedWorkspaces"], ["/tmp/project"])
             self.assertEqual(written["agentMode"], "auto")
+            self.assertIn(f"read_file({home / '.local/bin'})", written["permissions"]["allow"])
 
 
 class HookTests(unittest.TestCase):

@@ -765,7 +765,11 @@ const GOOD_TOOLS = [
     title: "Update invoice",
     description: "Update the fields of one invoice and leave every omitted field unchanged.",
     annotations: { title: "Update invoice", readOnlyHint: false, destructiveHint: false },
-    inputSchema: { type: "object", properties: { id: {}, note: {}, status: {}, due: {} }, required: ["id"] },
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string" }, note: { type: "string" }, status: { type: "string" }, due: { type: "string" } },
+      required: ["id"],
+    },
   },
   {
     name: "acme_show_invoice",
@@ -773,11 +777,11 @@ const GOOD_TOOLS = [
     description: "Open the invoice view for one invoice so the user can review it visually.",
     annotations: { ...ANNOTATIONS, title: "Show invoice" },
     _meta: { ui: { resourceUri: "ui://acme/invoice.html" } },
-    inputSchema: { type: "object", properties: { id: {} }, required: ["id"] },
+    inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   },
 ];
 
-async function startFakeMcp(t, { tools = GOOD_TOOLS, instructions = "Short instructions.", discover = true, pageSize = 2, sse = false } = {}) {
+async function startFakeMcp(t, { tools = GOOD_TOOLS, instructions = "Short instructions.", discover = true, pageSize = 2, sse = false, callTool } = {}) {
   const seen = [];
   const { baseUrl } = await startMockServer(t, (req, res) => {
     let raw = "";
@@ -791,16 +795,44 @@ async function startFakeMcp(t, { tools = GOOD_TOOLS, instructions = "Short instr
       }
       const rpc = JSON.parse(raw);
       seen.push({ method: rpc.method, headers: req.headers, params: rpc.params });
+      let statusCode = 200;
       let result;
+      let rpcError;
+      let rawOverride;
       if (rpc.method === "server/discover" && discover) result = { instructions };
       else if (rpc.method === "initialize") result = { instructions, protocolVersion: "2025-11-25" };
       else if (rpc.method === "tools/list") {
         const start = Number(rpc.params.cursor || 0);
         result = { tools: tools.slice(start, start + pageSize), ...(start + pageSize < tools.length && { nextCursor: String(start + pageSize) }) };
+      } else if (rpc.method === "tools/call") {
+        if (callTool) {
+          const custom = callTool(rpc);
+          if (custom.status) statusCode = custom.status;
+          if ("rawBody" in custom) rawOverride = custom.rawBody;
+          if ("result" in custom) result = custom.result;
+          if ("error" in custom) rpcError = custom.error;
+        } else {
+          const tool = tools.find((entry) => entry.name === rpc.params?.name);
+          if (!tool) {
+            rpcError = { code: -32601, message: `Unknown tool: ${rpc.params?.name}` };
+          } else {
+            const args = rpc.params?.arguments ?? {};
+            const missing = (tool.inputSchema?.required ?? []).find((key) => !(key in args));
+            result = missing
+              ? { isError: true, content: [{ type: "text", text: `Missing required argument: ${missing}` }] }
+              : { content: [{ type: "text", text: "ok" }] };
+          }
+        }
       }
-      const body = JSON.stringify(result ? { jsonrpc: "2.0", id: rpc.id, result } : { jsonrpc: "2.0", id: rpc.id, error: { code: -32601, message: "Method not found" } });
-      res.writeHead(200, { "Content-Type": sse ? "text/event-stream" : "application/json" });
-      res.end(sse ? `event: message\ndata: ${body}\n\n` : body);
+      const body =
+        rawOverride ??
+        JSON.stringify(
+          result !== undefined
+            ? { jsonrpc: "2.0", id: rpc.id, result }
+            : { jsonrpc: "2.0", id: rpc.id, error: rpcError ?? { code: -32601, message: "Method not found" } },
+        );
+      res.writeHead(statusCode, { "Content-Type": rawOverride ? "text/html" : sse ? "text/event-stream" : "application/json" });
+      res.end(sse && !rawOverride ? `event: message\ndata: ${body}\n\n` : body);
     });
   });
   return { baseUrl, seen };
@@ -813,18 +845,148 @@ test("--token live mode passes a compliant tool surface, follows nextCursor, and
   const findings = toolFindings(await auditLiveEndpoint({ url: `${baseUrl}/mcp`, token: TOKEN }));
   assert.deepEqual(Object.keys(findings).sort(), [
     "live-tools-annotations",
+    "live-tools-error-contract",
     "live-tools-list",
     "live-tools-metadata",
     "live-tools-required-schema",
+    "live-tools-schema-portability",
     "live-tools-size",
     "live-tools-ui-meta",
   ]);
   for (const f of Object.values(findings)) assert.equal(f.status, "PASS", `${f.id}: ${f.detail}`);
   assert.match(findings["live-tools-list"].detail, /^3 tools/);
-  assert.deepEqual(seen.map((r) => r.method), ["server/discover", "tools/list", "tools/list"]);
+  assert.deepEqual(seen.map((r) => r.method), ["server/discover", "tools/list", "tools/list", "tools/call", "tools/call"]);
   assert.equal(seen[1].headers["mcp-protocol-version"], "2026-07-28");
   assert.equal(seen[1].headers["mcp-method"], "tools/list");
   assert.equal(seen[2].params.cursor, "2");
+  assert.equal(seen[3].params.name, "__audit_nonexistent_tool__");
+  assert.equal(seen[4].params.name, "acme_show_invoice");
+});
+
+test("--token live mode flags non-portable tool schemas independently and checks error contracts", async (t) => {
+  const badTools = [
+    {
+      name: "acme_defs",
+      title: "Defs",
+      description: "Tool using JSON Schema $defs reference constructs.",
+      annotations: { ...ANNOTATIONS, title: "Defs" },
+      inputSchema: { type: "object", $defs: { id: { type: "string" } }, properties: { id: { type: "string" } } },
+    },
+    {
+      name: "acme_empty_enum",
+      title: "Empty Enum",
+      description: "Tool using an empty string value inside enum constraints.",
+      annotations: { ...ANNOTATIONS, title: "Empty Enum" },
+      inputSchema: { type: "object", properties: { mode: { type: "string", enum: ["", "fast"] } } },
+    },
+    {
+      name: "acme_int_enum",
+      title: "Int Enum",
+      description: "Tool using integer enum values rejected by Gemini hosts.",
+      annotations: { ...ANNOTATIONS, title: "Int Enum" },
+      inputSchema: { type: "object", properties: { level: { type: "integer", enum: [1, 2] } } },
+    },
+    {
+      name: "acme_missing_items",
+      title: "Missing Items",
+      description: "Tool declaring an array property without any item schema.",
+      annotations: { ...ANNOTATIONS, title: "Missing Items" },
+      inputSchema: { type: "object", properties: { tags: { type: "array" } } },
+    },
+    {
+      name: "acme_union_type",
+      title: "Union Type",
+      description: "Tool declaring a nullable JSON Schema union type array.",
+      annotations: { ...ANNOTATIONS, title: "Union Type" },
+      inputSchema: { type: "object", properties: { due: { type: ["string", "null"] } } },
+    },
+    {
+      name: "acme_open_extra",
+      title: "Open Extra",
+      description: "Tool setting additionalProperties to true on the input schema.",
+      annotations: { ...ANNOTATIONS, title: "Open Extra" },
+      inputSchema: { type: "object", additionalProperties: true, properties: { note: { type: "string" } } },
+    },
+    {
+      name: "acme_dangling_req",
+      title: "Dangling Req",
+      description: "Tool listing a required field without any properties object.",
+      annotations: { ...ANNOTATIONS, title: "Dangling Req" },
+      inputSchema: { type: "object", required: ["missing_key"] },
+    },
+    {
+      name: "acme_empty_nested",
+      title: "Empty Nested",
+      description: "Tool declaring a nested object parameter with no properties.",
+      annotations: { ...ANNOTATIONS, title: "Empty Nested" },
+      inputSchema: { type: "object", properties: { meta: { type: "object", properties: {} } } },
+    },
+  ];
+  const server = await startFakeMcp(t, {
+    tools: [
+      ...badTools.slice(0, 5),
+      {
+        name: "acme_valid_nested",
+        title: "Nested",
+        description: "Tool with closed nested object, typed array, and non-empty string enum.",
+        annotations: { ...ANNOTATIONS, title: "Nested" },
+        inputSchema: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            mode: { type: "string", enum: ["fast", "deep"] },
+            filter: { type: "object", additionalProperties: false, properties: { tags: { type: "array", items: { type: "string" } } } },
+          },
+          required: ["mode"],
+        },
+      },
+      {
+        name: "acme_bad_contradictory",
+        title: "Contradictory",
+        description: "Contradictory readOnly and destructive tool that must not be probed.",
+        annotations: { readOnlyHint: true, destructiveHint: true, title: "Contradictory" },
+        inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+      },
+      GOOD_TOOLS[2],
+    ],
+    sse: true,
+    callTool: (rpc) => {
+      if (rpc.params?.name === "acme_bad_contradictory") {
+        throw new Error("Contradictory destructive tool should never be probed");
+      }
+      if (rpc.params?.name === "__audit_nonexistent_tool__") {
+        return {
+          status: 500,
+          rawBody: "<!doctype html><html><body>500 at /app/server.js</body></html>",
+        };
+      }
+      return { error: { code: -32603, message: 123, data: { stack: "Error: boom\n    at handler (/app/server.js:12:5)" } } };
+    },
+  });
+  const findings = toolFindings(await auditLiveEndpoint({ url: server.baseUrl, token: TOKEN }));
+  assert.equal(findings["live-tools-schema-portability"].status, "FAIL");
+  assert.equal(findings["live-tools-schema-portability"].severity, "high");
+  for (const name of ["acme_defs", "acme_empty_enum", "acme_int_enum", "acme_missing_items", "acme_union_type"]) {
+    assert.match(findings["live-tools-schema-portability"].detail, new RegExp(name));
+  }
+  assert.doesNotMatch(findings["live-tools-schema-portability"].detail, /acme_valid_nested/);
+  assert.equal(findings["live-tools-error-contract"].status, "FAIL");
+  assert.match(findings["live-tools-error-contract"].detail, /returned HTTP 500 instead of 2xx JSON-RPC/);
+  assert.match(findings["live-tools-error-contract"].detail, /leaked internal detail/);
+
+  const remainingBad = await startFakeMcp(t, {
+    tools: [...badTools.slice(5), GOOD_TOOLS[2]],
+    sse: true,
+    callTool: (rpc) =>
+      rpc.params?.name === "__audit_nonexistent_tool__"
+        ? { error: { code: -32601, message: "Invalid route /users/profile. Please select a project from tools/list." } }
+        : { result: { isError: true, content: [{ type: "text", text: "Missing id." }] } },
+  });
+  const benignFindings = toolFindings(await auditLiveEndpoint({ url: remainingBad.baseUrl, token: TOKEN }));
+  for (const name of ["acme_open_extra", "acme_dangling_req", "acme_empty_nested"]) {
+    assert.match(benignFindings["live-tools-schema-portability"].detail, new RegExp(name));
+  }
+  assert.equal(benignFindings["live-tools-error-contract"].status, "PASS");
 });
 
 test("--token live mode flags annotation, size, metadata, view, and field-wipe smells", async (t) => {
@@ -833,7 +995,7 @@ test("--token live mode flags annotation, size, metadata, view, and field-wipe s
     { name: "acme_contradictory", title: "C", description: "A tool that claims to be both read only and destructive.", annotations: { readOnlyHint: true, destructiveHint: true } },
     { name: "acme_bare", description: "Short desc", inputSchema: { type: "object" } },
     { name: "acme_search_things", title: "Search", description: "Search things and also render a widget on every call.", annotations: ANNOTATIONS, _meta: { ui: { resourceUri: "ui://a" } } },
-    { name: "acme_wipe", title: "Wipe", description: "Replace all fields of one record with the given values.", annotations: { readOnlyHint: false }, inputSchema: { type: "object", properties: { a: {}, b: {}, c: {}, d: {} }, required: ["a", "b", "c", "d"] } },
+    { name: "acme_wipe", title: "Wipe", description: "Replace all fields of one record with the given values.", annotations: { readOnlyHint: false }, inputSchema: { type: "object", properties: { a: { type: "string" }, b: { type: "string" }, c: { type: "string" }, d: { type: "string" } }, required: ["a", "b", "c", "d"] } },
     ...bulk,
   ];
   const { baseUrl } = await startFakeMcp(t, { tools: bad, instructions: `${"A".repeat(600)}\n\nSecond paragraph.`, discover: false, pageSize: 100 });

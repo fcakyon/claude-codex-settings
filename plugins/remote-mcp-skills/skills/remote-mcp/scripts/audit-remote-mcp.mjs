@@ -23,6 +23,35 @@ const MAX_TOOL_PAGES = 50;
 const MIN_DESCRIPTION_WORDS = 8;
 const MAX_INSTRUCTIONS_PARAGRAPH_CHARS = 512;
 const DATA_TOOL_WORDS = new Set(["list", "search", "read", "get", "find", "ask"]);
+const VALID_JSON_SCHEMA_TYPES = new Set(["string", "number", "integer", "boolean", "array", "object"]);
+const UNPORTABLE_SCHEMA_KEYWORDS = [
+  "$ref",
+  "$defs",
+  "definitions",
+  "oneOf",
+  "anyOf",
+  "allOf",
+  "not",
+  "if",
+  "then",
+  "else",
+  "dependentRequired",
+  "dependentSchemas",
+  "dependencies",
+  "patternProperties",
+  "propertyNames",
+  "prefixItems",
+  "additionalItems",
+  "nullable",
+  "unevaluatedProperties",
+  "unevaluatedItems",
+  "contains",
+  "const",
+];
+const LEAKY_ERROR_CI_RE =
+  /\b(?:SQLSTATE|sqlite3?|syntax error at or near|pq:|no such table:|OperationalError)\b|relation "[^"]+" does not exist|<!doctype\s+html|<html[\s>]/i;
+const LEAKY_ERROR_CS_RE =
+  /(?:\\n|\n)[^\S\r\n]+at\s+|\bgoroutine\s+\d+|Traceback \(most recent call last\):|\bpanic:|(?:^|[\s"'`(])(?:\/Users\/|\/home\/|\/app\/|\/srv\/|\/var\/task\/|\/opt\/|[A-Za-z]:\\[^\s"'`]+)/;
 const DISCOVER_RPC_BODY = '{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{}}';
 const SKIP_DIR_RE =
   /(?:^|[/\\])(?:\.git|node_modules|dist|build|\.next|\.nuxt|\.turbo|\.astro|\.svelte-kit|\.venv|venv|vendor|coverage|target|out)(?:[/\\]|$)/;
@@ -1270,7 +1299,10 @@ async function probeMcpAuthMethods(mcpUrl, timeoutMs) {
       );
 }
 
-async function rpcCall(mcpUrl, { token, timeoutMs, method, params = {}, version = STATELESS_VERSION }) {
+async function rpcCall(
+  mcpUrl,
+  { token, timeoutMs, method, params = {}, version = STATELESS_VERSION, includeRawText = false },
+) {
   const res = await fetchProbe(mcpUrl, {
     method: "POST",
     headers: {
@@ -1295,9 +1327,171 @@ async function rpcCall(mcpUrl, { token, timeoutMs, method, params = {}, version 
     }),
     timeoutMs,
   });
-  const payload = parseJsonObject({ text: res.text.match(/^data:\s*(\{.*\})\s*$/m)?.[1] ?? res.text });
+  const rawText = String(res.text || "");
+  const sseFrames = [...rawText.matchAll(/^data:\s*(\{.*\})\s*$/gm)]
+    .map((m) => parseJsonObject({ text: m[1] }))
+    .filter(Boolean);
+  const payload = sseFrames.length
+    ? (sseFrames.findLast((frame) => frame.id === 1 && ("result" in frame || "error" in frame)) ?? sseFrames.at(-1))
+    : parseJsonObject({ text: rawText });
   const failure = res.error || payload?.error?.message || `HTTP ${res.status}`;
-  return { result: payload?.result, failure: failure.replaceAll(token, "[token]") };
+  const sanitize = (text) => {
+    const str = String(text ?? "");
+    return token ? str.replaceAll(token, "[token]") : str;
+  };
+  return {
+    ok: Boolean(res.ok),
+    status: res.status || 0,
+    result: payload && "result" in payload ? payload.result : undefined,
+    rpcError: isPlainObject(payload?.error) ? payload.error : null,
+    ...(includeRawText ? { rawText: sanitize(rawText) } : {}),
+    failure: sanitize(failure),
+  };
+}
+
+function findFirstSchemaPortabilityIssue(schema, schemaPath = "$") {
+  if (!isPlainObject(schema)) {
+    return `${schemaPath}: schema node must be a JSON object`;
+  }
+  if (schemaPath === "$") {
+    if (schema.type !== "object") {
+      return `${schemaPath}: root inputSchema must have type "object"`;
+    }
+  } else if (Array.isArray(schema.type)) {
+    return `${schemaPath}.type: union type arrays are not portable`;
+  } else if (typeof schema.type !== "string" || !VALID_JSON_SCHEMA_TYPES.has(schema.type)) {
+    return `${schemaPath}.type: must be a single JSON Schema type string`;
+  } else if (
+    schema.type === "object" &&
+    (!isPlainObject(schema.properties) || Object.keys(schema.properties).length === 0)
+  ) {
+    return `${schemaPath}: nested object schema must define non-empty properties`;
+  }
+
+  for (const kw of UNPORTABLE_SCHEMA_KEYWORDS) {
+    if (schema[kw] !== undefined) {
+      return `${schemaPath}: unsupported keyword "${kw}"`;
+    }
+  }
+  if (schema.enum !== undefined) {
+    if (schema.type !== "string") {
+      return `${schemaPath}.enum: only allowed on string properties`;
+    }
+    if (!Array.isArray(schema.enum) || schema.enum.length === 0) {
+      return `${schemaPath}.enum: must be a non-empty array`;
+    }
+    if (schema.enum.some((v) => typeof v !== "string" || v === "")) {
+      return `${schemaPath}.enum: entries must be non-empty strings`;
+    }
+  }
+  if (schema.additionalProperties !== undefined && schema.additionalProperties !== false) {
+    return `${schemaPath}.additionalProperties: must be false when set`;
+  }
+  if (schema.required !== undefined) {
+    if (!Array.isArray(schema.required) || !schema.required.every((k) => typeof k === "string")) {
+      return `${schemaPath}.required: must be an array of strings`;
+    }
+    for (const reqKey of schema.required) {
+      if (!isPlainObject(schema.properties) || !Object.hasOwn(schema.properties, reqKey)) {
+        return `${schemaPath}.required: "${reqKey}" missing from properties`;
+      }
+    }
+  }
+  if (schema.type === "array") {
+    if (schema.items === undefined) {
+      return `${schemaPath}: array schema must define items`;
+    }
+    const itemIssue = findFirstSchemaPortabilityIssue(schema.items, `${schemaPath}.items`);
+    if (itemIssue) return itemIssue;
+  }
+  if (schema.properties !== undefined) {
+    if (!isPlainObject(schema.properties)) {
+      return `${schemaPath}.properties: must be an object`;
+    }
+    for (const [propName, propSchema] of Object.entries(schema.properties)) {
+      const propIssue = findFirstSchemaPortabilityIssue(propSchema, `${schemaPath}.properties.${propName}`);
+      if (propIssue) return propIssue;
+    }
+  }
+  return "";
+}
+
+function hasLeakyDetailInValue(value) {
+  if (typeof value === "string") {
+    return LEAKY_ERROR_CI_RE.test(value) || LEAKY_ERROR_CS_RE.test(value);
+  }
+  if (Array.isArray(value)) {
+    return value.some(hasLeakyDetailInValue);
+  }
+  if (isPlainObject(value)) {
+    return Object.values(value).some(hasLeakyDetailInValue);
+  }
+  return false;
+}
+
+function extractErrorText(res) {
+  if (isNonEmptyString(res.rpcError?.message)) {
+    return res.rpcError.message;
+  }
+  const content = Array.isArray(res.result?.content) ? res.result.content : [];
+  return content
+    .filter((item) => item?.type === "text" && isNonEmptyString(item.text))
+    .map((item) => item.text)
+    .join(" ");
+}
+
+function inspectErrorProbe(label, res) {
+  if (!res.ok || res.status < 200 || res.status >= 300) {
+    return `${label} returned ${res.status ? `HTTP ${res.status}` : res.failure} instead of 2xx JSON-RPC`;
+  }
+  if (res.rpcError && res.result !== undefined) {
+    return `${label} returned both JSON-RPC result and error`;
+  }
+  if (hasLeakyDetailInValue(res.rpcError) || hasLeakyDetailInValue(res.result) || hasLeakyDetailInValue(res.rawText)) {
+    return `${label} leaked internal detail (stack trace, SQL, path, or HTML)`;
+  }
+  if (res.result !== undefined && !isPlainObject(res.result)) {
+    return `${label} returned non-object JSON-RPC result`;
+  }
+  const text = extractErrorText(res);
+  const cleanRpcError = isNonEmptyString(res.rpcError?.message);
+  const cleanToolError = res.result?.isError === true && isNonEmptyString(text);
+  const cleanProtocolChallenge =
+    res.result?.resultType === "input_required" || res.result?.meta?.["mcp/www_authenticate"] !== undefined;
+  if (cleanRpcError || cleanToolError || cleanProtocolChallenge) return "";
+  if (res.result && !res.result.isError) {
+    return `${label} succeeded instead of returning an error`;
+  }
+  return `${label} returned an empty or malformed error response`;
+}
+
+async function probeToolErrorContract(call, tools) {
+  const probes = [
+    call("tools/call", { name: "__audit_nonexistent_tool__", arguments: {} }, STATELESS_VERSION, true).then((res) =>
+      inspectErrorProbe('unknown tool "__audit_nonexistent_tool__"', res),
+    ),
+  ];
+  const readOnlyWithRequired = tools.find(
+    (t) =>
+      isNonEmptyString(t.name) &&
+      t.annotations?.readOnlyHint === true &&
+      t.annotations?.destructiveHint !== true &&
+      Array.isArray(t.inputSchema?.required) &&
+      t.inputSchema.required.length > 0,
+  );
+  if (readOnlyWithRequired) {
+    probes.push(
+      call("tools/call", { name: readOnlyWithRequired.name, arguments: {} }, STATELESS_VERSION, true).then((res) =>
+        inspectErrorProbe(`read-only tool "${readOnlyWithRequired.name}" with missing required args`, res),
+      ),
+    );
+  }
+  const problems = await Promise.all(probes);
+  return toolFinding("live-tools-error-contract", "Tool error responses and sanitization", problems, {
+    status: "FAIL",
+    severity: "high",
+    action: "Return HTTP 2xx JSON-RPC errors or MCP call results with isError: true and concise non-empty guidance without stack traces, SQL, local paths, or HTML.",
+  });
 }
 
 function toolFinding(id, title, problems, { status = "WARN", severity = "low", action }) {
@@ -1307,9 +1501,9 @@ function toolFinding(id, title, problems, { status = "WARN", severity = "low", a
     : makeFinding(id, "live", "PASS", "none", title, "No issues found.");
 }
 
-function listTools(label, tools) {
+function listTools(label, tools, formatItem = (t) => String(t.name)) {
   if (!tools.length) return "";
-  const shown = tools.slice(0, 5).map((t) => String(t.name)).join(", ");
+  const shown = tools.slice(0, 5).map(formatItem).join(", ");
   return `${label}: ${shown}${tools.length > 5 ? ` (+${tools.length - 5} more)` : ""}`;
 }
 
@@ -1331,12 +1525,31 @@ function checkToolSurface(tools, instructions) {
     return props.length >= 4 && props.every((p) => [].concat(t.inputSchema.required ?? []).includes(p));
   });
 
+  const nonPortableSchemas = [];
+  for (const tool of tools) {
+    const issue = findFirstSchemaPortabilityIssue(tool.inputSchema);
+    if (issue) {
+      nonPortableSchemas.push(`${String(tool.name)} (${issue})`);
+    }
+  }
+
   return [
     toolFinding(
       "live-tools-annotations",
       "Tool annotations",
       [listTools("missing annotations", noAnnotations), listTools("readOnlyHint and destructiveHint both true", contradictory)],
       { status: "FAIL", severity: "high", action: "Set annotations on every tool and never mark one both readOnlyHint and destructiveHint." },
+    ),
+    toolFinding(
+      "live-tools-schema-portability",
+      "Tool input schema cross-host portability",
+      [listTools("non-portable schemas", nonPortableSchemas, String)],
+      {
+        status: "FAIL",
+        severity: "high",
+        action:
+          "Keep root inputSchema as an object without additionalProperties: true, $ref/$defs/combinators/const/type unions/non-string or empty enums, type every property and nested object/array item, and keep required aligned with properties.",
+      },
     ),
     toolFinding(
       "live-tools-size",
@@ -1377,7 +1590,8 @@ function checkToolSurface(tools, instructions) {
 }
 
 async function probeToolSurface(mcpUrl, token, timeoutMs) {
-  const call = (method, params, version) => rpcCall(mcpUrl, { token, timeoutMs, method, params, version });
+  const call = (method, params, version, includeRawText = false) =>
+    rpcCall(mcpUrl, { token, timeoutMs, method, params, version, includeRawText });
   let discovered = await call("server/discover");
   if (!discovered.result) {
     discovered = await call("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "audit-remote-mcp", version: "1" } }, "2025-11-25");
@@ -1398,6 +1612,7 @@ async function probeToolSurface(mcpUrl, token, timeoutMs) {
   return [
     makeFinding("live-tools-list", "live", "PASS", "none", "Authenticated tools/list succeeded", `${tools.length} tools listed from ${mcpUrl}.`),
     ...checkToolSurface(tools, discovered.result?.instructions),
+    await probeToolErrorContract(call, tools),
   ];
 }
 
