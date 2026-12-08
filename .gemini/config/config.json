@@ -3,6 +3,9 @@
     "agent-browser": {
       "enabled": true
     },
+    "capture": {
+      "enabled": true
+    },
     "code-review": {
       "enabled": true
     },

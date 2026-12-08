@@ -56,3 +56,6 @@ wire_api = "responses"
 
 [plugins."remote-mcp-skills@claude-settings"]
 enabled = true
+
+[plugins."capture@claude-settings"]
+enabled = true

@@ -170,6 +170,7 @@
     "agent-browser@claude-settings": true,
     "intelligent-compact@claude-settings": false,
     "github-dev@claude-settings": true,
+    "capture@claude-settings": true,
     "humanize@claude-settings": true
   },
   "extraKnownMarketplaces": {
