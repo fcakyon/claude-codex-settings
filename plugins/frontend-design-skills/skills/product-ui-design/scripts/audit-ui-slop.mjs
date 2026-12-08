@@ -66,7 +66,7 @@ const MARKUP_EXTS = new Set([...JS_EXTS, ...HTML_TEMPLATE_EXTS, ".astro"]);
 const CODE_EXTS = new Set([...CSS_EXTS, ...MARKUP_EXTS, ".swift", ".svg"]);
 const HTML_COMMENT_EXTS = new Set([...STYLE_TAG_EXTS, ".tsx", ".jsx"]);
 const SLASH_COMMENT_EXTS = new Set([".scss", ".sass", ".less", ".swift", ".astro", ...JS_EXTS]);
-const EMBED_OPEN_RE = /<(script|style)\b([^>]*)>/yi;
+const EMBED_OPEN_RE = /<(script|style|textarea|title)\b([^>]*)>/yi;
 
 const MAX_FILE_BYTES = 500_000;
 const MAX_LINE_LEN = 2000;
@@ -111,9 +111,11 @@ const ACCENT_TOKEN_RE =
 const NEUTRAL_CSS_VAR_RE =
   /^var\(\s*--(?:border(?:-[\w-]+)?|separator|divider|line(?:-\d+)?|hairline(?:-[\w-]+)?|muted|subtle|fg|foreground|ink(?:-\d+)?|text(?:-[\w-]+)?|surface(?:-[\w-]+)?|bg(?:-[\w-]+)?|gray(?:-\d+)?|grey(?:-\d+)?|zinc(?:-\d+)?|slate(?:-\d+)?|neutral(?:-\d+)?|stone(?:-\d+)?)\b/i;
 
-const EMOJI_RE =
-  /[\u{1F680}\u{2728}\u{26A1}\u{1F525}\u{1F4A1}\u{1F3AF}\u{1F6E1}\u{1F512}\u{1F4CA}\u{1F4C8}\u{1F916}\u{1F3A8}\u{1F48E}\u{1F31F}\u{2B50}\u{2705}\u{274C}\u{26A0}\u{1F4CC}\u{1F389}\u{1F52E}\u{1F9E0}\u{2699}\u{1F6E0}\u{1F4E6}]/u;
+const DECORATIVE_EMOJI = "🚀✨⚡🔥💡🎯🤖🎨💎🌟⭐🎉🔮🧠";
+const EMOJI_RE = new RegExp(`[${DECORATIVE_EMOJI}🛡🔒📊📈✅❌⚠📌⚙🛠📦]`, "u");
+const NAV_EMOJI_RE = new RegExp(`^[${DECORATIVE_EMOJI}]\\uFE0F?\\s+\\p{L}`, "u");
 const MIDDOT_KICKER_RE = /[A-Z0-9]{2,}\s*[·•]\s*[A-Z0-9]{2,}/;
+const TACTICAL_KICKER_RE = /^(?:(?:0\d\s*(?:[—–-]\s+|\/{1,2}\s*))|\/\/\s*)[A-Z][A-Z0-9 ,:|/—–-]*$/;
 const TW_TOKEN_RE = /^[A-Za-z0-9_.:/\-\[\]#%,()!]+$/;
 const TW_BORDER_WIDTH_RE = /^(0|1|2|4|8|\[(\d+(?:\.\d+)?)px\])$/;
 const TW_BORDER_STYLES = new Set(["solid", "dashed", "dotted", "double", "none"]);
@@ -121,7 +123,7 @@ const CSS_LENGTH_RE = "(\\d+(?:\\.\\d+)?(?:px|rem|em))";
 const CSS_INSET_SHADOW_RE = new RegExp(`^inset\\s+${CSS_LENGTH_RE}\\s+0(?:px)?\\s+${CSS_LENGTH_RE}?`, "i");
 const CSS_OUTER_GLOW_RE = new RegExp(`^0(?:px)?\\s+0(?:px)?\\s+${CSS_LENGTH_RE}(?:\\s+(?:0|[\\d.]+(?:px|rem|em)))?\\s+(.+)$`, "i");
 const CSS_BLUR_RE = new RegExp(`blur\\(\\s*${CSS_LENGTH_RE}\\s*\\)`, "i");
-const STICKY_TAG_RE = /<([A-Za-z][A-Za-z0-9._:-]*)(?=[\s/>])/y;
+const STICKY_TAG_RE = /<(\/?)([A-Za-z][A-Za-z0-9._:-]*)(?=[\s/>])/y;
 const TAG_SCAN_LIMIT = 8192;
 const REGEX_PREFIX_KEYWORDS = new Set([
   "return",
@@ -194,7 +196,7 @@ const RULE_REMEDIES = {
       example: '<span className="size-1.5 rounded-full bg-current" aria-hidden="true" />',
     },
     kicker: {
-      suggestion: "Needs human context: drop the uppercase middot kicker if decorative; lead with the concrete heading and action instead.",
+      suggestion: "Needs human context: drop a kicker that repeats its heading. Keep numbers and labels that orient the user.",
       example: '<h2 className="text-2xl font-semibold tracking-tight">Concrete product outcome</h2>',
     },
   },
@@ -215,7 +217,7 @@ const RULE_REMEDIES = {
     example: '<div className="rounded-xl border border-primary/40 bg-surface shadow-sm">',
   },
   "emoji-as-ui-icon": {
-    suggestion: "Needs human context: replace raw decorative emoji icons inside headings, buttons, or alerts with an SVG/SF Symbol icon or plain text.",
+    suggestion: "Needs human context: remove the decorative emoji or use a consistent icon if it clarifies the label.",
     example: '<button type="button" className="inline-flex items-center gap-2"><RocketIcon className="size-4" aria-hidden="true" /> Deploy</button>',
   },
   "hover-scale-card": {
@@ -411,7 +413,7 @@ function replaceSliceKeepingNewlines(text, from, to, fill = " ") {
 /**
  * Mask comment text (preserving quotes and newlines) so commented-out code never triggers findings.
  */
-export function maskSource(src, ext = ".tsx") {
+export function maskSource(src, ext = ".tsx", navLinks = null) {
   const allowHtmlComment = HTML_COMMENT_EXTS.has(ext);
   const allowSlashComment = SLASH_COMMENT_EXTS.has(ext);
   const allowJsLiterals = JS_EXTS.has(ext) || ext === ".astro";
@@ -419,31 +421,38 @@ export function maskSource(src, ext = ".tsx") {
   const isHtmlTemplate = HTML_TEMPLATE_EXTS.has(ext);
   const htmlLike = isHtmlTemplate || ext === ".svg";
   const jsxLike = ext === ".tsx" || ext === ".jsx" || ext === ".astro";
+  const scanLiteralText = allowJsLiterals && src.includes("//");
 
-  if (!src.includes("/*") && !src.includes("<!--") && (!src.includes("//") || (!allowSlashComment && !isHtmlTemplate))) {
+  if (!navLinks && !src.includes("/*") && !src.includes("<!--") && !scanLiteralText && (!src.includes("//") || (!allowSlashComment && !isHtmlTemplate))) {
     return src;
   }
 
   const edits = [];
   let i = 0;
   let inHtmlTag = false;
+  const navGroups = [];
+  const jsxTags = [];
+  let literalTextStart = -1;
+  let literalTextEnd = -1;
   while (i < src.length) {
     const c = src[i];
     if (htmlLike) {
-      if (isHtmlTemplate && !inHtmlTag && (c === "<") && (src[i + 1] === "s" || src[i + 1] === "S")) {
+      if (isHtmlTemplate && !inHtmlTag && c === "<") {
         EMBED_OPEN_RE.lastIndex = i;
         const em = EMBED_OPEN_RE.exec(src);
         if (em) {
           const tag = em[1].toLowerCase();
           const bodyStart = i + em[0].length;
-          const closeRe = tag === "script" ? /<\/script\s*>/gi : /<\/style\s*>/gi;
+          const closeRe = new RegExp(`</${tag}\\s*>`, "gi");
           closeRe.lastIndex = bodyStart;
           const cm = closeRe.exec(src);
           const bodyEnd = cm ? cm.index : src.length;
-          const subExt = tag === "script" ? ".ts" : /\blang\s*=\s*["']?(?:scss|sass|less)\b/i.test(em[2]) ? ".scss" : ".css";
-          const inner = src.slice(bodyStart, bodyEnd);
-          const maskedInner = maskSource(inner, subExt);
-          if (maskedInner !== inner) edits.push([bodyStart, bodyEnd, maskedInner]);
+          if (tag === "script" || tag === "style") {
+            const subExt = tag === "script" ? ".ts" : /\blang\s*=\s*["']?(?:scss|sass|less)\b/i.test(em[2]) ? ".scss" : ".css";
+            const inner = src.slice(bodyStart, bodyEnd);
+            const maskedInner = maskSource(inner, subExt);
+            if (maskedInner !== inner) edits.push([bodyStart, bodyEnd, maskedInner]);
+          }
           i = cm ? cm.index + cm[0].length : src.length;
           continue;
         }
@@ -452,6 +461,32 @@ export function maskSource(src, ext = ".tsx") {
         inHtmlTag = true;
       } else if (c === ">" && inHtmlTag) {
         inHtmlTag = false;
+      }
+    }
+    if (c === "<" && (navLinks || scanLiteralText)) {
+      STICKY_TAG_RE.lastIndex = i;
+      const tag = STICKY_TAG_RE.exec(src);
+      const end = tag ? findTagEnd(src, i + tag[0].length) : -1;
+      if (end !== -1) {
+        const closing = tag[1] === "/";
+        const name = tag[2].toLowerCase();
+        const selfClosing = src[end - 1] === "/";
+        if (navLinks) {
+          if (name === "nav" && closing) {
+            for (const link of navGroups.pop() ?? []) navLinks.add(link);
+          }
+          if (name === "nav" && !closing && !selfClosing) navGroups.push([]);
+          if (name === "a" && !closing) navGroups.at(-1)?.push(i);
+        }
+        if (scanLiteralText) {
+          if (closing && jsxTags.at(-1) === name) jsxTags.pop();
+          if (!closing && !selfClosing) jsxTags.push(name);
+          const text = /^([^<>{}]*\/\/[^<>{}]*)<(\/?)([\w.:-]+)(?=[\s/>])/.exec(src.slice(end + 1, end + 501));
+          if (jsxTags.length && text && (!text[2] || jsxTags.at(-1) === text[3].toLowerCase())) {
+            literalTextStart = end + 1;
+            literalTextEnd = literalTextStart + text[1].length;
+          }
+        }
       }
     }
     if (c === '"' || c === "'") {
@@ -498,6 +533,10 @@ export function maskSource(src, ext = ".tsx") {
       continue;
     }
     if (allowSlashComment && src.startsWith("//", i)) {
+      if (i >= literalTextStart && i < literalTextEnd) {
+        i += 2;
+        continue;
+      }
       if (src[i - 1] === ":" && /(?:^|[\s(=,])(?:https?|wss?|ftp|file):$/i.test(src.slice(Math.max(0, i - 10), i))) {
         i += 2;
         continue;
@@ -1475,23 +1514,23 @@ function extractTagClasses(tagText) {
   return tokenizeClassLiterals(chunks);
 }
 
-function scanMarkupTags(masked, ext, emit) {
+function scanMarkupTags(masked, ext, navLinks, emit) {
   const tagRanges = [];
   let i = 0;
   while (i < masked.length) {
     const lt = masked.indexOf("<", i);
     if (lt === -1) break;
-    if (lt > 0 && /[A-Za-z0-9_$]/.test(masked[lt - 1])) {
+    if (lt > 0 && /[A-Za-z0-9_$]/.test(masked[lt - 1]) && !navLinks?.has(lt)) {
       i = lt + 1;
       continue;
     }
     STICKY_TAG_RE.lastIndex = lt;
     const m = STICKY_TAG_RE.exec(masked);
-    if (!m) {
+    if (!m || m[1]) {
       i = lt + 1;
       continue;
     }
-    const tagName = m[1];
+    const tagName = m[2];
     const gt = findTagEnd(masked, lt + m[0].length);
     if (gt === -1) {
       i = lt + 1;
@@ -1508,7 +1547,8 @@ function scanMarkupTags(masked, ext, emit) {
     if (!selfClosing) {
       const closeTag = `</${tagName}>`;
       const windowEnd = Math.min(masked.length, gt + 1 + 500 + closeTag.length);
-      const localClose = masked.slice(gt + 1, windowEnd).indexOf(closeTag);
+      const window = masked.slice(gt + 1, windowEnd);
+      const localClose = navLinks?.has(lt) ? window.search(/<\/a\s*>/i) : window.indexOf(closeTag);
       if (localClose !== -1 && localClose < 500) {
         const snippetBetween = masked.slice(gt + 1, gt + 1 + localClose);
         if (!snippetBetween.trim()) isEmptyTag = true;
@@ -1543,16 +1583,16 @@ function scanMarkupTags(masked, ext, emit) {
     if (
       innerText &&
       baseSet?.has("uppercase") &&
-      MIDDOT_KICKER_RE.test(innerText) &&
+      (MIDDOT_KICKER_RE.test(innerText) || (baseSet.has("font-mono") && TACTICAL_KICKER_RE.test(innerText))) &&
       ([...baseSet].some((b) => /^tracking-(?:widest|wider|\[)/.test(b)) || /kicker|eyebrow|badge|pill/i.test(tagText))
     ) {
-      emit(lt, "pulsing-kicker-badge", "review", "Uppercase middot-separated SaaS eyebrow kicker.", RULE_REMEDIES["pulsing-kicker-badge"].kicker);
+      emit(lt, "pulsing-kicker-badge", "review", "Uppercase eyebrow with decorative separators.", RULE_REMEDIES["pulsing-kicker-badge"].kicker);
     }
 
     if (
-      innerText &&
-      EMOJI_RE.test(innerText) &&
-      (/^(?:h[1-4]|button|summary|dt|th)$/.test(tagLow) || /(?:heading|title|badge|kicker|alert|callout)/i.test(tokens.join(" ")))
+      (navLinks?.has(lt) && NAV_EMOJI_RE.test(innerText)) ||
+      (EMOJI_RE.test(innerText) &&
+        (/^(?:h[1-4]|button|summary|dt|th)$/.test(tagLow) || /(?:heading|title|badge|kicker|alert|callout)/i.test(tokens.join(" "))))
     ) {
       emit(lt, "emoji-as-ui-icon", "review", `Decorative UI emoji inside <${tagName}>.`, RULE_REMEDIES["emoji-as-ui-icon"]);
     }
@@ -1625,7 +1665,8 @@ function checkSvgFile(masked, emit) {
 function checkFile(file, src, ruleFilter) {
   if (isMinifiedSource(src)) return [];
   const ext = path.extname(file).toLowerCase();
-  const masked = maskSource(src, ext);
+  const navLinks = MARKUP_EXTS.has(ext) && /<nav[\s>]/i.test(src) ? new Set() : null;
+  const masked = maskSource(src, ext, navLinks);
   const findings = [];
   const seen = new Set();
   let lineStarts = null;
@@ -1655,7 +1696,7 @@ function checkFile(file, src, ruleFilter) {
       checkDeclarations(block.decls, { selector: block.selector }, emit);
     }
   }
-  if (MARKUP_EXTS.has(ext)) scanMarkupTags(masked, ext, emit);
+  if (MARKUP_EXTS.has(ext)) scanMarkupTags(masked, ext, navLinks, emit);
   if (ext === ".swift") checkSwiftFile(masked, emit);
   if (ext === ".svg") checkSvgFile(masked, emit);
 

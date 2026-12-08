@@ -265,6 +265,50 @@ export function Landing() {
   }
 });
 
+test("review catches tactical eyebrows and decorative navigation emoji while leaving content alone", (t) => {
+  const { root, findings } = runAudit(t, {
+    "Page.tsx": [
+      '<p className="eyebrow font-mono uppercase tracking-wider">01 // OVERVIEW</p>',
+      '<p className="font-mono uppercase tracking-widest">02 — CONFIGURATION MODULE</p>',
+      '<p className="eyebrow font-mono uppercase">// SYSTEM STATUS: OPTIMAL</p>',
+      '<nav aria-label="Main"><a href="/projects"><span aria-hidden="true">🚀</span> Projects</a></nav>',
+      '<a href="/post">🚀 Launch notes</a>',
+      '<nav aria-label="Folders"><a href="/done">✅ Completed</a><a href="/favorite" aria-label="Favorites">⭐</a></nav>',
+      '<nav aria-label="Topics"><a href="/emoji">Using 🚀 in release notes</a></nav>',
+      '<p className="font-mono uppercase tracking-widest">01 / 12</p>',
+      '<p className="eyebrow font-mono uppercase">STEP 01 / PROFILE</p>',
+      '<p className="font-mono">// Example comment</p>',
+      '// <p className="eyebrow font-mono uppercase">01 // COMMENTED OUT</p>',
+      '<p className="eyebrow font-mono uppercase">',
+      '  // SYSTEM STATUS: OPTIMAL',
+      '</p>',
+      '<p className="eyebrow font-mono uppercase"><span>01</span> // OVERVIEW</p>',
+      '// <p>',
+      '// Example close </p><button>🎉 Save</button>',
+      'const snippet = "<nav>"',
+      'export const outside = <a href="/post">🚀 Launch notes</a>',
+      '<nav>{showReference && "</nav>"}Browse<a className="transition-all" href="/projects">🚀 Projects</a ></nav>',
+      'const label = <p>Projects</p> // Example close </p><button>🎉 Save</button>',
+      '<nav><p>Label // <b>notes</b></p></nav>',
+      'const small = min<nav > max',
+      '<a href="/notes">🚀 Release notes</a>',
+    ].join("\n"),
+    "Text.html": '<textarea><nav><a href="/sample">🚀 Sample markup</a></nav></textarea>\n<a href="/notes">🚀 Release notes</a>',
+  });
+
+  assert.deepEqual(findings.map(({ line, rule, confidence }) => [line, rule, confidence]), [
+    [1, "pulsing-kicker-badge", "review"],
+    [2, "pulsing-kicker-badge", "review"],
+    [3, "pulsing-kicker-badge", "review"],
+    [4, "emoji-as-ui-icon", "review"],
+    [12, "pulsing-kicker-badge", "review"],
+    [15, "pulsing-kicker-badge", "review"],
+    [20, "emoji-as-ui-icon", "review"],
+    [20, "transition-all", "fix"],
+  ]);
+  assert.deepEqual(audit({ paths: [root], rules: ["transition-all"] }).findings, findings.filter(({ rule }) => rule === "transition-all"));
+});
+
 test("ui-slop-ignore, file filtering, text output, --help, --rule, --include-tests, and exit codes behave cleanly", (t) => {
   const root = fixture(t, {
     "Card.tsx": `

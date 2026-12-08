@@ -36,6 +36,6 @@ Review product docs against these rules:
 
 Apply these checks when reviewing visible view headings, toolbar labels, and status indicators:
 
-- **Drop duplicate tab headings**: never repeat the active top navigation tab label as a visible `H1` right below the tab bar when live context serves as the heading (keep a visually hidden `<h1>` landmark when no visible context replaces it)
+- Name the action in the user's words. Replace a database label like **Save 3 contacts as known people** with **Save 3 contacts** when the extra words only describe how records are stored. Replace **Queued** with **File received. You can close this tab.** if processing continues after they leave. Remove phrases from the prompt or project brief unless they help someone use the screen.
 - **Trim filler nouns from self-evident controls**: use a standalone count circle (`1` with tooltip and accessible label `1 pending item`) rather than `Items 1`, and an icon-only `Sync` or `+` toolbar button with a tooltip rather than repeating `Sync` text next to the icon
 - **Keep loading wording off compact spinner buttons**: show the spinner alone (`aria-label="Syncing…"`) rather than squeezing `Syncing…` beside an icon inside a fixed-size toolbar button
