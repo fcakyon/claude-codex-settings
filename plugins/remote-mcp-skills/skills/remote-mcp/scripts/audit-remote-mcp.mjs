@@ -17,6 +17,9 @@ const SEVERITY_PRIORITY = { high: "P0", medium: "P1", low: "P2" };
 const DEFAULT_MAX_WIDGET_BYTES = 512_000;
 const DEFAULT_TIMEOUT_MS = 8000;
 const STATELESS_VERSION = "2026-07-28";
+const MAX_PORTABLE_ICON_BYTES = 24_576;
+const MAX_INLINE_ICON_LENGTH = 32_832;
+const MAX_DISCOVERY_BYTES = 256 * 1024;
 const MAX_TOOLS_LIST_BYTES = 32 * 1024;
 const MAX_TOOLS = 30;
 const MAX_TOOL_PAGES = 50;
@@ -1223,7 +1226,7 @@ function resolveLiveTargets(rawUrl) {
   return { baseUrl, mcpPath, mcpUrl: `${baseUrl}${mcpPath}` };
 }
 
-async function fetchProbe(url, { method = "GET", headers = {}, body, timeoutMs = DEFAULT_TIMEOUT_MS, readBody = true } = {}) {
+async function fetchProbe(url, { method = "GET", headers = {}, body, timeoutMs = DEFAULT_TIMEOUT_MS, readBody = true, maxBodyBytes } = {}) {
   try {
     const res = await fetch(url, {
       method,
@@ -1233,12 +1236,29 @@ async function fetchProbe(url, { method = "GET", headers = {}, body, timeoutMs =
       signal: AbortSignal.timeout(timeoutMs),
     });
     let text = "";
-    if (readBody) {
+    let bytes;
+    if (maxBodyBytes && (readBody || res.status === 200) && res.body) {
+      bytes = 0;
+      const reader = res.body.getReader();
+      const decoder = readBody ? new TextDecoder() : null;
+      while (bytes <= maxBodyBytes) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (decoder && bytes <= maxBodyBytes) text += decoder.decode(value, { stream: true });
+      }
+      if (bytes > maxBodyBytes) {
+        await reader.cancel();
+        text = "";
+      } else if (decoder) {
+        text += decoder.decode();
+      }
+    } else if (readBody) {
       text = await res.text();
     } else if (res.body) {
       await res.body.cancel().catch(() => {});
     }
-    return { ok: true, status: res.status, headers: res.headers, text };
+    return { ok: true, status: res.status, headers: res.headers, text, bytes };
   } catch (err) {
     return { ok: false, status: 0, headers: new Headers(), text: "", error: err?.message || String(err) };
   }
@@ -1355,6 +1375,7 @@ async function rpcCall(
   mcpUrl,
   { token, timeoutMs, method, params = {}, version = STATELESS_VERSION, includeRawText = false },
 ) {
+  const maxBodyBytes = method === "initialize" || method === "server/discover" ? MAX_DISCOVERY_BYTES : undefined;
   const res = await fetchProbe(mcpUrl, {
     method: "POST",
     headers: {
@@ -1378,6 +1399,7 @@ async function rpcCall(
       },
     }),
     timeoutMs,
+    maxBodyBytes,
   });
   const rawText = String(res.text || "");
   const sseFrames = [...rawText.matchAll(/^data:\s*(\{.*\})\s*$/gm)]
@@ -1386,7 +1408,9 @@ async function rpcCall(
   const payload = sseFrames.length
     ? (sseFrames.findLast((frame) => frame.id === 1 && ("result" in frame || "error" in frame)) ?? sseFrames.at(-1))
     : parseJsonObject({ text: rawText });
-  const failure = res.error || payload?.error?.message || `HTTP ${res.status}`;
+  const failure = res.bytes > maxBodyBytes
+    ? `Discovery response exceeds ${maxBodyBytes} bytes`
+    : res.error || payload?.error?.message || `HTTP ${res.status}`;
   const sanitize = (text) => {
     const str = String(text ?? "");
     return token ? str.replaceAll(token, "[token]") : str;
@@ -1677,10 +1701,10 @@ function checkToolSurface(tools, instructions) {
 async function probeToolSurface(mcpUrl, token, timeoutMs) {
   const call = (method, params, version, includeRawText = false) =>
     rpcCall(mcpUrl, { token, timeoutMs, method, params, version, includeRawText });
-  let discovered = await call("server/discover");
-  if (!discovered.result) {
-    discovered = await call("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "audit-remote-mcp", version: "1" } }, "2025-11-25");
-  }
+  const initialize = call("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "audit-remote-mcp", version: "1" } }, "2025-11-25");
+  const discovered = await call("server/discover");
+  const discovery = discovered.result ?? (await initialize).result;
+  const iconFinding = initialize.then((initialized) => probeServerInfoIcons(mcpUrl, timeoutMs, discovered, initialized));
   const tools = [];
   let cursor;
   for (let page = 0; page < MAX_TOOL_PAGES; page++) {
@@ -1688,6 +1712,7 @@ async function probeToolSurface(mcpUrl, token, timeoutMs) {
     if (!Array.isArray(res.result?.tools)) {
       return [
         makeFinding("live-tools-list", "live", "FAIL", "high", "Authenticated tools/list failed", `${mcpUrl}: ${res.failure}`, "Verify the bearer token is valid for this resource and that tools/list answers stateless 2026-07-28 JSON-RPC."),
+        await iconFinding,
       ];
     }
     for (const t of res.result.tools) if (isPlainObject(t)) tools.push(t);
@@ -1696,9 +1721,10 @@ async function probeToolSurface(mcpUrl, token, timeoutMs) {
   }
   return [
     makeFinding("live-tools-list", "live", "PASS", "none", "Authenticated tools/list succeeded", `${tools.length} tools listed from ${mcpUrl}.`),
-    ...checkToolSurface(tools, discovered.result?.instructions),
+    ...checkToolSurface(tools, discovery?.instructions),
     await probeToolErrorContract(call, tools),
     await probeReadToolPayloads(call, tools),
+    await iconFinding,
   ];
 }
 
@@ -1981,6 +2007,85 @@ async function probeAuthorizeHeaders(authorizationEndpoint, timeoutMs) {
   );
 }
 
+function isSameOriginIconUrl(target, source) {
+  return target.protocol === source.protocol && target.origin === source.origin && !target.username && !target.password;
+}
+
+async function probeImageUrl(url, timeoutMs, { maxBodyBytes, maxRedirects = 0 } = {}) {
+  let current = new URL(url);
+  for (let hop = 0; ; hop++) {
+    const res = await fetchProbe(current, { timeoutMs, readBody: false, maxBodyBytes });
+    if (!res.ok) return maxBodyBytes ? "image request failed" : `request failed (${res.error})`;
+    const location = res.headers.get("location");
+    if (maxRedirects && res.status >= 300 && res.status < 400 && location) {
+      if (hop === maxRedirects) return `more than ${maxRedirects} redirects`;
+      if (!URL.canParse(location, current)) return "invalid redirect URL";
+      const target = new URL(location, current);
+      if (!isSameOriginIconUrl(target, current)) return "redirect leaves the public origin";
+      current = target;
+      continue;
+    }
+    if (res.status !== 200) return `HTTP ${res.status}`;
+    const type = (res.headers.get("content-type") ?? "").split(";", 1)[0].trim().toLowerCase();
+    const ico = maxBodyBytes && current.pathname.endsWith(".ico") && ["", "application/octet-stream"].includes(type);
+    if (!type.startsWith("image/") && !ico) {
+      return maxBodyBytes ? "Content-Type is not image/*" : `Content-Type "${type || "missing"}" is not image/*`;
+    }
+    if (maxBodyBytes && !res.bytes) return "empty image response";
+    if (maxBodyBytes && res.bytes > maxBodyBytes) return `image response exceeds ${maxBodyBytes} bytes`;
+    return "";
+  }
+}
+
+const PORTABLE_ICON_PROBE = { maxBodyBytes: MAX_PORTABLE_ICON_BYTES, maxRedirects: 2 };
+
+async function probePublicFavicon(baseUrl, timeoutMs) {
+  const problem = await probeImageUrl(new URL("/favicon.ico", baseUrl), timeoutMs, PORTABLE_ICON_PROBE);
+  return problem
+    ? makeFinding("live-public-favicon", "live", "WARN", "low", "Public favicon misses T3 Code compatibility checks", `/favicon.ico: ${problem}.`, "For T3 Code, serve a compact public /favicon.ico at the MCP origin or redirect within that origin.")
+    : makeFinding("live-public-favicon", "live", "PASS", "none", "Public MCP favicon is reachable", `Unauthenticated image at /favicon.ico is at most ${MAX_PORTABLE_ICON_BYTES} bytes and uses only same-origin redirects.`);
+}
+
+function skipServerInfoIcons(detail) {
+  return makeFinding("live-server-info-icons", "live", "SKIP", "none", "Authenticated MCP icons were not checked", detail);
+}
+
+async function probeServerInfoIcons(mcpUrl, timeoutMs, discovered, initialized) {
+  const endpoint = new URL(mcpUrl);
+  const replies = [
+    ["server/discover", discovered, discovered.result?._meta?.["io.modelcontextprotocol/serverInfo"]],
+    ["initialize", initialized, initialized.result?.serverInfo],
+  ];
+  const supported = replies.filter(([, reply]) => reply.status >= 200 && reply.status < 300 && isPlainObject(reply.result));
+  if (!supported.length) return skipServerInfoIcons("Neither server/discover nor initialize returned an authenticated result.");
+
+  const assets = new Map();
+  const problems = (await Promise.all(supported.map(async ([method, , identity]) => {
+    const src = Array.isArray(identity?.icons) ? identity.icons[0]?.src : undefined;
+    let problem;
+    if (!isNonEmptyString(src)) problem = "missing serverInfo.icons[0].src";
+    else if (src.startsWith("data:image/")) {
+      problem = src.length > MAX_INLINE_ICON_LENGTH ? `inline image exceeds ${MAX_INLINE_ICON_LENGTH} characters` : "";
+    } else if (!URL.canParse(src, mcpUrl)) problem = "invalid first icon URL";
+    else {
+      const target = new URL(src, mcpUrl);
+      if (!isSameOriginIconUrl(target, endpoint)) {
+        problem = "first icon URL is outside the public MCP origin";
+      } else {
+        if (!assets.has(target.href)) assets.set(target.href, probeImageUrl(target, timeoutMs, PORTABLE_ICON_PROBE));
+        problem = await assets.get(target.href);
+      }
+    }
+    return problem ? `${method}: ${problem}` : "";
+  }))).filter(Boolean);
+
+  const skipped = replies.filter((reply) => !supported.includes(reply)).map(([method]) => method);
+  const skipDetail = skipped.length ? ` Skipped ${skipped.join(" and ")} because it did not return an authenticated result.` : "";
+  return problems.length
+    ? makeFinding("live-server-info-icons", "live", "WARN", "low", "MCP server icons miss T3 Code compatibility checks", `${problems.join("; ")}.${skipDetail}`, "For T3 Code, set serverInfo.icons[0].src in supported discovery responses to a public same-origin PNG or compact data:image URI.")
+    : makeFinding("live-server-info-icons", "live", "PASS", "none", "MCP server icons meet tested public asset limits", `Checked the first serverInfo icon from ${supported.map(([method]) => method).join(" and ")} against T3 Code same-origin and size limits.${skipDetail}`);
+}
+
 async function validateServerCardIcons(icons, cardUrl, timeoutMs, defects) {
   if (!Array.isArray(icons)) {
     defects.push("Server Card icons must be an array");
@@ -2007,14 +2112,7 @@ async function validateServerCardIcons(icons, cardUrl, timeoutMs, defects) {
     }
     if (seenUrls.has(resolvedIconUrl)) continue;
     seenUrls.add(resolvedIconUrl);
-    iconChecks.push(
-      fetchProbe(resolvedIconUrl, { timeoutMs, readBody: false }).then((iconRes) => {
-        if (!iconRes.ok) return `icon ${resolvedIconUrl}: request failed (${iconRes.error})`;
-        if (iconRes.status !== 200) return `icon ${resolvedIconUrl}: HTTP ${iconRes.status}`;
-        const ct = iconRes.headers.get("content-type") || "";
-        return /^image\//i.test(ct) ? "" : `icon ${resolvedIconUrl}: Content-Type "${ct || "missing"}" is not image/*`;
-      }),
-    );
+    iconChecks.push(probeImageUrl(resolvedIconUrl, timeoutMs).then((problem) => problem ? `icon ${resolvedIconUrl}: ${problem}` : ""));
   }
   for (const err of await Promise.all(iconChecks)) {
     if (err) defects.push(err);
@@ -2115,7 +2213,7 @@ export async function auditLiveEndpoint({ url, timeoutMs = DEFAULT_TIMEOUT_MS, t
   }
 
   const { baseUrl, mcpPath, mcpUrl } = targets;
-  const [authFinding, originFinding, prmFinding, asmBundle, cardFinding, toolFindings] = await Promise.all([
+  const [authFinding, originFinding, prmFinding, asmBundle, cardFinding, faviconFinding, toolFindings] = await Promise.all([
     probeMcpAuthMethods(mcpUrl, timeoutMs),
     probeOriginGuard(baseUrl, mcpUrl, timeoutMs),
     probePrm(baseUrl, mcpPath, timeoutMs),
@@ -2124,10 +2222,11 @@ export async function auditLiveEndpoint({ url, timeoutMs = DEFAULT_TIMEOUT_MS, t
       authorizeFinding: await probeAuthorizeHeaders(authorizationEndpoint, timeoutMs),
     })),
     probeServerCard(baseUrl, mcpUrl, timeoutMs),
-    token ? probeToolSurface(mcpUrl, token, timeoutMs) : [],
+    probePublicFavicon(baseUrl, timeoutMs),
+    token ? probeToolSurface(mcpUrl, token, timeoutMs) : [skipServerInfoIcons("Use --token-env to inspect signed-in server metadata.")],
   ]);
 
-  return [authFinding, originFinding, prmFinding, asmBundle.asmFinding, asmBundle.authorizeFinding, cardFinding, ...toolFindings];
+  return [authFinding, originFinding, prmFinding, asmBundle.asmFinding, asmBundle.authorizeFinding, cardFinding, faviconFinding, ...toolFindings];
 }
 
 function summarizeReport(findings, failOn = "high") {
@@ -2307,8 +2406,8 @@ function formatText(report) {
 
 const HELP_TEXT = `Usage: audit-remote-mcp.mjs [options]
   --repo <dir>                   Check Go/Node SDK versions, server code, and built widgets
-  --url <url>                    Probe live MCP endpoint, Origin guard, PRM, ASM, /authorize, and Server Card
-  --token <bearer>               Add authenticated tool-surface checks (needs --url, visible in process lists)
+  --url <url>                    Probe live MCP auth, OAuth discovery, Server Card, and public favicon
+  --token <bearer>               Add authenticated tool and server icon checks (needs --url, visible in process lists)
   --token-env <VAR>              Read the bearer token from environment variable VAR instead (preferred)
   --timeout-ms <n>               HTTP probe timeout in milliseconds (default: 8000)
   --widget-file <file>           Check built singlefile widget HTML bundle (repeatable)

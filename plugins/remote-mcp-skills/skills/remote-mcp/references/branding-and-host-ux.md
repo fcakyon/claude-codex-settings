@@ -1,10 +1,17 @@
 # Branding and host UX
 
-Set `serverInfo.name` to a stable machine identifier and `title` to the product name. Give it a one-sentence `description`, a semver `version`, and a public HTTPS `websiteUrl`. Serve `icons` with explicit `src`, `mimeType`, and `sizes` (PNGs at 180, 192, and 512 pixels plus an SVG with size `any`) from unauthenticated image URLs that never fall back to an HTML SPA shell, and keep a root favicon as fallback. [MCP server discovery](https://modelcontextprotocol.io/specification/2026-07-28/server/discover)
+Set `serverInfo.name` to a stable machine identifier and `title` to the product name. Give it a one-sentence `description`, a semver `version`, and a public HTTPS `websiteUrl`. [MCP server discovery](https://modelcontextprotocol.io/specification/2026-07-28/server/discover)
 
 Keep the Server Card (`<endpoint>/server-card`) identity fields (`title`, `version`, `description`, `websiteUrl`, `icons`) consistent with `server/discover` while using reverse-DNS format (`com.example/app`) for the Server Card's `name`.
 
 Keep the first paragraph of `instructions` at or below 512 characters and make it stand on its own: state what the connector does and which workflow tool to try first. Move multi-step playbooks into **Skills over MCP** (`io.modelcontextprotocol/skills`, appearing in Claude Code menus as `server:skill`) instead of bloating `instructions`.
+
+## Connector icons
+
+- Serve `/favicon.ico` at the MCP endpoint's origin without sign-in. Some clients fetch it before authorizing or use it as a fallback. T3 Code `0.1.16-nightly.20261208.176` accepts a non-empty image up to 24,576 bytes and follows at most two same-origin redirects. It also accepts an ICO response with a missing or `application/octet-stream` content type. Prefer a direct image response with the correct MIME type.
+- Put a compact square PNG first in `serverInfo.icons`. Publish it in `server/discover` at `result._meta["io.modelcontextprotocol/serverInfo"]` and in `result.serverInfo` for clients you support through legacy `initialize`. Use a public same-origin HTTPS URL, explicit `mimeType` and `sizes`, and HTTP 200 with a matching image content type. PNG and JPEG are required for clients that render icons. SVG and WebP support can vary. The tested T3 Code build reads the first icon from legacy `initialize` and also accepts a `data:image/` URI up to 32,832 characters. [MCP icon schema](https://modelcontextprotocol.io/specification/2025-11-25/schema#icon)
+- Keep the same artwork in Server Card metadata and any directory package. Server Cards help discovery. Marketplace and composer icons come from the host's listing configuration. [Marketplace icon requirements](marketplace-submission.md)
+- Run the live audit with `--token-env` to verify the public fallback and advertised first icons in successful protocol replies. Manually add and reconnect a test MCP server in each target client. Check the icon before sign-in, after sign-in, and after a reload, including the listing and composer where applicable. Record the client build and observed icon source. The audit checks HTTP responses and metadata, while visual QA verifies what the client renders.
 
 ## Profile, annotations, and security schemes
 
