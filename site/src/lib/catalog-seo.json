@@ -169,7 +169,7 @@
     },
     "openship-skills": {
       "title": "OpenShip deployment and app configuration skills",
-      "description": "Deploy apps with the OpenShip CLI and configure repositories through openship.json. Investigate builds and manage domains, storage, backups and upgrades."
+      "description": "Deploy apps through OpenShip MCP and configure repositories through openship.json. Investigate builds and manage domains, storage, backups and upgrades."
     },
     "test-audit": {
       "title": "Review test quality and remove duplicate coverage",
@@ -756,7 +756,7 @@
     },
     "openship-skills/openship-deploy": {
       "title": "Deploy apps and manage OpenShip infrastructure",
-      "description": "Use the OpenShip CLI to deploy apps and investigate deployment failures. Manage domains, storage, backups and instance upgrades through the control plane.",
+      "description": "Use OpenShip MCP to deploy apps and investigate deployment failures. Manage domains, storage, backups and instance upgrades through the control plane.",
       "related": ["openship-skills/openship-config"]
     },
     "overleaf-skills/review-overleaf": {

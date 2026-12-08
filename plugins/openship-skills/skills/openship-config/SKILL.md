@@ -12,8 +12,8 @@ Use OpenShip's upstream configuration workflow: inspect the repo, declare only n
 1. Inspect package scripts, lockfiles, framework settings, Dockerfiles, compose files, workspace layout, and an existing `openship.json`.
 2. Choose a single app, compose services, or detected monorepo apps. Do not combine those shapes casually. `monorepo.apps` overrides detected apps by root directory. It does not discover new applications.
 3. Read [fields](references/fields.md) for names and meanings and the bundled [JSON schema](references/openship.schema.json) for editor validation. Use [compose guidance](references/compose-multi-service.mdx) for service topology, ports, dependencies, and persistent volumes.
-4. Start with `openship config init` only when the file is absent. Preserve an existing config and add only values that need to override detection. Keep its `$schema` set to `https://openship.io/openship.schema.json`.
-5. Run `openship --json config validate` using the deployment's CLI version. Fix errors and review warnings: unknown keys can be ignored by the runtime even though the editor schema rejects them.
+4. Preserve an existing config and add only values that override detection. If the file is absent, start with the example below or use `openship config init` when the CLI is available. Keep its `$schema` set to `https://openship.io/openship.schema.json`.
+5. Run `openship --json config validate` when the matching CLI is available. Otherwise, validate against the JSON schema. Fix errors and review warnings. Unknown keys can be ignored by the runtime even though the editor schema rejects them.
 
 A minimal server config can be:
 

@@ -273,8 +273,8 @@
     },
     {
       "name": "openship-skills",
-      "description": "Deploy self-hosted OpenShip apps with the CLI and openship.json.",
-      "version": "1.0.3",
+      "description": "Deploy and operate OpenShip apps with MCP and openship.json.",
+      "version": "1.0.4",
       "license": "Apache-2.0",
       "source": "./plugins/openship-skills"
     },
