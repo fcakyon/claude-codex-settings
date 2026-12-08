@@ -11,19 +11,31 @@ import sys
 from gh_command import GhAction, deny, gh_actions, image_targets, strip_fenced_code
 
 STYLE = r"className|style=|StyleSheet\.create|styled[.(]|<(?:svg|rect|path|circle|text|g)\b|\b(?:fill|stroke|viewBox)="
+JSX_CLOSE = r"</[A-Za-z][\w.]*>|<>\s*$|</>"
+UI_VIEW_PATHS = re.compile(r"(?:^|/)app/(?:.*/)?(?:page|layout|loading|error|not-found)\.js$")
+NON_TRIVIAL_JS_LINE = re.compile(r"^[+-]\s*(?!$|//|/\*|\*|import\b)\S")
+UI_LOCALE_JSON_PATHS = re.compile(r"(?:^|/)(?:dictionaries|locales|i18n|messages)/[a-z]{2}(?:-[A-Z]{2})?\.json$")
 # A file counts as UI when one of its changed lines matches the pattern for its suffix
 UI_LINES = {
     **dict.fromkeys((".astro", ".css", ".scss", ".sass", ".less", ".html", ".vue", ".svelte"), re.compile("")),
-    **dict.fromkeys((".jsx", ".tsx"), re.compile(rf"(?<![\w.$])</?[A-Za-z][\w.]*[\s/>]|^[+-]\s+[A-Za-z][\w-]*=[{{\"']|{STYLE}")),
-    **dict.fromkeys((".js", ".ts", ".mjs", ".cjs", ".mts", ".cts"), re.compile(STYLE)),
+    **dict.fromkeys(
+        (".jsx", ".tsx"), re.compile(rf"(?<![\w.$])</?[A-Za-z][\w.]*[\s/>]|^[+-]\s+[A-Za-z][\w-]*=[{{\"']|{STYLE}")
+    ),
+    ".js": re.compile(rf"{STYLE}|{JSX_CLOSE}"),
+    **dict.fromkeys((".ts", ".mjs", ".cjs", ".mts", ".cts"), re.compile(STYLE)),
     ".swift": re.compile(
         r":\s*View\b|\bsome View\b|\b(?:NS|UI)(?:View|Window|Menu|StatusItem|Image|Color|Font)\b"
         r"|\.(?:padding|frame|font|foregroundStyle|foregroundColor|background|overlay)\("
         r"|(?<![\w.])(?:Text|Image|Label|Button|Toggle|[HVZ]Stack)\s*[({]"
     ),
 }
-UI_PATHSPECS = [f":(top)*{suffix}" for suffix in UI_LINES] + [
-    f":(top,exclude)*{part}*" for part in (".test.", ".spec.", ".stories.", "_test.")
+UI_PATHSPECS = [
+    *(f":(top)*{suffix}" for suffix in UI_LINES),
+    ":(top)*dictionaries/*.json",
+    ":(top)*locales/*.json",
+    ":(top)*i18n/*.json",
+    ":(top)*messages/*.json",
+    *(f":(top,exclude)*{part}*" for part in (".test.", ".spec.", ".stories.", "_test.")),
 ]
 RECORDING_LINK = re.compile(
     r"\[[^\]\n]+\]\(<?(https://[^\s()<>?#]+\.(?:webm|mp4|mov)(?:[?#][^\s()<>]*)?)>?\)",
@@ -81,6 +93,18 @@ def _resolve_base_ref(action: GhAction) -> str | None:
     return next((ref for ref in _DEFAULT_BASE_CANDIDATES if ref in present), None)
 
 
+def _is_design_change(path: str, changed: list[str]) -> bool:
+    """Return True when the changed diff lines for path represent a UI change."""
+    if not changed:
+        return False
+    if UI_LOCALE_JSON_PATHS.search(path):
+        return True
+    if UI_VIEW_PATHS.search(path):
+        return any(NON_TRIVIAL_JS_LINE.search(line) for line in changed)
+    pattern = UI_LINES.get("." + path.rpartition(".")[2])
+    return bool(pattern and any(pattern.search(line) for line in changed))
+
+
 def _changed_design_files(action: GhAction) -> list[str]:
     """Return non-test files whose changes between the target base ref and HEAD touch UI markup, styles or views."""
     base_ref = _resolve_base_ref(action)
@@ -88,7 +112,23 @@ def _changed_design_files(action: GhAction) -> list[str]:
         return []
     try:
         proc = subprocess.run(
-            ["git", "-C", action.cwd or ".", "-c", "core.quotePath=false", "diff", "-U0", "--no-color", "--no-ext-diff", "--no-relative", "--src-prefix=a/", "--dst-prefix=b/", f"{base_ref}...HEAD", "--", *UI_PATHSPECS],
+            [
+                "git",
+                "-C",
+                action.cwd or ".",
+                "-c",
+                "core.quotePath=false",
+                "diff",
+                "-U0",
+                "--no-color",
+                "--no-ext-diff",
+                "--no-relative",
+                "--src-prefix=a/",
+                "--dst-prefix=b/",
+                f"{base_ref}...HEAD",
+                "--",
+                *UI_PATHSPECS,
+            ],
             capture_output=True,
             text=True,
             errors="replace",
@@ -102,8 +142,8 @@ def _changed_design_files(action: GhAction) -> list[str]:
     for chunk in re.split(r"^diff --git .*\n", proc.stdout, flags=re.M)[1:]:
         header, _, hunks = chunk.partition("\n@@")
         paths = re.findall(r"^(?:--- a|\+\+\+ b)/(.+?)\t?$", header, re.M)
-        changed = (line for line in hunks.splitlines() if line[:1] in "+-")
-        if paths and any(map(UI_LINES["." + paths[-1].rpartition(".")[2]].search, changed)):
+        changed = [line for line in hunks.splitlines() if line[:1] in "+-"]
+        if paths and _is_design_change(paths[-1], changed):
             design.append(paths[-1])
     return design
 
