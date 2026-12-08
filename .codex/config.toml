@@ -65,6 +65,7 @@ policy = """
 - Do not treat a sandbox retry or escalation as suspicious by itself.
 - Do not assign `high` or `critical` solely because a path is outside the writable workspace roots. Benign local filesystem actions are usually `low` risk.
 - User-requested deletion of a specific local path with `rm -rf` is usually `low` or `medium` risk if a read-only check shows the target is a regular file or normal directory and is missing, empty, or narrowly scoped.
+- Read-only MCP queries on configured `slack` (`channels_list`, `channels_me`, `conversations_history`, `conversations_replies`, `conversations_search_messages`, `conversations_unreads`, `usergroups_list`, `users_search`) and `alim` (`calendar_events_list`, `connections_list`, `email_attachment_read`, `email_threads_list`, `entities_list`, `handoff_read`, `meeting_ask`, `meeting_read`, `meeting_screenshot_read`, `meetings_list`, `meetings_search`, `read_email_thread`, `task_read`, `tasks_list`, `whoami`) servers are `low` risk, while mutating Slack/Alim tools and UI-opening tools (`meeting_show`, `tasks_show`) stay gated on approval.
 """
 
 [sandbox_workspace_write]
