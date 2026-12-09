@@ -7,7 +7,7 @@ description: This skill should be used when the user asks to "polish the UI", "i
 
 ## Start with the journey
 
-Walk the shortest real path from the user's starting point to their intended result. Include Back, interruptions and a failed attempt. For each step, ask what decision the user makes there. Remove repeated input, automatic work and confirmations that add no decision. Keep consequential choices and their effects visible before the action commits.
+Walk the shortest real path from the user's starting point to their intended result. Include Back, interruptions and a failed attempt. For each visible control, finish the sentence "The user needs to choose this when…". Delete controls for work the app can already do during connection, save or sync. Reuse the existing action and keep its feedback. Keep consequential choices visible. See [account controls and background work](references/control-examples.md#account-identity-and-action).
 
 Carry the user's place, selection and draft through sign-in, navigation and retries. Retry the failed operation in place. A second attempt should pick up where the first stopped. See [resume after sign-in](references/control-examples.md#resume-after-sign-in) and [save and retry](references/control-examples.md#save-and-retry).
 
@@ -22,7 +22,7 @@ Carry the user's place, selection and draft through sign-in, navigation and retr
 | Scan results or activity          | Show the matching passage, connection or change. Group by the date used for ordering. Keep an item's other dates with that item. [Result with evidence](references/control-examples.md#result-with-evidence)                                          |
 | Recognize or compare content      | Show a representative sample where the decision happens. Give it a direct path to the underlying item. [Linked previews](references/control-examples.md#linked-previews)                                                                              |
 
-Let independent setup actions run in any order. Sequence steps when one actually needs the outcome of another. Open occasional creation forms from the surface where the result belongs. For OS permissions and updates, use the platform flow, retain the interrupted task and defer a restart while work is active.
+Let independent setup actions run in any order. Sequence steps when one actually needs the outcome of another. Open occasional creation forms from the surface where the result belongs. Use the provider or OS flow for required consent, then resume the interrupted task. Defer updates that need a restart while work is active.
 
 ## Avoid AI-slop templates and ship tasteful visuals
 

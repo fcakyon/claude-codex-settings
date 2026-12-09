@@ -188,20 +188,64 @@ Inside the host's dialog, give the results the scrolling space. The query and fi
 
 ## Account identity and action
 
-Give the account identifier room and keep its action reachable.
+Give the account identifier room and keep actions people need on that row. A tooltip can name a useful icon, but it cannot give a redundant action a purpose.
+
+**Bad**
+
+A healthy account gets a separate photo action and a permission badge. Both compete with the address and Sync, even though routine sync can pick up photos once the account grants access.
 
 ```tsx
-import { Button } from "@heroui/react";
+<div className="account-row">
+  <span>{account.email}</span>
+  <Badge>{account.contactAccess ? "Photos enabled" : "Photos off"}</Badge>
+  <Button isIconOnly aria-label="Add contact photos" onPress={openPhotoSetup}>
+    <PhotoIcon aria-hidden="true" />
+  </Button>
+  <Button onPress={sync}>Sync</Button>
+  <Button onPress={openDisconnectConfirmation}>Disconnect</Button>
+</div>
+```
+
+**Good**
+
+One sync action handles authorized updates. An expired connection offers Reconnect in its place. Use the existing connection flow if a person needs to grant access.
+
+```tsx
+import { Button } from "@heroui/react"
+
+const actionLabel = account.needsReconnect ? "Reconnect" : "Sync"
 
 <div className="flex min-h-12 items-center gap-3 border-b border-separator py-2">
   <img src={account.logoUrl} alt="" width={20} height={20} className="size-5 shrink-0 object-contain" />
   <p className="min-w-0 flex-1 truncate text-sm font-medium" title={account.email}>
     {account.email}
   </p>
-  <Button variant="ghost" size="sm" onPress={openDisconnectConfirmation}>
+  <Button
+    variant="ghost"
+    size="sm"
+    aria-label={`${actionLabel} ${account.email}`}
+    onPress={account.needsReconnect ? reconnect : sync}
+  >
+    {actionLabel}
+  </Button>
+  <Button
+    variant="ghost"
+    size="sm"
+    aria-label={`Disconnect ${account.email}`}
+    onPress={openDisconnectConfirmation}
+  >
     Disconnect
   </Button>
-</div>;
+</div>
+```
+
+Use the same sync path for a manual refresh and a scheduled run. Queue optional enrichment only for an account that granted access. The background job owns its retries.
+
+```ts
+async function syncMailbox(account: Mailbox) {
+  await syncMessages(account)
+  if (account.contactAccess) enqueueContactPhotoSync(account.id)
+}
 ```
 
 The logo URL comes from the app's verified integration asset map. Reuse the existing confirmation flow. If identifying similar addresses requires the full value on mobile, allow a deliberate line break or provide an accessible detail view instead of hiding the distinguishing portion.
