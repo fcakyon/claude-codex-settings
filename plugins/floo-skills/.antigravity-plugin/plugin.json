@@ -1,0 +1,7 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "floo-skills",
+  "version": "1.0.0",
+  "description": "Floo skills for deploying apps, managed Postgres, and the Floo MCP server.",
+  "license": "MIT"
+}

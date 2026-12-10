@@ -233,6 +233,18 @@
       "category": "database"
     },
     {
+      "name": "floo-skills",
+      "source": {
+        "source": "local",
+        "path": "./plugins/floo-skills"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "deployment"
+    },
+    {
       "name": "stripe-skills",
       "source": {
         "source": "local",

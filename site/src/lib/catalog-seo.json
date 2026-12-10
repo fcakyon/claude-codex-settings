@@ -83,6 +83,10 @@
       "title": "Supabase database, auth and application skills",
       "description": "Build Supabase apps with Postgres, authentication, storage and Edge Functions. Use database, JavaScript SDK and CLI skills for development and troubleshooting."
     },
+    "floo-skills": {
+      "title": "Floo app deployment, Postgres and MCP skills",
+      "description": "Deploy production web apps on Floo with your agent. Use skills for hosting, managed Postgres, auth, scheduled jobs, storage and the Floo MCP server."
+    },
     "stripe-skills": {
       "title": "Stripe payments, billing, Connect and Apps skills",
       "description": "Build Stripe payment and billing integrations with official skills. Plan Connect platforms, Dashboard apps, usage billing and API upgrades."
@@ -1004,6 +1008,21 @@
       "title": "Supabase Postgres schema, SQL and performance skill",
       "description": "Review Postgres schema, queries, migrations and row level security with Supabase guidance. Diagnose slow queries, indexing issues and database resource usage.",
       "related": ["supabase-skills/supabase", "supabase-skills/supabase-cli", "supabase-skills/supabase-js"]
+    },
+    "floo-skills/floo-deploy": {
+      "title": "Floo app deployment and hosting skill",
+      "description": "Deploy web apps to production on Floo through its MCP server. Manage hosting, auth, scheduled jobs, storage, secrets and logs for the app.",
+      "related": ["floo-skills/floo-mcp", "floo-skills/floo-postgres", "dokploy-skills/dokploy-deploy"]
+    },
+    "floo-skills/floo-mcp": {
+      "title": "Floo MCP server connection skill",
+      "description": "Connect an agent to the Floo remote MCP server. Configure the Streamable HTTP endpoint and FLOO_KEY bearer auth, then verify the tools load.",
+      "related": ["floo-skills/floo-deploy", "floo-skills/floo-postgres"]
+    },
+    "floo-skills/floo-postgres": {
+      "title": "Floo managed Postgres skill",
+      "description": "Attach Floo managed Postgres to an app and connect safely. Keep credentials in environment variables and apply schema changes as migrations.",
+      "related": ["floo-skills/floo-deploy", "floo-skills/floo-mcp", "supabase-skills/supabase-postgres-best-practices"]
     },
     "tavily-tools/setup": {
       "title": "Tavily MCP setup and authentication skill",
