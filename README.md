@@ -563,6 +563,31 @@ Supabase skills covering Postgres query/schema best practices from [supabase/age
 </details>
 
 <details>
+<summary><strong>floo-skills</strong> - Floo skills for deploying apps, managed Postgres, and the Floo MCP server</summary>
+
+| Claude Code                                          | Codex CLI                                       | Antigravity CLI                                              |
+| ---------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------ |
+| `claude plugin install floo-skills@claude-settings` | `codex plugin add floo-skills@claude-settings` | `uv run .github/scripts/antigravity.py install floo-skills` |
+
+**Skills CLI**
+
+```bash
+npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/floo-skills --skill '*'
+```
+
+Floo skills for shipping production web apps with your agent: hosting, Postgres, auth, scheduled jobs, and storage, managed through the [Floo MCP server](https://getfloo.com/docs/guides/mcp). The plugin also bundles the remote Floo MCP server (`https://api.getfloo.com/mcp`, `FLOO_KEY` bearer auth) in `.mcp.json`.
+
+**Skills** (ZIP for claude.ai, Claude Code, Cursor, Codex, VS Code):
+
+| Skill                                                              | Description                                                     | ZIP                                                                                                                                                                        |
+| ------------------------------------------------------------------ | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`floo-deploy`](./plugins/floo-skills/skills/floo-deploy/SKILL.md) | Deploy and run apps on Floo with hosting, auth, cron, storage   | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/floo-deploy.zip)       |
+| [`floo-mcp`](./plugins/floo-skills/skills/floo-mcp/SKILL.md)       | Connect an agent to the Floo remote MCP server with `FLOO_KEY` | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/floo-mcp.zip)          |
+| [`floo-postgres`](./plugins/floo-skills/skills/floo-postgres/SKILL.md) | Attach and use Floo managed Postgres for an app             | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/floo-postgres.zip) |
+
+</details>
+
+<details>
 <summary><strong>stripe-skills</strong> - Official Stripe skills for payments, billing, Connect, Apps, and API upgrades</summary>
 
 | Claude Code                                           | Codex CLI                                        | Antigravity CLI                                               |

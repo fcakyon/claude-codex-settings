@@ -146,6 +146,13 @@
       "license": "MIT"
     },
     {
+      "name": "floo-skills",
+      "source": "./plugins/floo-skills",
+      "description": "Floo skills for deploying apps, managed Postgres, and the Floo MCP server.",
+      "version": "1.0.0",
+      "license": "MIT"
+    },
+    {
       "name": "stripe-skills",
       "source": "./plugins/stripe-skills",
       "description": "Official Stripe skills for payments, billing, Connect, Apps, and API upgrades.",
