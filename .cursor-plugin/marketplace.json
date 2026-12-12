@@ -274,7 +274,7 @@
     {
       "name": "openship-skills",
       "description": "Deploy and operate OpenShip apps with MCP and openship.json.",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "license": "Apache-2.0",
       "source": "./plugins/openship-skills"
     },
