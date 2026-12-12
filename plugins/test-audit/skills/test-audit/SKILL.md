@@ -35,6 +35,8 @@ Before adding test, answer:
 - Fixtures must not fabricate owner receipts/order or claim persistence path
   never writes.
 - Negative controls must fail at intended guard; names must match exercised behavior.
+- Tests asserting a feature is off or excluded for a case must name the blocking
+  precondition (name or adjacent comment), so lifting it fails the test.
 - Auditing candidates: use [full checklist](references/audit.md#junk-patterns).
 
 ## Retention bar
