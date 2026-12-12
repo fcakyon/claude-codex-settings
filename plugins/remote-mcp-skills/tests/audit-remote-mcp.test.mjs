@@ -926,7 +926,11 @@ async function startFakeMcp(t, { tools = GOOD_TOOLS, instructions = "Short instr
       let result;
       let rpcError;
       let rawOverride;
-      if (rpc.method === "server/discover" && discover) {
+      const nameKey = { "tools/call": "name", "prompts/get": "name", "resources/read": "uri" }[rpc.method];
+      if (nameKey && req.headers["mcp-name"] !== rpc.params?.[nameKey]) {
+        statusCode = 400;
+        rpcError = { code: -32020, message: "Header mismatch: Mcp-Name" };
+      } else if (rpc.method === "server/discover" && discover) {
         result = { instructions, _meta: { "io.modelcontextprotocol/serverInfo": { name: "example", version: "1", icons: modernIcons } } };
       } else if (rpc.method === "initialize" && initialize) {
         result = { instructions, protocolVersion: "2025-11-25", serverInfo: { name: "example", version: "1", icons: legacyIcons } };
@@ -991,6 +995,7 @@ test("--token live mode passes a compliant tool surface, follows nextCursor, and
   assert.equal(calls[0].headers["mcp-protocol-version"], "2026-07-28");
   assert.equal(calls[0].headers["mcp-method"], "tools/list");
   assert.equal(calls[1].params.cursor, "2");
+  assert.deepEqual(calls.slice(2).map((r) => r.headers["mcp-name"]), calls.slice(2).map((r) => r.params.name));
   assert.equal(calls[2].params.name, "__audit_nonexistent_tool__");
   assert.equal(calls[3].params.name, "acme_show_invoice");
   assert.equal(calls[4].params.name, "acme_list_invoices");
@@ -1166,7 +1171,7 @@ test("--token live mode flags non-portable tool schemas independently and checks
   }
   assert.doesNotMatch(findings["live-tools-schema-portability"].detail, /acme_valid_nested/);
   assert.equal(findings["live-tools-error-contract"].status, "FAIL");
-  assert.match(findings["live-tools-error-contract"].detail, /returned HTTP 500 instead of 2xx JSON-RPC/);
+  assert.match(findings["live-tools-error-contract"].detail, /returned HTTP 500 instead of a JSON-RPC reply/);
   assert.match(findings["live-tools-error-contract"].detail, /leaked internal detail/);
 
   const remainingBad = await startFakeMcp(t, {
@@ -1182,6 +1187,25 @@ test("--token live mode flags non-portable tool schemas independently and checks
     assert.match(benignFindings["live-tools-schema-portability"].detail, new RegExp(name));
   }
   assert.equal(benignFindings["live-tools-error-contract"].status, "PASS");
+
+  const rejectsAtHttp = await startFakeMcp(t, {
+    callTool: (rpc) =>
+      rpc.params?.name === "__audit_nonexistent_tool__"
+        ? { status: 400, error: { code: -32602, message: "Unknown tool: __audit_nonexistent_tool__" } }
+        : { result: { isError: true, content: [{ type: "text", text: "Missing id." }] } },
+  });
+  const httpFindings = toolFindings(await auditLiveEndpoint({ url: rejectsAtHttp.baseUrl, token: TOKEN }));
+  assert.equal(httpFindings["live-tools-error-contract"].status, "PASS", httpFindings["live-tools-error-contract"].detail);
+
+  const leaksAtHttp = await startFakeMcp(t, {
+    callTool: (rpc) =>
+      rpc.params?.name === "__audit_nonexistent_tool__"
+        ? { status: 400, error: { code: -32602, message: "Error at /app/server.js:12:5" } }
+        : { result: { isError: true, content: [{ type: "text", text: "Missing id." }] } },
+  });
+  const leakFindings = toolFindings(await auditLiveEndpoint({ url: leaksAtHttp.baseUrl, token: TOKEN }));
+  assert.equal(leakFindings["live-tools-error-contract"].status, "FAIL");
+  assert.match(leakFindings["live-tools-error-contract"].detail, /leaked internal detail/);
 });
 
 test("--token live mode flags annotation, size, metadata, view, and field-wipe smells", async (t) => {

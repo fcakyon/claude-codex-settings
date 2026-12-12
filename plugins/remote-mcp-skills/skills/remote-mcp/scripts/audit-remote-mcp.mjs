@@ -1371,6 +1371,16 @@ async function probeMcpAuthMethods(mcpUrl, timeoutMs) {
       );
 }
 
+// MCP 2026-07-28 Streamable HTTP, Standard Request Headers and Value Encoding.
+const NAME_PARAM = { "tools/call": "name", "prompts/get": "name", "resources/read": "uri" };
+
+function mcpNameHeader(method, params) {
+  const value = params?.[NAME_PARAM[method]];
+  if (typeof value !== "string") return {};
+  const plain = /^[\x21-\x7e]([\x20-\x7e]*[\x21-\x7e])?$/.test(value) && !/^=\?base64\?.*\?=$/.test(value);
+  return { "Mcp-Name": plain ? value : `=?base64?${Buffer.from(value).toString("base64")}?=` };
+}
+
 async function rpcCall(
   mcpUrl,
   { token, timeoutMs, method, params = {}, version = STATELESS_VERSION, includeRawText = false },
@@ -1384,6 +1394,7 @@ async function rpcCall(
       Accept: "application/json, text/event-stream",
       "MCP-Protocol-Version": version,
       "Mcp-Method": method,
+      ...mcpNameHeader(method, params),
     },
     body: JSON.stringify({
       jsonrpc: "2.0",
@@ -1517,8 +1528,12 @@ function extractErrorText(res) {
 }
 
 function inspectErrorProbe(label, res) {
-  if (!res.ok || res.status < 200 || res.status >= 300) {
-    return `${label} returned ${res.status ? `HTTP ${res.status}` : res.failure} instead of 2xx JSON-RPC`;
+  // MCP 2026-07-28 tools.mdx Error Handling: unknown tool is a JSON-RPC protocol error (-32602), and
+  // Streamable HTTP sets no status for it. A 400 carrying that error is compliant, except -32020
+  // HeaderMismatch (Server Validation), which means our probe is wrong.
+  const rpcErrorBody = res.status === 400 && res.rpcError && res.rpcError.code !== -32020;
+  if (!res.ok || ((res.status < 200 || res.status >= 300) && !rpcErrorBody)) {
+    return `${label} returned ${res.status ? `HTTP ${res.status}` : res.failure} instead of a JSON-RPC reply`;
   }
   if (res.rpcError && res.result !== undefined) {
     return `${label} returned both JSON-RPC result and error`;
