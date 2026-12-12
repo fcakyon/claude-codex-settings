@@ -2,7 +2,7 @@
 
 | Surface      | Outcome to observe                                                                                                                           | Execution                                                                                                     |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Website      | Visible result, route, persistence, mobile and localized flows                                                                               | Real Chrome and HTTP                                                                                          |
+| Website      | Visible result, route, persistence, mobile and localized flows                                                                               | Chromium, Playwright WebKit and HTTP                                                                                          |
 | Touch        | Gesture outcome while the finger is down, after release, and page scroll                                                                     | Real touch points on an emulated phone                                                                        |
 | Voice        | Provider transcript of a spoken clip, audible reply, quiet silence, closed session                                                           | Scripted microphone, output meter and provider API, see [voice](voice.md)                                     |
 | Onboarding   | Each step's saved state, resume after reload, return after sign-in, first real outcome                                                       | Fresh account and empty browser storage                                                                       |
@@ -84,3 +84,20 @@ Record the actual package, revisions and hashed account/profile/device context s
 Build a pair that differs in one place. For a transcript filter, start with an unusable transcript and restore one clear exchange in a copy. If the filter processes windows, put the exchange across a window boundary. In a bounded live check, import both through the configured provider and check the saved state. A filter that promises to preserve useful content should skip the first transcript and keep the second.
 
 Record the reviewer’s keep or skip decision separately from the reason. A test recording can deserve a skip even when its caption language is correct. Keep review labels out of model inputs. With the prompt fixed, have a reviewer label fresh examples from both the flagged and kept groups. Report valid items skipped and unusable items kept. A repeat run measures agreement with the earlier run.
+
+## Scrolling and sticky controls
+
+A page can fit horizontally while an inner pane grows past its parent and hides the last action. Use enough items to overflow after a real interaction. Bring the center of the pane into view with user input. Pick small endpoint controls inside the pane and a persistent control outside it. Check the layout before clicking, focusing, setting `scrollTop` or using `scrollIntoView`, which can move an otherwise unreachable control.
+
+```js
+for (const [width, height] of [[1280, 720], [390, 664], [844, 390]]) {
+  await page.setViewportSize({width, height})
+  await qa.assertScrollReachable(page, {
+    scroller: '#history', first: '#oldest', last: '#newest', pinned: '#reply'
+  })
+}
+```
+
+Run the same isolated journey twice with `project-qa run --filter history.scroll --browser chromium` and `--browser webkit`. Inspect the engine in each report. Use a fresh fixture for each run when the journey writes data. Check a touch swipe separately in Chromium and repeat device-specific keyboard or momentum issues on the affected device. After enlarging a window with an open phone sheet, type into the composer to catch a leftover inert background.
+
+For sign-in, check the first successful callback response with `qa.assertDirectRedirect` when the product promises a direct return. Verify the active session and the selected view after reload. A provider can serve an error page with HTTP 200. Check the actual consent or sign-in screen separately from the app’s redirect contract.
