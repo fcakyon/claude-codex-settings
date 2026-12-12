@@ -20,7 +20,7 @@ Discover the exact property for the requested app and service. Use both services
 
 Run the requested service's CLI with `--version` and `--help`. Use the [setup skill](../setup/SKILL.md) for installation, authentication errors or missing property access. Reuse authorized credentials. Report authentication failures separately from empty reports. Do not print credential files, access tokens or refresh tokens.
 
-Use aggregate read commands by default. When the user asks to configure GA4 tracking, audiences, key events, attribution models, lookback windows, or events, update them via the GA4 Admin API (`https://www.googleapis.com/auth/analytics.edit` scope) with the authorized credential instead of browser UI clicks. Do not perform unrequested mutations, delete properties, submit or delete sitemaps, or grant/revoke user access without explicit approval.
+Use aggregate read commands by default. The GA CLI has no property create or update commands. When the user asks to configure GA4 custom dimensions, custom metrics, audiences, key events, attribution models, lookback windows, or events, call the Admin API directly (v1beta, v1alpha for audiences) with the `analytics.edit` scope instead of browser UI clicks. See the [Admin writes recipe](references/commands.md#admin-writes). Check `canEdit` from `accounts` before planning writes. `canEdit: false` means Marketer or lower, which still manages key events and audiences but cannot create custom dimensions, custom metrics or data streams. A 403 means the role is too low for that resource, so report it instead of retrying. Do not perform unrequested mutations, delete properties, submit or delete sitemaps, or grant/revoke user access without explicit approval.
 
 ## Answer the product question
 

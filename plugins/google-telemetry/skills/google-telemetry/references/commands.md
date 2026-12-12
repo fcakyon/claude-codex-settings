@@ -1,6 +1,6 @@
 # Reporting recipes
 
-Replace example property IDs, dates and domains. Use JSON stdout and inspect the CLI exit code. These commands read data. Keep the raw API metadata when summarizing results.
+Replace example property IDs, dates and domains. Use JSON stdout and inspect the CLI exit code. These commands read data, except the Admin writes recipe. Keep the raw API metadata when summarizing results.
 
 ## Discover the app
 
@@ -11,6 +11,8 @@ google-analytics-cli data-streams 123456789
 google-analytics-cli custom-dims 123456789
 google-search-console-cli sites
 ```
+
+Before adding a custom dimension, list the existing ones with `admin-custom-dimensions 123456789` and reuse them, since GA4 caps them per property.
 
 Use `metadata` to find exact standard/custom reporting names and `check-compatibility --dimensions ... --metrics ...` when a combination is uncertain. Do not dump the whole metadata response when a targeted lookup suffices.
 
@@ -61,6 +63,28 @@ google-analytics-cli realtime 123456789 \
 ```
 
 Realtime has a smaller dimension/metric catalog than core reports, and `eventName` cannot be combined with `activeUsers`. Query `activeUsers` by `unifiedScreenName` or `minutesAgo` instead. Check its schema rather than sending every core custom dimension. The current CLI does not expose alpha funnels. For ordered journeys use Google's [runFunnelReport](https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1alpha/properties/runFunnelReport) via an authorized raw request, or state that a true funnel was not queried. Independent event counts are not an ordered funnel.
+
+## Admin writes
+
+The CLI cannot write. Run this only when the user asks for the change, and replace the example key event with the requested one. Use a raw Admin API call with the service account key, and never print the key or tokens. Non-interactive shells skip `~/.bashrc`, so set `GOOGLE_APPLICATION_CREDENTIALS=<key path>` on the command when it is unset:
+
+```bash
+uv run --with google-auth --with requests python -I - <<'PY'
+import os
+from google.oauth2 import service_account
+from google.auth.transport.requests import AuthorizedSession
+
+creds = service_account.Credentials.from_service_account_file(
+    os.environ["GOOGLE_APPLICATION_CREDENTIALS"],
+    scopes=["https://www.googleapis.com/auth/analytics.edit"],
+)
+r = AuthorizedSession(creds).post(
+    "https://analyticsadmin.googleapis.com/v1beta/properties/123456789/keyEvents",
+    json={"eventName": "sign_up"},
+)
+print(r.status_code, r.text)
+PY
+```
 
 ## Search totals, dates, queries and pages
 
