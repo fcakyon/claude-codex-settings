@@ -449,6 +449,7 @@ const PNG_1X1 = Buffer.from(
 );
 
 test("live probing passes compliant mock servers across base URL, /mcp, and custom path", async (t) => {
+  let advertiseRegistration = true;
   const { baseUrl } = await startMockServer(t, (req, res) => {
     const reqUrl = new URL(req.url, "http://127.0.0.1");
     const pathName = reqUrl.pathname;
@@ -495,6 +496,7 @@ test("live probing passes compliant mock servers across base URL, /mcp, and cust
           token_endpoint: `${baseUrl}/oauth/token`,
           code_challenge_methods_supported: ["S256"],
           client_id_metadata_document_supported: true,
+          registration_endpoint: advertiseRegistration ? baseUrl + "/register" : undefined,
           authorization_response_iss_parameter_supported: true,
         }),
       );
@@ -565,6 +567,59 @@ test("live probing passes compliant mock servers across base URL, /mcp, and cust
   const cliMd = await runCli(["--url", baseUrl, "--markdown"]);
   assert.equal(cliMd.status, 0);
   assert.match(cliMd.stdout, /^# Remote MCP Audit Report/m);
+
+  advertiseRegistration = false;
+  const cimdOnly = await runCli(["--url", baseUrl, "--json"]);
+  assert.equal(cimdOnly.status, 1);
+  assert.deepEqual(JSON.parse(cimdOnly.stdout).actions.map((action) => action.id), ["live-asm"]);
+});
+
+test("live discovery requires both CIMD and a usable DCR URL without registering a client", async (t) => {
+  let registrationRequests = 0;
+  let metadata;
+  const { baseUrl } = await startMockServer(t, (req, res) => {
+    if (req.url === "/register") registrationRequests++;
+    if (req.url === "/.well-known/oauth-authorization-server" || req.url === "/.well-known/openid-configuration") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        issuer: baseUrl,
+        authorization_endpoint: baseUrl + "/authorize",
+        token_endpoint: baseUrl + "/token",
+        code_challenge_methods_supported: ["S256"],
+        authorization_response_iss_parameter_supported: true,
+        ...metadata,
+      }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  const registration = baseUrl + "/register";
+  for (const [cimd, endpoint, expected] of [
+    [true, undefined, /registration_endpoint/],
+    [true, 123, /registration_endpoint/],
+    [true, "https:/example.com/register", /registration_endpoint/],
+    [true, "https://example.com/bad path", /registration_endpoint/],
+    [true, "http://127.0.0.1:1/register", /registration_endpoint/],
+    [true, "https://", /registration_endpoint/],
+    [true, "http://example.com/register", /registration_endpoint/],
+    [true, "https://example.com/register#fragment", /registration_endpoint/],
+    [true, "https://user:secret@example.com/register", /registration_endpoint/],
+    [false, registration, /client_id_metadata_document_supported/],
+    [true, registration, null],
+    [true, "https://auth.example.com/register", null],
+  ]) {
+    metadata = { client_id_metadata_document_supported: cimd, registration_endpoint: endpoint };
+    const findings = await auditLiveEndpoint({ url: baseUrl, timeoutMs: 3000 });
+    const finding = findings.find((item) => item.id === "live-asm");
+    assert.equal(finding.status, expected ? "FAIL" : "PASS", JSON.stringify(metadata));
+    if (expected) {
+      assert.equal(finding.severity, "high");
+      assert.match(finding.detail, expected);
+      assert.doesNotMatch(finding.detail, /secret/);
+    }
+  }
+  assert.equal(registrationRequests, 0);
 });
 
 test("public favicon accepts a compact ICO and limits redirects and response bodies", async (t) => {
@@ -742,7 +797,7 @@ test("live probing flags high-severity failures, open redirects, mismatched OIDC
   assert.equal(report.actions.find(({ id }) => id === "live-public-favicon").priority, "P2");
 });
 
-test("live probing emits medium/low warnings for duplicate Origin bypass, missing PRM docs, missing OIDC/CIMD, missing /authorize headers, and absent Server Card", async (t) => {
+test("live probing emits medium/low warnings for duplicate Origin bypass, missing PRM docs, missing OIDC/issuer support, missing /authorize headers, and absent Server Card", async (t) => {
   const { baseUrl } = await startMockServer(t, (req, res) => {
     const reqUrl = new URL(req.url, "http://127.0.0.1");
     const pathName = reqUrl.pathname;
@@ -784,7 +839,8 @@ test("live probing emits medium/low warnings for duplicate Origin bypass, missin
           authorization_endpoint: `${baseUrl}/authorize`,
           token_endpoint: `${baseUrl}/oauth/token`,
           code_challenge_methods_supported: ["S256"],
-          client_id_metadata_document_supported: false,
+          client_id_metadata_document_supported: true,
+          registration_endpoint: baseUrl + "/register",
         }),
       );
       return;

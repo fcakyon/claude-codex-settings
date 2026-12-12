@@ -16,10 +16,10 @@ Use OAuth 2.1 authorization code with S256 PKCE for account access. Tie each cod
 
 ## Client registration: CIMD first
 
-**Client ID Metadata Documents (CIMD)** are the standard client identification mechanism. **Dynamic Client Registration (DCR)** was deprecated in the `2026-07-28` specification (`PR #2858`), so omit `registration_endpoint` on new servers unless a specific host without CIMD still forces temporary fallback.
+**Client ID Metadata Documents (CIMD)** are the standard client identification mechanism. **Dynamic Client Registration (DCR)** was deprecated in the `2026-07-28` specification (`PR #2858`), but clients such as T3 Code still rely on it for automatic setup. The cross-client audit requires both `client_id_metadata_document_supported: true` and an HTTPS `registration_endpoint` in RFC 8414 metadata. Local tests may use HTTP on the same loopback origin. The audit checks discovery only. Verify actual registration and consent with each target client.
 
 - **CIMD validation and SSRF defense**: Verify an HTTPS `client_id` URL, fetch the metadata document with a short timeout, a byte cap such as 64 KiB, and redirects disabled, and require the document's `client_id` to match the exact URL. Resolve and filter target IPs at dial time and connect directly to an approved IP while preserving the original hostname for TLS. Disable HTTP proxies on this fetch path. Reject loopback, private, unspecified, multicast, link-local, carrier-grade NAT (`100.64.0.0/10`), benchmarking addresses, and NAT64 (`64:ff9b::/96`), unmapping IPv4-mapped IPv6 first. Cache validated documents with bounded size and TTL.
-- **Legacy DCR fallback (only if temporarily required)**: Bound request body size, redirect URI count and length (for example max 5 HTTPS or native loopback URIs under 200 chars, rejecting fragments and userinfo), and display name length. Enforce `token_endpoint_auth_method: "none"` with S256 PKCE, rate-limit registrations, purge stale clients, and remove `registration_endpoint` once target hosts adopt CIMD.
+- **Legacy DCR fallback**: Bound request body size, redirect URI count and length (for example max 5 HTTPS or native loopback URIs under 200 chars, rejecting fragments and userinfo), and display name length. Enforce `token_endpoint_auth_method: "none"` with S256 PKCE, rate-limit registrations, and purge stale clients.
 
 ## Incremental scopes and Enterprise-Managed Authorization
 
