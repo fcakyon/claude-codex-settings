@@ -106,7 +106,8 @@ jobs:
         run: |
           npm ci --prefix plugins/qa --ignore-scripts
           chrome=$(command -v google-chrome)
-          QA_BROWSER_EXECUTABLE="$chrome" npm test --prefix plugins/qa
+          node plugins/qa/node_modules/playwright-core/cli.js install --with-deps webkit
+          QA_WEBKIT=1 QA_BROWSER_EXECUTABLE="$chrome" npm test --prefix plugins/qa
 
       - name: Test Antigravity reference packaging
         run: python .github/scripts/test_antigravity.py

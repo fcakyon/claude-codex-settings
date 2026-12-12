@@ -18,6 +18,7 @@ const suggestedJourneyBySurface = {
   calendar: 'Calendar sync, event deduplication, and meeting link creation',
   credits: 'Account balance, first debit, repeat-free behavior, and limit denial',
   payments: 'Test-mode checkout, entitlement update, and cancellation flow',
+  scroll: 'Reach both ends of long content with wheel input in Chromium and WebKit while keeping primary controls usable',
   touch: 'Emulated touch hold, drag, swipe, and scroll separation',
   voice: 'Scripted microphone speech input, output meter, and provider transcript reply',
   video: 'Decoded frames, playback stability across audio or track changes, and progressive Range or keyframe checks where applicable',
@@ -81,7 +82,7 @@ export async function discover(root, {loadSuite = false} = {}) {
   if (components.some(item => item.kind === 'extension')) {
     for (const item of components.filter(item => item.kind === 'website' && item.framework === 'react' && item.evidence === 'package.json')) item.kind = 'extension-ui';
   }
-  const sourceFiles = files.filter(filename => /\.(go|[cm]?[jt]sx?|ya?ml)$/.test(filename) && !/[/\\](?:\.agents|tests?)[/\\]|[._](?:test|spec)\./.test(filename));
+  const sourceFiles = files.filter(filename => /\.(go|[cm]?[jt]sx?|ya?ml|css)$/.test(filename) && !/[/\\](?:\.agents|tests?)[/\\]|[._](?:test|spec)\./.test(filename));
   const capabilities = {};
   const patterns = {
     authentication: /auth\/(?:login|logout)|signInWith|loginWith|authenticate\(/,
@@ -93,18 +94,28 @@ export async function discover(root, {loadSuite = false} = {}) {
     payments: /stripe|paypal|paddle/i,
     netflix: /netflix\.com/,
     prime: /primevideo\.com/,
+    scroll: /\boverflow(?:-?y)?(?:\s*:\s*['"]?|-)(?:auto|scroll)\b|\.scrollTop\b/i,
     touch: /pointerType|touch(?:start|move|end|cancel)|TouchEvent|touchAction/i,
     voice: /getUserMedia\(\{\s*audio|@elevenlabs\/(?:client|react)|livekit-client|@livekit\/components|agents-realtime|\/v1\/realtime/,
     video: /<(?:video|audio)\b|createElement\(['"](?:video|audio)['"]\)|HTMLMediaElement|getVideoPlaybackQuality|shaka-player|hls\.js/,
     analytics: /sendToGA|GoogleTagManager|gtag\(/,
   };
+  let scrollStyle;
   for (const filename of sourceFiles) {
+    const css = filename.endsWith('.css');
+    if (css && (scrollStyle || capabilities.scroll)) continue;
     if ((await stat(filename)).size > 300000) continue;
     const source = await readFile(filename, 'utf8');
+    if (css) {
+      if (patterns.scroll.test(source)) scrollStyle = path.relative(root, filename);
+      continue;
+    }
     for (const [name, pattern] of Object.entries(patterns)) {
       if (!capabilities[name] && pattern.test(source)) capabilities[name] = path.relative(root, filename);
     }
   }
+
+  if (scrollStyle) capabilities.scroll ??= scrollStyle;
 
   const suitePath = path.join(root, '.agents/qa/suite.mjs');
   const suiteExists = await stat(suitePath).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });

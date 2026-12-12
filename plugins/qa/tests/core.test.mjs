@@ -19,6 +19,7 @@ test('setup detects components, keeps project edits and reports blocked coverage
     await command('git', ['init', '-q'], {cwd: path.join(root, 'extension')});
     await writeFile(path.join(root, 'extension/manifest.json'), JSON.stringify({manifest_version: 3, version: '1', content_scripts: [{matches: ['https://example.test/*']}]}));
     await writeFile(path.join(root, 'photo.js'), "box.addEventListener('touchmove', event => event.preventDefault(), {passive: false});\n");
+    await writeFile(path.join(root, 'panes.css'), '.log { overflow-y: auto }');
     await writeFile(path.join(root, 'call.js'), "await navigator.mediaDevices.getUserMedia({audio: true});\n");
     await writeFile(path.join(root, 'player.jsx'), "export function Stage() { return <video src='/demo.mp4' />; }\n");
     await command('git', ['init', '-q'], {cwd: root});
@@ -31,9 +32,12 @@ test('setup detects components, keeps project edits and reports blocked coverage
     const nativeGap = JSON.parse(await readFile(path.join(root, '.agents/qa/config.json'), 'utf8')).coverageGaps;
     assert.ok(nativeGap.some(gap => gap.includes('native owner tests on macOS CI')), 'Native setup keeps the owner-test CI gap explicit');
     assert.equal(first.inventory.capabilities.touch, 'photo.js', 'Touch handlers need a gesture journey');
+    assert.equal(first.inventory.capabilities.scroll, 'panes.css');
     assert.equal(first.inventory.capabilities.voice, 'call.js', 'Microphone use needs a voice journey');
     assert.equal(first.inventory.capabilities.video, 'player.jsx', 'Video elements need a playback stability journey');
     assert.equal(first.inventory.capabilities.payments, undefined, 'Gitignored folders are not project evidence');
+    await writeFile(path.join(root, 'view.tsx'), '<div className="overflow-y-auto" />');
+    assert.equal((await discover(root)).capabilities.scroll, 'view.tsx');
     const suite = path.join(root, '.agents/qa/suite.mjs');
     assert.equal((await command(process.execPath, ['--check', suite])).code, 0, 'Generated suite is not executable JavaScript');
     const relatedRun = await command(process.execPath, [new URL('../scripts/qa.mjs', import.meta.url).pathname, 'run', '--root', root, '--filter', 'backend', '--output', path.join(root, 'related-results')], {env: {...process.env, QA_STATE_DIR: path.join(root, 'private')}});
@@ -139,6 +143,9 @@ test('repeated filters select their cases and a filter that matches none stops t
     const run = (...filters) => command(process.execPath, [new URL('../scripts/qa.mjs', import.meta.url).pathname, 'run', '--root', root, '--output', path.join(root, 'results'), ...filters.flatMap(filter => ['--filter', filter])], {env: {...process.env, QA_STATE_DIR: path.join(root, 'private')}});
     assert.equal((await run('auth', 'pages.home')).code, 0, 'Cases that never open the browser run without an extension build');
     assert.deepEqual(JSON.parse(await readFile(path.join(root, 'results/report.json'), 'utf8')).selected, ['auth.login', 'auth.logout', 'pages.home']);
+    const noBrowser = await command(process.execPath, [new URL('../scripts/qa.mjs', import.meta.url).pathname, 'run', '--root', root, '--browser', 'webkit'], {env: {...process.env, QA_STATE_DIR: path.join(root, 'private')}});
+    assert.equal(noBrowser.code, 2);
+    assert.match(noBrowser.stdout, /BLOCKED browser.webkit: No selected case opened/);
     const missing = await run('auth', 'page.home', 'checkout');
     assert.equal(missing.code, 1);
     assert.match(missing.stderr, /No QA case matches --filter page\.home, checkout/);

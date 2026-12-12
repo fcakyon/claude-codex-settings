@@ -408,3 +408,64 @@ test('browser timeouts capture visible controls with secret scrubbing and missin
     await rm(root, {recursive: true, force: true});
   }
 });
+
+test('long panes need wheel travel and reachable controls in each browser', {skip: !process.env.QA_BROWSER_EXECUTABLE && !process.env.QA_WEBKIT}, async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'qa-scroll-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const dir = path.join(root, '.agents/qa');
+  await mkdir(dir, {recursive: true});
+  await writeFile(path.join(dir, 'config.json'), JSON.stringify({name: 'scroll', browser: {actionDelayMs: 0}}));
+  await writeFile(path.join(dir, 'suite.mjs'), `
+    export const cases = ['working', 'clipped', 'locked', 'covered', 'shadow', 'below'].map(id => ({
+      id, surface: 'website', async run(qa) {
+        const page = await (await qa.browser()).newPage();
+        await page.setViewportSize({width: 390, height: 600});
+        await page.setContent('<style>body{margin:0;display:flex;flex-direction:column;height:100dvh;overflow:hidden}' +
+          'main{min-height:0;flex:1;display:flex;flex-direction:column}#list{overflow:auto;flex:1}button{height:44px}</style>' +
+          '<main><div id="list"><button id="first">First</button><div style="height:1200px"></div>' +
+          '<button id="last">Last</button></div><button id="reply">Reply</button></main>');
+        if (id === 'shadow') await page.evaluate(() => {
+          const root = document.body.attachShadow({mode: 'open'});
+          root.append(document.querySelector('style').cloneNode(true), document.querySelector('main'));
+        });
+        if (id === 'below') await page.addStyleTag({content: 'main{transform:translateY(2000px)}'});
+        if (id === 'clipped') await page.addStyleTag({content: 'body > main{flex:1 0 auto}'});
+        if (id === 'locked') await page.addStyleTag({content: '#list{overflow:hidden}'});
+        if (id === 'covered') await page.addStyleTag({content: 'main:after{content:"";position:fixed;inset:auto 0 44px;height:44px;background:white}'});
+        qa.assert.deepEqual(await qa.overflow(page), []);
+        await qa.assertScrollReachable(page, {scroller: '#list', first: '#first', last: '#last', pinned: id === 'below' ? undefined : '#reply', timeout: 1500});
+        await page.setViewportSize({width: 844, height: 390});
+        await qa.assertScrollReachable(page, {scroller: '#list', first: '#first', last: '#last', pinned: '#reply'});
+        await page.close();
+      }
+    }));`);
+  const cli = new URL('../scripts/qa.mjs', import.meta.url).pathname;
+  const env = {...process.env, QA_STATE_DIR: path.join(root, 'state')};
+  for (const engine of process.env.QA_WEBKIT ? ['chromium', 'webkit'] : ['chromium']) {
+    if (engine === 'webkit') {
+      await writeFile(path.join(dir, 'config.json'), JSON.stringify({name: 'scroll', browser: {actionDelayMs: 0}, extension: 'dist'}));
+    }
+    const output = path.join(root, engine);
+    const result = await command(process.execPath, [cli, 'run', '--root', root, '--browser', engine, '--output', output], {env});
+    assert.equal(result.code, 1, result.stdout + result.stderr);
+    const report = JSON.parse(await readFile(path.join(output, 'report.json')));
+    assert.equal(report.browser?.engine, engine, result.stdout);
+    const [working, clipped, locked, covered, shadow, below] = report.results;
+    assert.equal(working.status, 'pass', result.stdout);
+    assert.match(clipped.reason, /#reply.*viewport/);
+    assert.match(locked.reason, /Wheel input.*#list/);
+    assert.match(covered.reason, /#last.*unobstructed/);
+    assert.equal(shadow.status, 'pass', result.stdout);
+    assert.match(below.reason, /center of #list into the viewport/);
+    assert.equal(report.extensionVersion, undefined);
+    await stat(path.join(env.QA_STATE_DIR, engine === 'webkit' ? 'session.webkit.json' : 'session.json'));
+  }
+  const extension = await command(process.execPath, [cli, 'run', '--root', root, '--browser', 'webkit', '--extension', 'dist', '--filter', 'working'], {env});
+  assert.equal(extension.code, 2);
+  assert.match(extension.stdout, /BLOCKED working: Extension journeys require Chromium/);
+  const output = path.join(root, 'missing');
+  const missing = await command(process.execPath, [cli, 'run', '--root', root, '--browser', 'webkit', '--filter', 'working', '--output', output],
+    {env: {...env, PLAYWRIGHT_BROWSERS_PATH: path.join(root, 'empty')}});
+  assert.equal(missing.code, 2, missing.stdout);
+  assert.match(missing.stdout, /BLOCKED working: Install Playwright WebKit/);
+});

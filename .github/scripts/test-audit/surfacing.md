@@ -26,6 +26,7 @@ unsupported languages and unreadable files.
 | `qaSuiteOverlap`              | Unit tests that mock a route a QA journey exercises                                                                                                         | Compare with the journey before keeping the mock                                 |
 | `unauthenticatedAuthFixtures` | Local test servers returning static 200 user payloads on `/profile`, `/session`, `/identity`, or `/me` without checking `cookie` or `authorization` headers | Require session cookies or bearer headers so cookie-free regressions do not pass |
 | `qaConfigPortability`         | Tracked `.agents/qa/config.json` fields pointing to hardcoded personal home directories (`/Users/...`, `/home/...`, `C:\Users\...`)                         | Replace personal machine paths with repo-relative paths or env overrides         |
+| `qaBrowserProofGaps` | Inline journeys that inspect scroll position without input, scroll without a check, or wait for a final sign-in URL without observing the first destination | Check helpers, selected CI cases and actual engine reports before adding proof |
 | `staleQaSelectors`            | Exact string literals in `getByText` or `getByRole(..., { name })` inside QA suites that no longer appear in non-test source, dictionary, or template files | Confirm whether UI copy drifted or the tested flow was intentionally retired     |
 
 The detectors match words and simple patterns, not syntax trees. Dynamic
@@ -58,3 +59,5 @@ and flags unit tests that mock a route a QA journey already exercises for real,
 as well as non-portable QA config paths and selector strings missing from app
 sources. Keep pure algorithm tests with meaningful edge cases. Remove a mocked
 transport test only after the journey proves the same contract.
+
+A script can place a hidden control in view even when a user cannot scroll to it. Confirm that the same long-content journey uses real input, reaches both ends and keeps the primary action visible. Check separate Chromium and WebKit results for browser-specific layout bugs. For a direct sign-in return, look for the first callback destination including query and fragment, then a working session. Resolve helper calls and generated cases manually. The detector uses literal case IDs and inline bodies. It infers intent from names such as `scroll` or `callback`, the `scroll` capability and the `oauth` surface. A match is a lead for review and a clean scan cannot certify coverage.

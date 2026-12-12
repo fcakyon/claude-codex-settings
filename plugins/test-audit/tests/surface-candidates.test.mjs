@@ -394,3 +394,37 @@ test("discovers nested monorepo QA suites, flags non-portable config paths, and 
     { suiteFile: "apps/web/custom-e2e.mjs", line: 5, selector: "getByText", text: "Stale Web Label" },
   ]);
 });
+
+test("browser proof stays scoped to each journey and ignores comments and string examples", (t) => {
+  const suiteFile = "web/.agents/qa/suite.mjs";
+  const root = fixture(t, {
+    [suiteFile]: [
+      "export const cases = [",
+      "  {id: 'feed.scroll', surface: 'website', async run(qa) { qa.assert.deepEqual(await qa.overflow(page), []) }},",
+      "  {id: 'history', surface: 'website', capabilities: ['scroll'], fixture: {seed: 1}, run: async qa => {",
+      "    // page.mouse.wheel(0, 200)",
+      "    await page.evaluate(() => { list.scrollTop = list.scrollHeight })",
+      "    qa.assert.ok('qa.assertScrollReachable()')",
+      "  }},",
+      "  {id: 'chat', surface: 'website', async run(qa) { await qa.assertScrollReachable(page, opts) }},",
+      "  {id: 'signin', surface: 'oauth', run: async qa => { await page.waitForURL('/home') }},",
+      "  {surface: 'oauth', id: 'oauth.callback', async run(qa) { qa.assertDirectRedirect(reply, '/home'); await page.waitForURL('/home') }},",
+      "  {id: 'menu', surface: 'website', async run(qa) { await page.mouse.wheel(0, 100); qa.assert.ok(await menu.evaluate(el => el.scrollTop > 0)) }},",
+      "  {id: 'mobile', surface: 'website', async run(qa) { await qa.touchGesture(page, '#log', moves); qa.assert.ok(el.scrollTop) }},",
+      "  {id: 'feed.scroll-only', surface: 'website', async run(qa) { await page.mouse.wheel(0, 200) }},",
+      "  {id: 'pricing.screenshot', surface: 'website', async run(qa) { await page.evaluate(() => window.scrollTo(0,0)) }},",
+      "  {id: 'login.password', surface: 'website', async run(qa) { await page.waitForURL('/home') }},",
+      "  {id: 'copy', surface: 'website', async run(qa) { await page.getByText('list.scrollTop').scrollIntoViewIfNeeded(); await page.waitForURL('/help') }},",
+      "]",
+    ].join("\n"),
+  });
+  const scroll = "Check real scroll input and reachable controls";
+  assert.deepEqual(surfaceCandidates(root).qaBrowserProofGaps, [
+    { suiteFile, line: 2, id: "feed.scroll", reason: scroll },
+    { suiteFile, line: 3, id: "history", reason: scroll },
+    { suiteFile, line: 9, id: "signin", reason: "Check the first destination before the final URL" },
+    { suiteFile, line: 13, id: "feed.scroll-only", reason: scroll },
+  ]);
+  const output = execFileSync(process.execPath, [CLI, "--root", root, "--format", "markdown"], {encoding: "utf8"});
+  assert.match(output, /suite.mjs:9 signin: Check the first destination/);
+});

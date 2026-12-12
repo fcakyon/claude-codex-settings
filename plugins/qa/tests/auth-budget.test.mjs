@@ -6,7 +6,7 @@ import {mkdtemp, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {checkOAuthRedirect} from '../scripts/auth.mjs';
+import {assertDirectRedirect, checkOAuthRedirect} from '../scripts/auth.mjs';
 import {assertRequestBudget, command, openBrowser, resolveBrowserExecutable} from '../scripts/runtime.mjs';
 
 function sanitizeReturnTo(raw) {
@@ -206,4 +206,23 @@ test('assertRequestBudget enforces zero anonymous profile/identity calls and bou
     }),
     /Request budget exceeded for \/api\/stream: observed 5, limit 2/,
   );
+});
+
+test('the first callback redirect preserves the full destination without a login detour', async t => {
+  const target = '/runs?status=running#results';
+  const server = createServer((req, res) => {
+    const location = {'/direct': target, '/detour': '/login', '/login': target, '/lost': '/runs?status=running'}[req.url];
+    if (location) res.writeHead(303, {location});
+    res.end();
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const first = path => fetch(base + path, {redirect: 'manual'});
+  assertDirectRedirect(await first('/direct'), target);
+  assert.equal((await fetch(base + '/detour')).status, 200);
+  for (const path of ['/detour', '/lost']) {
+    const response = await first(path);
+    assert.throws(() => assertDirectRedirect(response, target), /first redirect/);
+  }
 });

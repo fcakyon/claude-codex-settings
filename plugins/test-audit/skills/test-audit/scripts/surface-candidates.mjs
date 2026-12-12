@@ -342,8 +342,38 @@ function unescapeSimpleLiteral(raw) {
   return raw.replace(/\\(['"`\\])/g, "$1");
 }
 
-function extractSelectorTexts(suiteFile, rawText) {
-  const code = stripComments(rawText, "js", { preserveLines: true });
+// Keep evidence within one literal journey. Helpers and generated cases still need manual review.
+function browserProofGaps(suiteFile, code) {
+  let line = 1;
+  let scanned = 0;
+  const gaps = [];
+  for (const match of code.matchAll(CASE_ID)) {
+    const start = code.lastIndexOf("{", match.index);
+    const end = closingIndex(code, start);
+    if (end < match.index) continue;
+    const id = match[2] ?? match[5];
+    const body = code.slice(start, end + 1);
+    const calls = body.replace(STRING_LITERAL, "");
+    while (scanned < match.index) if (code[scanned++] === "\n") line += 1;
+    const add = (reason) => gaps.push({ suiteFile, line, id, reason });
+    const scroll = /scroll/i.test(id) || /\bcapabilities\s*:\s*\[[^\]]*['"]scroll['"]/.test(body);
+    const input = /\.(?:wheel|touchGesture)\s*\(/.test(calls);
+    const scripted = /\.(?:overflow|scroll(?:Top|Height|To|By|IntoView|IntoViewIfNeeded))\b/.test(calls);
+    const unchecked = input && !/\.(?:assert|waitForFunction)\b|\bexpect\s*\(/.test(calls);
+    if (scroll && ((!input && scripted) || unchecked) && !/\.assertScrollReachable\s*\(/.test(calls)) {
+      add("Check real scroll input and reachable controls");
+    }
+    const oauth = /oauth|callback/i.test(id) || /\bsurface\s*:\s*['"]oauth['"]/i.test(body);
+    if (oauth && /\.waitForURL\s*\(/.test(calls) &&
+        !/\.(?:assertDirectRedirect|redirectedFrom)\s*\(/.test(calls) &&
+        !/['"](?:location|framenavigated)['"]/i.test(body)) {
+      add("Check the first destination before the final URL");
+    }
+  }
+  return gaps;
+}
+
+function extractSelectorTexts(suiteFile, code) {
   const items = [];
   let line = 1;
   let scanned = 0;
@@ -391,8 +421,11 @@ export function surfaceCandidates(root, opts = {}) {
   const qaSuiteSet = new Set(qaSuites.map((suite) => suite.path));
   const qaRoutes = unique(qaSuites.flatMap((suite) => suite.routes));
   const pendingSelectors = new Map();
+  const qaBrowserProofGaps = [];
   for (const [suiteFile, rawText] of qaSuiteTexts) {
-    for (const candidate of extractSelectorTexts(suiteFile, rawText)) {
+    const code = stripComments(rawText, "js", { preserveLines: true });
+    qaBrowserProofGaps.push(...browserProofGaps(suiteFile, code));
+    for (const candidate of extractSelectorTexts(suiteFile, code)) {
       const needle = candidate.text.toLowerCase();
       let entry = pendingSelectors.get(needle);
       if (!entry) {
@@ -564,6 +597,7 @@ export function surfaceCandidates(root, opts = {}) {
     unauthenticatedAuthFixtures,
     qaConfigPortability,
     staleQaSelectors,
+    qaBrowserProofGaps,
     qaSuite,
     qaSuites,
     notAudited: { skippedDirectories: unique(skipped), unsupportedLanguages: unsupported, unreadableFiles: unreadable },
@@ -579,6 +613,7 @@ const SECTIONS = [
   ["qaSuiteOverlap", "Unit mocks overlapping QA routes", (s) => `${s.testFile}: ${s.routes.join(", ")} (${s.mocks.join(", ")})`],
   ["unauthenticatedAuthFixtures", "Unauthenticated auth fixtures", (s) => `${s.testFile}: ${s.routes.join(", ")} (${s.serverKind})`],
   ["qaConfigPortability", "Non-portable QA config paths", (s) => `${s.configFile}:${s.field} -> ${s.value}`],
+  ["qaBrowserProofGaps", "Browser checks to review", (s) => `${s.suiteFile}:${s.line} ${s.id}: ${s.reason}`],
   ["staleQaSelectors", "Candidate stale QA selectors", (s) => `${s.suiteFile}:${s.line} ${s.selector} "${s.text}"`],
 ];
 

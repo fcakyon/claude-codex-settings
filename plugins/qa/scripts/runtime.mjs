@@ -12,12 +12,13 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {inspect, stripVTControlCharacters} from 'node:util';
-import {chromium} from 'playwright-core';
+import {chromium, webkit} from 'playwright-core';
 import {importCookies} from './session.mjs';
-import {signIn, checkOAuthRedirect} from './auth.mjs';
+import {signIn, checkOAuthRedirect, assertDirectRedirect} from './auth.mjs';
 import {withNetwork} from './network.mjs';
 import {createMediaChecks} from './media.mjs';
 import {emulateTouch, gestures, touchGesture} from './touch.mjs';
+import {assertScrollReachable} from './scroll.mjs';
 import {captureAudio} from './audio.mjs';
 
 export function privateDirectory(root, config) {
@@ -66,7 +67,9 @@ export function telemetryEvent(url, body) {
   return {transport: 'google', events: [{name: u.searchParams.get('en') || new URLSearchParams(body || '').get('en') || 'collect'}]};
 }
 
-export async function resolveBrowserExecutable(config, stateDir) {
+export async function resolveBrowserExecutable(config, stateDir, engine = 'chromium') {
+  if (engine === 'webkit') return existsSync(webkit.executablePath()) ? webkit.executablePath() : null;
+  if (engine !== 'chromium') throw new Error('Choose --browser chromium or --browser webkit');
   const configured = process.env.QA_BROWSER_EXECUTABLE || config?.browser?.executablePath || await secret('QA_BROWSER_EXECUTABLE', stateDir).catch(() => null);
   if (configured) return configured;
   try {
@@ -78,15 +81,17 @@ export async function resolveBrowserExecutable(config, stateDir) {
   return null;
 }
 
-export function resolveExtensionPath(root, config, override) {
+export function resolveExtensionPath(root, config, override, engine) {
+  if (engine === 'webkit') return null;
   const raw = override || process.env.QA_EXTENSION_DIST || config?.extension;
   return raw ? path.resolve(root, raw) : null;
 }
 
-export async function openBrowser(config, stateDir, telemetry, extensionOverride) {
-  const executablePath = await resolveBrowserExecutable(config, stateDir);
+export async function openBrowser(config, stateDir, telemetry, extensionOverride, engine = 'chromium') {
+  const executablePath = await resolveBrowserExecutable(config, stateDir, engine);
+  if (engine === 'webkit' && !executablePath) throw new Blocked('Install Playwright WebKit in the QA plugin with node node_modules/playwright-core/cli.js install --with-deps webkit');
   if (!executablePath) throw new Blocked(`Missing credential QA_BROWSER_EXECUTABLE. Set it in the environment, install Playwright Chromium, or add it to ${path.join(stateDir, 'credentials.json')}.`);
-  const extensionTarget = resolveExtensionPath(config.root, config, extensionOverride);
+  const extensionTarget = resolveExtensionPath(config.root, config, extensionOverride, engine);
   let extension = null;
   if (extensionTarget) {
     try {
@@ -95,13 +100,17 @@ export async function openBrowser(config, stateDir, telemetry, extensionOverride
       throw new Error(`Extension directory not found: ${extensionTarget}`, {cause: error});
     }
   }
-  const context = await chromium.launchPersistentContext('', {
-    executablePath, headless: process.env.QA_HEADED !== '1', slowMo: config.browser?.actionDelayMs ?? 500,
-    ignoreDefaultArgs: ['--disable-extensions', '--disable-component-update'],
-    viewport: {width: 1365, height: 900}, locale: 'en-US',
-    serviceWorkers: 'allow',
-    args: ['--enable-unsafe-extension-debugging'],
+  const type = engine === 'webkit' ? webkit : chromium;
+  const context = await type.launchPersistentContext('', {
+    headless: process.env.QA_HEADED !== '1', slowMo: config.browser?.actionDelayMs ?? 500,
+    viewport: {width: 1365, height: 900}, locale: 'en-US', serviceWorkers: 'allow',
+    ...(engine === 'chromium' && {
+      executablePath,
+      ignoreDefaultArgs: ['--disable-extensions', '--disable-component-update'],
+      args: ['--enable-unsafe-extension-debugging'],
+    }),
   });
+  const sessionPath = path.join(stateDir, engine === 'webkit' ? 'session.webkit.json' : 'session.json');
   context.setDefaultTimeout(20000);
   const patterns = config.telemetry?.urls || ['**://*.google-analytics.com/**', '**://*.analytics.google.com/g/collect*'];
   for (const pattern of patterns) await context.route(pattern, async route => {
@@ -109,7 +118,7 @@ export async function openBrowser(config, stateDir, telemetry, extensionOverride
     await route.fulfill({status: 204, headers: {'access-control-allow-origin': route.request().headers().origin || '*', 'access-control-allow-credentials': 'true', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'POST, GET, OPTIONS'}});
   });
   try {
-    const saved = await readFile(path.join(stateDir, 'session.json'), 'utf8').catch(error => {
+    const saved = await readFile(sessionPath, 'utf8').catch(error => {
       if (error.code === 'ENOENT') return null;
       throw error;
     });
@@ -117,7 +126,7 @@ export async function openBrowser(config, stateDir, telemetry, extensionOverride
     context.qaSave = async () => {
       const state = await context.storageState();
       state.origins = state.origins.filter(item => /^https?:/.test(item.origin));
-      await writeFile(path.join(stateDir, 'session.json'), JSON.stringify(state), {mode: 0o600});
+      await writeFile(sessionPath, JSON.stringify(state), {mode: 0o600});
     };
     if (extension) {
       const cdp = await context.browser().newBrowserCDPSession();
@@ -223,12 +232,12 @@ async function captureVisibleControls(page) {
   }
 }
 
-export async function runSuite(root, {filter = [], exclude = [], readOnly = false, output, baseUrl, extension} = {}) {
+export async function runSuite(root, {browser, filter = [], exclude = [], readOnly = false, output, baseUrl, extension} = {}) {
   root = await realpath(root);
   const config = JSON.parse(await readFile(path.join(root, '.agents/qa/config.json'), 'utf8'));
   config.root = root;
   config.baseUrl = baseUrl ?? config.baseUrl;
-  const effectiveExtension = resolveExtensionPath(root, config, extension);
+  const effectiveExtension = resolveExtensionPath(root, config, extension, browser);
   if (effectiveExtension) config.extension = effectiveExtension;
   const stateDir = privateDirectory(root, config);
   await mkdir(stateDir, {recursive: true, mode: 0o700});
@@ -283,6 +292,8 @@ export async function runSuite(root, {filter = [], exclude = [], readOnly = fals
     assert: new Proxy(assert, {apply: (target, self, args) => { qa.current.assertions++; return Reflect.apply(target, self, args); }, get: (target, key) => typeof target[key] === 'function' ? (...args) => { qa.current.assertions++; return target[key](...args); } : target[key]}),
     swiftTests: (result, options) => assertSwiftTests(qa.assert, result, options),
     signIn: page => signIn(qa, page),
+    assertDirectRedirect: (response, target) => assertDirectRedirect(response, target, qa.assert),
+    assertScrollReachable: (page, opts) => assertScrollReachable(page, opts, qa.assert),
     checkOAuthRedirect: opts => checkOAuthRedirect(qa, opts),
     assertRequestBudget: (page, opts, run) => assertRequestBudget(page, opts, run, qa.assert),
     network: (args, run) => withNetwork(qa, args, run),
@@ -295,12 +306,12 @@ export async function runSuite(root, {filter = [], exclude = [], readOnly = fals
     },
     browser: async () => {
       if (!browserContext) {
-        browserContext = await openBrowser(config, stateDir, report.telemetry.events, effectiveExtension);
+        browserContext = await openBrowser(config, stateDir, report.telemetry.events, effectiveExtension, browser);
         if (effectiveExtension) report.extensionVersion = JSON.parse(await readFile(path.join(effectiveExtension, 'manifest.json'), 'utf8')).version;
         browserContext.pages().forEach(watch);
         browserContext.on('page', watch);
       }
-      report.browser = {version: browserContext.browser().version(), headless: process.env.QA_HEADED !== '1', actionDelayMs: config.browser?.actionDelayMs ?? 500};
+      report.browser = {engine: browserContext.browser().browserType().name(), version: browserContext.browser().version(), headless: process.env.QA_HEADED !== '1', actionDelayMs: config.browser?.actionDelayMs ?? 500};
       return browserContext;
     },
     reuseCookies: async origins => {
@@ -361,6 +372,9 @@ export async function runSuite(root, {filter = [], exclude = [], readOnly = fals
       qa.current = {id: item.id, surface: item.surface, status: 'running', assertions: 0, evidence: {}};
       visited.clear();
       try {
+        if (browser === 'webkit' && (extension || [item.surface, item.capabilities].flat().some(label => /(?:^|\/)extension(?:-ui)?(?:$|\/)/.test(label)))) {
+          throw new Blocked('Extension journeys require Chromium');
+        }
         const missing = (item.requires || []).filter(id => !report.results.some(result => result.id === id && result.status === 'pass'));
         if (missing.length) {
           const omittedPrereqs = missing.filter(id => excludedReason.has(id)).map(id => `${id} (${excludedReason.get(id)})`);
@@ -412,6 +426,11 @@ export async function runSuite(root, {filter = [], exclude = [], readOnly = fals
       } catch (error) { report.results.push({id: 'cleanup.session', status: 'fail', ...failure(error, root)}); }
       try { await browserContext.close(); }
       catch (error) { report.results.push({id: 'cleanup.browser', status: 'fail', ...failure(error, root)}); }
+    }
+    if (browser && !report.browser && report.results.every(item => item.status === 'pass')) {
+      const reason = 'No selected case opened the requested browser with qa.browser()';
+      report.results.push({id: 'browser.' + browser, status: 'blocked', reason});
+      process.stdout.write(`BLOCKED browser.${browser}: ${reason}\n`);
     }
     report.finishedAt = new Date().toISOString();
     report.counts = Object.fromEntries(['pass', 'fail', 'blocked'].map(status => [status, report.results.filter(item => item.status === status).length]));
