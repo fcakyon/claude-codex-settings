@@ -1843,6 +1843,14 @@ async function probePrm(baseUrl, mcpPath, timeoutMs) {
   return makeFinding("live-prm", "live", "PASS", "none", "Protected resource metadata valid", `Verified all 3 RFC 9728 PRM paths under ${baseUrl}.`);
 }
 
+function validRegistrationEndpoint(value, baseUrl) {
+  if (typeof value !== "string" || !/^https?:\/\/[^/\\\s]/i.test(value) || /[\s#\\]/.test(value)) return false;
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  if (url.username || url.password) return false;
+  return url.protocol === "https:" || (url.origin === baseUrl && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname));
+}
+
 async function probeAsm(baseUrl, timeoutMs) {
   const asmUrl = `${baseUrl}/.well-known/oauth-authorization-server`;
   const oidcUrl = `${baseUrl}/.well-known/openid-configuration`;
@@ -1866,7 +1874,10 @@ async function probeAsm(baseUrl, timeoutMs) {
       highProblems.push('ASM code_challenge_methods_supported missing "S256"');
     }
     if (asmDoc.client_id_metadata_document_supported !== true) {
-      warnProblems.push("client_id_metadata_document_supported is not true");
+      highProblems.push("client_id_metadata_document_supported is not true");
+    }
+    if (!validRegistrationEndpoint(asmDoc.registration_endpoint, baseUrl)) {
+      highProblems.push("ASM needs a valid registration_endpoint for clients that rely on dynamic registration, such as T3 Code");
     }
     if (asmDoc.authorization_response_iss_parameter_supported !== true) {
       warnProblems.push("authorization_response_iss_parameter_supported is not true");
@@ -1896,9 +1907,9 @@ async function probeAsm(baseUrl, timeoutMs) {
       "live",
       "FAIL",
       "high",
-      "Authorization server metadata invalid or inconsistent",
+      "Authorization server discovery failed compatibility checks",
       `${combined.join("; ")}.`,
-      "Serve identical RFC 8414 and OIDC discovery metadata (issuer, authorization_endpoint, token_endpoint, S256 PKCE, CIMD, and iss parameter support).",
+      "Align RFC 8414 and OIDC discovery, enable S256 PKCE and CIMD, and advertise an HTTPS registration_endpoint for legacy clients.",
     );
   } else if (warnProblems.length > 0) {
     finding = makeFinding(
@@ -1908,7 +1919,7 @@ async function probeAsm(baseUrl, timeoutMs) {
       "medium",
       "Authorization server metadata incomplete",
       `${warnProblems.join("; ")}.`,
-      "Serve /.well-known/openid-configuration matching ASM and set client_id_metadata_document_supported: true and authorization_response_iss_parameter_supported: true.",
+      "Serve /.well-known/openid-configuration matching ASM and set authorization_response_iss_parameter_supported: true.",
     );
   } else {
     finding = makeFinding(
@@ -1917,7 +1928,7 @@ async function probeAsm(baseUrl, timeoutMs) {
       "PASS",
       "none",
       "Authorization server and OIDC discovery metadata valid",
-      `Verified RFC 8414 ASM and OIDC alignment, S256 PKCE, CIMD, and RFC 9207 iss support.`,
+      `Verified RFC 8414 ASM and OIDC alignment, S256 PKCE, CIMD, a DCR registration_endpoint, and RFC 9207 iss support.`,
     );
   }
 
