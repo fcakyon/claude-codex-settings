@@ -57,6 +57,14 @@ function resolveLocation(location, base) {
   }
 }
 
+// Check the first hop before a later redirect can hide an intermediate page.
+export function assertDirectRedirect(response, target, check = assert) {
+  check.ok(!response.redirected && [301, 302, 303, 307, 308].includes(response.status), 'Expected a manual redirect response');
+  const location = resolveLocation(response.headers.get('location'), response.url);
+  const expected = new URL(target, response.url);
+  check.ok(location?.href === expected.href, 'The first redirect must reach the requested destination including query and fragment');
+}
+
 function hasUnsafeRedirectTarget(loc, rawLocation) {
   if (!loc || !/^https?:$/i.test(loc.protocol)) return true;
   if (rawLocation?.startsWith('//') || loc.pathname.startsWith('//')) return true;

@@ -9,6 +9,8 @@ Read `.agents/skills/qa/SKILL.md` and `.agents/qa/config.json`, then run `projec
 
 Select journeys for the changed behavior and follow each action through to its result. Check the saved filename, the page sign-in returns to, the selected account after reconnect, or the source a citation opens. Put one check at the closest boundary that sees the outcome. When feasible, confirm it fails on the old behavior. Update or remove journeys for retired controls or labels.
 
+For scrolling or Safari reports, run the affected website case with `--browser chromium` and again with `--browser webkit` using separate output directories. Confirm `report.browser.engine` for each run. A missing engine is a coverage gap. Label Playwright WebKit separately from Safari or a physical iPhone. Keep Chrome extensions, CDP touch gestures and provider sign-in in their supported environments. See [scroll checks](../../references/surfaces.md#scrolling-and-sticky-controls).
+
 Run deterministic fixtures and test accounts in CI. Run public deployment checks separately with `--read-only`. Use `run --verification` for the lowercase commit trailer, and read the report to confirm the tested version and results. [Claude Code team's verification practices](https://claude.dev/blog/how-the-claude-code-team-thinks-about-verification)
 
 Treat an empty or null result from a delegated or scripted check as a failed check, never a pass. Require explicit results and observed evidence before reporting success. This does not change journey APIs that return nothing and assert outcomes internally.

@@ -1,6 +1,6 @@
 {
   "name": "qa",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "description": "Test real app journeys and UI regressions with saved sessions and clear evidence.",
   "author": {
     "name": "Fatih C. Akyon"
