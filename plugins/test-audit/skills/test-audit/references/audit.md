@@ -25,6 +25,8 @@ contract. Audit existing matches:
   persistence asserted against store path never writes.
 - Capability flags asserted instead of promised delivery/acknowledgement.
 - Negative controls passing on unrelated guard or unreachable rejection.
+- Exclusion tests and contributor-doc "must never" rules that do not name the
+  precondition blocking them.
 - Names promising behavior inputs/assertions never exercise.
 
 ## Retention bar
