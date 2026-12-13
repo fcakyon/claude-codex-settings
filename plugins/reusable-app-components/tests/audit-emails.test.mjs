@@ -33,7 +33,7 @@ test('a pbauth app before v0.7.0 keeps the new-location alert and is flagged at 
 })
 
 test('a pbauth app on v0.7.0 or later is clean', (t) => {
-  assert.deepEqual(findings(fixture(t, pbauthApp('v0.7.0'))), [])
+  assert.deepEqual(findings(fixture(t, { ...pbauthApp('v0.7.0'), Dockerfile: 'RUN go build -tags no_ui -o /app .\n' })), [])
   assert.deepEqual(findings(fixture(t, pbauthApp('v0.10.2'))), [])
   assert.deepEqual(findings(fixture(t, pbauthApp('v0.7.1-0.20261201000000-abcdef123456'))), [])
 })
@@ -64,7 +64,8 @@ test('a JS migration that turns the alert off clears a Go app elsewhere in the r
 
 test('stock PocketBase template text and a no_ui build with stock links are flagged without repeating as filler', (t) => {
   const root = fixture(t, {
-    ...pbauthApp('v0.7.0'),
+    'go.mod': 'module example.com/app\n\ngo 1.26\n\nrequire github.com/pocketbase/pocketbase v0.40.6\n',
+    'main.go': 'package main\n\nfunc setup() {\n\tusers := core.NewAuthCollection("users")\n\tusers.AuthAlert.Enabled = false\n}\n',
     Dockerfile: 'FROM golang\nRUN go build -tags no_ui,nodynamic -o /app .\n',
     'mail.go': [
       'package main',
