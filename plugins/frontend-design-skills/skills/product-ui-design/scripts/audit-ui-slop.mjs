@@ -290,8 +290,8 @@ const RULE_REMEDIES = {
     },
   },
   "text-only-feature-grid": {
-    suggestion: "Needs human context: add purposeful icons, official logos, or interactive controls with clear alignment, or show live product UI instead of a text-only card grid.",
-    example: '<div className="grid gap-4 md:grid-cols-3"><div className="rounded-xl border border-border bg-surface p-5"><div className="flex items-start gap-3"><RuleIcon className="mt-0.5 size-5 shrink-0 text-accent" aria-hidden="true" /><div><h3 className="font-medium">Rule engine</h3><p className="mt-1 text-sm text-muted">Checks limits in place.</p></div></div></div></div>',
+    suggestion: "Needs human context: replace the multi-box text card grid with one compact interactive product surface, structured table, or live UI component instead of marketing copy.",
+    example: '<section className="rounded-xl border border-border bg-surface"><div className="flex items-center justify-between border-b border-border px-4 py-3"><span className="font-medium">Dec 2026</span><span className="text-xs tabular-nums text-muted">Core 4/5</span></div><ScheduleTable rows={rows} /></section>',
   },
 };
 
