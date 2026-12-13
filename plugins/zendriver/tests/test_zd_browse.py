@@ -107,10 +107,26 @@ class ZdBrowseTests(unittest.TestCase):
         )
         self.assertEqual(
             zd_browse.extract_account_slot(
-                "https://mail.google.com/mail/u/0/?authuser=2"
+                "https://mail.google.com/mail/u/01/?authuser=1"
             ),
-            "2",
+            "1",
         )
+        for conflict_url in (
+            "https://mail.google.com/mail/u/0/?authuser=2",
+            "https://mail.google.com/?authuser=1&authuser=0",
+            "https://mail.google.com/u/0/u/1/",
+        ):
+            with self.assertRaises(zd_browse.SafeValueError) as bad_slot:
+                zd_browse.extract_account_slot(conflict_url)
+            self.assertEqual(str(bad_slot.exception), "wrong_account")
+        for oversized_url in (
+            "https://mail.google.com/?authuser=" + "9" * 5000,
+            "https://mail.google.com/mail/u/" + "9" * 5000 + "/",
+            "https://mail.google.com/?authuser=" + "0" * 5000 + "1",
+        ):
+            with self.assertRaises(zd_browse.SafeValueError) as bad_size:
+                zd_browse.extract_account_slot(oversized_url)
+            self.assertEqual(str(bad_size.exception), "account_unverified")
         self.assertIsNone(
             zd_browse.extract_account_slot("https://mail.google.com/mail/u/\u0661/")
         )
@@ -241,16 +257,45 @@ class ZdBrowseTests(unittest.TestCase):
             )
         )
 
-        labels = ["Google Account: Test User\n(theulasshop@gmail.com)"]
-        self.assertTrue(zd_browse.account_matches("theulasshop@gmail.com", labels))
-        self.assertTrue(zd_browse.account_matches("theulasshop", labels))
+        labels = ["Google Account: Demo User\n(demo.user@gmail.com)"]
+        self.assertTrue(zd_browse.account_matches("demo.user@gmail.com", labels))
+        self.assertTrue(zd_browse.account_matches("demo.user", labels))
+        self.assertTrue(
+            zd_browse.account_matches(
+                "alice@example.com", ["Google Account: alice@example.com"]
+            )
+        )
         self.assertFalse(
             zd_browse.account_matches(
                 "alice", ["Google Account: Alice\n(alice@other.example)"]
             )
         )
-        self.assertFalse(zd_browse.account_matches("fcakyon@gmail.com", labels))
-        self.assertFalse(zd_browse.account_matches("fcakyon@gmail.com", []))
+        self.assertFalse(
+            zd_browse.account_matches(
+                "alice@example.com",
+                ["Google Account: alice@example.com\n(attacker@example.com)"],
+            )
+        )
+        self.assertFalse(
+            zd_browse.account_matches(
+                "alice@example.com",
+                ["Google Account: User (alice@example.com)\n(attacker@example.com)"],
+            )
+        )
+        self.assertFalse(
+            zd_browse.account_matches(
+                "alice@example.com",
+                ["Google Account: alice@example.com (no email)"],
+            )
+        )
+        self.assertFalse(
+            zd_browse.account_matches(
+                "alice@example.com",
+                ["Random label (alice@example.com)"],
+            )
+        )
+        self.assertFalse(zd_browse.account_matches("bob@example.com", labels))
+        self.assertFalse(zd_browse.account_matches("bob@example.com", []))
 
     def test_classify_google_screen_routes_rejections_and_challenges(self) -> None:
         """Classify chooser, rejections, loading passkey, TOTP, and generic phone challenges."""
@@ -916,7 +961,7 @@ class AsyncHelperTests(unittest.IsolatedAsyncioTestCase):
             ) as fetch_mock,
         ):
             fresh = await zd_browse._read_op_otp_fresh("item-1", "agent-vault", {})
-        self.assertEqual(fresh, "222222")
+        self.assertEqual(fresh, ("222222", 1))
         self.assertEqual(fetch_mock.call_count, 2)
         self.assertEqual(sleep_calls, [])
 
@@ -932,6 +977,170 @@ class AsyncHelperTests(unittest.IsolatedAsyncioTestCase):
         ):
             await zd_browse._read_op_otp_fresh("item-1", "agent-vault", {}, attempts=2)
         self.assertEqual(len(sleep_calls), 1)
+
+    async def test_totp_submit_retries_on_rollover_and_wait_and_check_bounds(
+        self,
+    ) -> None:
+        """Resolve TOTP controls before OTP fetch, retry expired fills, and bound checks."""
+        fake_cdp = types.SimpleNamespace(
+            network=types.SimpleNamespace(get_cookies=lambda **kw: kw)
+        )
+        fake_zd = types.SimpleNamespace(cdp=fake_cdp)
+        otp_node = types.SimpleNamespace(backend_node_id=11)
+        btn_node = types.SimpleNamespace(backend_node_id=12)
+        totp_url = "https://accounts.google.com/v3/signin/challenge/totp"
+        events: list[tuple[str, str]] = []
+
+        async def _fake_with_browser(
+            profile: str | None, headed: bool, fn: zd_browse.Callable
+        ) -> dict:
+            return await fn(browser)
+
+        with (
+            mock.patch.dict(
+                sys.modules, {"zendriver": fake_zd, "zendriver.cdp": fake_cdp}
+            ),
+            mock.patch.object(
+                zd_browse,
+                "_fetch_op_credentials",
+                return_value=("user@example.com", "pw"),
+            ),
+            mock.patch.object(
+                zd_browse, "has_google_session_cookie", return_value=True
+            ),
+            mock.patch.object(
+                zd_browse, "_with_browser", side_effect=_fake_with_browser
+            ),
+        ):
+            tab = mock.Mock()
+            tab.evaluate = mock.AsyncMock(return_value="https://myaccount.google.com/")
+            tab.send = mock.AsyncMock(return_value=[])
+            browser = mock.Mock()
+            browser.get = mock.AsyncMock(return_value=tab)
+            args = zd_browse.parse_args(["google-login", "--item", "Google (user)"])
+
+            async def _fake_select(
+                target: object, selector: str, timeout: float = 5.0
+            ) -> object:
+                events.append(("select", selector))
+                return btn_node if "totpNext" in selector else otp_node
+
+            async def _fake_fresh(
+                item_id: str, vault: str, env: dict[str, str]
+            ) -> tuple[str, int]:
+                code = "111111" if ("read", "111111") not in events else "222222"
+                step = 0 if code == "111111" else 1
+                events.append(("read", code))
+                return code, step
+
+            async def _fake_fill(
+                target: object,
+                elem: object,
+                value: str,
+                require_totp_field: bool = False,
+            ) -> bool:
+                events.append(("fill", value))
+                return True
+
+            async def _fake_click(target: object, elem: object) -> bool:
+                events.append(("click", str(getattr(elem, "backend_node_id", ""))))
+                return True
+
+            with (
+                mock.patch.object(
+                    zd_browse,
+                    "_inspect_google_screen",
+                    new=mock.AsyncMock(
+                        side_effect=[
+                            (totp_url, "totp"),
+                            (totp_url, "totp"),
+                            ("https://accounts.google.com/", "external"),
+                        ]
+                    ),
+                ),
+                mock.patch.object(
+                    zd_browse, "_current_google_href", return_value=totp_url
+                ),
+                mock.patch.object(
+                    zd_browse, "_select_visible_element", side_effect=_fake_select
+                ),
+                mock.patch.object(
+                    zd_browse, "_read_op_otp_fresh", side_effect=_fake_fresh
+                ),
+                mock.patch.object(
+                    zd_browse, "_atomic_google_fill", side_effect=_fake_fill
+                ),
+                mock.patch.object(
+                    zd_browse, "_atomic_google_click", side_effect=_fake_click
+                ),
+                mock.patch.object(
+                    zd_browse, "_screen_changed", new=mock.AsyncMock(return_value=True)
+                ),
+                mock.patch.object(
+                    zd_browse,
+                    "_read_active_google_account_label",
+                    new=mock.AsyncMock(
+                        return_value="Google Account: User (user@example.com)"
+                    ),
+                ),
+                mock.patch.object(zd_browse.time, "time", side_effect=[30.1, 35.0]),
+            ):
+                res = await zd_browse.run_google_login(args)
+            self.assertTrue(res["signed_in"])
+            self.assertEqual(
+                events,
+                [
+                    ("select", '#totpPin, input[name="totpPin"], input[type="tel"]'),
+                    ("select", "#totpNext button"),
+                    ("read", "111111"),
+                    ("fill", "111111"),
+                    ("read", "222222"),
+                    ("fill", "222222"),
+                    ("click", "12"),
+                ],
+            )
+
+            calls: list[int] = []
+            offset = [0.0]
+            real_monotonic = zd_browse.time.monotonic
+            real_wait_until = zd_browse.wait_until
+
+            async def _stalled_inspect(target: object) -> tuple[str, str]:
+                calls.append(1)
+                if len(calls) >= 3:
+                    await asyncio.sleep(5.0)
+                return ("https://accounts.google.com/v3/signin", "transition")
+
+            async def _fast_wait(
+                pred: zd_browse.Callable, timeout: float = 10.0, interval: float = 0.25
+            ) -> bool:
+                if timeout == 12.0:
+                    return await pred()
+                ok = await real_wait_until(pred, timeout=0.04, interval=0.01)
+                offset[0] += 5.9
+                return ok
+
+            t0 = real_monotonic()
+            with (
+                mock.patch.object(
+                    zd_browse, "_inspect_google_screen", side_effect=_stalled_inspect
+                ),
+                mock.patch.object(zd_browse, "wait_until", side_effect=_fast_wait),
+                mock.patch.object(
+                    zd_browse.time,
+                    "monotonic",
+                    side_effect=lambda: real_monotonic() + offset[0],
+                ),
+                mock.patch.object(
+                    zd_browse,
+                    "_screen_changed",
+                    new=mock.AsyncMock(return_value=False),
+                ),
+            ):
+                timed = await zd_browse.run_google_login(args)
+            dt = real_monotonic() - t0
+            self.assertEqual(timed["reason"], "transition_timeout")
+            self.assertLess(dt, 0.5)
 
     async def test_run_google_login_preserves_and_guards_account_slot(self) -> None:
         """Require landed account slot proof and redact arbitrary paths in JSON output."""
@@ -1020,6 +1229,34 @@ class AsyncHelperTests(unittest.IsolatedAsyncioTestCase):
                 (False, "account_unverified", "https://mail.google.com"),
             )
             self.assertEqual(browser.get.await_count, 1)
+
+            for bad_url, expected_reason in (
+                ("https://mail.google.com/mail/u/0/?authuser=1", "wrong_account"),
+                (
+                    "https://mail.google.com/?authuser=" + "9" * 5000,
+                    "account_unverified",
+                ),
+            ):
+                bad_tab = mock.Mock()
+                bad_tab.evaluate = mock.AsyncMock(return_value=bad_url)
+                bad_tab.send = mock.AsyncMock(return_value=[])
+                browser = mock.Mock()
+                browser.get = mock.AsyncMock(return_value=bad_tab)
+                with mock.patch.object(
+                    zd_browse,
+                    "_inspect_google_screen",
+                    new=mock.AsyncMock(return_value=(bad_url, "external")),
+                ):
+                    bad_res = await zd_browse.run_google_login(args)
+                self.assertEqual(
+                    (
+                        bad_res["signed_in"],
+                        bad_res["reason"],
+                        bad_res["final_url"],
+                    ),
+                    (False, expected_reason, "https://mail.google.com"),
+                )
+                self.assertEqual(browser.get.await_count, 1)
 
             land_tab = mock.Mock()
             land_tab.evaluate = mock.AsyncMock(

@@ -249,7 +249,11 @@
     "swift-skills/swiftui-best-practices": {
       "title": "SwiftUI code review and development practices",
       "description": "Review SwiftUI views, state, navigation and accessibility for iOS and macOS. Find guidance for modern APIs and performance.",
-      "related": ["swift-skills/swiftui-audit", "swift-skills/macos-release", "apple-app-skills/mobilebuildmcp-cli"]
+      "related": [
+        "swift-skills/swiftui-audit",
+        "swift-skills/macos-release",
+        "apple-app-skills/mobilebuildmcp-cli"
+      ]
     },
     "apple-app-skills/mobilebuildmcp-cli": {
       "title": "Build, test and debug Apple apps from the terminal",
@@ -279,7 +283,10 @@
     "apple-app-skills/asc-build-lifecycle": {
       "title": "Track App Store Connect build processing and retention",
       "description": "Wait for uploaded builds to finish processing, find the latest build for a version, and expire old builds to keep App Store Connect tidy.",
-      "related": ["apple-app-skills/asc-xcode-build", "apple-app-skills/asc-testflight-orchestration"]
+      "related": [
+        "apple-app-skills/asc-xcode-build",
+        "apple-app-skills/asc-testflight-orchestration"
+      ]
     },
     "apple-app-skills/asc-notarization": {
       "title": "Notarize and staple Mac apps with the asc CLI",
@@ -289,7 +296,10 @@
     "apple-app-skills/asc-release-flow": {
       "title": "Submit App Store releases for review with asc",
       "description": "Stage an App Store version, upload or build the artifact, and submit the release for App Store review from the terminal with asc.",
-      "related": ["apple-app-skills/asc-submission-health", "apple-app-skills/asc-testflight-orchestration"]
+      "related": [
+        "apple-app-skills/asc-submission-health",
+        "apple-app-skills/asc-testflight-orchestration"
+      ]
     },
     "apple-app-skills/asc-testflight-orchestration": {
       "title": "Roll out TestFlight betas to testers and groups",

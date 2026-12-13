@@ -8,15 +8,19 @@ Fetch credentials directly into Python memory with `op` (`OP_SERVICE_ACCOUNT_TOK
 
 1. Call `op item get ITEM_ID --vault agent-vault --format json` with `subprocess.check_output`, `timeout=15`, and `stderr=subprocess.DEVNULL`.
 2. Extract `username` and `password` in memory, bind origin verification and input assignment atomically via `cdp.runtime.call_function_on` on the resolved element (checking `location.origin === "https://accounts.google.com"` and `this.ownerDocument === document && this.isConnected`), and clear local references immediately after submission.
-3. Select `#totpPin` (or `input[name="totpPin"]`) first, wait if `< 6s` remain in the 30s TOTP step, confirm the read starts and ends within the same 30s step with `>= 3s` remaining, then focus and fill atomically via `call_function_on` and click `#totpNext button` via an origin-checked `call_function_on`:
+3. Select both `#totpPin` (or `input[name="totpPin"]`) and `#totpNext button` first, wait if `< 6s` remain in the 30s TOTP step, confirm the read starts and ends within the same 30s step with `>= 3s` remaining and return `(code, step)`, fill atomically via `call_function_on`, then verify the same step still has `>= 1s` remaining right before clicking `#totpNext button` via an origin-checked `call_function_on` (retrying once if the step changed):
 
 ```python
-def read_otp_with_headroom(item_id: str) -> str:
+from __future__ import annotations
+
+
+def read_otp_with_headroom(item_id: str) -> tuple[str, int]:
     for attempt in range(3):
         remaining = 30.0 - (time.time() % 30.0)
         if remaining < 6:
             time.sleep(remaining + 1.0)
         before = time.time()
+        before_step = int(before // 30)
         code = subprocess.check_output(
             ["op", "item", "get", item_id, "--vault", "agent-vault", "--otp"],
             text=True,
@@ -25,9 +29,9 @@ def read_otp_with_headroom(item_id: str) -> str:
         ).strip()
         after = time.time()
         after_remaining = 30.0 - (after % 30.0)
-        if int(after // 30) == int(before // 30) and after_remaining >= 3:
-            return code
-        if attempt < 2 and int(after // 30) == int(before // 30):
+        if int(after // 30) == before_step and after_remaining >= 3:
+            return code, before_step
+        if attempt < 2 and int(after // 30) == before_step:
             time.sleep(after_remaining + 1.0)
     raise TimeoutError("TOTP read crossed window boundary without fresh code")
 ```
@@ -40,7 +44,7 @@ Google serves different overlays across steps, so match the click mechanism to e
 2. **Passkey prompt (`challenge/pk`)**: Google renders a transparent WebAuthn overlay (`div.ZQxJQe`) that blocks raw coordinate clicks. Click `"Try another way"` via root-bound `cdp.runtime.call_function_on(..., user_gesture=True)` after verifying `location.origin === "https://accounts.google.com"` and `this === document.documentElement`.
 3. **Challenge picker (`challenge/selection`)**: Generic `querySelectorAll('button, a')` selectors miss Google's `jsaction` challenge rows. Locate `"Enter your password"` with `await tab.find("Enter your password", best_match=True)` and invoke `call_function_on(..., user_gesture=True)` on the resolved element (same mechanism `Element.click()` uses, with the added origin and document ownership guard).
 4. **Password step (`challenge/pwd`)**: fill `input[name="Passwd"]` (avoiding Google's offscreen `name="hiddenPassword"` decoy) via origin-bound `call_function_on`, then click `#passwordNext button`.
-5. **2FA step (`challenge/selection` or `challenge/totp`)**: if Google opens a second selection screen or `challenge/pk/presend`, click `"Try another way"` (or `"More ways"`), then find `"Google Authenticator"` and invoke origin-bound `call_function_on(..., user_gesture=True)`. On `challenge/totp`, select `#totpPin, input[name="totpPin"]` (falling back to `input[type="tel"]` only on `/challenge/totp` segment paths), wait for `>= 6s` left in the 30s TOTP window, read `op --otp`, recheck `>= 3s`, focus and fill atomically via origin-bound `call_function_on`, click `#totpNext button`, and confirm `[aria-label^="Google Account:"]` on `https://myaccount.google.com` matches the expected account.
+5. **2FA step (`challenge/selection` or `challenge/totp`)**: if Google opens a second selection screen or `challenge/pk/presend`, click `"Try another way"` (or `"More ways"`), then find `"Google Authenticator"` and invoke origin-bound `call_function_on(..., user_gesture=True)`. On `challenge/totp`, select visible `#totpPin, input[name="totpPin"]` (falling back to `input[type="tel"]` only on `/challenge/totp` segment paths) and `#totpNext button` first, read `(code, step)` from `op --otp` inside one 30s step with `>= 3s` remaining, focus and fill atomically via origin-bound `call_function_on`, recheck `>= 1s` remains in `step` before clicking `#totpNext button` (retrying once on rollover), and confirm the parsed `[aria-label^="Google Account:"]` identity field on `https://myaccount.google.com` matches the expected account.
 
 ## When to Escalate to Fallback (`agent-browser` over Shared CDP)
 

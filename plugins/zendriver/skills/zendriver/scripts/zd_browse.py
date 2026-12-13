@@ -26,9 +26,16 @@ GOOGLE_LOGIN_URL = "https://accounts.google.com/ServiceLogin"
 GOOGLE_MYACCOUNT_URL = "https://myaccount.google.com/"
 GOOGLE_AUTH_COOKIES = frozenset({"SID", "__Secure-1PSID", "__Secure-3PSID"})
 OP_TIMEOUT_SECONDS = 15
-EMAIL_RE = re.compile(r"[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}", re.I)
+ACCOUNT_LABEL_PAREN_RE = re.compile(
+    r"^Google Account:.*\(([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})\)\s*$",
+    re.I | re.S,
+)
+ACCOUNT_LABEL_BARE_RE = re.compile(
+    r"^Google Account:\s*([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})\s*$",
+    re.I,
+)
 TOTP_PATH_RE = re.compile(r"(?:^|/)challenge/totp(?:/|$)", re.I)
-USER_SLOT_RE = re.compile(r"/u/([0-9]+)(?:/|$)")
+USER_SLOT_RE = re.compile(r"/u/([0-9]+)(?=/|$)")
 ACCOUNTS_SAFE_PATH_RE = re.compile(
     r"^/(?:ServiceLogin|(?:v3/signin|signin/v2)(?:/(?:identifier|accountchooser|rejected|challenge/(?:pwd|totp|selection|pk(?:/presend)?|ipp|dp|sk|bc)))?)/?$",
     re.I,
@@ -83,6 +90,26 @@ def _is_totp_challenge_path(path: str) -> bool:
     return bool(TOTP_PATH_RE.search(path))
 
 
+def _normalize_account_slot(raw: str) -> str:
+    """Validate and canonicalize a numeric Google account slot without integer overflow.
+
+    Args:
+        raw (str): Candidate slot string from URL path or query.
+
+    Returns:
+        (str): Canonical ASCII slot index with leading zeroes removed.
+
+    Raises:
+        SafeValueError: When the slot string is non-ASCII, non-numeric, or oversized.
+    """
+    if not (raw and raw.isascii() and raw.isdigit()):
+        raise SafeValueError("account_unverified")
+    trimmed = raw.lstrip("0") or "0"
+    if len(raw) > 16 or len(trimmed) > 4:
+        raise SafeValueError("account_unverified")
+    return trimmed
+
+
 def extract_account_slot(url: str) -> str | None:
     """Extract the normalized numeric Google account slot from a Google URL.
 
@@ -91,6 +118,9 @@ def extract_account_slot(url: str) -> str | None:
 
     Returns:
         (str | None): Canonical ASCII account index for Google hosts, or None.
+
+    Raises:
+        SafeValueError: When slot evidence is malformed, oversized, or contradictory.
     """
     if not url:
         return None
@@ -98,15 +128,15 @@ def extract_account_slot(url: str) -> str | None:
     host = (parsed.hostname or "").lower()
     if host != "google.com" and not host.endswith(".google.com"):
         return None
-    raw_slot: str | None = None
-    authuser = urllib.parse.parse_qs(parsed.query).get("authuser", [])
-    if authuser and authuser[0].isascii() and authuser[0].isdigit():
-        raw_slot = authuser[0]
-    else:
-        match = USER_SLOT_RE.search(parsed.path)
-        if match:
-            raw_slot = match.group(1)
-    return str(int(raw_slot)) if raw_slot is not None else None
+    slots: set[str] = set()
+    for val in urllib.parse.parse_qs(parsed.query).get("authuser", []):
+        if val and val.isascii() and val.isdigit():
+            slots.add(_normalize_account_slot(val))
+    for match in USER_SLOT_RE.finditer(parsed.path):
+        slots.add(_normalize_account_slot(match.group(1)))
+    if len(slots) > 1:
+        raise SafeValueError("wrong_account")
+    return next(iter(slots)) if slots else None
 
 
 def build_myaccount_verify_url(
@@ -306,19 +336,21 @@ def has_google_session_cookie(cookies: list[Any]) -> bool:
 
 
 def account_matches(expected: str, observed_texts: list[str]) -> bool:
-    """Verify that observed account labels contain the requested Google account.
+    """Verify that parsed Google account label identity fields match `expected`.
 
     Args:
         expected (str): Expected username or email from 1Password.
-        observed_texts (list[str]): Account strings or aria-labels observed in the session.
+        observed_texts (list[str]): Switcher aria-labels observed in the session.
 
     Returns:
-        (bool): True when observed email labels match `expected`.
+        (bool): True when a parsed account identity field matches `expected`.
     """
     norm = expected.strip().lower()
-    emails = {
-        match.lower() for text in observed_texts for match in EMAIL_RE.findall(text)
-    }
+    emails: set[str] = set()
+    for text in observed_texts:
+        match = ACCOUNT_LABEL_PAREN_RE.match(text) or ACCOUNT_LABEL_BARE_RE.match(text)
+        if match:
+            emails.add(match.group(1).lower())
     if not norm or not emails:
         return False
     if "@" in norm:
@@ -853,7 +885,7 @@ async def _read_op_otp_fresh(
     min_before: int = 6,
     min_after: int = 3,
     attempts: int = 3,
-) -> str:
+) -> tuple[str, int]:
     """Read a TOTP code without crossing a 30-second step boundary during `op`.
 
     Args:
@@ -865,7 +897,8 @@ async def _read_op_otp_fresh(
         attempts (int, optional): Maximum read attempts across step boundaries.
 
     Returns:
-        (str): Validated 6-digit TOTP code guaranteed to belong to the current window.
+        code (str): Validated 6-digit TOTP code belonging to the current step.
+        step (int): Zero-based 30-second TOTP step index when read completed cleanly.
 
     Raises:
         SafeTimeoutError: When every attempt crosses or nears the step boundary.
@@ -881,7 +914,7 @@ async def _read_op_otp_fresh(
         after_step = int(after // 30)
         remaining_after = 30.0 - (after % 30.0)
         if after_step == before_step and remaining_after >= min_after:
-            return code
+            return code, before_step
         if attempt + 1 < attempts and after_step == before_step:
             await asyncio.sleep(remaining_after + 1.0)
     raise SafeTimeoutError("TOTP read crossed window boundary without fresh code")
@@ -1146,11 +1179,26 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
         }
 
     async def _wait_and_check(
-        tab: Any, screen: str, predicate: Callable[[], Awaitable[bool]], timeout: float
+        tab: Any,
+        screen: str,
+        fallback_href: str,
+        predicate: Callable[[], Awaitable[bool]],
+        timeout: float,
     ) -> dict[str, Any] | None:
-        if await wait_until(predicate, timeout=timeout):
+        deadline = time.monotonic() + timeout
+        inspect_budget = min(1.5, timeout * 0.25)
+        poll_timeout = max(0.0, timeout - inspect_budget)
+        if await wait_until(predicate, timeout=poll_timeout):
             return None
-        next_href, next_screen = await _inspect_google_screen(tab)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return _fail(f"{screen}_timeout", fallback_href)
+        try:
+            next_href, next_screen = await asyncio.wait_for(
+                _inspect_google_screen(tab), timeout=remaining
+            )
+        except asyncio.TimeoutError:
+            return _fail(f"{screen}_timeout", fallback_href)
         if next_screen in (
             "account_not_found",
             "password_rejected",
@@ -1194,7 +1242,7 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
 
             if screen == "transition":
                 err = await _wait_and_check(
-                    tab, screen, lambda: _screen_changed(tab, "transition"), 6.0
+                    tab, screen, href, lambda: _screen_changed(tab, "transition"), 6.0
                 )
                 if err:
                     return err
@@ -1211,7 +1259,11 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
                     ):
                         return _fail("unexpected_origin", href)
                 err = await _wait_and_check(
-                    tab, screen, lambda: _screen_changed(tab, "account_chooser"), 12.0
+                    tab,
+                    screen,
+                    href,
+                    lambda: _screen_changed(tab, "account_chooser"),
+                    12.0,
                 )
                 if err:
                     return err
@@ -1233,7 +1285,7 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
                 if not await _atomic_google_click(tab, next_btn):
                     return _fail("unexpected_origin", href)
                 err = await _wait_and_check(
-                    tab, screen, lambda: _screen_changed(tab, "identifier"), 12.0
+                    tab, screen, href, lambda: _screen_changed(tab, "identifier"), 12.0
                 )
                 if err:
                     return err
@@ -1267,7 +1319,7 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
                     ):
                         return _fail("unexpected_origin", href)
                 err = await _wait_and_check(
-                    tab, screen, lambda: _screen_changed(tab, "passkey"), 10.0
+                    tab, screen, href, lambda: _screen_changed(tab, "passkey"), 10.0
                 )
                 if err:
                     return err
@@ -1289,7 +1341,7 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
                 if not await _atomic_google_click(tab, next_btn):
                     return _fail("unexpected_origin", href)
                 err = await _wait_and_check(
-                    tab, screen, lambda: _screen_changed(tab, "password"), 12.0
+                    tab, screen, href, lambda: _screen_changed(tab, "password"), 12.0
                 )
                 if err:
                     return err
@@ -1317,7 +1369,9 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
                             tab, PASSWORD_SELECTOR
                         ) or await _screen_changed(tab, "selection")
 
-                    err = await _wait_and_check(tab, screen, _pwd_or_changed, 10.0)
+                    err = await _wait_and_check(
+                        tab, screen, href, _pwd_or_changed, 10.0
+                    )
                     if err:
                         return err
                     continue
@@ -1344,6 +1398,7 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
                 err = await _wait_and_check(
                     tab,
                     screen,
+                    href,
                     lambda: _has_visible_selector(tab, TOTP_STRICT_SELECTORS),
                     10.0,
                 )
@@ -1365,18 +1420,40 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
                 otp_inp = await _select_visible_element(tab, otp_sel, timeout=5.0)
                 if otp_inp is None:
                     return _fail("totp_timeout", href)
-                code = await _read_op_otp_fresh(args.item, args.vault, op_env)
-                filled = await _atomic_google_fill(
-                    tab, otp_inp, code, require_totp_field=True
+                next_btn = await _select_visible_element(
+                    tab, "#totpNext button", timeout=5.0
                 )
-                code = ""
-                if not filled:
-                    return _fail("unexpected_origin", href)
-                next_btn = await tab.select("#totpNext button", timeout=5)
-                if not await _atomic_google_click(tab, next_btn):
-                    return _fail("unexpected_origin", href)
+                if next_btn is None:
+                    return _fail("totp_timeout", href)
+                submitted = False
+                for _ in range(2):
+                    code, code_step = await _read_op_otp_fresh(
+                        args.item, args.vault, op_env
+                    )
+                    filled = await _atomic_google_fill(
+                        tab, otp_inp, code, require_totp_field=True
+                    )
+                    code = ""
+                    if not filled:
+                        return _fail("unexpected_origin", href)
+                    now_sub = time.time()
+                    remaining_sub = 30.0 - (now_sub % 30.0)
+                    if int(now_sub // 30) != code_step or remaining_sub < 1.0:
+                        continue
+                    try:
+                        clicked = await asyncio.wait_for(
+                            _atomic_google_click(tab, next_btn), timeout=remaining_sub
+                        )
+                    except asyncio.TimeoutError:
+                        continue
+                    if not clicked:
+                        return _fail("unexpected_origin", href)
+                    submitted = True
+                    break
+                if not submitted:
+                    return _fail("totp_timeout", href)
                 err = await _wait_and_check(
-                    tab, screen, lambda: _screen_changed(tab, "totp"), 12.0
+                    tab, screen, href, lambda: _screen_changed(tab, "totp"), 12.0
                 )
                 if err:
                     return err
