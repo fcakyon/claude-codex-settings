@@ -29,3 +29,6 @@ enabled = true
 
 [plugins."capture@claude-settings"]
 enabled = true
+
+[plugins."apple-app-skills@claude-settings"]
+enabled = true

@@ -148,5 +148,8 @@ enabled = true
 [plugins."swift-skills@claude-settings"]
 enabled = true
 
+[plugins."apple-app-skills@claude-settings"]
+enabled = true
+
 [plugins."google-telemetry@claude-settings"]
 enabled = true
