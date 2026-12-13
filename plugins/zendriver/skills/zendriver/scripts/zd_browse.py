@@ -27,6 +27,8 @@ GOOGLE_MYACCOUNT_URL = "https://myaccount.google.com/"
 GOOGLE_AUTH_COOKIES = frozenset({"SID", "__Secure-1PSID", "__Secure-3PSID"})
 OP_TIMEOUT_SECONDS = 15
 EMAIL_RE = re.compile(r"[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}", re.I)
+TOTP_PATH_RE = re.compile(r"(?:^|/)challenge/totp(?:/|$)", re.I)
+USER_SLOT_RE = re.compile(r"/u/(\d+)(?:/|$)")
 VISIBLE_SELECTOR_JS = """(sel => [...document.querySelectorAll(sel)].some(el => {
   const r = el.getBoundingClientRect()
   const cs = getComputedStyle(el)
@@ -68,6 +70,37 @@ def _is_google_accounts_host(hostname: str | None) -> bool:
     return (hostname or "").lower() == "accounts.google.com"
 
 
+def _is_totp_challenge_path(path: str) -> bool:
+    """Return True when `path` contains an exact `challenge/totp` path segment."""
+    return bool(TOTP_PATH_RE.search(path))
+
+
+def build_myaccount_verify_url(final_url: str) -> tuple[str, str]:
+    """Derive the matching My Account verification URL and path prefix for `final_url`.
+
+    Args:
+        final_url (str): Final continuation destination URL.
+
+    Returns:
+        verify_url (str): Verification URL preferring numeric `authuser` then `/u/N/` slot.
+        required_path_prefix (str): Required `/u/N` path prefix, or empty for default account.
+    """
+    parsed = urllib.parse.urlsplit(final_url)
+    authuser = urllib.parse.parse_qs(parsed.query).get("authuser", [])
+    idx = (
+        authuser[0]
+        if authuser and authuser[0].isascii() and authuser[0].isdigit()
+        else None
+    )
+    if idx is None:
+        match = USER_SLOT_RE.search(parsed.path)
+        if match:
+            idx = match.group(1)
+    if idx is not None:
+        return f"https://myaccount.google.com/u/{idx}/", f"/u/{idx}"
+    return GOOGLE_MYACCOUNT_URL, ""
+
+
 def is_google_accounts_url(url: str) -> bool:
     """Check whether `url` points strictly to the HTTPS Google Accounts origin.
 
@@ -104,8 +137,8 @@ def is_expected_destination(url: str, continue_url: str) -> bool:
     cur = urllib.parse.urlsplit(url)
     target = urllib.parse.urlsplit(continue_url)
     try:
-        cur_port = cur.port or 443
-        target_port = target.port or 443
+        cur_port = 443 if cur.port is None else cur.port
+        target_port = 443 if target.port is None else target.port
     except ValueError:
         return False
     return (
@@ -113,6 +146,7 @@ def is_expected_destination(url: str, continue_url: str) -> bool:
         and bool(cur.hostname)
         and not _is_google_accounts_host(cur.hostname)
         and cur.hostname.lower() == (target.hostname or "").lower()
+        and 1 <= cur_port <= 65535
         and cur_port == target_port
     )
 
@@ -130,9 +164,14 @@ def build_google_login_url(continue_url: str) -> str:
         SafeValueError: If `continue_url` is not HTTPS or points to accounts.google.com.
     """
     parsed = urllib.parse.urlsplit(continue_url)
+    try:
+        port = 443 if parsed.port is None else parsed.port
+    except ValueError:
+        port = 0
     if (
         parsed.scheme != "https"
         or not parsed.hostname
+        or port < 1
         or _is_google_accounts_host(parsed.hostname)
     ):
         raise SafeValueError(
@@ -255,7 +294,7 @@ def classify_google_screen(
             return "passkey"
         return "transition"
     if has_totp or (
-        "/challenge/totp" in path
+        _is_totp_challenge_path(path)
         and (
             has_tel or "Wrong code" in body_text or "Something went wrong" in body_text
         )
@@ -654,7 +693,7 @@ async def _atomic_google_fill(
 
     totp_guard = (
         """const isTotpPin = this.id === "totpPin" || this.getAttribute("name") === "totpPin"
-        const isTotpRoute = location.pathname.toLowerCase().includes("/challenge/totp")
+        const isTotpRoute = /(?:^|\\/)challenge\\/totp(?:\\/|$)/i.test(location.pathname)
         if (!isTotpPin && !(isTotpRoute && this.type === "tel")) return false"""
         if require_totp_field
         else ""
@@ -750,23 +789,29 @@ async def _current_google_href(tab: Any) -> str:
     return href if isinstance(href, str) and is_google_accounts_url(href) else ""
 
 
-async def _read_active_google_account_label(tab: Any) -> str:
+async def _read_active_google_account_label(
+    tab: Any, required_path_prefix: str = ""
+) -> str:
     """Read the primary Google Account switcher label strictly on `https://myaccount.google.com`.
 
     Args:
         tab (Any): Active `zendriver` tab instance.
+        required_path_prefix (str, optional): Required `/u/N` path prefix matching continuation context.
 
     Returns:
         (str): Switcher aria-label text on myaccount.google.com, or empty string otherwise.
     """
+    prefix_js = json.dumps(required_path_prefix)
     raw = await tab.evaluate(
-        """(() => {
+        f"""(() => {{
           if (location.origin !== "https://myaccount.google.com") return ""
+          const prefix = {prefix_js}
+          if (prefix && location.pathname !== prefix && !location.pathname.startsWith(prefix + "/")) return ""
           const btn = document.querySelector(
             'a[aria-label^="Google Account:"], button[aria-label^="Google Account:"], [role="button"][aria-label^="Google Account:"]'
           )
           return btn ? (btn.getAttribute("aria-label") || "") : ""
-        })()"""
+        }})()"""
     )
     return raw if isinstance(raw, str) else ""
 
@@ -1129,8 +1174,8 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
             if screen == "totp":
                 if not await _current_google_href(tab):
                     return _fail("unexpected_origin", href)
-                is_totp_route = (
-                    "/challenge/totp" in urllib.parse.urlsplit(href).path.lower()
+                is_totp_route = _is_totp_challenge_path(
+                    urllib.parse.urlsplit(href).path
                 )
                 otp_sel = (
                     f"{TOTP_STRICT_SELECTORS}, {TEL_SELECTOR}"
@@ -1138,8 +1183,6 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
                     else TOTP_STRICT_SELECTORS
                 )
                 otp_inp = await _select_visible_element(tab, otp_sel, timeout=5.0)
-                await otp_inp.mouse_click()
-                await asyncio.sleep(0.15)
                 delay = totp_sleep_seconds(min_remaining=6)
                 if delay > 0:
                     await asyncio.sleep(delay)
@@ -1192,14 +1235,38 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
         if not has_google_session_cookie(cookies):
             return _fail("not_authenticated", raw_final_str)
 
-        async def _has_active_label(target_tab: Any) -> bool:
-            return bool(await _read_active_google_account_label(target_tab))
+        async def _has_active_label(target_tab: Any, prefix: str) -> bool:
+            return bool(
+                await _read_active_google_account_label(
+                    target_tab, required_path_prefix=prefix
+                )
+            )
 
+        verify_url, required_prefix = build_myaccount_verify_url(raw_final_str)
+        final_path = urllib.parse.urlsplit(raw_final_str).path
+        same_myaccount_slot = is_expected_destination(
+            raw_final_str, GOOGLE_MYACCOUNT_URL
+        ) and (
+            not required_prefix
+            or final_path == required_prefix
+            or final_path.startswith(f"{required_prefix}/")
+        )
         verify_tab = tab
-        if not is_expected_destination(raw_final_str, GOOGLE_MYACCOUNT_URL):
-            verify_tab = await browser.get(GOOGLE_MYACCOUNT_URL)
-        await wait_until(lambda: _has_active_label(verify_tab), timeout=4.0)
-        active_label = await _read_active_google_account_label(verify_tab)
+        opened_verify_tab = False
+        if not same_myaccount_slot:
+            verify_tab = await browser.get(verify_url, new_tab=True)
+            opened_verify_tab = True
+        try:
+            await wait_until(
+                lambda: _has_active_label(verify_tab, required_prefix), timeout=4.0
+            )
+            active_label = await _read_active_google_account_label(
+                verify_tab, required_path_prefix=required_prefix
+            )
+        finally:
+            if opened_verify_tab:
+                with contextlib.suppress(Exception):
+                    await verify_tab.close()
         if not active_label:
             return _fail("account_unverified", raw_final_str)
         if not account_matches(expected_account, [active_label]):

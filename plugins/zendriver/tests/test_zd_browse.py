@@ -84,9 +84,36 @@ class ZdBrowseTests(unittest.TestCase):
                 "https://accounts.google.com:8443/",
             )
         )
+        self.assertFalse(
+            zd_browse.is_expected_destination(
+                "https://myaccount.google.com:0/",
+                zd_browse.GOOGLE_MYACCOUNT_URL,
+            )
+        )
+        self.assertFalse(
+            zd_browse.is_expected_destination(
+                "https://myaccount.google.com:0/",
+                "https://myaccount.google.com:0/",
+            )
+        )
+        self.assertEqual(
+            zd_browse.build_myaccount_verify_url("https://mail.google.com/mail/u/1/"),
+            ("https://myaccount.google.com/u/1/", "/u/1"),
+        )
+        self.assertEqual(
+            zd_browse.build_myaccount_verify_url(
+                "https://drive.google.com/?authuser=2"
+            ),
+            ("https://myaccount.google.com/u/2/", "/u/2"),
+        )
+        self.assertEqual(
+            zd_browse.build_myaccount_verify_url("https://docs.google.com/"),
+            (zd_browse.GOOGLE_MYACCOUNT_URL, ""),
+        )
         for bad in (
             "https://accounts.google.com/ServiceLogin",
             "https://accounts.google.com:8443/",
+            "https://myaccount.google.com:0/",
         ):
             with self.assertRaises(ValueError):
                 zd_browse.build_google_login_url(bad)
@@ -248,6 +275,17 @@ class ZdBrowseTests(unittest.TestCase):
             zd_browse.classify_google_screen(
                 "https://accounts.google.com/v3/signin/challenge/ipp",
                 "Enter phone verification code",
+                False,
+                False,
+                False,
+                has_tel=True,
+            ),
+            "unsupported_challenge",
+        )
+        self.assertEqual(
+            zd_browse.classify_google_screen(
+                "https://accounts.google.com/v3/signin/challenge/totp-other",
+                "",
                 False,
                 False,
                 False,
@@ -493,7 +531,7 @@ class AsyncHelperTests(unittest.IsolatedAsyncioTestCase):
                 )
             )
             totp_call = tab.send.await_args_list[1].args[0]
-            self.assertIn("/challenge/totp", totp_call[1])
+            self.assertIn(r"challenge\/totp", totp_call[1])
             self.assertIn("totpPin", totp_call[1])
             self.assertFalse(await zd_browse._atomic_google_click(tab, elem))
             self.assertEqual(
@@ -505,11 +543,15 @@ class AsyncHelperTests(unittest.IsolatedAsyncioTestCase):
 
         tab.evaluate = mock.AsyncMock(return_value="Google Account: User (u@gmail.com)")
         self.assertEqual(
-            await zd_browse._read_active_google_account_label(tab),
+            await zd_browse._read_active_google_account_label(
+                tab, required_path_prefix="/u/1"
+            ),
             "Google Account: User (u@gmail.com)",
         )
         eval_js = tab.evaluate.await_args.args[0]
         self.assertIn("https://myaccount.google.com", eval_js)
+        self.assertIn('"/u/1"', eval_js)
+        self.assertIn("location.pathname.startsWith", eval_js)
         self.assertIn("querySelector(", eval_js)
 
     async def test_close_browser_flushes_and_handles_stalled_cdp_close(self) -> None:
