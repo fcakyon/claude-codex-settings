@@ -97,6 +97,8 @@ test('sign-in alerts, codes in subjects, HTML-only sends, filler and documents w
       'export async function sendSignIn(transport, to, code) {',
       '  await transport.sendMail({ to, subject: `Your code is ${code}`, html: "<p>Hi there, use the code below.</p>" })',
       '  await transport.sendMail({ to, subject: "New sign-in to your Acme account", html: alertHtml, text: alertText })',
+      '  await transport.sendMail({ to, subject: "Your new sign-in code", html, text })',
+      '  await transport.sendMail({ to, subject, html })',
       '}',
       'const alertHtml = `<!doctype html><html><head><title>Alert</title></head><body><p>If this was you, you may disregard this email.</p></body></html>`',
       '',
@@ -107,9 +109,37 @@ test('sign-in alerts, codes in subjects, HTML-only sends, filler and documents w
     'server/mailer.js:2:filler-copy',
     'server/mailer.js:2:missing-text-part',
     'server/mailer.js:3:sign-in-alert-mail',
-    'server/mailer.js:5:filler-copy',
-    'server/mailer.js:5:missing-color-scheme',
+    'server/mailer.js:5:missing-text-part',
+    'server/mailer.js:7:filler-copy',
+    'server/mailer.js:7:missing-color-scheme',
   ])
+})
+
+test('a Python send with the code in an f-string subject is flagged, and a hex color in its HTML is not a comment', (t) => {
+  const root = fixture(t, {
+    'app/send.py': [
+      'import smtplib',
+      '',
+      'def send(msg, code):',
+      '    msg["Subject"] = f"Your Acme code is {code}"',
+      '    msg.set_content(f"Enter {code} in Acme.")',
+      '    msg.add_alternative("""<html>',
+      '<head><style>body{background:#ffffff}</style><meta name="color-scheme" content="light only"></head>',
+      '<body><p>Enter {code} in Acme.</p></body></html>""", subtype="html")',
+      '',
+    ].join('\n'),
+  })
+  assert.deepEqual(findings(root), ['app/send.py:4:code-in-subject'])
+})
+
+test('a template named on the command line or inside a mail folder root is audited', (t) => {
+  const root = fixture(t, { 'emails/verify.html': '<p>Hello,</p>\n' })
+  for (const target of ['emails', 'emails/verify.html']) {
+    assert.deepEqual(
+      audit({ paths: [path.join(root, target)] }).findings.map((f) => [f.file, f.line, f.rule]),
+      [[path.join(root, 'emails/verify.html'), 1, 'filler-copy']],
+    )
+  }
 })
 
 test('a themed template from the layout asset with a text part passes', (t) => {

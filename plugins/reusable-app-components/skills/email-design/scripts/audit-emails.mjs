@@ -60,7 +60,9 @@ const BUILD_FILE_RE = /^(?:go\.mod|Makefile|(?:Docker|Container)file(?:\..+)?)$/
 const MAX_FILE_BYTES = 500_000;
 
 // A file is an email file when it sends mail or sets a mail template, or when it is a template inside a mail path.
-const MAIL_PATH_RE = /(?:^|[/_.-])(?:e-?mails?|mail(?:ers?|s)?)(?=[/_.-]|$)/i;
+const MAIL_WORD = String.raw`(?:e-?mails?|mail(?:ers?|s)?)`;
+const MAIL_PATH_RE = new RegExp(String.raw`(?:^|[/_.-])${MAIL_WORD}(?=[/_.-]|$)`, "i");
+const MAIL_DIR_RE = new RegExp(`^${MAIL_WORD}$`, "i");
 const SEND_RE =
   /mailer\.Message\s*\{|\b[Nn]ewMailClient\(|MailerMessage\s*\(|\bsendMail\s*\(|\bsend_mail\s*\(|nodemailer|smtplib|EmailMultiAlternatives|SendEmailCommand|\bemails\.send\s*\(|@react-email\/|gomail\.|mail\.NewMsg\(/;
 const TEMPLATE_FIELD_RE = /\b(?:[Vv]erificationTemplate|[Rr]esetPasswordTemplate|[Cc]onfirmEmailChangeTemplate|[Ee]mailTemplate)\b/;
@@ -82,9 +84,9 @@ const STOCK_FLOWS = [
 
 const STOCK_RE =
   /\/_\/#\/auth\/confirm-(?:verification|password-reset|email-change)|Thanks,\s*<br\s*\/?>(?:\s|\\n)*\{APP_NAME\} team|We noticed a login to your \{APP_NAME\} account from a new location|Click on the button below to (?:verify your email address|reset your password|confirm your new email address)|Your one-time password is:/g;
-const KEY_STRING_RE = /\b(subject|heading|title)\b["']?\s*[:=]\s*(?:([\w.]+)\(\s*)?(["'`])((?:\\.|(?!\3)[^\\\n])*)\3/gi;
+const KEY_STRING_RE = /\b(subject|heading|title)\b["']?\]?\s*[:=]\s*(?:([\w.]+)\(\s*)?f?(["'`])((?:\\.|(?!\3)[^\\\n])*)\3/gi;
 const HEADING_TAG_RE = /<(title|h1|h2)\b[^>]*>([^<]{1,200})<\/\1>/gi;
-const SIGN_IN_RE = /\bnew\s+(?:sign[- ]?in|log[- ]?in|login|device|browser|location)\b|\bsigned in (?:from|on) (?:a )?new\b|\b(?:unrecognized|unusual|suspicious) (?:sign[- ]?in|log[- ]?in|login|device)\b/i;
+const SIGN_IN_RE = /\bnew\s+(?:(?:sign[- ]?in|log[- ]?in|login)\b(?![- ]+(?:code|link))|device\b|browser\b|location\b)|\bsigned in (?:from|on) (?:a )?new\b|\b(?:unrecognized|unusual|suspicious) (?:sign[- ]?in|log[- ]?in|login|device)\b/i;
 const CODE_PLACEHOLDER_RE = /\{OTP\}|\{\{\s*\.?\s*(?:code|otp|pin|otpCode|verificationCode)\s*\}\}|\$\{\s*[\w.]*?(?:code|otp|pin)\s*\}|\{\s*(?:code|otp|pin)\s*\}/i;
 const CODE_ARG_RE = /^\s*\+\s*[\w.]*?(?:code|otp|pin)\w*\b/i;
 const CODE_CALL_ARG_RE = /^\s*,\s*[\w.]*?(?:code|otp|pin)\w*\s*\)/i;
@@ -134,9 +136,14 @@ function maskComments(text, ext) {
     const c = text[i];
     if (quote) {
       if (c === "\\" && quote !== "`") i++;
-      else if (c === quote || (c === "\n" && quote !== "`")) quote = "";
-    } else if (c === '"' || c === "'" || c === "`") quote = c;
-    else if ((hash && c === "#") || (slash && c === "/" && text[i + 1] === "/")) {
+      else if (text.startsWith(quote, i)) {
+        i += quote.length - 1;
+        quote = "";
+      } else if (c === "\n" && (quote === '"' || quote === "'")) quote = "";
+    } else if (c === '"' || c === "'" || c === "`") {
+      quote = c !== "`" && text.startsWith(c.repeat(3), i) ? c.repeat(3) : c;
+      i += quote.length - 1;
+    } else if ((hash && c === "#") || (slash && c === "/" && text[i + 1] === "/")) {
       const end = text.indexOf("\n", i);
       ranges.push([i, end === -1 ? text.length : end]);
       i = end === -1 ? text.length : end;
@@ -227,12 +234,12 @@ function collectFiles(root, includeTests) {
   return files;
 }
 
-function readFile(file, rel) {
+function readFile(file, inMailPath) {
   const raw = fs.readFileSync(file, "utf8");
   const name = path.basename(file);
   const ext = path.extname(name).toLowerCase();
   const text = maskComments(raw, ext);
-  const isEmail = (TEMPLATE_EXTS.has(ext) && MAIL_PATH_RE.test(rel)) || SEND_RE.test(text) || TEMPLATE_FIELD_RE.test(text);
+  const isEmail = (TEMPLATE_EXTS.has(ext) && inMailPath) || SEND_RE.test(text) || TEMPLATE_FIELD_RE.test(text);
   const migration = /[/\\]pb_migrations[/\\]/.test(file);
   return { file, name, ext, raw, text, isEmail, migration, stock: isEmail || migration ? [...text.matchAll(STOCK_RE)] : [] };
 }
@@ -282,15 +289,20 @@ function checkProject(files, emit) {
   }
 }
 
+// Match a key or a shorthand property such as `{ to, html }`, never a `${html}` placeholder inside a value.
+const sendKey = (key) => new RegExp(String.raw`(?:^|,|(?<!\$)\{)\s*${key}\s*[:,}]`, "m");
+const SEND_PARTS = [
+  [/\bsendMail\s*\(\s*\{/g, sendKey("html"), sendKey("text")],
+  [/\bBody\s*:\s*\{/g, sendKey("Html"), sendKey("Text")],
+];
+
 /** Find sends whose HTML part has no plain-text twin. PocketBase's mailer derives one itself, so its sends pass. */
 function* missingTextSites(f) {
-  for (const m of f.text.matchAll(/\bsendMail\s*\(\s*\{/g)) {
-    const body = blockAt(f.text, m.index + m[0].length - 1);
-    if (/\bhtml\s*:/.test(body) && !/\btext\s*:/.test(body)) yield m.index;
-  }
-  for (const m of f.text.matchAll(/\bBody\s*:\s*\{/g)) {
-    const body = blockAt(f.text, m.index + m[0].length - 1);
-    if (/\bHtml\s*:/.test(body) && !/\bText\s*:/.test(body)) yield m.index;
+  for (const [re, html, text] of SEND_PARTS) {
+    for (const m of f.text.matchAll(re)) {
+      const body = blockAt(f.text, m.index + m[0].length - 1);
+      if (html.test(body) && !text.test(body)) yield m.index;
+    }
   }
   const pyHtml = f.text.search(/MIMEText\([^)]*["']html["']|add_alternative\([^)]*subtype\s*=\s*["']html["']/);
   if (pyHtml !== -1 && !/MIMEText\([^)]*["']plain["']|set_content\(/.test(f.text)) yield pyHtml;
@@ -380,10 +392,16 @@ export function audit({ paths = ["."], rules = null, includeTests = false } = {}
     if (![lines[line - 1], lines[line - 2]].some((l) => l && IGNORE_RE.get(rule).test(l))) findings.push({ rule, file: f.file, line, message, fix });
   };
   for (const root of paths) {
-    // Match mail folders against the path inside the root, so a checkout named "email-…" marks nothing.
+    // Match mail folders against the path inside the root, so a checkout named "email-…" marks nothing. A file named on
+    // the command line, or a root named like "emails", is a mail path itself.
+    const base = path.resolve(root);
+    const from = MAIL_DIR_RE.test(path.basename(base)) ? path.dirname(base) : base;
     const files = collectFiles(root, includeTests)
       .sort()
-      .map((file) => readFile(file, path.relative(path.resolve(root), file) || path.basename(file)));
+      .map((file) => {
+        const rel = path.relative(from, file);
+        return readFile(file, !rel || MAIL_PATH_RE.test(rel));
+      });
     for (const f of files) audited.add(f.file);
     checkProject(files, emit);
     const lastMigration = files.filter((f) => f.migration && f.stock.length).at(-1)?.file;
