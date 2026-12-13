@@ -1,0 +1,11 @@
+{
+  "name": "onepassword-skills",
+  "version": "1.0.0",
+  "description": "Manage logins, 2FA, and API keys across coding machines with 1Password.",
+  "author": {
+    "name": "Fatih C. Akyon"
+  },
+  "homepage": "https://github.com/fcakyon/claude-codex-settings#plugins",
+  "repository": "https://github.com/fcakyon/claude-codex-settings",
+  "license": "Apache-2.0"
+}

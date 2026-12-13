@@ -19,3 +19,6 @@ enabled = true
 
 [plugins."capture@claude-settings"]
 enabled = true
+
+[plugins."onepassword-skills@claude-settings"]
+enabled = true
