@@ -125,7 +125,7 @@ asc screenshots sizes --output table
 asc screenshots validate --path "./screenshots" --device-type "IPHONE_65" --output table
 ```
 
-Use `asc-screenshot-resize` or `asc-shots-pipeline` for screenshot production. Return here after the files pass validation and are uploaded.
+Continue once the screenshot files pass validation and are uploaded.
 
 ## Initial availability
 

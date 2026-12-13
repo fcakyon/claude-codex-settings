@@ -12,7 +12,7 @@ Follow only the section for the current phase:
 
 - Resolve the exact `VERSION_ID` and each product or component version ID.
 - Use `asc-submission-health` to repair missing IAP, subscription, or subscription-group versions.
-- Use `asc-in-app-events` for event readiness and `asc-metadata-sync` for Asset Library delivery and placement checks. Event and library asset IDs are distinct from their localization or placement IDs.
+- Event and library asset IDs are distinct from their localization or placement IDs.
 - For releases with Game Center items, confirm the Game Center app version exists:
 
 ```bash

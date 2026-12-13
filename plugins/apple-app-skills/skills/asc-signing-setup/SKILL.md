@@ -149,9 +149,7 @@ asc signing reconcile apply \
 Planning performs no mutation and may return `ready: false`. Apply can register
 missing devices, create safe baseline App IDs, and create successor ad hoc
 profiles; it never deletes or patches resources, enables capabilities, or
-creates certificates. Review the plan before `--confirm`. Use the
-`asc-ad-hoc-distribution` skill when these signing effects should be bound into
-an end-to-end distribution plan hash.
+creates certificates. Review the plan before `--confirm`.
 
 ## Run one command with an ephemeral identity
 

@@ -125,9 +125,7 @@ asc xcode export-options generate \
 
 `release-testing` always exports locally and cannot be combined with `--wait`.
 An explicit `--export-options` plist cannot be combined with `--method`,
-`--signing-style`, or `--team-id`. For device/profile reconciliation, isolated
-signing, private publication, resumability, and live verification, use the
-`asc-ad-hoc-distribution` skill instead of assembling those stages manually.
+`--signing-style`, or `--team-id`.
 
 To upload directly through Xcode and wait for App Store Connect processing, omit `--export-options` and add `--wait`:
 

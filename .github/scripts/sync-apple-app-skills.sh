@@ -44,7 +44,7 @@ DESCRIPTIONS = {
 
 INTRO = "Use this skill when you need to notarize a macOS app for distribution outside the App Store.\n"
 EDITS = {
-    "asc-notarization": [
+    "asc-notarization/SKILL.md": [
         (INTRO, INTRO + "\nFor a full direct-download release with a DMG, a Sparkle appcast or the project's own release scripts, use `swift-skills:macos-release`.\n"),
         (
             """For DMG or PKG distribution, staple after creating the container:
@@ -66,11 +66,36 @@ For PKG distribution, sign and notarize the package as shown in PKG Notarization
 """,
         ),
     ],
-    "mobilebuildmcp-cli": [
+    "mobilebuildmcp-cli/SKILL.md": [
         (
             "Use MobileBuildMCP tools via the `mobilebuildmcp` executable instead of raw `xcodebuild`, `xcrun`, or `simctl`.",
             "Use the `mobilebuildmcp` executable for supported development commands on a Mac. Keep the host project's existing build, sandboxed test, and release scripts when they own signing, packaging or notarization.",
         )
+    ],
+    # Drop routes to upstream skills this plugin does not ship.
+    "asc-xcode-build/SKILL.md": [
+        (
+            """`--team-id`. For device/profile reconciliation, isolated
+signing, private publication, resumability, and live verification, use the
+`asc-ad-hoc-distribution` skill instead of assembling those stages manually.
+""",
+            "`--team-id`.\n",
+        )
+    ],
+    "asc-signing-setup/SKILL.md": [
+        (
+            """Review the plan before `--confirm`. Use the
+`asc-ad-hoc-distribution` skill when these signing effects should be bound into
+an end-to-end distribution plan hash.
+""",
+            "Review the plan before `--confirm`.\n",
+        )
+    ],
+    "asc-release-flow/references/multi-item-submissions.md": [
+        ("- Use `asc-in-app-events` for event readiness and `asc-metadata-sync` for Asset Library delivery and placement checks. Event", "- Event")
+    ],
+    "asc-submission-health/references/readiness-repairs.md": [
+        ("Use `asc-screenshot-resize` or `asc-shots-pipeline` for screenshot production. Return here after the files", "Continue once the screenshot files")
     ],
 }
 
@@ -93,15 +118,19 @@ def replace_once(text, old, new, where):
 
 
 asc_root, build_root = map(Path, sys.argv[1:3])
-for skill, description in DESCRIPTIONS.items():
-    path = (build_root if skill == "mobilebuildmcp-cli" else asc_root) / skill / "SKILL.md"
-    _, header, body = path.read_text().split("---\n", 2)
-    header, count = re.subn(r"^description: .*$", lambda _: f"description: {description}", header, flags=re.M)
-    if count != 1:
-        sys.exit(f"ERROR: {skill} frontmatter expected one description line, found {count}")
-    for old, new in EDITS.get(skill, []):
-        body = replace_once(body, old, new, f"{skill}/SKILL.md")
-    path.write_text(f"---\n{header}---\n{body}")
+for rel in {*EDITS, *(f"{skill}/SKILL.md" for skill in DESCRIPTIONS)}:
+    skill = rel.split("/")[0]
+    path = (build_root if skill == "mobilebuildmcp-cli" else asc_root) / rel
+    text = path.read_text()
+    for old, new in EDITS.get(rel, []):
+        text = replace_once(text, old, new, rel)
+    if rel == f"{skill}/SKILL.md":
+        _, header, body = text.split("---\n", 2)
+        header, count = re.subn(r"^description: .*$", lambda _: f"description: {DESCRIPTIONS[skill]}", header, flags=re.M)
+        if count != 1:
+            sys.exit(f"ERROR: {skill} frontmatter expected one description line, found {count}")
+        text = f"---\n{header}---\n{body}"
+    path.write_text(text)
 PY
 
 for skill in "${ASC_SKILLS[@]}" mobilebuildmcp-cli; do
