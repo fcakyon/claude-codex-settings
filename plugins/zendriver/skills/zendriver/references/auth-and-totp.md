@@ -8,29 +8,28 @@ Fetch credentials directly into Python memory with `op` (`OP_SERVICE_ACCOUNT_TOK
 
 1. Call `op item get ITEM_ID --vault agent-vault --format json` with `subprocess.check_output`, `timeout=15`, and `stderr=subprocess.DEVNULL`.
 2. Extract `username` and `password` in memory, bind origin verification and input assignment atomically via `cdp.runtime.call_function_on` on the resolved element (checking `location.origin === "https://accounts.google.com"` and `this.ownerDocument === document && this.isConnected`), and clear local references immediately after submission.
-3. Select `#totpPin` (or `input[name="totpPin"]`) first, wait if `< 6s` remain in the 30s TOTP step, read `op --otp` with `timeout=15`, recheck remaining step time (`>= 3s`), focus and fill atomically via `call_function_on`, then click `#totpNext button` via an origin-checked `call_function_on`:
+3. Select `#totpPin` (or `input[name="totpPin"]`) first, wait if `< 6s` remain in the 30s TOTP step, confirm the read starts and ends within the same 30s step with `>= 3s` remaining, then focus and fill atomically via `call_function_on` and click `#totpNext button` via an origin-checked `call_function_on`:
 
 ```python
 def read_otp_with_headroom(item_id: str) -> str:
-    remaining = 30.0 - (time.time() % 30.0)
-    if remaining < 6:
-        time.sleep(remaining + 1.0)
-    code = subprocess.check_output(
-        ["op", "item", "get", item_id, "--vault", "agent-vault", "--otp"],
-        text=True,
-        stderr=subprocess.DEVNULL,
-        timeout=15,
-    ).strip()
-    after = 30.0 - (time.time() % 30.0)
-    if after < 3:
-        time.sleep(after + 1.0)
+    for attempt in range(3):
+        remaining = 30.0 - (time.time() % 30.0)
+        if remaining < 6:
+            time.sleep(remaining + 1.0)
+        before = time.time()
         code = subprocess.check_output(
             ["op", "item", "get", item_id, "--vault", "agent-vault", "--otp"],
             text=True,
             stderr=subprocess.DEVNULL,
             timeout=15,
         ).strip()
-    return code
+        after = time.time()
+        after_remaining = 30.0 - (after % 30.0)
+        if int(after // 30) == int(before // 30) and after_remaining >= 3:
+            return code
+        if attempt < 2 and int(after // 30) == int(before // 30):
+            time.sleep(after_remaining + 1.0)
+    raise TimeoutError("TOTP read crossed window boundary without fresh code")
 ```
 
 ## Verified Google Sign-In Sequence (Passkey-First Accounts with TOTP)

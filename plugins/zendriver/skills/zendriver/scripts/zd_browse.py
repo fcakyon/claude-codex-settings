@@ -28,12 +28,20 @@ GOOGLE_AUTH_COOKIES = frozenset({"SID", "__Secure-1PSID", "__Secure-3PSID"})
 OP_TIMEOUT_SECONDS = 15
 EMAIL_RE = re.compile(r"[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}", re.I)
 TOTP_PATH_RE = re.compile(r"(?:^|/)challenge/totp(?:/|$)", re.I)
-USER_SLOT_RE = re.compile(r"/u/(\d+)(?:/|$)")
-VISIBLE_SELECTOR_JS = """(sel => [...document.querySelectorAll(sel)].some(el => {
+USER_SLOT_RE = re.compile(r"/u/([0-9]+)(?:/|$)")
+ACCOUNTS_SAFE_PATH_RE = re.compile(
+    r"^/(?:ServiceLogin|(?:v3/signin|signin/v2)(?:/(?:identifier|accountchooser|rejected|challenge/(?:pwd|totp|selection|pk(?:/presend)?|ipp|dp|sk|bc)))?)/?$",
+    re.I,
+)
+MYACCOUNT_SAFE_PATH_RE = re.compile(r"^/(?:u/[0-9]+/?)?$")
+ELEMENT_VISIBLE_JS = """(el => {
   const r = el.getBoundingClientRect()
   const cs = getComputedStyle(el)
   return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && !el.closest('[aria-hidden="true"]')
-}))"""
+})"""
+VISIBLE_SELECTOR_JS = (
+    f"(sel => [...document.querySelectorAll(sel)].some({ELEMENT_VISIBLE_JS}))"
+)
 STD_JS_ERRORS = frozenset(
     {
         "Error",
@@ -76,13 +84,13 @@ def _is_totp_challenge_path(path: str) -> bool:
 
 
 def extract_account_slot(url: str) -> str | None:
-    """Extract the numeric Google account slot from a Google URL query or path.
+    """Extract the normalized numeric Google account slot from a Google URL.
 
     Args:
         url (str): Google URL to inspect.
 
     Returns:
-        (str | None): Numeric account index for Google hosts, or None.
+        (str | None): Canonical ASCII account index for Google hosts, or None.
     """
     if not url:
         return None
@@ -90,11 +98,15 @@ def extract_account_slot(url: str) -> str | None:
     host = (parsed.hostname or "").lower()
     if host != "google.com" and not host.endswith(".google.com"):
         return None
+    raw_slot: str | None = None
     authuser = urllib.parse.parse_qs(parsed.query).get("authuser", [])
     if authuser and authuser[0].isascii() and authuser[0].isdigit():
-        return authuser[0]
-    match = USER_SLOT_RE.search(parsed.path)
-    return match.group(1) if match else None
+        raw_slot = authuser[0]
+    else:
+        match = USER_SLOT_RE.search(parsed.path)
+        if match:
+            raw_slot = match.group(1)
+    return str(int(raw_slot)) if raw_slot is not None else None
 
 
 def build_myaccount_verify_url(
@@ -107,19 +119,21 @@ def build_myaccount_verify_url(
         continue_url (str, optional): Requested continuation URL.
 
     Returns:
-        verify_url (str): My Account verification URL preferring requested slot.
+        verify_url (str): My Account verification URL matching the landed slot.
         required_path_prefix (str): Required `/u/N` prefix or empty string.
 
     Raises:
-        SafeValueError: When requested and landed Google account slots conflict.
+        SafeValueError: When a requested slot was dropped or mismatched on landing.
     """
     req_slot = extract_account_slot(continue_url)
     landed_slot = extract_account_slot(final_url)
-    if req_slot is not None and landed_slot is not None and req_slot != landed_slot:
-        raise SafeValueError("Conflicting Google account slots")
-    idx = req_slot if req_slot is not None else landed_slot
-    if idx is not None:
-        return f"https://myaccount.google.com/u/{idx}/", f"/u/{idx}"
+    if req_slot is not None:
+        if landed_slot is None:
+            raise SafeValueError("account_unverified")
+        if req_slot != landed_slot:
+            raise SafeValueError("wrong_account")
+    if landed_slot is not None:
+        return f"https://myaccount.google.com/u/{landed_slot}/", f"/u/{landed_slot}"
     return GOOGLE_MYACCOUNT_URL, ""
 
 
@@ -230,6 +244,38 @@ def sanitize_url(url: str) -> str:
         port = None
     netloc = f"{host}:{port}" if port is not None else host
     return urllib.parse.urlunsplit((scheme, netloc, parsed.path, "", ""))
+
+
+def sanitize_login_url(url: str) -> str:
+    """Redact credentials, queries, fragments, and arbitrary redirect paths from login URLs.
+
+    Args:
+        url (str): Login or destination URL reported in JSON output.
+
+    Returns:
+        (str): Origin URL or safe known Google login/account path without secrets.
+    """
+    clean = sanitize_url(url)
+    if not clean:
+        return ""
+    parsed = urllib.parse.urlsplit(clean)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return f"{parsed.scheme}:" if parsed.scheme else ""
+    origin = f"{parsed.scheme}://{parsed.netloc}"
+    if is_google_accounts_url(clean) and ACCOUNTS_SAFE_PATH_RE.match(parsed.path):
+        return clean
+    try:
+        port = parsed.port
+    except ValueError:
+        port = None
+    if (
+        parsed.scheme == "https"
+        and (parsed.hostname or "").lower() == "myaccount.google.com"
+        and port in (None, 443)
+        and MYACCOUNT_SAFE_PATH_RE.match(parsed.path)
+    ):
+        return clean
+    return origin
 
 
 def has_google_session_cookie(cookies: list[Any]) -> bool:
@@ -515,11 +561,19 @@ async def wait_until(
     """
     deadline = time.monotonic() + timeout
     while True:
-        if await predicate():
-            return True
-        if time.monotonic() >= deadline:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             return False
-        await asyncio.sleep(interval)
+        try:
+            matched = await asyncio.wait_for(predicate(), timeout=remaining)
+        except asyncio.TimeoutError:
+            return False
+        if matched:
+            return True
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        await asyncio.sleep(min(interval, remaining))
 
 
 async def close_browser(browser: Any) -> None:
@@ -677,6 +731,8 @@ async def _atomic_google_element_call(
       if (this.ownerDocument !== document || !this.isConnected) return false
       {body_js}
     }}"""
+    if elem is None or getattr(elem, "backend_node_id", None) is None:
+        return False
     try:
         resolved = await tab.send(
             cdp.dom.resolve_node(backend_node_id=elem.backend_node_id)
@@ -724,6 +780,7 @@ async def _atomic_google_fill(
         tab,
         elem,
         f"""{totp_guard}
+        if (!({ELEMENT_VISIBLE_JS})(this)) return false
         const proto = Object.getPrototypeOf(this)
         const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set
         this.focus()
@@ -787,6 +844,47 @@ def _fetch_op_otp(item_id: str, vault: str, env: dict[str, str] | None = None) -
         timeout=OP_TIMEOUT_SECONDS,
     )
     return validate_otp_code(raw)
+
+
+async def _read_op_otp_fresh(
+    item_id: str,
+    vault: str,
+    env: dict[str, str],
+    min_before: int = 6,
+    min_after: int = 3,
+    attempts: int = 3,
+) -> str:
+    """Read a TOTP code without crossing a 30-second step boundary during `op`.
+
+    Args:
+        item_id (str): 1Password item title or UUID.
+        vault (str): 1Password vault name.
+        env (dict[str, str]): Environment variables passed to the `op` subprocess.
+        min_before (int, optional): Minimum seconds required before starting `op`.
+        min_after (int, optional): Minimum seconds required after `op` finishes.
+        attempts (int, optional): Maximum read attempts across step boundaries.
+
+    Returns:
+        (str): Validated 6-digit TOTP code guaranteed to belong to the current window.
+
+    Raises:
+        SafeTimeoutError: When every attempt crosses or nears the step boundary.
+    """
+    for attempt in range(attempts):
+        delay = totp_sleep_seconds(min_remaining=min_before)
+        if delay > 0:
+            await asyncio.sleep(delay)
+        before = time.time()
+        before_step = int(before // 30)
+        code = await asyncio.to_thread(_fetch_op_otp, item_id, vault, env)
+        after = time.time()
+        after_step = int(after // 30)
+        remaining_after = 30.0 - (after % 30.0)
+        if after_step == before_step and remaining_after >= min_after:
+            return code
+        if attempt + 1 < attempts and after_step == before_step:
+            await asyncio.sleep(remaining_after + 1.0)
+    raise SafeTimeoutError("TOTP read crossed window boundary without fresh code")
 
 
 async def _has_visible_selector(tab: Any, selector: str) -> bool:
@@ -868,11 +966,63 @@ async def _inspect_google_screen(tab: Any) -> tuple[str, str]:
 async def _select_visible_element(
     tab: Any, selector_csv: str, timeout: float = 5.0
 ) -> Any:
-    """Select the first visible selector from a comma-separated CSS list."""
-    for candidate in (part.strip() for part in selector_csv.split(",")):
-        if candidate and await _has_visible_selector(tab, candidate):
-            return await tab.select(candidate, timeout=timeout)
-    return await tab.select(selector_csv, timeout=timeout)
+    """Resolve and return the first visible DOM node matching `selector_csv`."""
+    from zendriver import cdp
+
+    selectors = [part.strip() for part in selector_csv.split(",") if part.strip()]
+    if not selectors:
+        return None
+    find_js = f"""(() => {{
+      const isVisible = {ELEMENT_VISIBLE_JS}
+      for (const sel of {json.dumps(selectors)}) {{
+        for (const el of document.querySelectorAll(sel)) {{
+          if (isVisible(el)) return el
+        }}
+      }}
+      return null
+    }})()"""
+    deadline = time.monotonic() + timeout
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None
+        try:
+            ro, exc = await asyncio.wait_for(
+                tab.send(
+                    cdp.runtime.evaluate(
+                        expression=find_js,
+                        return_by_value=False,
+                        await_promise=False,
+                    )
+                ),
+                timeout=remaining,
+            )
+        except asyncio.TimeoutError:
+            return None
+        obj_id = getattr(ro, "object_id", None) if not exc and ro else None
+        if obj_id:
+            try:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return None
+                node = await asyncio.wait_for(
+                    tab.send(cdp.dom.describe_node(object_id=obj_id, depth=0)),
+                    timeout=remaining,
+                )
+                if node and getattr(node, "backend_node_id", None) is not None:
+                    return node
+            except asyncio.TimeoutError:
+                return None
+            finally:
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(
+                        tab.send(cdp.runtime.release_object(object_id=obj_id)),
+                        timeout=1.0,
+                    )
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None
+        await asyncio.sleep(min(0.25, remaining))
 
 
 async def run_inspect(args: argparse.Namespace) -> dict[str, Any]:
@@ -991,7 +1141,7 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
         return {
             "signed_in": False,
             "reason": reason,
-            "final_url": sanitize_url(raw_url),
+            "final_url": sanitize_login_url(raw_url),
             "profile": profile_label,
         }
 
@@ -1070,7 +1220,11 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
             if screen == "identifier":
                 if not username:
                     return _fail("identifier_rejected", href)
-                email_inp = await tab.select("#identifierId", timeout=10)
+                email_inp = await _select_visible_element(
+                    tab, "#identifierId", timeout=10.0
+                )
+                if email_inp is None:
+                    return _fail("identifier_timeout", href)
                 filled = await _atomic_google_fill(tab, email_inp, username)
                 username = ""
                 if not filled:
@@ -1122,7 +1276,11 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
             if screen == "password":
                 if not password:
                     return _fail("wrong_password", href)
-                pw_inp = await tab.select(PASSWORD_SELECTOR, timeout=5)
+                pw_inp = await _select_visible_element(
+                    tab, PASSWORD_SELECTOR, timeout=5.0
+                )
+                if pw_inp is None:
+                    return _fail("password_timeout", href)
                 filled = await _atomic_google_fill(tab, pw_inp, password)
                 password = ""
                 if not filled:
@@ -1205,14 +1363,9 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
                     else TOTP_STRICT_SELECTORS
                 )
                 otp_inp = await _select_visible_element(tab, otp_sel, timeout=5.0)
-                delay = totp_sleep_seconds(min_remaining=6)
-                if delay > 0:
-                    await asyncio.sleep(delay)
-                code = _fetch_op_otp(args.item, args.vault, env=op_env)
-                post_delay = totp_sleep_seconds(min_remaining=3)
-                if post_delay > 0:
-                    await asyncio.sleep(post_delay)
-                    code = _fetch_op_otp(args.item, args.vault, env=op_env)
+                if otp_inp is None:
+                    return _fail("totp_timeout", href)
+                code = await _read_op_otp_fresh(args.item, args.vault, op_env)
                 filled = await _atomic_google_fill(
                     tab, otp_inp, code, require_totp_field=True
                 )
@@ -1257,19 +1410,12 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
         if not has_google_session_cookie(cookies):
             return _fail("not_authenticated", raw_final_str)
 
-        async def _has_active_label(target_tab: Any, prefix: str) -> bool:
-            return bool(
-                await _read_active_google_account_label(
-                    target_tab, required_path_prefix=prefix
-                )
-            )
-
         try:
             verify_url, required_prefix = build_myaccount_verify_url(
                 raw_final_str, args.continue_url
             )
-        except ValueError:
-            return _fail("wrong_account", raw_final_str)
+        except SafeValueError as exc:
+            return _fail(str(exc), raw_final_str)
         final_path = urllib.parse.urlsplit(raw_final_str).path
         same_myaccount_slot = is_expected_destination(
             raw_final_str, GOOGLE_MYACCOUNT_URL
@@ -1283,13 +1429,17 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
         if not same_myaccount_slot:
             verify_tab = await browser.get(verify_url, new_tab=True)
             opened_verify_tab = True
-        try:
-            await wait_until(
-                lambda: _has_active_label(verify_tab, required_prefix), timeout=4.0
-            )
+        active_label = ""
+
+        async def _capture_active_label() -> bool:
+            nonlocal active_label
             active_label = await _read_active_google_account_label(
                 verify_tab, required_path_prefix=required_prefix
             )
+            return bool(active_label)
+
+        try:
+            await wait_until(_capture_active_label, timeout=8.0)
         finally:
             if opened_verify_tab:
                 with contextlib.suppress(Exception):
@@ -1301,7 +1451,7 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
 
         return {
             "signed_in": True,
-            "final_url": sanitize_url(raw_final_str),
+            "final_url": sanitize_login_url(raw_final_str),
             "profile": profile_label,
         }
 
