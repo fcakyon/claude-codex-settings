@@ -5,7 +5,7 @@ description: This skill should be used when the user asks to "sign in with 1Pass
 
 # 1Password logins, 2FA, and zero-leak workflows
 
-Use one shared `agent-vault` across headless Linux and macOS agents for both website logins (usernames, passwords, 2FA codes, `"sign in with"` SSO targets, passkeys) and application secrets (`op run`, `op inject`), without printing raw values into chat, shell arguments, or committed files. If `op vault list` fails or needs multi-host setup first, follow [setup](../setup/SKILL.md).
+Use one shared `agent-vault` across headless Linux and macOS agents for both website logins (usernames, passwords, 2FA codes, `"sign in with"` SSO targets, passkeys) and application secrets (`op run`, `op inject`), without printing raw values into chat, shell arguments, or committed files. If `op vault list` fails or needs multi-host setup first, follow [setup](../setup/SKILL.md) (or [setup on GitHub](https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/onepassword-skills/skills/setup) in a single-skill ZIP install).
 
 ## Golden rule
 
@@ -13,7 +13,7 @@ Never ask `op` to print raw passwords, TOTPs, or API keys to stdout when an agen
 
 ## Browser logins, 2FA, and SSO
 
-- **Sign in without exposing credentials**: fetch `username`, `password`, and `op item get ITEM --vault agent-vault --otp` inside a Python helper, build the DOM fill script in memory, and pipe it over `stdin` (`agent-browser eval --stdin` or `ssh host 'python3 -c ...' < payload`).
+- **Sign in without exposing credentials**: fetch `username`, `password`, and `op item get ITEM --vault agent-vault --otp` inside a Python helper, build the DOM fill JS in memory, and pipe it over `stdin` (`agent-browser eval --stdin`, or from Python over SSH via `subprocess.run(["ssh", host, "python3", "-"], input=py_code, text=True, check=True)`).
 - **Follow `"sign in with"` SSO chains**: inspect an item's `sign in with` target (`Google`, `GitHub`) first instead of creating separate passwords. If a flow requires a WebAuthn passkey and cannot use an API token or fallback password, ask the user to approve that prompt interactively.
 - **Keep browser sessions separate per host**: sign in fresh inside each host's browser profile instead of copying Google session cookies across machines, because concurrent sessions on one Google cookie revoke each other.
 
@@ -40,4 +40,4 @@ op inject -i config.template.json -o config.json
 - **Preserve cross-vault SSO and history**: 1Password keeps `"sign in with"` links intact even when the identity item stays in `Personal`, provided you verify the link after every Move or Edit. Always Archive redundant duplicates instead of permanently deleting them, and confirm WebAuthn passkeys and TOTPs remain attached.
 - **Prune dead credentials first**: drop keys returning HTTP `401` or revoked status instead of importing them, and replace superseded JWTs or app auth tokens in local `.env` files before migrating.
 
-See [vault hygiene and verification](./references/vault-hygiene.md) and [cross-machine runtime details](./references/cross-machine.md) for verification helpers, UI automation rules, LaunchAgent templates, and T3 Code delegation.
+See [vault hygiene and verification](./references/vault-hygiene.md) and [cross-machine runtime details](./references/cross-machine.md) for verification helpers, UI automation rules, and T3 Code delegation.

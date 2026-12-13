@@ -21,7 +21,7 @@ raw = subprocess.check_output(
     text=True,
 )
 for field in json.loads(raw).get("fields", []):
-    val = field.get("value", "")
+    val = field.get("value") or ""
     if field.get("label"):
         print(f"{field['label']} ({field.get('type')}): len={len(val)} sha12={sha12(val)}")
 ```
@@ -38,6 +38,6 @@ for field in json.loads(raw).get("fields", []):
 Read-only Service Accounts (`op`) cannot create or edit items in 1Password without write grants, so interactive browser automation on `my.1password.com/app#/` via an already unlocked user tab is safer than elevating agent tokens:
 
 1. Never close or navigate away from the user's unlocked `my.1password.com` tab. Unlocked vault keys live in that tab's memory, so opening a new tab hits the lock screen.
-2. Inject secret values using React's native `HTMLInputElement.prototype.value` setter plus `input` and `change` events over `stdin`, never via inline shell arguments.
+2. Inject secret values using React's native `HTMLInputElement.prototype` or `HTMLTextAreaElement.prototype` `value` setter plus `input` and `change` events over `stdin`, never via inline shell arguments.
 3. Click real UI controls rather than calling synthetic DOM `.click()` handlers, and immediately verify `op item get` digests, WebAuthn passkeys, and `"sign in with"` targets after every Move or Edit.
 4. Keep `.env` cleanup auditable: verify `.gitignore` excludes modified `.env` files before staging or committing nearby changes.

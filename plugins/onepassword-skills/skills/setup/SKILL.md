@@ -16,7 +16,7 @@ Do not set `OP_CONNECT_HOST` or `OP_CONNECT_TOKEN` alongside `OP_SERVICE_ACCOUNT
 
 ## Install `op` CLI
 
-On Debian or Ubuntu Linux (following [1Password CLI APT instructions](https://developer.1password.com/docs/cli/get-started/#install)), install via package manager and verify:
+On Debian or Ubuntu Linux (after configuring the [1Password APT repo and signing key](https://developer.1password.com/docs/cli/get-started/#install)), install via package manager and verify:
 
 ```bash
 sudo apt-get update && sudo apt-get install -y 1password-cli
@@ -43,17 +43,44 @@ chmod 600 ~/.config/op/service-account.env
 
 Wire each host execution surface:
 
-- **Linux (`~/.bashrc` and `~/.profile`)**: place the source block above the non-interactive return guard (`case $- in *i*) ...`) in `~/.bashrc` and append to `~/.profile`:
+- **Linux (`~/.bashrc` and `~/.profile`)**: place the source block above the interactive check (`case $- in *i*) ...`) in `~/.bashrc` and append to `~/.profile` so SSH commands and login shells export it to child processes:
 
 ```sh
 [ -f "$HOME/.config/op/service-account.env" ] && . "$HOME/.config/op/service-account.env"
 ```
 
-- **macOS (`~/.zshenv` and `LaunchAgent`)**: add Homebrew and the token file in `~/.zshenv` so all interactive and non-interactive zsh calls see `op`, then load a `LaunchAgent` calling `launchctl setenv` from `~/.config/op/service-account.env` (see [cross-machine runtime details](../onepassword/references/cross-machine.md) for the XML plist template and rationale):
+- **macOS (`~/.zshenv` and `LaunchAgent`)**: add Homebrew and the token file in `~/.zshenv` so interactive and non-interactive `zsh` calls see `op`:
 
 ```sh
 export PATH="/opt/homebrew/bin:$PATH"
 [ -f "$HOME/.config/op/service-account.env" ] && . "$HOME/.config/op/service-account.env"
+```
+
+GUI apps on macOS inherit `launchd` environment variables instead of zsh dotfiles, so save `~/Library/LaunchAgents/com.example.op-service-account.plist` (`install -d ~/Library/LaunchAgents`, `chmod 644`) to bridge the token cleanly without storing secrets in the plist (if using T3 Code Desktop, append `&amp;&amp; /bin/launchctl setenv T3CODE_FEATURE_FLAGS secret_providers` inside `<string>`):
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.example.op-service-account</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-ec</string>
+    <string>. "$HOME/.config/op/service-account.env" &amp;&amp; /bin/launchctl setenv OP_SERVICE_ACCOUNT_TOKEN "$OP_SERVICE_ACCOUNT_TOKEN"</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+</dict>
+</plist>
+```
+
+```bash
+install -d ~/Library/LaunchAgents
+launchctl bootout "gui/$(id -u)/com.example.op-service-account" 2>/dev/null && sleep 1 || true
+launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/com.example.op-service-account.plist
 ```
 
 ## Configure T3 Code secret providers
@@ -77,13 +104,17 @@ export PATH="/opt/homebrew/bin:$PATH"
 
 ## Verify cleanly
 
-Confirm fresh non-interactive subshells and clean environments both reach `agent-vault` without printing the token:
+Confirm fresh shells and isolated environments reach `agent-vault` without printing the token (add `ssh <host> 'op vault list'` on Linux to test remote SSH bash startup, or `env -i PATH="$PATH" HOME="$HOME" zsh -c 'op vault list'` on macOS):
 
 ```bash
-bash -c 'op vault list'
-tmp_home=$(mktemp -d)
-env -i PATH="$PATH" HOME="$tmp_home" OP_SERVICE_ACCOUNT_TOKEN="$OP_SERVICE_ACCOUNT_TOKEN" op vault list
-rm -rf "$tmp_home"
+env -i PATH="$PATH" HOME="$HOME" bash -lc 'op vault list'
+(
+  . ~/.config/op/service-account.env
+  : "${OP_SERVICE_ACCOUNT_TOKEN:?source service-account.env first}"
+  tmp_home=$(mktemp -d)
+  trap 'rm -rf "$tmp_home"' EXIT
+  env -i PATH="$PATH" HOME="$tmp_home" OP_SERVICE_ACCOUNT_TOKEN="$OP_SERVICE_ACCOUNT_TOKEN" op vault list
+)
 ```
 
 On macOS, confirm GUI environment inheritance too:
@@ -93,4 +124,4 @@ launchctl getenv OP_SERVICE_ACCOUNT_TOKEN | wc -c
 launchctl getenv T3CODE_FEATURE_FLAGS
 ```
 
-Next: use [`onepassword`](../onepassword/SKILL.md) to fill browser logins, migrate `.env` keys, and launch apps cleanly. References: [1Password Service Accounts](https://developer.1password.com/docs/service-accounts/), [T3 Code 1Password guide](https://github.com/pingdotgg/t3code/blob/main/docs/user/secrets-1password-service-account.md).
+Next: use [`onepassword`](../onepassword/SKILL.md) (or [onepassword on GitHub](https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/onepassword-skills/skills/onepassword) in a single-skill ZIP install) to fill browser logins, migrate `.env` keys, and launch apps cleanly. References: [1Password Service Accounts](https://developer.1password.com/docs/service-accounts/), [T3 Code 1Password guide](https://github.com/pingdotgg/t3code/blob/main/docs/user/secrets-1password-service-account.md).
