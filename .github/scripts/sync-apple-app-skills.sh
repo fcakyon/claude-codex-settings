@@ -76,7 +76,17 @@ For PKG distribution, sign and notarize the package as shown in PKG Notarization
 
 
 def replace_once(text, old, new, where):
-    """Replace one exact match of old, or stop the sync when upstream changed it."""
+    """Replace one exact match of old, or stop the sync when upstream changed it.
+
+    Args:
+        text (str): Upstream file content.
+        old (str): Exact text expected once in text.
+        new (str): Replacement text.
+        where (str): File label used in the error message.
+
+    Returns:
+        (str): Content with old replaced by new.
+    """
     if text.count(old) != 1:
         sys.exit(f"ERROR: {where} expected one match for {old[:60]!r}, found {text.count(old)}")
     return text.replace(old, new)
