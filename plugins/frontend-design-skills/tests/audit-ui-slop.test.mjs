@@ -266,6 +266,7 @@ export function Landing() {
     "header-legal-link",
     "decorative-brand-pill",
     "text-only-feature-grid",
+    "crowded-row-actions",
     "unaligned-inline-icon",
     "detached-account-logout",
   ]);
@@ -954,4 +955,62 @@ export function Suppressed({ signOut }) {
     result.findings.filter((f) => path.basename(f.file) === "Suppressed.tsx").length,
     0,
   );
+});
+
+test("crowded-row-actions separates repeated commands from status, menus and primary controls", (t) => {
+  const { findings } = runAudit(t, {
+    "Rows.tsx": [
+      '<ul>{items.map(item => <li key={item.id}><span>{item.title}</span><div><Button>Edit</Button><Button>Remove</Button></div></li>)}</ul>',
+      '<table><tr><td><Link>Report</Link></td><td><IconButton /><IconButton /><IconButton /></td></tr></table>',
+      '<div role="listitem"><button>Edit</button><AppLink>Open</AppLink><button>Share</button></div>',
+      '<li><input type="checkbox" /><span>Draft ready</span><button aria-label="More"><Dots /></button></li>',
+      '<li><a href="/x">Title</a><Button><span className="sr-only">Copy</span></Button></li>',
+      '<li><details><summary>More</summary><button>Edit</button><button>Delete</button></details></li>',
+      '<li><div className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"><Button>Edit</Button><Button>Copy</Button></div></li>',
+      '<li><Popover><button>Title</button><Popover.Content><Button>Edit</Button><Button>Remove</Button></Popover.Content></Popover></li>',
+      '<li><button>Parent</button><ul><li><button>Child</button></li></ul></li>',
+      '<li><button role="checkbox">Done</button><button>Open</button></li>',
+      '{/* ui-slop-ignore crowded-row-actions */}',
+      '<li><button>Accept</button><button>Decline</button></li>',
+      '<li><Popover><Button>{task.title}</Button></Popover><Button>{source.label}</Button><AppLink>Open draft</AppLink></li>',
+      '<li><Button>{task.title}</Button><span>Draft ready</span><button aria-label="More"><Dots /></button></li>',
+    ].join("\n"),
+  }, { rules: ["crowded-row-actions"] });
+  assert.deepEqual(findings.map((f) => [f.line, f.confidence]), [[1, "review"], [2, "review"], [3, "review"], [13, "review"]]);
+});
+
+test("crowded-row-actions checks visible rows without guessing conditional visibility", (t) => {
+  const actions = "<Button>Edit</Button><Button>Remove</Button>";
+  const { findings } = runAudit(t, {
+    "Visibility.tsx": [
+      `<li hidden>${actions}</li>`,
+      `<ul hidden="hidden"><li>${actions}</li></ul>`,
+      `<menu><li>${actions}</li></menu>`,
+      '<li><button>Edit</button><button hidden={true}>Remove</button></li>',
+      `<li hidden = {false}>${actions}</li>`,
+      `<li className={busy ? "hidden" : "flex"}>${actions}</li>`,
+      `<li className="hidden md:inline-flex">${actions}</li>`,
+      `<div data-role="row">${actions}</div>`,
+      '<li><button data-role="checkbox">Edit</button><button>Delete</button></li>',
+    ].join("\n"),
+  }, { rules: ["crowded-row-actions"] });
+  assert.deepEqual(findings.map((f) => f.line), [5, 6, 7, 9]);
+});
+
+test("crowded-row-actions allows compact named icons and flags excess or ambiguous controls", (t) => {
+  const icons = '<button aria-label="Edit"><EditIcon /></button><button aria-label="Share"><svg /></button>';
+  const { findings } = runAudit(t, {
+    "Commands.tsx": [
+      `<li><a href="/item">Title</a>${icons}<IconButton aria-label="More" /></li>`,
+      `<li>${icons}<button aria-label="Delete"><TrashIcon /></button></li>`,
+      `<li>${icons}<button><TrashIcon /></button></li>`,
+      `<li>${icons}<IconButton aria-label="Copy" /><IconButton aria-label="More" /></li>`,
+      `<li>${icons}<button aria-label="Delete">Delete</button></li>`,
+      `<li>${icons}<button><TrashIcon /><span className="sr-only">Delete</span></button></li>`,
+      `<li>${icons}<IconButton aria-label={undefined} /></li>`,
+      `<li>${icons}<IconButton aria-label={""} /></li>`,
+      `<li>${icons}<IconButton aria-labelledby={null} /></li>`,
+    ].join("\n"),
+  }, { rules: ["crowded-row-actions"] });
+  assert.deepEqual(findings.map((f) => f.line), [3, 4, 5, 7, 8, 9]);
 });

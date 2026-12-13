@@ -715,9 +715,37 @@ textarea.input-field {
 }
 ```
 
+## Bad vs good: row actions
+
+Scan ten rows with the pointer outside the list. Can you tell which items need work and which have drafts? Then move to one row. Only that row should reveal its actions.
+
+| Avoid | Prefer |
+| --- | --- |
+| Every task starts with a checked square. Only the color changes on completion. | Use an unchecked control for open work and a checked one for done. For read-only tasks, use plain state text or a neutral marker. Give canceled work a distinct state. |
+| Every row has **Open draft**, **Edit**, **Share** and **Delete** buttons. | Keep **Draft ready** visible as status. Reveal **Open draft** on row hover or focus and put occasional actions in **More**. |
+| A row of unlabeled icons replaces the row of buttons. | Keep a familiar primary icon only when its meaning is clear. Give it an item-specific accessible name. Use a labeled menu for ambiguous actions and for infrequent commands such as Delete. |
+| Photos, initials and missing-photo placeholders each set their own size. Owner and date labels compete with titles. | Use one avatar component and one box size across loading, image, initials and fallback states. Share a title style, a quieter metadata style and a common baseline for peer icons and labels. |
+
+**Choose by frequency.** For an occasional action, keep only **More** at rest. Hover or focus one row to reveal **Edit** there. When editing is the main job, leave a small pencil beside **More**. Add Share only if people routinely use it. A compact Edit, Share and Delete group can work when all three icons are unmistakable. Look at ten rows together. If the icons compete with the titles, move Delete and other occasional commands into **More**.
+
+Use matching monochrome strokes, modest spacing and no permanent fills. Provide item-specific accessible names, tooltips on hover and focus, and generous targets around small glyphs. Reserve danger color for a destructive interaction and keep confirmation or Undo.
+
+For example, a single menu can serve every input method. The row title opens the item. Its menu contains the commands that apply to that item.
+
+```tsx
+<li className="task-row">
+  <TaskCheckbox task={task} />
+  <a href={task.href}>{task.title}</a>
+  {task.draft && <span>Draft ready</span>}
+  <RowMenu task={task} aria-label={`More actions for ${task.title}`} />
+</li>
+```
+
+For a frequent shortcut, reserve its space and reveal it with the row's `:hover` and `:focus-within`. Keep it reachable by Tab and prevent invisible pointer hits. Keep the menu trigger visible while the menu is open. On touch and hybrid devices, provide the command through a visible trigger without a preliminary hover. Check that titles and dates stay put as the pointer crosses rows.
+
 ## Bad vs good: in-place editing
 
-Avoid a second row of buttons under a list item when the value it changes is already visible. A `Reschedule` button under an overdue date repeats the date, doubles the row height and pushes the next item off screen. Make the visible value the edit trigger, and tuck the remaining action into a compact icon button on the title line beside the row menu:
+Avoid a second row of buttons under a list item when the value it changes is already visible. A `Reschedule` button under an overdue date repeats the date, doubles the row height and pushes the next item off screen. Make the visible value the edit trigger, and put Dismiss in the row menu:
 
 ```tsx
 // Bad: a stacked action row repeats the visible due date and doubles the row height
@@ -741,7 +769,7 @@ Avoid a second row of buttons under a list item when the value it changes is alr
   </div>
 </li>;
 
-// Good: the visible date opens the date picker, Dismiss sits beside the row menu
+// Good: the visible date opens the date picker, Dismiss lives in the row menu
 const dueFormat = new Intl.DateTimeFormat(locale, {
   weekday: "short",
   month: "short",
@@ -762,18 +790,11 @@ const dismissWithUndo = (task: Task) => {
   <div className="task-body">
     <div className="task-title-line">
       <p className="task-title">{task.title}</p>
-      <div className="task-actions">
-        <Button
-          isIconOnly
-          size="sm"
-          variant="ghost"
-          aria-label="Dismiss"
-          onPress={() => dismissWithUndo(task)}
-        >
-          <XIcon aria-hidden="true" />
-        </Button>
-        <RowMenu task={task} />
-      </div>
+      <RowMenu
+        task={task}
+        aria-label={`More actions for ${task.title}`}
+        onDismiss={() => dismissWithUndo(task)}
+      />
     </div>
     <DuePicker value={task.due} onChange={(due) => reschedule(task.id, due)}>
       <button
@@ -790,7 +811,7 @@ const dismissWithUndo = (task: Task) => {
 </li>;
 ```
 
-Keep the icon group tight (`gap: 2px`) and non-shrinking so the title wraps first, and give the date trigger a quiet hover surface instead of a border. The overdue icon keeps the state readable without relying on red alone. Check the row at `320px`:
+Keep the menu trigger at its natural size so the title wraps first, and give the date trigger a quiet hover surface instead of a border. The overdue icon keeps the state readable without relying on red alone. Check the row at `320px`:
 
 ```css
 .task-title-line {
@@ -803,11 +824,6 @@ Keep the icon group tight (`gap: 2px`) and non-shrinking so the title wraps firs
   flex: 1 1 auto;
   min-width: 0;
   overflow-wrap: anywhere;
-}
-.task-actions {
-  display: flex;
-  gap: 2px;
-  flex-shrink: 0;
 }
 .due-trigger {
   display: inline-flex;
