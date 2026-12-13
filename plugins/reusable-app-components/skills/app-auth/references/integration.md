@@ -138,6 +138,15 @@ Keep sensitive draft state server-side behind an opaque reference. Preserve regi
 
 Request account selection in Google for both paths. Return failures to localized login with the original context and a safe retry message. Success normally uses an HTTP redirect without tokens in the URL. Muvisafe's HTTP 200 callback exists for extension account events and is not a universal requirement.
 
+### Google OAuth branding and publishing (default)
+
+Configure Google Auth Platform branding, publish the app, and submit Branding Verification by default for every web app that creates or deploys Google sign-in:
+
+- **Required Branding fields**: Set **App name**, a square `>= 120x120` **App logo**, **User support email**, **Developer contact email**, **Authorized domains**, **Application home page** (`<PUBLIC_URL>` with a visible app name and description in HTML `<title>` and `<h1>`), and **Application privacy policy link** (`<PUBLIC_URL>/privacy`, reachable in English for Google reviewers).
+- **Search Console domain verification**: Verify ownership of the root authorized domain in Google Search Console under the same Google Cloud account used for the OAuth project.
+- **Audience and Verification Center**: Under **Audience**, click **Publish app** to move from `Testing` to **In production**, then open **Verification Center** and submit **Branding Verification** as soon as the homepage and `/privacy` are live. Sign-in apps requesting only non-sensitive `openid`, `email`, and `profile` scopes need only Branding Verification (zero CASA assessment and zero verification video). Skipping this step leaves an External app unverified, causing Google's consent screen to show `"Sign in to <root-domain>"` instead of `"Sign in to <App Name>"`.
+- **Microsoft Entra ID parity**: When configuring Microsoft sign-in, set **Branding & properties** (**Display name**, **Logo**, **Home page URL**, **Privacy statement URL**) during Entra app registration.
+
 ## Design and journey ownership
 
 A valid app session bypasses login. Preserve existing email/password methods, signup verification, invitations, terms and consent. Google login must not open registration in a private app. Do not trigger One Tap automatically after logout.

@@ -5,6 +5,9 @@ description: This skill should be used when the user asks to "record a Google OA
 
 # Record a Google OAuth verification demo
 
+> [!NOTE]
+> **Branding-only verification requires no demo video and no CASA audit.** Non-sensitive sign-in apps using only `openid`, `email`, and `profile` scopes need only **Branding Verification** in Verification Center (verified domain ownership in Search Console, live homepage and `/privacy`, and **Audience** switched to **In production**). Follow the sensitive and restricted-scope verification workflow below only when an app requests broader Google API scopes.
+
 ## Decide what to show
 
 Read the verification email and the submitted scopes in the production project's Verification Center. Match the client ID from the app's authorization request to the client in Console. For each sign-in or incremental connection flow, write down the exact scope, the button that requests it, Google's permission label and the visible result. Include previously approved permissions when Google asks to see them. A roadmap feature or a different project's grant does not belong in the recording. [Google's demo guidance](https://support.google.com/cloud/answer/13804565?hl=en)
