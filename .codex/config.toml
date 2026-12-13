@@ -121,6 +121,9 @@ enabled = true
 [plugins."capture@claude-settings"]
 enabled = true
 
+[plugins."onepassword-skills@claude-settings"]
+enabled = true
+
 [plugins."ultralytics-dev@claude-settings"]
 enabled = true
 
