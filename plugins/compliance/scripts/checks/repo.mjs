@@ -111,7 +111,6 @@ function scanSecretsAndControls(absRepo, files, isTracked) {
   }
 
   const secretHits = [];
-  const backendCode = [];
   const docOrCode = [];
   for (const file of files) {
     const rel = path.relative(absRepo, file);
@@ -132,14 +131,7 @@ function scanSecretsAndControls(absRepo, files, isTracked) {
         if (pat.regex.test(lines[i])) secretHits.push(`${rel}:${i + 1} (${pat.name})`);
       }
     }
-    if (stat.size <= 512_000) {
-      if (CODE_EXTS.has(ext)) {
-        backendCode.push({ rel, text: content });
-        docOrCode.push({ rel, text: content });
-      } else if (ext === ".md") {
-        docOrCode.push({ rel, text: content });
-      }
-    }
+    if (stat.size <= 512_000 && (CODE_EXTS.has(ext) || ext === ".md")) docOrCode.push({ rel, text: content });
   }
   findings.push(
     secretHits.length === 0
@@ -147,14 +139,8 @@ function scanSecretsAndControls(absRepo, files, isTracked) {
       : makeFinding("secret-scan", "repo", "FAIL", "high", "Potential hardcoded credential found", `Matches (values omitted): ${secretHits.slice(0, 10).join(", ")}`),
   );
 
-  const cryptoEvidence = evidenceFiles(backendCode, /cipher\.NewGCM|aes-256-gcm|createCipheriv|Fernet|encrypted_token|OPENSCRIBE_TOKEN_ENCRYPTION_KEY|TOKEN_ENCRYPTION_KEY/i);
-  findings.push(
-    cryptoEvidence.length > 0
-      ? makeFinding("token-encryption", "repo", "PASS", "none", "OAuth token encryption at rest present", `Found authenticated encryption indicators in: ${cryptoEvidence.join(", ")}.`)
-      : makeFinding("token-encryption", "repo", "WARN", "medium", "No OAuth token encryption indicators detected", "Could not detect AES-GCM/Fernet token encryption helper in backend source."),
-  );
-
   for (const [id, title, pattern] of [
+    ["token-encryption", "Verify OAuth tokens are encrypted before storage", /\b(?:cipher\.NewGCM|createCipheriv|Fernet)\s*\(/],
     ["account-disconnect", "Check local account disconnection", /disconnect(?:Email|Calendar|External)?Account|DELETE[^\n]*\/(?:email|calendar)\/accounts\//i],
     ["provider-revocation", "Check revocation at the external provider", /oauth2\.googleapis\.com\/revoke\b|\brevokeToken\s*\(/i],
     ["retained-data-deletion", "Check deletion of retained user data", /\bdeleteAccount\b|account deletion|on delete cascade|CascadeDelete/i],

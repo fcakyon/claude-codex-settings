@@ -327,14 +327,8 @@ const RULE_REMEDIES = {
     example: '<section className="rounded-xl border border-border bg-surface"><div className="flex items-center justify-between border-b border-border px-4 py-3"><span className="font-medium">Dec 2026</span><span className="text-xs tabular-nums text-muted">Core 4/5</span></div><ScheduleTable rows={rows} /></section>',
   },
   "unaligned-inline-icon": {
-    flex: {
-      suggestion: "Needs human context: add `items-center` (or `align-items: center`) to horizontal flex controls pairing an icon or logo with text.",
-      example: '<button type="button" className="inline-flex items-center gap-2"><SearchIcon className="size-4" /> Search</button>',
-    },
-    pbauth: {
-      suggestion: "Needs human context: import `pocketbase-auth/pbauth.css` and reset `.pbauth-logo svg` margins and sizing so button descendant SVG rules cannot offset the logo.",
-      example: ".pbauth-logo svg { margin: 0; width: 100%; height: 100%; }",
-    },
+    suggestion: "Needs human context: add `items-center` (or `align-items: center`) to horizontal flex controls pairing an icon or logo with text.",
+    example: '<button type="button" className="inline-flex items-center gap-2"><SearchIcon className="size-4" /> Search</button>',
   },
   "detached-account-logout": {
     logout: {
@@ -2679,8 +2673,6 @@ function isInlineIconName(tagName, iconSymbols) {
     low === "img" ||
     tagName === "Image" ||
     tagName === "Icon" ||
-    tagName === "ProviderLogo" ||
-    tagName === "InlineLogo" ||
     /(?:Icon|Logo|Mark)$/.test(tagName) ||
     iconSymbols.has(tagName)
   );
@@ -2773,68 +2765,8 @@ function checkUnalignedFlexControl(node, iconSymbols, emit) {
     "unaligned-inline-icon",
     "review",
     `Horizontal flex <${node.tagName}> pairs an icon with text without \`items-center\`.`,
-    RULE_REMEDIES["unaligned-inline-icon"].flex,
+    RULE_REMEDIES["unaligned-inline-icon"],
   );
-}
-
-function isZeroLengthList(val) {
-  if (!val) return false;
-  const parts = val.trim().split(/\s+/);
-  return parts.length > 0 && parts.every((p) => parseLengthPx(p) === 0);
-}
-
-function collectPbauthCssSignals(block, projectContext) {
-  const sel = block.selector;
-  if (/(?:^|[\s>+~,:])\.pbauth-logo(?:\s*$|[\s:{.,>+~[])/i.test(sel)) {
-    projectContext.hasPbauthLogoRule = true;
-  }
-  if (/\.pbauth-logo\b[^{]*\bsvg\b/i.test(sel)) {
-    const byProp = new Map();
-    for (const d of block.decls) byProp.set(d.prop, d.value);
-    const hasReset =
-      isZeroLengthList(byProp.get("margin")) ||
-      isZeroLengthList(byProp.get("margin-block")) ||
-      (isZeroLengthList(byProp.get("margin-top")) && isZeroLengthList(byProp.get("margin-bottom")));
-    if (hasReset) projectContext.hasPbauthSvgReset = true;
-  }
-  if (/\.button\b[^{]*\bsvg\b/i.test(sel)) {
-    const hasVerticalMargin = block.decls.some(
-      (d) =>
-        (d.prop === "margin" || d.prop === "margin-block" || d.prop === "margin-top" || d.prop === "margin-bottom") &&
-        !isZeroLengthList(d.value),
-    );
-    if (hasVerticalMargin) projectContext.hasButtonSvgRule = true;
-  }
-}
-
-function extractPbauthLogoImports(masked) {
-  const localNames = new Set();
-  let importOffset = -1;
-  const parseNamedList = (list, offset) => {
-    for (const part of list.split(",")) {
-      const trimmed = part.trim();
-      if (!trimmed || /^type\s+/.test(trimmed)) continue;
-      const m = /^(ProviderLogo|InlineLogo)(?:\s+as\s+([A-Za-z_$][\w$]*))?$/.exec(trimmed);
-      if (m) {
-        localNames.add(m[2] ?? m[1]);
-        if (importOffset === -1) importOffset = offset;
-      }
-    }
-  };
-  for (const m of masked.matchAll(/\bimport\s+(?!type\b)\{([^}]+)\}\s+from\s+["']pocketbase-auth(?:\/[^"']*)?["']/g)) {
-    parseNamedList(m[1], m.index);
-  }
-  for (const m of masked.matchAll(/\brequire\(\s*["']pocketbase-auth(?:\/[^"']*)?["']\s*\)/g)) {
-    const stmtStart = masked.lastIndexOf("\n", m.index) + 1;
-    const stmt = masked.slice(stmtStart, m.index);
-    const brace = /\{([^}]+)\}/.exec(stmt);
-    if (brace) parseNamedList(brace[1], stmtStart);
-  }
-  return { localNames, importOffset };
-}
-
-function hasButtonClassToken(node) {
-  return getNodeTokens(node).some((tok) => stripVariantPrefix(tok) === "button");
 }
 
 function isChromeDisqualifiedNode(node, { allowFooter = false } = {}) {
@@ -3135,7 +3067,7 @@ function checkDetachedAccountLogout(roots, masked, emit) {
   for (const root of roots) scanTightLogout(root, []);
 }
 
-function scanMarkupStructure(masked, ext, ruleFilter, emit, pbauthConsumer = null) {
+function scanMarkupStructure(masked, ext, ruleFilter, emit) {
   if (!masked.includes("<")) return;
   const checkHeader = !ruleFilter || ruleFilter.has("header-legal-link");
   const checkPill = !ruleFilter || ruleFilter.has("decorative-brand-pill");
@@ -3145,53 +3077,12 @@ function scanMarkupStructure(masked, ext, ruleFilter, emit, pbauthConsumer = nul
   const { roots, allNodes } = parseMarkupElements(masked, ext);
   if (allNodes.length === 0) return;
   const iconSymbols = extractIconSymbols(masked);
-  const logoTagRe = pbauthConsumer
-    ? new RegExp(`<(${[...pbauthConsumer.localNames].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})(?=[\\s/>])`)
-    : null;
-
   const ancestors = [];
   const walk = (node) => {
     if (checkHeader) checkHeaderLegalLink(node, ancestors, emit);
     if (checkPill) checkDecorativeBrandPill(node, ancestors, allNodes, iconSymbols, emit);
     if (checkGrid) checkTextOnlyFeatureGrid(node, iconSymbols, emit);
     if (checkAlign) checkUnalignedFlexControl(node, iconSymbols, emit);
-    if (pbauthConsumer) {
-      if (pbauthConsumer.localNames.has(node.tagName)) {
-        if (pbauthConsumer.firstUsageOffset === -1) pbauthConsumer.firstUsageOffset = node.openOffset;
-        const btnAnc = [...ancestors]
-          .reverse()
-          .find(
-            (a) =>
-              a.tagName === "Button" ||
-              a.tagName.endsWith(".Button") ||
-              ((INLINE_CONTROL_TAGS.has(a.tagLow) || INLINE_CONTROL_COMPONENTS.has(a.tagName)) && hasButtonClassToken(a)),
-          );
-        if (btnAnc) {
-          pbauthConsumer.buttonUsages.push({
-            offset: node.openOffset,
-            isHeroUiButton: btnAnc.tagName === "Button" || btnAnc.tagName.endsWith(".Button"),
-            hasButtonClass: hasButtonClassToken(btnAnc),
-          });
-        }
-      }
-      if (
-        logoTagRe &&
-        (node.tagName === "Button" ||
-          node.tagName.endsWith(".Button") ||
-          ((INLINE_CONTROL_TAGS.has(node.tagLow) || INLINE_CONTROL_COMPONENTS.has(node.tagName)) && hasButtonClassToken(node)))
-      ) {
-        const tm = logoTagRe.exec(node.tagText);
-        if (tm) {
-          const offset = node.openOffset + tm.index;
-          if (pbauthConsumer.firstUsageOffset === -1) pbauthConsumer.firstUsageOffset = offset;
-          pbauthConsumer.buttonUsages.push({
-            offset,
-            isHeroUiButton: node.tagName === "Button" || node.tagName.endsWith(".Button"),
-            hasButtonClass: hasButtonClassToken(node),
-          });
-        }
-      }
-    }
     ancestors.push(node);
     for (const ch of node.children) walk(ch);
     ancestors.pop();
@@ -3200,7 +3091,7 @@ function scanMarkupStructure(masked, ext, ruleFilter, emit, pbauthConsumer = nul
   if (checkAccount) checkDetachedAccountLogout(roots, masked, emit);
 }
 
-function checkFile(file, src, ruleFilter, projectContext = null, findings = []) {
+function checkFile(file, src, ruleFilter, findings) {
   if (isMinifiedSource(src)) return findings;
   const ext = path.extname(file).toLowerCase();
   const navLinks = MARKUP_EXTS.has(ext) && /<nav[\s>]/i.test(src) ? new Set() : null;
@@ -3231,70 +3122,19 @@ function checkFile(file, src, ruleFilter, projectContext = null, findings = []) 
   for (const segment of getCssSegments(masked, ext)) {
     for (const block of parseCssBlocks(segment.text, segment.offset, { includeTopLevel: segment.includeTopLevel })) {
       checkDeclarations(block.decls, { selector: block.selector }, emit);
-      if (projectContext) collectPbauthCssSignals(block, projectContext);
-    }
-  }
-
-  let pbauthConsumer = null;
-  if (projectContext) {
-    if (
-      /(?:import\s+(?:[^"']*\s+from\s+)?|require\(\s*|@import\s+(?:url\()?\s*)["']?[^"'\s)]*pocketbase-auth\/pbauth\.css["']?/i.test(
-        masked,
-      )
-    ) {
-      projectContext.hasPbauthCssImport = true;
-    }
-    const fileHasHeroUi = /\bfrom\s+["']@heroui\/[^"']+["']|require\(\s*["']@heroui\/[^"']+["']\s*\)/.test(masked);
-    if (fileHasHeroUi) projectContext.hasHeroUiImport = true;
-
-    const { localNames, importOffset } = extractPbauthLogoImports(masked);
-    if (localNames.size > 0) {
-      pbauthConsumer = {
-        emit,
-        localNames,
-        importOffset,
-        fileHasHeroUi,
-        firstUsageOffset: -1,
-        buttonUsages: [],
-      };
-      projectContext.consumers.push(pbauthConsumer);
     }
   }
 
   if (MARKUP_EXTS.has(ext)) {
     scanMarkupTags(masked, ext, navLinks, emit);
     if (!ruleFilter || [...STRUCTURAL_RULES].some((r) => ruleFilter.has(r))) {
-      scanMarkupStructure(masked, ext, ruleFilter, emit, pbauthConsumer);
+      scanMarkupStructure(masked, ext, ruleFilter, emit);
     }
   }
   if (ext === ".swift") checkSwiftFile(masked, emit);
   if (ext === ".svg") checkSvgFile(masked, emit);
 
   return findings;
-}
-
-function emitPbauthLogoFindings(projectContext) {
-  if (!projectContext || projectContext.consumers.length === 0) return;
-  const missingCss = !projectContext.hasPbauthCssImport && !projectContext.hasPbauthLogoRule;
-  for (const consumer of projectContext.consumers) {
-    const styledUsage = consumer.buttonUsages.find(
-      (u) =>
-        u.hasButtonClass ||
-        (u.isHeroUiButton && (consumer.fileHasHeroUi || projectContext.hasHeroUiImport || projectContext.hasButtonSvgRule)),
-    );
-    const missingSvgReset = Boolean(styledUsage) && !projectContext.hasPbauthSvgReset;
-    if (!missingCss && !missingSvgReset) continue;
-    const offset =
-      missingSvgReset && styledUsage
-        ? styledUsage.offset
-        : consumer.firstUsageOffset !== -1
-          ? consumer.firstUsageOffset
-          : consumer.importOffset;
-    const problem = missingCss
-      ? "Uses `pocketbase-auth` `ProviderLogo`/`InlineLogo` without importing `pocketbase-auth/pbauth.css` or resetting `.pbauth-logo svg`."
-      : "Renders `pocketbase-auth` `ProviderLogo`/`InlineLogo` inside a HeroUI/styled `<Button>` without resetting `.pbauth-logo svg` margins.";
-    consumer.emit(offset, "unaligned-inline-icon", "review", problem, RULE_REMEDIES["unaligned-inline-icon"].pbauth);
-  }
 }
 
 function isAuditableFileName(name, includeTests) {
@@ -3330,22 +3170,10 @@ function collectFiles(root, includeTests) {
 export function audit({ paths = ["."], rules = null, includeTests = false } = {}) {
   const ruleFilter = rules ? new Set(rules) : null;
   const files = [...new Set(paths.flatMap((p) => collectFiles(p, includeTests)))].sort();
-  const projectContext =
-    !ruleFilter || ruleFilter.has("unaligned-inline-icon")
-      ? {
-          hasPbauthCssImport: false,
-          hasPbauthLogoRule: false,
-          hasPbauthSvgReset: false,
-          hasHeroUiImport: false,
-          hasButtonSvgRule: false,
-          consumers: [],
-        }
-      : null;
   const findings = [];
   for (const file of files) {
-    checkFile(file, fs.readFileSync(file, "utf8"), ruleFilter, projectContext, findings);
+    checkFile(file, fs.readFileSync(file, "utf8"), ruleFilter, findings);
   }
-  emitPbauthLogoFindings(projectContext);
   findings.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule));
   return { files: files.length, findings };
 }

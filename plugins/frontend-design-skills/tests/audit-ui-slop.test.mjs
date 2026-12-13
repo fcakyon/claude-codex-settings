@@ -700,7 +700,7 @@ export function Controls() {
       <a href="/docs" className="inline-flex gap-2"><img src="/doc.svg" alt="" className="size-4" /> Docs</a>
       <Link to="/find" className="flex gap-1.5"><SearchIcon className="size-4" /> Find</Link>
       <label className="flex gap-2"><Mail className="size-4" /><span>Email</span></label>
-      <Button className="flex gap-2"><span className="pbauth-logo"><InlineLogo provider="github" /></span><span>Continue</span></Button>
+      <Button className="flex gap-2"><span><BrandLogo /></span><span>Continue</span></Button>
 
       <button type="button" className="inline-flex items-center gap-2"><Mail className="size-4" /> Aligned</button>
       <a href="/ok" className="flex place-items-center gap-2"><svg className="size-4" /> Centered</a>
@@ -743,92 +743,6 @@ export function Controls() {
     "Controls.tsx:11:review",
     "Template.vue:3:review",
   ]);
-});
-
-test("unaligned-inline-icon catches missing pbauth.css and missing .pbauth-logo svg margin reset in HeroUI and styled buttons", (t) => {
-  const missingCss = runAudit(t, {
-    "Login.tsx": `
-import { ProviderLogo } from "pocketbase-auth";
-export function Login() {
-  return <button type="button" className="inline-flex items-center gap-2"><ProviderLogo provider="google" /> Sign in</button>;
-}
-`,
-  });
-  assert.deepEqual(
-    missingCss.findings.filter((f) => f.rule === "unaligned-inline-icon").map((f) => [path.basename(f.file), f.line, f.confidence]),
-    [["Login.tsx", 4, "review"]],
-  );
-
-  const plainWithCss = runAudit(t, {
-    "Login.tsx": `
-import { ProviderLogo } from "pocketbase-auth";
-import "pocketbase-auth/pbauth.css";
-export function Login() {
-  return <button type="button" className="inline-flex items-center gap-2"><ProviderLogo provider="google" /> Sign in</button>;
-}
-`,
-  });
-  assert.deepEqual(plainWithCss.findings.filter((f) => f.rule === "unaligned-inline-icon"), []);
-
-  const heroUiMissingReset = runAudit(t, {
-    "Login.tsx": `
-import { Button } from "@heroui/react";
-import { ProviderLogo, InlineLogo } from "pocketbase-auth";
-import "pocketbase-auth/pbauth.css";
-export function Login() {
-  return (
-    <div>
-      <Button variant="bordered">
-        <ProviderLogo provider="google" />
-        Sign in with Google
-      </Button>
-      <Button startContent={<InlineLogo provider="github" />}>GitHub</Button>
-    </div>
-  );
-}
-`,
-    "globals.css": `.pbauth-logo svg { margin-block: 4px; }`,
-  });
-  const heroHit = heroUiMissingReset.findings.find((f) => f.rule === "unaligned-inline-icon");
-  assert.ok(heroHit);
-  assert.equal(heroHit.line, 9);
-  assert.equal(heroHit.confidence, "review");
-  assert.match(heroHit.example, /\.pbauth-logo svg \{ margin: 0; width: 100%; height: 100%; \}/);
-
-  const heroUiWithReset = runAudit(t, {
-    "app/layout.tsx": `import "pocketbase-auth/pbauth.css";\nexport default function Layout({ children }) { return children; }\n`,
-    "app/globals.css": `.pbauth-logo svg { margin: 0; width: 100%; height: 100%; }\n`,
-    "app/login/page.tsx": `
-import { Button } from "@heroui/react";
-import { ProviderLogo } from "pocketbase-auth";
-export default function LoginPage() {
-  return <Button><ProviderLogo provider="google" /> Sign in</Button>;
-}
-`,
-  });
-  assert.deepEqual(heroUiWithReset.findings.filter((f) => f.rule === "unaligned-inline-icon"), []);
-
-  const styledButtonMissingReset = runAudit(t, {
-    "layout.tsx": `import "pocketbase-auth/pbauth.css";`,
-    "Login.tsx": `
-import { InlineLogo } from "pocketbase-auth";
-export function Login() {
-  return <button type="button" className="button"><InlineLogo provider="apple" /> Apple</button>;
-}
-`,
-  });
-  assert.deepEqual(
-    styledButtonMissingReset.findings.filter((f) => f.rule === "unaligned-inline-icon").map((f) => [path.basename(f.file), f.line]),
-    [["Login.tsx", 4]],
-  );
-
-  const typeOnlyImport = runAudit(t, {
-    "Types.tsx": `
-import { type ProviderLogo } from "pocketbase-auth";
-export type LogoComp = typeof ProviderLogo;
-`,
-  });
-  assert.deepEqual(typeOnlyImport.findings.filter((f) => f.rule === "unaligned-inline-icon"), []);
 });
 
 test("detached-account-logout catches non-interactive chrome avatars and detached icon-only logout buttons while sparing menu triggers, tables, forms, and labeled sign-out", (t) => {
