@@ -62,6 +62,7 @@ class PackagingTests(unittest.TestCase):
         self.assertIn("read_file(~/.local/bin)", settings["permissions"]["allow"])
         self.assertNotIn("read_file(~/.config/gh)", settings["permissions"]["allow"])
         for rule in (
+            "read_file(~/.gemini/config/plugins)",
             "mcp(slack/channels_list)",
             "mcp(slack/channels_me)",
             "mcp(slack/conversations_history)",
