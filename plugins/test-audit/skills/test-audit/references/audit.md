@@ -31,6 +31,7 @@ contract. Audit existing matches:
 
 ## Retention bar
 
+- Keep sound [structural and anti-drift contract tests](../SKILL.md#structural-and-anti-drift-contract-tests).
 - Keep independent public API, SDK, protocol, config, migration, storage,
   security, platform, default, prompt-byte, generated cross-language, package,
   release, architecture contracts. Keep observable ordering + credible regressions.

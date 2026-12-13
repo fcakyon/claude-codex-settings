@@ -12,9 +12,9 @@ Review only by default. Treat explicit plain-language requests to fix or post as
 | Effort | Review depth | Default findings |
 | --- | --- | ---: |
 | `low` | One pass over the diff. Skip test and fixture hunks, full-file reads, and delegation. Report only issues visible in the diff, including clear runtime bugs, reimplemented helpers visible in the hunk, or dead code. | 4 |
-| `medium` | Run the first eight angles below. Favor findings a maintainer can act on. | 8 |
-| `high` | Run the first eight angles and trace rare but reachable states in more depth. Carry realistic edge cases into verification. | 10 |
-| `xhigh` or `max` | Run all ten angles, then sweep for missed defects after verification. | 15 |
+| `medium` | Run the first nine angles below. Favor findings a maintainer can act on. | 8 |
+| `high` | Run the first nine angles and trace rare but reachable states in more depth. Carry realistic edge cases into verification. | 10 |
+| `xhigh` or `max` | Run all eleven angles, then sweep for missed defects after verification. | 15 |
 
 If omitted, reuse the last explicit local effort in this conversation, otherwise use the client's session effort if it maps to a listed level, or `medium`. Reuse an explicit findings limit in the same conversation until `--max-findings default`. Accept a positive integer or `all`. Say when an invalid limit was ignored.
 
@@ -33,13 +33,14 @@ For `medium` and above, use independent read-only finders and verifiers when the
 1. **Changed hunks.** Read each hunk and its enclosing function. Check conditions and boundary values, dropped errors, missing awaits, and partial writes. Include unchanged lines when the change exposes a failure there.
 2. **Removed behavior.** For each meaningful deletion or replacement, identify the contract it protected and find its replacement. Check dropped validation, permissions, error handling, test coverage for a specific behavior, and defaults.
 3. **Callers and callees.** Follow changed contracts through entry points and downstream consumers. Check types, return shapes, defaults, old stored data, ordering, and compatibility across coordinated changes.
-4. **Reuse.** Search adjacent code for an existing helper or pattern that makes a new implementation unnecessary.
-5. **Simplification.** Look for redundant state, branches, duplicated logic, and dead paths. Name the smaller change that preserves behavior.
-6. **Efficiency.** Identify repeated I/O, wasted computation, allocations, or serialized work on a reachable path. Explain the actual cost.
-7. **Root cause.** Trace special-case fixes back to the layer that owns the behavior. Flag a symptom fix only when a specific remaining failure or maintenance cost follows.
-8. **Repository rules.** Cite the exact rule, the instruction file that scopes it, and the changed line that conflicts with it.
-9. **Language and runtime pitfalls.** At `xhigh` and `max`, examine language-specific semantics, time zones, concurrency, cancellation, and retry behavior.
-10. **Wrappers and adapters.** At `xhigh` and `max`, trace delegation, method forwarding, and cache or registry lookups for recursion, bypasses, or broken contracts.
+4. **Migration completeness.** For a renamed, replaced, or retired component, endpoint, tool, or UI label, grep the whole repository for the old name, not only the changed files. Check that its mirrors moved together: registries and schemas, frontend label maps and types, QA suites such as `.agents/qa/suite.mjs`, and docs. When nothing else stops the old surface or a new cross-layer rule from drifting, require a tombstone, AST, or parity guard, and check that file-walking guards assert `scanned > 0`.
+5. **Reuse.** Search adjacent code for an existing helper or pattern that makes a new implementation unnecessary.
+6. **Simplification.** Look for redundant state, branches, duplicated logic, and dead paths. Name the smaller change that preserves behavior.
+7. **Efficiency.** Identify repeated I/O, wasted computation, allocations, or serialized work on a reachable path. Explain the actual cost.
+8. **Root cause.** Trace special-case fixes back to the layer that owns the behavior. Flag a symptom fix only when a specific remaining failure or maintenance cost follows.
+9. **Repository rules.** Cite the exact rule, the instruction file that scopes it, and the changed line that conflicts with it.
+10. **Language and runtime pitfalls.** At `xhigh` and `max`, examine language-specific semantics, time zones, concurrency, cancellation, and retry behavior.
+11. **Wrappers and adapters.** At `xhigh` and `max`, trace delegation, method forwarding, and cache or registry lookups for recursion, bypasses, or broken contracts.
 
 ## 2. Verify and sweep
 
