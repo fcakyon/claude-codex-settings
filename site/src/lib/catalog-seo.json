@@ -202,6 +202,10 @@
     "designmd-skills": {
       "title": "Create, extract and audit DESIGN.md design systems",
       "description": "Author and validate Google-spec DESIGN.md files, extract design tokens from existing apps or live URLs, and enforce contrast and cross-surface UI rules."
+    },
+    "onepassword-skills": {
+      "title": "Manage logins, 2FA, and API keys across coding machines",
+      "description": "Configure 1Password CLI and Service Accounts across Linux and macOS. Manage browser logins, TOTP codes, SSO links, and op run secrets across agent hosts."
     }
   },
   "skills": {
@@ -1130,6 +1134,16 @@
         "frontend-design-skills/product-ui-design",
         "frontend-design-skills/frontend-testing-debugging"
       ]
+    },
+    "onepassword-skills/setup": {
+      "title": "Set up 1Password CLI and service accounts across hosts",
+      "description": "Configure 1Password CLI and read-only Service Accounts across Linux, macOS shells, and T3 Code. Verify non-interactive subshell and desktop access cleanly.",
+      "related": ["onepassword-skills/onepassword", "google-telemetry/setup", "openship-skills/openship-deploy"]
+    },
+    "onepassword-skills/onepassword": {
+      "title": "1Password logins, 2FA, and zero-leak secret workflows",
+      "description": "Use 1Password CLI to fill browser logins, read TOTP codes, preserve SSO and passkeys, and replace plaintext .env files via op run and op inject without leaks.",
+      "related": ["onepassword-skills/setup", "compliance/casa-audit", "google-telemetry/google-telemetry"]
     }
   }
 }

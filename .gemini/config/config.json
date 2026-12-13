@@ -42,6 +42,9 @@
     "modern-web-guidance": {
       "enabled": true
     },
+    "onepassword-skills": {
+      "enabled": true
+    },
     "openai-office-skills": {
       "enabled": true
     },

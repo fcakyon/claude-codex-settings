@@ -9,6 +9,7 @@
   "permissions": {
     "allow": [
       "read_file(~/.local/bin)",
+      "read_file(~/.gemini/config/plugins)",
       "read_url(*)",
       "command(git status)",
       "command(git diff)",

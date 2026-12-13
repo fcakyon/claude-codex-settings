@@ -214,6 +214,7 @@
     "intelligent-compact@claude-settings": false,
     "github-dev@claude-settings": true,
     "capture@claude-settings": true,
+    "onepassword-skills@claude-settings": true,
     "humanize@claude-settings": true
   },
   "extraKnownMarketplaces": {

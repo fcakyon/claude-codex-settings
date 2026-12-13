@@ -667,6 +667,21 @@
       "keywords": ["design-system", "design-md", "design-tokens", "contrast"],
       "category": "design",
       "tags": ["design-system", "tokens", "accessibility"]
+    },
+    {
+      "name": "onepassword-skills",
+      "source": "./plugins/onepassword-skills",
+      "description": "Manage logins, 2FA, and API keys across coding machines with 1Password.",
+      "version": "1.0.0",
+      "author": {
+        "name": "Fatih C. Akyon"
+      },
+      "homepage": "https://github.com/fcakyon/claude-codex-settings#plugins",
+      "repository": "https://github.com/fcakyon/claude-codex-settings",
+      "license": "Apache-2.0",
+      "keywords": ["secrets", "logins", "totp", "service-account", "cross-machine"],
+      "category": "productivity",
+      "tags": ["secrets", "logins", "security"]
     }
   ]
 }
