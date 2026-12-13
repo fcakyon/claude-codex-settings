@@ -1,0 +1,9 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "apple-app-skills",
+  "version": "1.0.0",
+  "description": "Build, test, sign, and ship iOS and Mac apps to TestFlight and the App Store.",
+  "homepage": "https://github.com/fcakyon/claude-codex-settings#plugins",
+  "repository": "https://github.com/fcakyon/claude-codex-settings",
+  "license": "MIT"
+}

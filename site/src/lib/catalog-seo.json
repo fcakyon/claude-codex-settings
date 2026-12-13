@@ -12,6 +12,10 @@
       "title": "SwiftUI review, source audits and Mac release checks",
       "description": "Review SwiftUI design and source, catch focused API and identity issues, and verify macOS releases with Developer ID, notarization and Sparkle."
     },
+    "apple-app-skills": {
+      "title": "Build, test, sign and ship iOS and Mac apps",
+      "description": "Build and test Apple apps from the terminal, set up signing, roll out TestFlight betas, submit App Store releases and notarize Mac apps with asc."
+    },
     "typescript-skills": {
       "title": "TypeScript type safety and coding practices",
       "description": "Write and review TypeScript with guidance on type safety, discriminated unions and boundary validation. Explore practical patterns and examples."
@@ -204,7 +208,11 @@
     "swift-skills/macos-release": {
       "title": "Sign, notarize and verify macOS releases",
       "description": "Verify Developer ID and stapled notarization, match a downloaded DMG to its Sparkle feed, and publish a Mac release with the right filename.",
-      "related": ["swift-skills/swiftui-audit", "swift-skills/swiftui-best-practices"]
+      "related": [
+        "swift-skills/swiftui-audit",
+        "swift-skills/swiftui-best-practices",
+        "apple-app-skills/asc-notarization"
+      ]
     },
     "swift-skills/swiftui-audit": {
       "title": "Find specific SwiftUI problems in source code",
@@ -233,7 +241,67 @@
     "swift-skills/swiftui-best-practices": {
       "title": "SwiftUI code review and development practices",
       "description": "Review SwiftUI views, state, navigation and accessibility for iOS and macOS. Find guidance for modern APIs and performance.",
-      "related": ["swift-skills/swiftui-audit", "swift-skills/macos-release"]
+      "related": [
+        "swift-skills/swiftui-audit",
+        "swift-skills/macos-release",
+        "apple-app-skills/mobilebuildmcp-cli"
+      ]
+    },
+    "apple-app-skills/mobilebuildmcp-cli": {
+      "title": "Build, test and debug Apple apps from the terminal",
+      "description": "Build, run and test iOS, macOS, watchOS, tvOS and visionOS apps, read logs and automate simulator UI with the MobileBuildMCP command line tool.",
+      "related": ["apple-app-skills/asc-xcode-build", "swift-skills/swiftui-best-practices"]
+    },
+    "apple-app-skills/asc-cli-usage": {
+      "title": "Run App Store Connect commands with the asc CLI",
+      "description": "Set up asc authentication, discover commands, and use its flags, output formats and pagination to work with App Store Connect from the terminal.",
+      "related": ["apple-app-skills/asc-id-resolver", "apple-app-skills/asc-release-flow"]
+    },
+    "apple-app-skills/asc-id-resolver": {
+      "title": "Find App Store Connect app, build and tester IDs",
+      "description": "Turn app names, build numbers, versions, beta groups and tester emails into the App Store Connect IDs that asc commands need.",
+      "related": ["apple-app-skills/asc-cli-usage", "apple-app-skills/asc-build-lifecycle"]
+    },
+    "apple-app-skills/asc-signing-setup": {
+      "title": "Set up Apple code signing and provisioning profiles",
+      "description": "Register bundle IDs and capabilities, create or rotate signing certificates and provisioning profiles, and share signing assets across a team with asc.",
+      "related": ["apple-app-skills/asc-xcode-build", "apple-app-skills/asc-notarization"]
+    },
+    "apple-app-skills/asc-xcode-build": {
+      "title": "Archive and export iOS and Mac builds for App Store Connect",
+      "description": "Archive an Xcode project, manage version and build numbers, and export an IPA or PKG ready for App Store Connect, TestFlight or registered devices.",
+      "related": ["apple-app-skills/asc-signing-setup", "apple-app-skills/asc-build-lifecycle"]
+    },
+    "apple-app-skills/asc-build-lifecycle": {
+      "title": "Track App Store Connect build processing and retention",
+      "description": "Wait for uploaded builds to finish processing, find the latest build for a version, and expire old builds to keep App Store Connect tidy.",
+      "related": [
+        "apple-app-skills/asc-xcode-build",
+        "apple-app-skills/asc-testflight-orchestration"
+      ]
+    },
+    "apple-app-skills/asc-notarization": {
+      "title": "Notarize and staple Mac apps with the asc CLI",
+      "description": "Archive and export a Developer ID Mac app, submit it to Apple notarization with asc, read the notary log, and staple the app, DMG or PKG.",
+      "related": ["swift-skills/macos-release", "apple-app-skills/asc-signing-setup"]
+    },
+    "apple-app-skills/asc-release-flow": {
+      "title": "Submit App Store releases for review with asc",
+      "description": "Stage an App Store version, upload or build the artifact, and submit the release for App Store review from the terminal with asc.",
+      "related": [
+        "apple-app-skills/asc-submission-health",
+        "apple-app-skills/asc-testflight-orchestration"
+      ]
+    },
+    "apple-app-skills/asc-testflight-orchestration": {
+      "title": "Roll out TestFlight betas to testers and groups",
+      "description": "Distribute builds to TestFlight groups, add and manage testers, and write What to Test notes for each beta with asc.",
+      "related": ["apple-app-skills/asc-build-lifecycle", "apple-app-skills/asc-release-flow"]
+    },
+    "apple-app-skills/asc-submission-health": {
+      "title": "Diagnose blocked or stuck App Store submissions",
+      "description": "Find why an App Store version cannot be submitted, route each readiness repair, monitor review status, and decide when to cancel or retry.",
+      "related": ["apple-app-skills/asc-release-flow", "apple-app-skills/asc-id-resolver"]
     },
     "typescript-skills/typescript-best-practices": {
       "title": "TypeScript best practices and type safety",

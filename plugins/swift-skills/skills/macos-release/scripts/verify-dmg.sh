@@ -49,8 +49,9 @@ mkdir "$volume"
 hdiutil attach -readonly -nobrowse -mountpoint "$volume" "$dmg" >/dev/null
 mounted=1
 
+shopt -s nullglob
 apps=("$volume"/*.app)
-if (( ${#apps[@]} != 1 )) || [[ ! -d "${apps[0]}" ]]; then
+if (( ${#apps[@]} != 1 )) || [[ ! -d "${apps[0]}" || -L "${apps[0]}" ]]; then
   echo 'Expected one top-level app in the disk image.' >&2
   exit 1
 fi
