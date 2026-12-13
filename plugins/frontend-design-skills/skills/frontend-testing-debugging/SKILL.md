@@ -34,6 +34,8 @@ For landing pages and docs, inspect the production-shaped surface: the productio
 6. Run `audit-design-md.mjs` when `DESIGN.md` exists, and run `seo-audit` (`check_head.mjs`, `check_llms_txt.mjs`) plus `schema` (`validate_schema.mjs`) whenever a landing page, docs route, or OG card changes.
 7. Open representative docs pages and compare their screenshots and quoted labels with the current UI.
 
+Run `qa.assertTextFit(page)` to check clipping, ellipsis, and padding inside controls after fonts load. Use `qa.assertLocaleFit(page, {locales, switchLocale, viewports})` to repeat the check across real translations at desktop and mobile widths. Have `switchLocale` wait for the new labels to render before returning.
+
 When text changes unexpectedly between locales or screens, trace the source value through translation, formatting, Unicode normalization, JavaScript casing and CSS to the rendered result. Inspect inherited `lang`, text direction, font coverage and clipping where relevant. Distinguish translated interface copy from names, titles and identifiers whose spelling must survive presentation. Fix the owning transformation or layout rule instead of replacing individual characters, stripping accents, or forcing the whole page to one language. Use the actual content language for intentional transformations and locale formatting.
 
 When a utility class has no visible effect, check cascade layers before specificity. Tailwind v4 puts utilities in `@layer utilities`, so any unlayered rule such as `button { color: inherit }` beats them regardless of specificity. Put resets in `@layer base`. Keep a rule unlayered only when it must override utilities, such as a 44 px minimum target under `@media (any-pointer: coarse)`.

@@ -19,7 +19,7 @@ import {withNetwork} from './network.mjs';
 import {createMediaChecks} from './media.mjs';
 import {emulateTouch, gestures, touchGesture} from './touch.mjs';
 import {assertScrollReachable} from './scroll.mjs';
-import {assertInlineAlignment} from './layout.mjs';
+import {assertInlineAlignment, assertLocaleFit, assertTextFit, overflow} from './layout.mjs';
 import {captureAudio} from './audio.mjs';
 
 export function privateDirectory(root, config) {
@@ -296,6 +296,8 @@ export async function runSuite(root, {browser, filter = [], exclude = [], readOn
     assertDirectRedirect: (response, target) => assertDirectRedirect(response, target, qa.assert),
     assertScrollReachable: (page, opts) => assertScrollReachable(page, opts, qa.assert),
     assertInlineAlignment: (page, opts) => assertInlineAlignment(page, opts, qa.assert),
+    assertTextFit: (page, opts) => assertTextFit(page, opts, qa.assert),
+    assertLocaleFit: (page, opts) => assertLocaleFit(page, opts, qa.assert),
     checkOAuthRedirect: opts => checkOAuthRedirect(qa, opts),
     assertRequestBudget: (page, opts, run) => assertRequestBudget(page, opts, run, qa.assert),
     network: (args, run) => withNetwork(qa, args, run),
@@ -350,9 +352,7 @@ export async function runSuite(root, {browser, filter = [], exclude = [], readOn
       qa.assert.ok(bounds.top >= bounds.controlTop - 1 && bounds.bottom <= bounds.controlBottom + 1,
         `Label spans y=${bounds.top}..${bounds.bottom}, control spans y=${bounds.controlTop}..${bounds.controlBottom}`);
     },
-    overflow: page => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1 ? [] : [...document.querySelectorAll('body *')]
-      .filter(el => el.getBoundingClientRect().right > innerWidth + 1).slice(0, 5)
-      .map(el => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${[...el.classList].map(name => '.' + name).join('')} right=${Math.round(el.getBoundingClientRect().right)}`)),
+    overflow,
     screenshot: async (page, name) => {
       const filename = path.join(outputDir, `${qa.current.id}-${name}.png`);
       await page.screenshot({path: filename});

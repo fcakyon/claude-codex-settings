@@ -24,6 +24,7 @@ export const RULES = [
   "decorative-brand-pill",
   "text-only-feature-grid",
   "crowded-row-actions",
+  "tight-label-box",
   "unaligned-inline-icon",
   "detached-account-logout",
 ];
@@ -123,7 +124,7 @@ const EMOJI_RE = new RegExp(`[${DECORATIVE_EMOJI}🛡🔒📊📈✅❌⚠📌�
 const NAV_EMOJI_RE = new RegExp(`^[${DECORATIVE_EMOJI}]\\uFE0F?\\s+\\p{L}`, "u");
 const MIDDOT_KICKER_RE = /[A-Z0-9]{2,}\s*[·•]\s*[A-Z0-9]{2,}/;
 const TACTICAL_KICKER_RE = /^(?:(?:0\d\s*(?:[—–-]\s+|\/{1,2}\s*))|\/\/\s*)[A-Z][A-Z0-9 ,:|/—–-]*$/;
-const TW_TOKEN_RE = /^[A-Za-z0-9_.:/\-\[\]#%,()!]+$/;
+const TW_TOKEN_RE = /^[A-Za-z0-9_.:/@\-\[\]#%,()!]+$/;
 const TW_BORDER_WIDTH_RE = /^(0|1|2|4|8|\[(\d+(?:\.\d+)?)px\])$/;
 const TW_BORDER_STYLES = new Set(["solid", "dashed", "dotted", "double", "none"]);
 const CSS_LENGTH_RE = "(\\d+(?:\\.\\d+)?(?:px|rem|em))";
@@ -152,6 +153,7 @@ const STRUCTURAL_RULES = new Set([
   "decorative-brand-pill",
   "text-only-feature-grid",
   "crowded-row-actions",
+  "tight-label-box",
   "unaligned-inline-icon",
   "detached-account-logout",
 ]);
@@ -327,6 +329,24 @@ const RULE_REMEDIES = {
   "text-only-feature-grid": {
     suggestion: "Needs human context: replace the multi-box text card grid with one compact interactive product surface, structured table, or live UI component instead of marketing copy.",
     example: '<section className="rounded-xl border border-border bg-surface"><div className="flex items-center justify-between border-b border-border px-4 py-3"><span className="font-medium">Dec 2026</span><span className="text-xs tabular-nums text-muted">Core 4/5</span></div><ScheduleTable rows={rows} /></section>',
+  },
+  "tight-label-box": {
+    rail: {
+      suggestion: "Give the labeled rail room to grow or hide its visible labels at the width that makes it icon-only. Keep accessible names.",
+      example: '<nav className="w-max min-w-24">',
+    },
+    control: {
+      suggestion: "Let the control size to its label and keep horizontal padding. Check the longest supported translation.",
+      example: '<button className="w-auto px-3">',
+    },
+    truncateCol: {
+      suggestion: "Bound the label to the control width so ellipsis can take effect.",
+      example: '<span className="max-w-full truncate">',
+    },
+    truncateFlex: {
+      suggestion: "Let the growing flex child shrink so its nested label can truncate.",
+      example: '<div className="min-w-0 flex-1"><span className="block truncate">',
+    },
   },
   "crowded-row-actions": {
     suggestion: "Needs human context: keep status visible. Reveal actions on row hover and focus, use one or two clear icons, or group commands under More. Check the rendered list at rest.",
@@ -2876,11 +2896,10 @@ function isButtonControl(node) {
   return false;
 }
 
-function isHiddenTextNode(node) {
+function isHiddenTextNode(node, classes = getNodeBaseSet(node)) {
   if (node.tagLow === "svg" || node.tagLow === "title") return true;
   if (/\baria-hidden\s*=\s*(?:["']true["']|\{\s*true\s*\}|(?![\w=-]))/i.test(node.tagText)) return true;
-  const baseSet = getNodeBaseSet(node);
-  return baseSet.has("sr-only") || baseSet.has("visually-hidden");
+  return classes.has("sr-only") || classes.has("visually-hidden");
 }
 
 function hasMeaningfulButtonExpr(expr) {
@@ -2893,19 +2912,213 @@ function hasMeaningfulButtonExpr(expr) {
   return !/^(?:icon|Icon|logoutIcon)$/i.test(trimmed);
 }
 
-function hasVisibleButtonText(node) {
+function hasVisibleButtonText(node, isHidden = isHiddenTextNode) {
   if (node.selfClosing) {
     return extractAttrValues(node.tagText, ["label", "text", "children"]).some((v) =>
       v.kind === "quoted" ? /[\p{L}\d]/u.test(v.body) : hasMeaningfulButtonExpr(v.body),
     );
   }
   const walk = (n) => {
-    if (n !== node && isHiddenTextNode(n)) return false;
+    if (n !== node && isHidden(n)) return false;
     if (n.ownTexts.some((t) => /[\p{L}\d]/u.test(t.text))) return true;
     if (n.ownExprs.some((e) => hasMeaningfulButtonExpr(e.expr))) return true;
     return n.children.some(walk);
   };
   return walk(node);
+}
+
+const BREAKPOINT_PREFIXES = ["", "sm:", "md:", "lg:", "xl:", "2xl:"];
+const CONTAINER_STEP_INDEX = new Map(["3xs", "2xs", "xs", "sm", "md", "lg", "xl", "2xl", "3xl", "4xl", "5xl", "6xl", "7xl"].map((s, i) => [s, i]));
+const CONTAINER_VARIANT_RE = /^@(3xs|2xs|xs|sm|md|lg|xl|[2-7]xl)(\/[\w-]+)?:$/;
+
+function cascadeLabelBoxVariants(variant) {
+  if (!variant) return [""];
+  const bpIndex = BREAKPOINT_PREFIXES.indexOf(variant);
+  if (bpIndex > 0) return BREAKPOINT_PREFIXES.slice(0, bpIndex + 1);
+  const cq = CONTAINER_VARIANT_RE.exec(variant);
+  if (cq) {
+    const step = CONTAINER_STEP_INDEX.get(cq[1]);
+    const suffix = cq[2] || "";
+    const out = [""];
+    for (const [name, idx] of CONTAINER_STEP_INDEX) {
+      if (idx <= step) out.push(`@${name}${suffix}:`);
+    }
+    return out;
+  }
+  return ["", variant];
+}
+
+function labelBoxVariants(nodes) {
+  return new Set(["", ...nodes.flatMap((node) => getNodeTokens(node).map((token) => token.slice(0, token.length - stripVariantPrefix(token).length)))]);
+}
+
+function labelBoxClasses(node, variant) {
+  const cascade = cascadeLabelBoxVariants(variant);
+  const byVariant = new Map(cascade.map((v) => [v, []]));
+  for (const token of getNodeTokens(node)) {
+    const base = stripVariantPrefix(token);
+    const prefix = token.slice(0, token.length - base.length);
+    if (byVariant.has(prefix)) byVariant.get(prefix).push(base);
+  }
+  const active = new Set();
+  const groups = [
+    /^(?:hidden|block|inline|inline-block|contents|flex|inline-flex|grid|inline-grid)$/,
+    /^flex-(?:row|col)(?:-reverse)?$/,
+    /^items-(?:center|start|end|baseline|stretch)$/,
+    /^(?:not-)?sr-only$/,
+    /^w-/, /^max-w-/, /^size-/,
+  ];
+  for (const layer of cascade) {
+    const tokens = byVariant.get(layer);
+    if (!tokens.length) continue;
+    for (const group of groups) {
+      if (tokens.some((token) => group.test(token))) {
+        for (const existing of active) if (group.test(existing)) active.delete(existing);
+      }
+    }
+    for (const token of tokens) active.add(token);
+  }
+  return active;
+}
+
+function labelBoxLength(value) {
+  if (/^\d+(?:\.\d+)?$/.test(value)) return Number(value) * 4;
+  return value.startsWith("[") && value.endsWith("]") ? parseLengthPx(value.slice(1, -1)) : null;
+}
+
+function labelBoxControl(node, rail = false) {
+  const roles = rail ? ["tab"] : ["tab", "menuitem", "option"];
+  return /^(?:button|a)$/.test(node.tagLow) || node.tagName === "Link" ||
+    extractAttrValues(node.tagText, ["role"]).some((value) => roles.includes(value.body.trim().replace(/^['"]|['"]$/g, "")));
+}
+
+function labelBoxHidden(node, variant) {
+  const classes = labelBoxClasses(node, variant);
+  return isHiddenTextNode(node, classes) || classes.has("hidden");
+}
+
+function staticControlLabel(node, variant) {
+  if (labelBoxHidden(node, variant)) return "";
+  const literal = (expr) => /^(?:"([^"]*)"|'([^']*)'|`([^`$]*)`)$/.exec(expr.trim())?.slice(1).find((part) => part !== undefined);
+  const parts = node.selfClosing
+    ? extractAttrValues(node.tagText, ["label", "text", "children"]).map((value) => value.kind === "quoted" ? value.body : literal(value.body))
+    : [...node.ownTexts.map((part) => part.text), ...node.ownExprs.map((part) => literal(part.expr)),
+      ...node.children.map((child) => staticControlLabel(child, variant))];
+  return parts.some((part) => part === undefined) ? undefined : parts.join("").replace(/\s+/g, " ").trim();
+}
+
+function labelBoxPadding(classes, inline) {
+  const sides = [0, 0];
+  for (const prefix of ["p", "px", "ps", "pe", "pl", "pr"]) {
+    const token = [...classes].findLast((value) => value.startsWith(prefix + "-"));
+    const px = token ? labelBoxLength(token.slice(prefix.length + 1)) : null;
+    if (px === null) continue;
+    if (prefix !== "pe" && prefix !== "pr") sides[0] = px;
+    if (prefix !== "ps" && prefix !== "pl") sides[1] = px;
+  }
+  for (const { prop, value } of inline) {
+    const values = value.trim().split(/\s+/).map(parseLengthPx);
+    if (prop === "padding") {
+      sides[0] = values[3] ?? values[1] ?? values[0] ?? sides[0];
+      sides[1] = values[1] ?? values[0] ?? sides[1];
+    } else if (prop === "padding-inline") {
+      sides[0] = values[0] ?? sides[0];
+      sides[1] = values[1] ?? values[0] ?? sides[1];
+    } else if (prop === "padding-left" || prop === "padding-inline-start") {
+      sides[0] = values[0] ?? sides[0];
+    } else if (prop === "padding-right" || prop === "padding-inline-end") {
+      sides[1] = values[0] ?? sides[1];
+    }
+  }
+  return sides[0] + sides[1];
+}
+
+function hasLabelBoxWidth(classes, inline) {
+  return [...classes].some((token) => /^(?:(?:max-)?w|size)-(?!auto$|none$).+/.test(token)) ||
+    inline.some(({ prop, value }) => /^(?:max-)?width$/.test(prop) && !/^(?:auto|none)$/.test(value));
+}
+
+function hasLabelBoxTruncate(classes) {
+  return classes.has("truncate") || ["text-ellipsis", "overflow-hidden", "whitespace-nowrap"].every((token) => classes.has(token));
+}
+
+function truncateDescendants(node) {
+  if (node._truncDescendants) return node._truncDescendants;
+  const list = [];
+  for (const ch of node.children) {
+    const base = getNodeBaseSet(ch);
+    if (base.has("truncate") || base.has("text-ellipsis")) list.push(ch);
+    list.push(...truncateDescendants(ch));
+  }
+  node._truncDescendants = list;
+  return list;
+}
+
+function checkTightLabelBox(node, ancestors, emit) {
+  const report = (variant, problem) =>
+    emit(node.openOffset, "tight-label-box", "review", problem, RULE_REMEDIES["tight-label-box"][variant]);
+  const rail = CHROME_TAGS.has(node.tagLow);
+  const control = labelBoxControl(node);
+  const inline = getNodeInlineDecls(node);
+  if (rail || control) {
+    for (const variant of labelBoxVariants([node])) {
+      const classes = labelBoxClasses(node, variant);
+      const widths = ["width", "max-width"].flatMap((prop) => {
+        const decl = inline.findLast((item) => item.prop === prop);
+        if (decl) return [parseLengthPx(decl.value)];
+        const prefixes = prop === "width" ? ["w-", "size-"] : ["max-w-"];
+        return [...classes]
+          .filter((token) => prefixes.some((prefix) => token.startsWith(prefix)))
+          .map((token) => labelBoxLength(token.slice(token.indexOf("-") + 1 + (token.startsWith("max-") ? 2 : 0))));
+      });
+      const width = Math.min(...widths.filter((px) => px > 0));
+      if (!Number.isFinite(width) || labelBoxHidden(node, variant)) continue;
+      const narrow = width >= 32 && width <= 84;
+      const hidden = (child) => labelBoxHidden(child, variant);
+      if (rail && narrow) {
+        const hasLabel = (parent) => parent.children.some((child) => !hidden(child) &&
+          ((labelBoxControl(child, true) && !hasExplicitIsIconOnly(child.tagText) && hasVisibleButtonText(child, hidden)) || hasLabel(child)));
+        if (hasLabel(node)) return report("rail", `A ${width}px navigation rail contains visible control labels.`);
+      }
+      if (!control || hasExplicitIsIconOnly(node.tagText) || !hasVisibleButtonText(node, hidden)) continue;
+      const square = [...classes].some((token) => /^size-(?!auto$)/.test(token) || (/^w-(?!auto$)/.test(token) && classes.has("h-" + token.slice(2))));
+      const label = staticControlLabel(node, variant);
+      if (label && /^[\p{Lu}\d/+\-×✕?<>]{1,4}$/u.test(label) && /[\p{Lu}\d?×✕]/u.test(label)) continue;
+      if (square && hasSubtreeTag(node, hasAvatarIndicatorNode)) continue;
+      const available = width - labelBoxPadding(classes, inline);
+      if (narrow || (label && [...label].reduce((px, ch) => px + (/\s/u.test(ch) ? 4 : /\p{Script=Han}|\p{Script=Hangul}|\p{Script=Hiragana}|\p{Script=Katakana}/u.test(ch) ? 14 : /[ilI1.,'’]/u.test(ch) ? 4 : 7), 0) > available)) {
+        return report("control", `A visible control label may not fit the ${width}px width.`);
+      }
+    }
+  }
+
+  const parent = ancestors.at(-1);
+  if (!parent) return;
+  const variants = labelBoxVariants([node, parent]);
+  const growing = [...getNodeBaseSet(node)].some((token) => ["flex-1", "grow", "flex-auto"].includes(token));
+  const truncNodes = growing ? truncateDescendants(node) : [];
+  if (truncNodes.length) {
+    for (const child of truncNodes) {
+      for (const variant of labelBoxVariants([child])) variants.add(variant);
+    }
+  }
+  for (const variant of variants) {
+    const classes = labelBoxClasses(node, variant);
+    const parentClasses = labelBoxClasses(parent, variant);
+    const column = parentClasses.has("flex-col") || parentClasses.has("flex-col-reverse");
+    if (hasLabelBoxWidth(classes, inline)) continue;
+    if (hasLabelBoxTruncate(classes) && column &&
+      ["items-center", "items-start", "items-end", "items-baseline"].some((token) => parentClasses.has(token)) &&
+      !classes.has("self-stretch")) {
+      return report("truncateCol", "A truncating label in a non-stretch flex column has no width bound.");
+    }
+    if ((parentClasses.has("flex") || parentClasses.has("inline-flex")) && !column &&
+      ["flex-1", "grow", "flex-auto"].some((token) => classes.has(token)) &&
+      !["min-w-0", "overflow-hidden", "overflow-clip"].some((token) => classes.has(token)) &&
+      truncNodes.some((child) => hasLabelBoxTruncate(labelBoxClasses(child, variant)))) {
+      return report("truncateFlex", "A growing flex child can keep a nested truncating label from shrinking.");
+    }
+  }
 }
 
 function hasLogoutIconSignal(node) {
@@ -3124,6 +3337,7 @@ function scanMarkupStructure(masked, ext, ruleFilter, emit) {
   const checkPill = !ruleFilter || ruleFilter.has("decorative-brand-pill");
   const checkGrid = !ruleFilter || ruleFilter.has("text-only-feature-grid");
   const checkRows = !ruleFilter || ruleFilter.has("crowded-row-actions");
+  const checkFit = !ruleFilter || ruleFilter.has("tight-label-box");
   const checkAlign = !ruleFilter || ruleFilter.has("unaligned-inline-icon");
   const checkAccount = !ruleFilter || ruleFilter.has("detached-account-logout");
   const { roots, allNodes } = parseMarkupElements(masked, ext);
@@ -3138,6 +3352,7 @@ function scanMarkupStructure(masked, ext, ruleFilter, emit) {
       checkRowActions(node, iconSymbols, emit);
     }
     if (checkAlign) checkUnalignedFlexControl(node, iconSymbols, emit);
+    if (checkFit) checkTightLabelBox(node, ancestors, emit);
     ancestors.push(node);
     for (const ch of node.children) walk(ch);
     ancestors.pop();

@@ -1080,3 +1080,31 @@ Keep descriptions and field errors as siblings of `<Checkbox.Content>` so they d
 await page.locator(".checkbox__control").first().click();
 await expect(page.getByRole("checkbox").first()).toBeChecked();
 ```
+
+## Bad vs good: Narrow rails and translated labels
+
+Acme's Settings menu includes labels such as `Settings`, `Einstellungen`, and `Yapılacaklar`. A fixed 76 px rail can clip or crowd translated labels even when the viewport itself fits.
+
+**Bad**
+
+```jsx
+<nav aria-label={t.navigation} className="flex w-[76px] flex-col">
+  <a href="/settings" className="flex flex-col items-center px-2 py-2">
+    <SettingsIcon aria-hidden="true" />
+    <span className="truncate">{t.settings}</span>
+  </a>
+</nav>
+```
+
+**Good**
+
+```jsx
+<nav aria-label={t.navigation} className="flex w-max min-w-24 flex-col">
+  <a href="/settings" className="flex items-center gap-2 px-3 py-2">
+    <SettingsIcon aria-hidden="true" />
+    <span>{t.settings}</span>
+  </a>
+</nav>
+```
+
+Let a labeled rail grow with its content. If the design calls for an icon-only rail at a breakpoint, hide the visual labels at that breakpoint and retain accessible names. Give intentionally truncating columns a width bound such as `max-w-full`, and use `min-w-0` on growing flex-row children that wrap a truncating label. Confirm the result with real locale strings and fonts on desktop and mobile.

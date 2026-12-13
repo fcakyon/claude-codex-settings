@@ -261,6 +261,7 @@ export function Landing() {
     "Landing.tsx:20:pulsing-kicker-badge:review",
   ]);
   const coveredElsewhere = new Set([
+    "tight-label-box",
     "rounded-accent-border",
     "left-accent-bar",
     "header-legal-link",
@@ -1013,4 +1014,95 @@ test("crowded-row-actions allows compact named icons and flags excess or ambiguo
     ].join("\n"),
   }, { rules: ["crowded-row-actions"] });
   assert.deepEqual(findings.map((f) => f.line), [3, 4, 5, 7, 8, 9]);
+});
+
+test("tight-label-box reviews narrow rails, fixed controls, and translated labels", (t) => {
+  const marked = [
+    ['<header className="@3xl/shell:w-[76px]"><nav><Button>{label}</Button></nav></header>', /navigation rail/],
+    ['<aside className="md:max-w-20"><Link to="/">Settings</Link></aside>', /navigation rail/],
+    ['<nav style={{maxWidth: "2rem"}}><div role="tab">Ayarlar</div></nav>', /navigation rail/],
+    ['<nav className="w-[5.25rem]"><a href="/">Settings</a></nav>', /navigation rail/],
+    ['<button className="w-8">{label}</button>', /visible control label/],
+    ['<button className="w-8">Save</button>', /visible control label/],
+    ['<Button className="md:max-w-[84px]" label="Einstellungen" />', /visible control label/],
+    ['<Link style={{width: 80}} to="/">Settings</Link>', /visible control label/],
+    ['<div role="tab" className="w-16">Settings</div>', /visible control label/],
+    ['<div role="menuitem" className="w-20">Settings</div>', /visible control label/],
+    ['<div role="option" className="w-[100px] px-4">Einstellungen</div>', /visible control label/],
+    ['<a href="/" style={{width: "7rem", padding: "2px 18px"}}>{"Yapılacaklar"}</a>', /visible control label/],
+    ['<button className="w-[27px]">Settings</button>', /visible control label/],
+    ['<button className="w-[120px]">東京都千代田区丸の内</button>', /visible control label/],
+    ['<Button className="size-16">Settings</Button>', /visible control label/],
+    ['<Button className="w-16 h-16">Einstellungen</Button>', /visible control label/],
+    ['<aside className="md:w-16"><a href="/"><span className="sm:hidden md:block">Settings</span></a></aside>', /navigation rail/],
+  ];
+  const clean = [
+    '<aside className="md:w-16"><a href="/" aria-label="Settings"><Icon /><span className="md:sr-only">Settings</span></a></aside>',
+    '<aside className="md:w-16"><a href="/" aria-label="Settings"><Icon /><span className="sm:hidden">Settings</span></a></aside>',
+    '<header className="@3xl/shell:w-[76px]"><button aria-label="Settings"><span className="@3xl/shell:hidden">Settings</span></button></header>',
+    '<nav className="w-16"><button aria-label="Settings"><Icon /><span className="sr-only">Settings</span></button></nav>',
+    '<nav className="md:w-16"><button><span className="sr-only lg:not-sr-only">Settings</span></button></nav>',
+    '<aside className="w-[92px]"><button>Settings</button></aside>',
+    '<header className="w-full"><button>Settings</button></header>',
+    '<button className="max-w-16"><svg aria-hidden="true"><title>Settings</title></svg></button>',
+    '<Button isIconOnly className="w-16">Settings</Button>',
+    '<Button className="w-16 h-16"><svg aria-hidden="true" /></Button>',
+    '<Button className="size-16"><Avatar>{initials}</Avatar></Button>',
+    '<button className="w-10">OK</button>',
+    '<button className="max-w-20">EN</button>',
+    '<a className="w-10">1/8</a>',
+    '<button className="w-16">2026</button>',
+    '<button className="w-[120px] px-2">Settings</button>',
+    '<div className="w-16">Einstellungen</div>',
+  ];
+  const source = [
+    'const view = <>',
+    ...marked.map(([markup]) => markup),
+    ...clean,
+    '{/* ui-slop-ignore tight-label-box */}',
+    '<button className="w-16">Einstellungen</button>',
+    '</>',
+  ].join("\n");
+  const { findings } = runAudit(t, {"controls.tsx": source}, {rules: ["tight-label-box"]});
+  assert.equal(findings.length, marked.length);
+  for (const [index, finding] of findings.entries()) {
+    assert.equal(finding.line, index + 2);
+    assert.equal(finding.confidence, "review");
+    assert.match(finding.problem, marked[index][1]);
+  }
+});
+
+test("tight-label-box detects unbounded truncation in flex columns and growing row children", (t) => {
+  const marked = [
+    ['<div class="flex flex-col items-center"><span class="truncate">Settings</span></div>', /flex column/],
+    ['<div class="flex items-start @3xl/shell:flex-col-reverse"><span class="truncate">Settings</span></div>', /flex column/],
+    ['<div class="flex flex-col md:items-end"><span class="md:overflow-hidden md:text-ellipsis whitespace-nowrap">Settings</span></div>', /flex column/],
+    ['<div class="flex flex-col items-baseline"><span class="truncate">Settings</span></div>', /flex column/],
+    ['<div class="flex"><div class="flex-1"><span class="truncate">Settings</span></div></div>', /from shrinking/],
+    ['<div class="inline-flex"><div class="grow"><div><span class="whitespace-nowrap text-ellipsis overflow-hidden">Settings</span></div></div></div>', /from shrinking/],
+    ['<div class="md:flex"><div class="md:flex-auto"><span class="md:truncate">Settings</span></div></div>', /from shrinking/],
+    ['<div class="flex"><div class="flex-1"><span class="md:truncate">Settings</span></div></div>', /from shrinking/],
+  ];
+  const clean = [
+    '<div class="flex flex-col items-stretch"><span class="truncate">Settings</span></div>',
+    '<div class="flex flex-col items-center"><span class="truncate w-full">Settings</span></div>',
+    '<div class="flex flex-col items-center"><span class="truncate max-w-full">Settings</span></div>',
+    '<div class="flex flex-col items-start"><span class="truncate self-stretch">Settings</span></div>',
+    '<div class="flex flex-col items-end"><span class="truncate max-w-20">Settings</span></div>',
+    '<div class="flex flex-col md:items-center"><span class="truncate md:w-[70px]">Settings</span></div>',
+    '<div class="flex flex-col items-center"><span class="truncate" style="width: 80px">Settings</span></div>',
+    '<div class="flex flex-col items-center"><span class="overflow-hidden text-ellipsis">Settings</span></div>',
+    '<div class="flex flex-col"><div class="grow"><span class="truncate">Settings</span></div></div>',
+    '<div class="flex md:flex-col"><div class="grow"><span class="md:truncate">Settings</span></div></div>',
+    '<div class="grid"><div class="grow"><span class="truncate">Settings</span></div></div>',
+    '<div class="flex"><span class="flex-1 truncate">Settings</span></div>',
+    ...["min-w-0", "overflow-hidden", "overflow-clip", "w-0", "max-w-40"].map(token =>
+      `<div class="flex"><div class="grow ${token}"><span class="truncate">Settings</span></div></div>`),
+  ];
+  const { findings } = runAudit(t, {"layout.html": [...marked.map(([markup]) => markup), ...clean].join("\n")}, {rules: ["tight-label-box"]});
+  assert.equal(findings.length, marked.length);
+  for (const [index, finding] of findings.entries()) {
+    assert.equal(finding.line, index + 1);
+    assert.match(finding.problem, marked[index][1]);
+  }
 });

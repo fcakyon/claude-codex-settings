@@ -81,6 +81,8 @@ Show a status badge when the state can affect a decision or next action. Remove 
 
 Exercise the primary action, its failure and recovery with keyboard, pointer and touch where supported. Try an empty view and a realistically crowded one with long labels. Check focus after dismissal, the selected item after Back, and access to the final action while the list scrolls. Use `frontend-testing-debugging` for desktop, `390 px` and `320 px` mobile, light/dark PNG, and `360 px` OG verification and show actual captures with representative data. Label recreations and state what remains unverified.
 
+Check real translations at desktop and mobile widths. Run `qa.assertLocaleFit` across the supported locales and inspect long labels inside the controls after fonts load. See [narrow rails and translated labels](references/control-examples.md#bad-vs-good-narrow-rails-and-translated-labels).
+
 ## Static UI-slop audit
 
 Run the zero-dependency static auditor before visual QA to catch left accent bars, curved left borders, and common AI-slop markup/CSS patterns across React, Astro, HTML, CSS, SwiftUI, and SVG files:
@@ -113,6 +115,7 @@ node scripts/audit-ui-slop.mjs <dir-or-file...> [--json] [--rule <id[,id...]>] [
 | `unaligned-inline-icon` | review | Horizontal flex controls pairing an icon or logo with text without vertical alignment | Column stacks, aligned rows, icon-only controls and multi-line cards | Add `items-center` or `align-items: center` to the control |
 | `detached-account-logout` | review       | Non-interactive avatars in `<header>`/`<aside>`/`<nav>` and detached icon-only logout buttons paired with an avatar                                                                                                                                      | Interactive `<button aria-haspopup="menu">` / `<Dropdown.Trigger>` avatar triggers, `role="menu"` / popover headers, table/card/form avatars, labeled `Sign out` buttons                                   | Clickable avatar trigger opening a popover menu with identity and labeled `Sign out`                                                           |
 | `crowded-row-actions`     | review       | A list or table row with two labeled buttons, three buttons, or two buttons and a link | Menu bodies, nested rows, common hiding utilities and up to three named icon buttons. Verify size, contrast and visual weight in the browser. | Keep status visible. Reveal commands on that row’s hover and focus or use a **More** menu accessible by touch. |
+| `tight-label-box` | review | Fixed 32–84 px rails and controls with visible labels, literals that outgrow fixed controls, and flex layouts that prevent truncation | Icon-only controls, short codes, labels hidden at the rail’s narrow breakpoint, bounded column labels and shrinkable row wrappers | Give translations room, bound column labels and let row wrappers shrink |
 
 ### Acting on findings
 
