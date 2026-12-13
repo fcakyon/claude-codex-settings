@@ -4,13 +4,13 @@
 from __future__ import annotations
 
 import argparse
-from collections import defaultdict
 import concurrent.futures
 import hashlib
 import json
 import re
 import subprocess
 import sys
+from collections import defaultdict
 from typing import Any
 from urllib.parse import ParseResult, parse_qsl, urlparse
 
@@ -68,7 +68,10 @@ def _parse_url(raw_url: str) -> ParseResult | None:
         if NON_AUTHORITY_RE.match(text):
             return None
         text = f"https:{text}" if text.startswith("//") else f"https://{text}"
-    return urlparse(text)
+    try:
+        return urlparse(text)
+    except ValueError:
+        return None
 
 
 def normalize_host(raw_url: str) -> str:
@@ -148,11 +151,11 @@ def extract_account(item: dict[str, Any]) -> str:
     lower_info = info.lower()
     if info and info not in ("-", "\u2013", "\u2014") and not lower_info.startswith(("signs in with", "sign in with")):
         return lower_info
-    return parse_title(item.get("title", ""))["account"]
+    return parse_title(item.get("title") or "")["account"]
 
 
 def _item_hosts(item: dict[str, Any]) -> list[str]:
-    hosts = {normalize_host(url.get("href", "")) for url in (item.get("urls") or []) if url.get("href")}
+    hosts = {normalize_host(url.get("href") or "") for url in (item.get("urls") or []) if url and url.get("href")}
     hosts.discard("")
     return sorted(hosts)
 
@@ -160,7 +163,7 @@ def _item_hosts(item: dict[str, Any]) -> list[str]:
 def _find_duplicate_titles(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     by_key: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     for item in items:
-        parsed = parse_title(item.get("title", ""))
+        parsed = parse_title(item.get("title") or "")
         if parsed["base"]:
             by_key[(parsed["base"], parsed["account"])].append(item)
     groups: list[dict[str, Any]] = []
@@ -169,9 +172,9 @@ def _find_duplicate_titles(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
             entries = sorted(
                 (
                     {
-                        "id": it.get("id", ""),
-                        "title": it.get("title", ""),
-                        "category": it.get("category", ""),
+                        "id": it.get("id") or "",
+                        "title": it.get("title") or "",
+                        "category": it.get("category") or "",
                     }
                     for it in raw_items
                 ),
@@ -204,8 +207,8 @@ def _find_duplicate_domain_accounts(items: list[dict[str, Any]]) -> list[dict[st
                 "hosts": set(),
                 "accounts": set(),
                 "items": [
-                    {"id": it["id"], "title": it.get("title", "")}
-                    for it in sorted(unique.values(), key=lambda x: (x.get("title", "").lower(), x["id"]))
+                    {"id": it["id"], "title": it.get("title") or ""}
+                    for it in sorted(unique.values(), key=lambda x: ((x.get("title") or "").lower(), x["id"]))
                 ],
             }
         bucket = merged_by_ids[ids_key]
@@ -237,7 +240,7 @@ def _find_standalone_secrets(items: list[dict[str, Any]]) -> list[dict[str, Any]
     for item in items:
         if item.get("category") != "LOGIN":
             continue
-        title = item.get("title", "")
+        title = item.get("title") or ""
         for host in _item_hosts(item):
             login_by_host[host].append(title)
         base = parse_title(title)["base"]
@@ -251,7 +254,7 @@ def _find_standalone_secrets(items: list[dict[str, Any]]) -> list[dict[str, Any]
         parents: set[str] = set()
         for host in _item_hosts(item):
             parents.update(login_by_host.get(host, []))
-        words = parse_title(item.get("title", ""))["base"].split()
+        words = parse_title(item.get("title") or "")["base"].split()
         prefix = ""
         for word in words:
             prefix = f"{prefix} {word}" if prefix else word
@@ -260,9 +263,9 @@ def _find_standalone_secrets(items: list[dict[str, Any]]) -> list[dict[str, Any]
         if parents:
             findings.append(
                 {
-                    "id": item.get("id", ""),
-                    "title": item.get("title", ""),
-                    "category": item.get("category", ""),
+                    "id": item.get("id") or "",
+                    "title": item.get("title") or "",
+                    "category": item.get("category") or "",
                     "parent_titles": sorted(parents),
                 }
             )
@@ -273,13 +276,15 @@ def _find_secret_urls(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     findings: list[dict[str, Any]] = []
     for item in items:
         for url in item.get("urls") or []:
+            if not url:
+                continue
             href = url.get("href") or ""
             reasons = url_secret_reasons(href)
             if reasons:
                 findings.append(
                     {
-                        "id": item.get("id", ""),
-                        "title": item.get("title", ""),
+                        "id": item.get("id") or "",
+                        "title": item.get("title") or "",
                         "host": normalize_host(href),
                         "reasons": sorted(set(reasons)),
                     }
@@ -293,15 +298,17 @@ def _find_deep_field_issues(details: list[dict[str, Any]]) -> tuple[list[dict[st
 
     for item in details:
         label_counts: dict[str, int] = defaultdict(int)
-        item_id = item.get("id", "")
-        title = item.get("title", "")
+        item_id = item.get("id") or ""
+        title = item.get("title") or ""
         for field in item.get("fields") or []:
+            if not field:
+                continue
             label = (field.get("label") or "").strip()
             value = field.get("value") or ""
             if label:
                 label_counts[label.lower()] += 1
             if field.get("type") == "CONCEALED" and len(value) >= MIN_SECRET_LEN and field.get("purpose") != "PASSWORD":
-                by_digest[sha12(value)].append({"id": item_id, "title": title, "label": label or field.get("id", "")})
+                by_digest[sha12(value)].append({"id": item_id, "title": title, "label": label or field.get("id") or ""})
         repeated = sorted(lbl for lbl, count in label_counts.items() if count > 1)
         if repeated:
             duplicate_labels.append({"id": item_id, "title": title, "labels": repeated})
@@ -332,21 +339,23 @@ def audit_items(
     Returns:
         (dict[str, Any]): Structured zero-leak audit report.
     """
+    safe_items = [item for item in items if isinstance(item, dict)]
+    safe_details = [item for item in details if isinstance(item, dict)] if details is not None else None
     findings: dict[str, list[dict[str, Any]]] = {
-        "duplicate_title": _find_duplicate_titles(items),
-        "duplicate_domain_account": _find_duplicate_domain_accounts(items),
-        "standalone_secret": _find_standalone_secrets(items),
-        "secret_in_url": _find_secret_urls(items),
+        "duplicate_title": _find_duplicate_titles(safe_items),
+        "duplicate_domain_account": _find_duplicate_domain_accounts(safe_items),
+        "standalone_secret": _find_standalone_secrets(safe_items),
+        "secret_in_url": _find_secret_urls(safe_items),
     }
-    if details is not None:
-        dup_labels, dup_secrets = _find_deep_field_issues(details)
+    if safe_details is not None:
+        dup_labels, dup_secrets = _find_deep_field_issues(safe_details)
         findings["duplicate_field_label"] = dup_labels
         findings["duplicate_secret_value"] = dup_secrets
     finding_count = sum(len(entries) for entries in findings.values())
     return {
         "vault": vault,
-        "item_count": len(items),
-        "deep": details is not None,
+        "item_count": len(safe_items),
+        "deep": safe_details is not None,
         "finding_count": finding_count,
         "findings": findings,
     }
@@ -361,8 +370,14 @@ def fetch_vault_items(vault: str) -> list[dict[str, Any]]:
     Returns:
         (list[dict[str, Any]]): Parsed JSON array of active vault items.
     """
-    raw = subprocess.check_output(["op", "item", "list", "--vault", vault, "--format", "json"], text=True)
-    return json.loads(raw)
+    raw = subprocess.check_output(
+        ["op", "item", "list", "--vault", vault, "--format", "json"],
+        text=True,
+        encoding="utf-8",
+        stderr=subprocess.DEVNULL,
+    )
+    data = json.loads(raw)
+    return data if isinstance(data, list) else []
 
 
 def fetch_item_details(vault: str, items: list[dict[str, Any]], workers: int) -> list[dict[str, Any]]:
@@ -376,22 +391,27 @@ def fetch_item_details(vault: str, items: list[dict[str, Any]], workers: int) ->
     Returns:
         (list[dict[str, Any]]): Parsed JSON details for every vault item.
     """
-    if not items:
+    valid_items = [item for item in items if isinstance(item, dict) and item.get("id")]
+    if not valid_items:
         return []
 
     def fetch_one(item: dict[str, Any]) -> dict[str, Any]:
         raw = subprocess.check_output(
-            ["op", "item", "get", item["id"], "--vault", vault, "--format", "json"], text=True
+            ["op", "item", "get", item["id"], "--vault", vault, "--format", "json"],
+            text=True,
+            encoding="utf-8",
+            stderr=subprocess.DEVNULL,
         )
-        return json.loads(raw)
+        data = json.loads(raw)
+        return data if isinstance(data, dict) else {}
 
-    if len(items) == 1 or workers <= 1:
-        return [fetch_one(item) for item in items]
+    if len(valid_items) == 1 or workers <= 1:
+        return [fetch_one(item) for item in valid_items]
 
     results: list[dict[str, Any]] = []
     executor = concurrent.futures.ThreadPoolExecutor(max_workers=workers)
     try:
-        futures = [executor.submit(fetch_one, item) for item in items]
+        futures = [executor.submit(fetch_one, item) for item in valid_items]
         for future in concurrent.futures.as_completed(futures):
             results.append(future.result())
     except BaseException:
@@ -450,7 +470,7 @@ def main(argv: list[str] | None = None) -> int:
         argv (list[str], optional): Command-line arguments overriding ``sys.argv``.
 
     Returns:
-        (int): Exit code 0 when clean or 1 when findings exist.
+        (int): Exit code 0 when clean, 1 when findings exist, or 2 when ``op`` CLI or JSON parsing fails.
     """
     parser = argparse.ArgumentParser(
         description="Audit a 1Password vault for duplicates and drift without leaking values."
@@ -461,8 +481,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--workers", type=int, default=8, help="Concurrent op item get workers for --deep")
     args = parser.parse_args(argv)
 
-    items = fetch_vault_items(args.vault)
-    details = fetch_item_details(args.vault, items, args.workers) if args.deep else None
+    try:
+        items = fetch_vault_items(args.vault)
+        details = fetch_item_details(args.vault, items, args.workers) if args.deep else None
+    except FileNotFoundError:
+        print("op CLI not found on PATH", file=sys.stderr)
+        return 2
+    except subprocess.CalledProcessError as exc:
+        print(f"op CLI failed with exit code {exc.returncode}", file=sys.stderr)
+        return 2
+    except UnicodeDecodeError:
+        print("invalid UTF-8 output from op CLI", file=sys.stderr)
+        return 2
+    except json.JSONDecodeError as exc:
+        print(f"invalid JSON from op CLI at line {exc.lineno} column {exc.colno}", file=sys.stderr)
+        return 2
+
     report = audit_items(items, details=details, vault=args.vault)
     print(json.dumps(report, indent=2) if args.as_json else format_report(report))
     return 1 if report["finding_count"] else 0

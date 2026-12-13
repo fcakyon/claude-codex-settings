@@ -30,7 +30,8 @@ Flags and exit status:
 - `--vault VAULT`: vault name or ID (defaults to `agent-vault`).
 - `--deep`: concurrently calls `op item get` to catch duplicate field labels inside one item and matching `sha12` digests across concealed fields (excluding login `PASSWORD` fields).
 - `--json`: emits structured JSON with hostnames, labels, and `sha12` digests only (zero plaintext secrets or raw callback URLs).
-- Exit code `0` means clean, and exit code `1` means at least one of these six finding classes matched:
+- `--workers N`: concurrent `op item get` workers for `--deep` (defaults to `8`).
+- Exit code `0` means clean, exit code `1` means at least one of these six finding classes matched, and exit code `2` means `op` CLI execution or JSON parsing failed:
   1. `duplicate_title`: items sharing a normalized base title and account.
   2. `duplicate_domain_account`: `LOGIN` items sharing a normalized host and account (including bare handles vs `handle@domain` emails).
   3. `standalone_secret`: non-`LOGIN` items whose host or base title matches a parent `LOGIN` item (such as `Cloudflare API Key` beside `Cloudflare`).

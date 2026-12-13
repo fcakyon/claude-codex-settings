@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import json
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -222,6 +223,210 @@ class AuditVaultTests(unittest.TestCase):
             mock.patch("sys.stdout", new_callable=io.StringIO),
         ):
             self.assertEqual(audit_vault.main(["--vault", "agent-vault", "--json"]), 1)
+
+    def test_malformed_bracketed_urls_and_json_null_fields_are_safe(self) -> None:
+        """Ignore malformed bracketed URLs and JSON null fields across all detectors."""
+        self.assertEqual(audit_vault.normalize_host("https://[staging].example.com/login"), "")
+        self.assertEqual(audit_vault.normalize_host("https://[staging/login"), "")
+        self.assertEqual(audit_vault.url_secret_reasons("foo.[bar]/?token=abc12345"), [])
+
+        null_items = [
+            None,
+            {
+                "id": None,
+                "title": None,
+                "category": "LOGIN",
+                "additional_information": None,
+                "urls": [None, {"href": "https://example.com/?token=secret-url-token"}],
+            },
+            {
+                "id": "n2",
+                "title": None,
+                "category": "LOGIN",
+                "additional_information": "dup@example.com",
+                "urls": None,
+            },
+            {
+                "id": None,
+                "title": "Service (acct)",
+                "category": "API_CREDENTIAL",
+                "additional_information": None,
+                "urls": [{"href": "https://example.com"}],
+            },
+            {
+                "id": "n5",
+                "title": None,
+                "category": "LOGIN",
+                "additional_information": "dup@example.com",
+                "urls": [{"href": "https://example.com"}],
+            },
+            {
+                "id": "n6",
+                "title": None,
+                "category": "LOGIN",
+                "additional_information": "dup@example.com",
+                "urls": [{"href": "https://example.com"}],
+            },
+            {
+                "id": "n4",
+                "title": "Service (acct)",
+                "category": None,
+                "additional_information": None,
+                "urls": [{"href": None}],
+            },
+            {
+                "id": "n7",
+                "title": None,
+                "category": None,
+                "additional_information": None,
+                "urls": [{"href": "https://example.com"}],
+            },
+        ]
+        null_details = [
+            None,
+            {"id": "d_empty", "title": None, "fields": None},
+            {
+                "id": None,
+                "title": None,
+                "fields": [
+                    None,
+                    {"id": None, "label": None, "type": "CONCEALED", "value": None},
+                    {"id": None, "label": None, "type": "CONCEALED", "value": "secret-value-123"},
+                    {"id": "dup1", "label": "KEY", "type": "STRING", "value": "a"},
+                    {"id": "dup2", "label": "KEY", "type": "STRING", "value": "b"},
+                ],
+            },
+            {
+                "id": "d2",
+                "title": "Dup",
+                "fields": [{"id": "k1", "label": "KEY", "type": "CONCEALED", "value": "secret-value-123"}],
+            },
+        ]
+        report = audit_vault.audit_items(null_items, details=null_details)
+        self.assertEqual(len(report["findings"]["duplicate_title"]), 1)
+        self.assertEqual(len(report["findings"]["duplicate_domain_account"]), 1)
+        self.assertEqual(len(report["findings"]["standalone_secret"]), 2)
+        self.assertEqual(len(report["findings"]["secret_in_url"]), 1)
+        self.assertEqual(len(report["findings"]["duplicate_field_label"]), 1)
+        self.assertEqual(len(report["findings"]["duplicate_secret_value"]), 1)
+
+    def test_fetch_helpers_enforce_utf8_concurrency_and_error_cleanup(self) -> None:
+        """Fetch list and details with UTF-8 encoding, skip null IDs, handle workers, and cancel errors."""
+        with mock.patch("subprocess.check_output", return_value="null") as mock_run:
+            self.assertEqual(audit_vault.fetch_vault_items("agent-vault"), [])
+        self.assertEqual(mock_run.call_args.kwargs["encoding"], "utf-8")
+        self.assertEqual(mock_run.call_args.kwargs["stderr"], subprocess.DEVNULL)
+
+        self.assertEqual(audit_vault.fetch_item_details("agent-vault", [None, {"id": None}, {}], workers=4), [])
+
+        one = [{"id": "i1"}, {"id": None}]
+        with mock.patch("subprocess.check_output", return_value='{"id": "i1"}') as mock_one:
+            self.assertEqual(audit_vault.fetch_item_details("agent-vault", one, workers=4), [{"id": "i1"}])
+        self.assertEqual(mock_one.call_args.kwargs["encoding"], "utf-8")
+        self.assertEqual(mock_one.call_args.kwargs["stderr"], subprocess.DEVNULL)
+
+        two = [{"id": "i1"}, {"id": "i2"}]
+        with (
+            mock.patch("subprocess.check_output", side_effect=lambda cmd, **_: json.dumps({"id": cmd[3]})),
+            mock.patch.object(audit_vault.concurrent.futures, "ThreadPoolExecutor") as mock_pool,
+        ):
+            self.assertEqual(audit_vault.fetch_item_details("agent-vault", two, workers=1), two)
+        mock_pool.assert_not_called()
+
+        with mock.patch("subprocess.check_output", side_effect=lambda cmd, **_: json.dumps({"id": cmd[3]})):
+            fetched = audit_vault.fetch_item_details("agent-vault", two, workers=2)
+        self.assertEqual({entry["id"] for entry in fetched}, {"i1", "i2"})
+
+        def fail_second(cmd: list[str], **_: object) -> str:
+            if cmd[3] == "i2":
+                raise subprocess.CalledProcessError(1, cmd, stderr="op_token_should_never_leak")
+            return '{"id": "i1"}'
+
+        real_shutdown = audit_vault.concurrent.futures.ThreadPoolExecutor.shutdown
+        executors: list[audit_vault.concurrent.futures.ThreadPoolExecutor] = []
+
+        def spy_shutdown(
+            executor_self: audit_vault.concurrent.futures.ThreadPoolExecutor,
+            wait: bool = True,
+            *,
+            cancel_futures: bool = False,
+        ) -> None:
+            executors.append(executor_self)
+            real_shutdown(executor_self, wait=wait, cancel_futures=cancel_futures)
+
+        with (
+            mock.patch("subprocess.check_output", side_effect=fail_second),
+            mock.patch.object(
+                audit_vault.concurrent.futures.ThreadPoolExecutor,
+                "shutdown",
+                autospec=True,
+                side_effect=spy_shutdown,
+            ) as mock_shutdown,
+        ):
+            try:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    audit_vault.fetch_item_details("agent-vault", two, workers=2)
+            finally:
+                for executor_self in executors:
+                    real_shutdown(executor_self, wait=True)
+        mock_shutdown.assert_called_once_with(mock.ANY, wait=False, cancel_futures=True)
+
+    def test_cli_deep_and_zero_leak_error_exit_code_2(self) -> None:
+        """Run --deep through fetch_item_details and return exit 2 on op failure without leaking stderr."""
+        clean_items = [_item("c1", "Alim (alim.akyonlabs.com)", additional_information="admin@alim.test")]
+        clean_details = [{"id": "c1", "title": "Alim (alim.akyonlabs.com)", "fields": []}]
+        with (
+            mock.patch(
+                "subprocess.check_output",
+                side_effect=[json.dumps(clean_items), json.dumps(clean_details[0])],
+            ) as mock_sub,
+            mock.patch("sys.stdout", new_callable=io.StringIO),
+        ):
+            self.assertEqual(audit_vault.main(["--deep"]), 0)
+        self.assertEqual(
+            mock_sub.call_args_list[0].args[0], ["op", "item", "list", "--vault", "agent-vault", "--format", "json"]
+        )
+        self.assertEqual(
+            mock_sub.call_args_list[1].args[0],
+            ["op", "item", "get", "c1", "--vault", "agent-vault", "--format", "json"],
+        )
+
+        bad_json = '{"token": "leaked-secret-value-xyz"'
+        outcomes: list[object] = [
+            FileNotFoundError("op"),
+            subprocess.CalledProcessError(1, ["op"], output="leaked-output-xyz", stderr="leaked-stderr-xyz"),
+            UnicodeDecodeError("utf-8", b"\xff", 0, 1, "leaked-utf8-reason"),
+            bad_json,
+        ]
+        for outcome in outcomes:
+            stdout = io.StringIO()
+            stderr = io.StringIO()
+            with (
+                mock.patch("subprocess.check_output", side_effect=[outcome]),
+                mock.patch("sys.stdout", stdout),
+                mock.patch("sys.stderr", stderr),
+            ):
+                code = audit_vault.main(["--vault", "agent-vault"])
+            self.assertEqual(code, 2)
+            self.assertEqual(stdout.getvalue(), "")
+            for leaked in ("leaked-secret-value-xyz", "leaked-output-xyz", "leaked-stderr-xyz", "leaked-utf8-reason"):
+                self.assertNotIn(leaked, stderr.getvalue())
+
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with (
+            mock.patch.object(audit_vault, "fetch_vault_items", return_value=clean_items),
+            mock.patch(
+                "subprocess.check_output",
+                side_effect=subprocess.CalledProcessError(1, ["op"], stderr="deep-leaked-stderr"),
+            ),
+            mock.patch("sys.stdout", stdout),
+            mock.patch("sys.stderr", stderr),
+        ):
+            code = audit_vault.main(["--vault", "agent-vault", "--deep"])
+        self.assertEqual(code, 2)
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertNotIn("deep-leaked-stderr", stderr.getvalue())
 
 
 if __name__ == "__main__":
