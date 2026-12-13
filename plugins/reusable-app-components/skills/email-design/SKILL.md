@@ -13,12 +13,23 @@ Trace each requested event from the app action to its template and sending clien
 
 Read the app’s visible theme and copy. Choose brand name, approved logo, page and surface backgrounds, body and muted text, primary action and its text color, font stack, corner radius and support address. Put these in one theme or layout, with message wording separate. Keep per-message content limited to subject, preview, heading, body, code or primary action, and necessary context. Use the app’s locale and runtime formatting for amounts and dates.
 
+## Audit existing emails
+
+Run the zero-dependency auditor from this skill’s folder before changing templates and again before handing back:
+
+```sh
+node scripts/audit-emails.mjs <dir-or-file...> [--json] [--rule <id[,id...]>] [--include-tests]
+```
+
+It reports redundant, spammy or confusing templates and triggers, each with a fix: PocketBase’s new-location alert left on, sign-in alert mails, stock PocketBase templates, filler greetings and sign-offs, codes in subjects, HTML sends without a text part, and email documents without a color-scheme meta. Exit code 1 means findings, 0 clean and 2 a usage error. Mark an intentional exception with `email-audit-ignore <rule-id>` in a comment on or above its line.
+
 ## Design around the action
 
 - Verification: show the code as selectable text, say where to enter it, and state the real expiry. Keep the code out of the subject and hidden preview. Do not make a link that only opens an unrelated homepage.
 - Password reset: continue the app’s actual recovery flow. Do not invent links, token lifetimes or automatic sign-in. Say what to do if the recipient did not request it.
 - Billing: show the amount, currency, period, renewal or cancellation date when relevant. Link to the exact plan or receipt. Do not shorten away billing terms or add upgrade pressure to a receipt.
 - Notifications: name the event and link to the affected item. Include preferences where supported. Keep marketing consent separate from required account messages.
+- Security alerts: mail only for account changes the person didn’t make, such as a changed password or email. Turn off PocketBase’s new-location alert (`AuthAlert.Enabled = false`, or pbauth v0.7.0 and later), because it fires on browser updates and network changes and tells people who sign in with Google or GitHub to change a password they do not have.
 
 Use one main action. A code-entry email needs a readable code, rather than a competing button. Write direct headings such as “Verify your email” and “Reset your password”. Cut greetings, registration ceremony, congratulations and technical pipeline details when they do not help the next step.
 
