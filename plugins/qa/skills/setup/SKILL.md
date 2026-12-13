@@ -19,6 +19,8 @@ For a `scroll` gap, mark the owning journey with `capabilities: ['scroll']`. Pop
 
 For a changed flow, identify the user's starting selection, action, interruption and expected result. Assert the outcome across the boundary where it can break. For example, refresh during an in-flight sync and count accepted writes, or complete sign-in and check that the original selection returns. For keyboard reachability use `qa.tabTo(locator)` before activating the control. Assert an exact Tab position only if the product specifies one.
 
+When a journey asserts a finite app-owned set, such as MCP tool names, workload labels or routes, export that set from `.agents/qa/suite.mjs` and add a sub-second unit test in the project's own runner that compares it with the canonical registry or label map. Drift then fails locally before slow browser CI. Keep the suite's module initialization free of browser and network work.
+
 When a journey needs an existing record, use a stable product API to set it up. A citation test can save a transcript directly. Test provider-backed import in its own journey.
 
 Calibrate a new regression journey on the original bug and its repair. For automated filters, see [model decisions that skip user content](../../references/surfaces.md#model-decisions-that-skip-user-content). When the assertion depends on layout or selectors, replay a valid neighboring state such as a Help link before the form. Include the journey in the affected CI selection after it detects the bug and accepts valid behavior. [Chrome's grader calibration](https://github.com/GoogleChrome/modern-web-guidance-src/blob/main/docs/EVALS.md)

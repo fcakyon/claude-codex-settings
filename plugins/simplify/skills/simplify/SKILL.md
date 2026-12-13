@@ -36,7 +36,7 @@ Run **4 distinct reviews**, one for each angle below. Launch four independent ag
 
 ### Reuse
 
-Flag new code that re-implements something the codebase already has. Grep shared/utility modules and files adjacent to the change, and name the existing helper to call instead.
+Flag new code that re-implements something the codebase already has. Grep shared/utility modules and files adjacent to the change, and name the existing helper to call instead. When the diff introduces a shared replacement helper or component, check for compatibility wrappers it left unused and sibling surfaces still on the old path, and name each one to delete or migrate.
 
 ### Simplification
 
