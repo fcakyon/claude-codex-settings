@@ -20,8 +20,8 @@ Ask yourself: "What can I delete instead of add, and does this trace to what was
 
 - Reflect on tool results, run independent operations in parallel, and verify before finishing.
 - Before committing to an approach, and after two failed attempts at the same problem, get a second opinion with `/codex-advisor` if installed.
-- Prefer editing existing files, and check related code for consistency. Never create docs (*.md, README) unless asked. Keep verified findings in tracked AGENTS.md, CLAUDE.md or skill files, not tool memory.
-- Prefer `rg` over `grep`.
+- Prefer editing existing files, use `rg` over `grep`, and check related code for consistency. Never create docs (*.md, README) unless asked. Keep verified findings in tracked AGENTS.md, CLAUDE.md or skill files, not tool memory.
+- **Isolate browser sessions.** Give each task its own `agent-browser --session <name>` instead of sharing the default or a common session. On shared Chrome (`--cdp <port>`), use `--pin-tab` so each session keeps one tab instead of switching tabs (`--pin-tab open <url>` for a new tab, or attach unpinned to bind `tab <targetId>` once before pinning). `--cdp` still shares cookies, storage and window focus, so close only your own tabs (`tab close`) and session (`--session <name> close`), never `close --all`.
 - Use `writing-guidelines` for docs or UI copy, `humanize` to remove machine-written phrasing, and `anthropic-frontend-design` or `openai-frontend-design` when creating or reshaping a UI. When building Ask AI or automated chat interfaces, use `json-render-core` with `json-render-react` or `json-render-react-native` for controls that make choosing, comparing, or acting easier. Use plain text when reading is enough.
 - For SwiftUI changes use `swift-skills:swiftui-best-practices`, for focused source checks use `swift-skills:swiftui-audit`, and for signing, notarization or Sparkle use `swift-skills:macos-release`.
 - For SEO, Google Analytics, and Search Console, use `seo-skills` (`seo-audit`, `ai-search-seo`, `site-architecture`, `programmatic-seo`, `schema`) or `google-telemetry` (`google-telemetry`, `setup`).
