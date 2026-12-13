@@ -551,7 +551,7 @@ test("live probing passes compliant mock servers across base URL, /mcp, and cust
   for (const targetUrl of [baseUrl, `${baseUrl}/mcp`, `${baseUrl}/v1/mcp`]) {
     const report = await runRemoteMcpAuditAsync({ url: targetUrl, timeoutMs: 3000 });
     assert.equal(report.passed, true, `expected pass for ${targetUrl}`);
-    assert.equal(report.counts.pass, 7);
+    assert.equal(report.counts.pass, 8);
     assert.equal(report.counts.warn, 0);
     assert.equal(report.counts.fail, 0);
     assert.deepEqual(report.actions, []);
@@ -560,7 +560,7 @@ test("live probing passes compliant mock servers across base URL, /mcp, and cust
   const cliJson = await runCli(["--url", baseUrl, "--timeout-ms", "3000", "--json"]);
   assert.equal(cliJson.status, 0);
   const parsed = JSON.parse(cliJson.stdout);
-  assert.equal(parsed.counts.pass, 7);
+  assert.equal(parsed.counts.pass, 8);
   assert.equal(parsed.findings.find(({ id }) => id === "live-server-info-icons").status, "SKIP");
   assert.equal(parsed.passed, true);
 
@@ -1037,6 +1037,109 @@ test("authenticated icon checks report unavailable first icons and tolerate unsu
     assert.equal(finding.status, status);
     assert.match(finding.detail, detail);
     assert.ok(!JSON.stringify(finding).includes(TOKEN));
+  }
+});
+
+test("live-icon-resilience checks redirects, caching, inline URIs, deduplication, SKIP, and discovery+asset latency", async (t) => {
+  const inlineIcon = `data:image/png;base64,${PNG_1X1.toString("base64")}`;
+
+  // 1. Direct 200 + positive max-age (with s-maxage=0 & qualified no-cache="Set-Cookie") + inline icon skips asset fetch -> PASS
+  {
+    let extraRequests = 0;
+    const { baseUrl } = await startFakeMcp(t, {
+      modernIcons: [{ src: inlineIcon }],
+      legacyIcons: [{ src: inlineIcon }],
+      publicAsset(pathname, _req, res) {
+        if (pathname === "/favicon.ico") {
+          res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": 'public, max-age=86400, s-maxage=0, no-cache="Set-Cookie", x-no-store' }).end(PNG_1X1);
+          return true;
+        }
+        if (pathname.endsWith(".png")) extraRequests++;
+        return false;
+      },
+    });
+    const findings = await auditLiveEndpoint({ url: baseUrl, token: TOKEN, iconBudgetMs: 1000 });
+    assert.equal(findings.find(({ id }) => id === "live-icon-resilience").status, "PASS");
+    assert.equal(extraRequests, 0);
+  }
+
+  // 2. When no public or advertised icon succeeds compatibility checks -> SKIP
+  {
+    const { baseUrl } = await startFakeMcp(t, {
+      discover: false,
+      initialize: false,
+      publicAsset() { return false; },
+    });
+    const findings = await auditLiveEndpoint({ url: baseUrl, iconBudgetMs: 1000 });
+    assert.equal(findings.find(({ id }) => id === "live-public-favicon").status, "WARN");
+    assert.equal(findings.find(({ id }) => id === "live-icon-resilience").status, "SKIP");
+  }
+
+  // 3. Multi-hop favicon redirect + shared URL across /favicon.ico, server/discover, and initialize deduplicate asset checks
+  {
+    let slowIcon = false;
+    const { baseUrl } = await startFakeMcp(t, {
+      modernIcons: [{ src: "/favicon.ico" }],
+      legacyIcons: [{ src: "/favicon.ico" }],
+      publicAsset(pathname, _req, res) {
+        if (pathname === "/favicon.ico") {
+          res.writeHead(301, { Location: "/hop2" }).end();
+          return true;
+        }
+        if (pathname === "/hop2") {
+          res.writeHead(302, { Location: "/icon.png" }).end();
+          return true;
+        }
+        if (pathname === "/icon.png") {
+          const finish = () => res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": 'public, max-age="0", no-cache' }).end(PNG_1X1);
+          if (slowIcon) setTimeout(finish, 30);
+          else finish();
+          return true;
+        }
+        return false;
+      },
+    });
+    const findings = await auditLiveEndpoint({ url: baseUrl, token: TOKEN, iconBudgetMs: 1000 });
+    assert.equal(findings.find(({ id }) => id === "live-public-favicon").status, "PASS");
+    const resilience = findings.find(({ id }) => id === "live-icon-resilience");
+    assert.equal(resilience.status, "WARN");
+    assert.equal(resilience.detail.match(/2 redirect hops/g)?.length, 1);
+    assert.equal(resilience.detail.match(/disables caching/g)?.length, 1);
+
+    // Slow hop accumulation + runRemoteMcpAuditAsync forwarding iconBudgetMs
+    slowIcon = true;
+    const report = await runRemoteMcpAuditAsync({ url: baseUrl, token: TOKEN, iconBudgetMs: 20 });
+    const slowResilience = report.findings.find(({ id }) => id === "live-icon-resilience");
+    assert.match(slowResilience.detail, /\/favicon\.ico took \d+ms \(> 20ms budget/);
+    assert.match(slowResilience.detail, /server\/discover icon took \d+ms \(> 20ms budget/);
+    assert.match(slowResilience.detail, /initialize icon took \d+ms \(> 20ms budget/);
+  }
+
+  // 4. Uncacheable max-age=00 and no-store on serverInfo icon + slow discovery RPC even for inline icon -> WARN
+  {
+    const { baseUrl } = await startFakeMcp(t, {
+      modernIcons: [{ src: "/icon.png" }],
+      legacyIcons: [{ src: inlineIcon }],
+      publicAsset(pathname, _req, res) {
+        if (pathname === "/favicon.ico") {
+          res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "no-store, max-age=00" }).end(PNG_1X1);
+          return true;
+        }
+        if (pathname === "/icon.png") {
+          setTimeout(() => {
+            res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "no-cache" }).end(PNG_1X1);
+          }, 30);
+          return true;
+        }
+        return false;
+      },
+    });
+    const findings = await auditLiveEndpoint({ url: baseUrl, token: TOKEN, iconBudgetMs: 20 });
+    const resilience = findings.find(({ id }) => id === "live-icon-resilience");
+    assert.equal(resilience.status, "WARN");
+    assert.match(resilience.detail, /\/favicon\.ico disables caching/);
+    assert.match(resilience.detail, /server\/discover icon disables caching/);
+    assert.match(resilience.detail, /server\/discover icon took \d+ms \(> 20ms budget/);
   }
 });
 
