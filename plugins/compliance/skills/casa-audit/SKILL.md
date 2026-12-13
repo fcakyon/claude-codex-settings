@@ -30,8 +30,9 @@ Run deterministic HTTP, repository, dependency, secret-hygiene, and Google Limit
    - Never print secret values, API keys, cookies, or `.env` contents when reporting findings.
 2. **Triage automated findings by severity**:
    - **High**: plaintext HTTP served without TLS redirect, missing `Strict-Transport-Security`, insecure `Set-Cookie` flags, arbitrary `Origin` reflection or credentialed wildcard CORS, confirmed exposure of configuration or database files, tracked secrets, or confirmed vulnerable Go/npm packages.
-   - **Medium**: missing `Content-Security-Policy`, clickjacking protection (`X-Frame-Options` / `frame-ancestors`), `X-Content-Type-Options: nosniff`, `Referrer-Policy`, missing token encryption at rest, root container `USER` in `Dockerfile`, or missing Google Limited Use privacy disclosures.
+   - **Medium**: missing `Content-Security-Policy`, clickjacking protection (`X-Frame-Options` / `frame-ancestors`), `X-Content-Type-Options: nosniff`, `Referrer-Policy`, root container `USER` in `Dockerfile`, or missing Google Limited Use privacy disclosures.
    - **Low / Info**: missing `Permissions-Policy` or versioned edge `Server` banners.
+   - **Manual**: trace OAuth token writes to storage and verify encryption at rest. Treat matching files as leads only.
 3. **Remediate before submitting to Google Cloud Console**:
    - Fix all **High** and **Medium** controls cleanly, re-run `casa-audit.mjs`, and verify zero High/Medium failures.
    - Do not enable unapproved restricted scopes on a verified OAuth client until hardening, demo video, and CASA readiness are complete.

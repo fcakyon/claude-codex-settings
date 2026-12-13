@@ -86,7 +86,8 @@ test("auditRepo checks .gitignore hygiene, Dockerfile non-root USER, encryption,
   fs.writeFileSync(path.join(tmpRoot, ".gitignore"), ".env\n");
   fs.writeFileSync(path.join(tmpRoot, ".env"), "API_KEY=fixture-only\n");
   fs.mkdirSync(path.join(tmpRoot, "server"), { recursive: true });
-  fs.writeFileSync(path.join(tmpRoot, "server/crypto.go"), "package main\n// uses cipher.NewGCM\n");
+  fs.writeFileSync(path.join(tmpRoot, "server/storage.go"), "package main\nfunc seal() { cipher.NewGCM(block) }\n");
+  fs.writeFileSync(path.join(tmpRoot, "server/crypto.go"), "package main\nconst key = \"TOKEN_ENCRYPTION_KEY\"\n");
   fs.writeFileSync(path.join(tmpRoot, "Dockerfile"), "FROM alpine:3.23\nUSER appuser\n");
   fs.mkdirSync(path.join(tmpRoot, "docs"), { recursive: true });
   fs.writeFileSync(path.join(tmpRoot, "docs/privacy.md"), GOOGLE_PRIVACY_TEXT);
@@ -94,8 +95,9 @@ test("auditRepo checks .gitignore hygiene, Dockerfile non-root USER, encryption,
 
   const repoFindings = indexById(auditRepo(tmpRoot, { skipVuln: true }));
   assert.equal(repoFindings["env-hygiene"].status, "PASS");
-  assert.equal(repoFindings["token-encryption"].status, "PASS");
-  for (const id of ["account-disconnect", "provider-revocation", "retained-data-deletion"]) {
+  assert.match(repoFindings["token-encryption"].detail, /storage\.go/);
+  assert.doesNotMatch(repoFindings["token-encryption"].detail, /crypto\.go/);
+  for (const id of ["token-encryption", "account-disconnect", "provider-revocation", "retained-data-deletion"]) {
     assert.equal(repoFindings[id].status, "MANUAL", id);
   }
   assert.match(repoFindings["account-disconnect"].detail, /docs\/api\.md/);

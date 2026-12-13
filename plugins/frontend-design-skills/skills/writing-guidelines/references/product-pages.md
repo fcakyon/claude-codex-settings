@@ -2,6 +2,10 @@
 
 Apply these rules with the main guidelines when the files are a landing page, a marketing section, interface labels, or product docs. `product-ui-design` owns page layout, navigation, and color contrast, and this file owns the words.
 
+## Transactional email
+
+Lead with what happened or what the reader needs to do. Cut generic greetings, welcome messages and team sign-offs when they repeat the sender or delay the action. Keep personal context, deadlines and recovery instructions that help the reader decide what to do.
+
 ## Landing copy
 
 Review landing copy against these rules:
