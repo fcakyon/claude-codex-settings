@@ -326,6 +326,13 @@
       "description": "Create, extract, and audit structured DESIGN.md design systems across repos.",
       "version": "1.1.1",
       "license": "Apache-2.0"
+    },
+    {
+      "name": "onepassword-secrets",
+      "source": "./plugins/onepassword-secrets",
+      "description": "Share API keys and logins safely across coding machines with 1Password.",
+      "version": "1.0.0",
+      "license": "Apache-2.0"
     }
   ]
 }

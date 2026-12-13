@@ -543,6 +543,18 @@
         "authentication": "ON_INSTALL"
       },
       "category": "design"
+    },
+    {
+      "name": "onepassword-secrets",
+      "source": {
+        "source": "local",
+        "path": "./plugins/onepassword-secrets"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "productivity"
     }
   ]
 }

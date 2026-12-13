@@ -198,6 +198,10 @@
     "designmd-skills": {
       "title": "Create, extract and audit DESIGN.md design systems",
       "description": "Author and validate Google-spec DESIGN.md files, extract design tokens from existing apps or live URLs, and enforce contrast and cross-surface UI rules."
+    },
+    "onepassword-secrets": {
+      "title": "Share API keys safely across coding machines",
+      "description": "Configure 1Password CLI and Service Accounts across Linux and macOS. Replace plaintext .env files with op run, op inject, and unified agent-vault entries."
     }
   },
   "skills": {
@@ -1062,6 +1066,20 @@
         "frontend-design-skills/product-ui-design",
         "frontend-design-skills/frontend-testing-debugging"
       ]
+    },
+    "onepassword-secrets/setup": {
+      "title": "Set up 1Password CLI and service accounts across hosts",
+      "description": "Configure 1Password CLI and read-only Service Accounts across Linux, macOS shells, and T3 Code. Verify non-interactive subshell and desktop access cleanly.",
+      "related": [
+        "onepassword-secrets/onepassword-secrets",
+        "google-telemetry/setup",
+        "openship-skills/openship-deploy"
+      ]
+    },
+    "onepassword-secrets/onepassword-secrets": {
+      "title": "Zero-leak 1Password workflows for coding agents",
+      "description": "Replace plaintext .env secrets with op:// references, op run, and op inject. Organize agent-vault entries safely without leaking credentials into logs.",
+      "related": ["onepassword-secrets/setup", "compliance/casa-audit", "google-telemetry/google-telemetry"]
     }
   }
 }

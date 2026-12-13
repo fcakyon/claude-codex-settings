@@ -657,6 +657,21 @@
       "keywords": ["design-system", "design-md", "design-tokens", "contrast"],
       "category": "design",
       "tags": ["design-system", "tokens", "accessibility"]
+    },
+    {
+      "name": "onepassword-secrets",
+      "source": "./plugins/onepassword-secrets",
+      "description": "Share API keys and logins safely across coding machines with 1Password.",
+      "version": "1.0.0",
+      "author": {
+        "name": "Fatih C. Akyon"
+      },
+      "homepage": "https://github.com/fcakyon/claude-codex-settings#plugins",
+      "repository": "https://github.com/fcakyon/claude-codex-settings",
+      "license": "Apache-2.0",
+      "keywords": ["secrets", "credentials", "service-account", "env", "cross-machine"],
+      "category": "productivity",
+      "tags": ["secrets", "security", "credentials"]
     }
   ]
 }

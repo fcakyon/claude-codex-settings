@@ -105,8 +105,8 @@ ln -sfn CLAUDE.md AGENTS.md # Codex, Cursor, Antigravity, Copilot
 <details>
 <summary><strong>capture</strong> - Record, edit, and share demos and annotated screenshots.</summary>
 
-| Claude Code | Codex CLI | Cursor | Antigravity CLI |
-| --- | --- | --- | --- |
+| Claude Code                                     | Codex CLI                                  | Cursor                                            | Antigravity CLI                                         |
+| ----------------------------------------------- | ------------------------------------------ | ------------------------------------------------- | ------------------------------------------------------- |
 | `claude plugin install capture@claude-settings` | `codex plugin add capture@claude-settings` | Run `agent`, enter `/plugin`, and install by name | `uv run .github/scripts/antigravity.py install capture` |
 
 ```bash
@@ -1174,10 +1174,10 @@ Deploy applications to your own OpenShip instance with guidance drawn from its o
 
 **Skills** (ZIP for claude.ai, Claude Code, Cursor, Codex, VS Code):
 
-| Skill                                                                          | Description                                             | ZIP                                                                                                                                                                    |
-| ------------------------------------------------------------------------------ | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`openship-deploy`](./plugins/openship-skills/skills/openship-deploy/SKILL.md) | Deploy and operate OpenShip through MCP                | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/openship-deploy.zip) |
-| [`openship-config`](./plugins/openship-skills/skills/openship-config/SKILL.md) | Design and validate openship.json                       | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/openship-config.zip) |
+| Skill                                                                          | Description                             | ZIP                                                                                                                                                                    |
+| ------------------------------------------------------------------------------ | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`openship-deploy`](./plugins/openship-skills/skills/openship-deploy/SKILL.md) | Deploy and operate OpenShip through MCP | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/openship-deploy.zip) |
+| [`openship-config`](./plugins/openship-skills/skills/openship-config/SKILL.md) | Design and validate openship.json       | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/openship-config.zip) |
 
 References are tied to one upstream release. The two skills work together and can also be downloaded separately.
 
@@ -1358,6 +1358,34 @@ Keep visual tokens, typography, contrast ratios, and component rules in a single
 | [`extract-design-md`](./plugins/designmd-skills/skills/extract-design-md/SKILL.md) | Extract `DESIGN.md` design tokens from source code or rendered URLs | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/extract-design-md.zip) |
 
 Pairs naturally with `frontend-design-skills`.
+
+</details>
+
+<details>
+<summary><strong>onepassword-secrets</strong> - Share API keys and logins safely across coding machines with 1Password.</summary>
+
+| Claude Code                                                 | Codex CLI                                              | Cursor                                            | Antigravity CLI                                                     |
+| ----------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------- | ------------------------------------------------------------------- |
+| `claude plugin install onepassword-secrets@claude-settings` | `codex plugin add onepassword-secrets@claude-settings` | Run `agent`, enter `/plugin`, and install by name | `uv run .github/scripts/antigravity.py install onepassword-secrets` |
+
+**Skills CLI**
+
+```bash
+npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/onepassword-secrets --skill '*'
+```
+
+Keep API keys, OAuth client secrets, and service account JSONs in one shared 1Password `agent-vault` across Linux servers and macOS laptops without printing raw credentials.
+
+- Set up `op` and read-only Service Accounts across Linux non-interactive shells, macOS `~/.zshenv`, LaunchAgents (`launchctl setenv`), and T3 Code secret providers.
+- Run commands with in-memory secret injection (`op run`) and generate gitignored config files cleanly (`op inject`).
+- Organize `agent-vault` as a single source of truth with cross-vault sign-in links, verified passkeys, and HTTP 401 token cleanup before migrating `.env` files.
+
+**Skills** (ZIP for claude.ai, Claude Code, Cursor, Codex, VS Code):
+
+| Skill                                                                                      | Description                                                        | ZIP                                                                                                                                                                              |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`setup`](./plugins/onepassword-secrets/skills/setup/SKILL.md)                             | Install `op`, configure Service Accounts across Linux/macOS and T3 | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/onepassword-secrets-setup.zip) |
+| [`onepassword-secrets`](./plugins/onepassword-secrets/skills/onepassword-secrets/SKILL.md) | Run `op run`/`op inject`, unify `agent-vault`, prune dead `.env`   | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/onepassword-secrets.zip)       |
 
 </details>
 
