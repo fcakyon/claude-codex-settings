@@ -4,21 +4,33 @@ Patterns verified live against headless Linux (`xvfb-run -a` + `headless=False`)
 
 ## Zero-Leak 1Password Credential Loading
 
-Fetch credentials directly into Python memory with `op` (`OP_SERVICE_ACCOUNT_TOKEN` configured per `onepassword-skills`) instead of printing values or passing secrets on command lines:
+Fetch credentials directly into Python memory with `op` (`OP_SERVICE_ACCOUNT_TOKEN` configured per `onepassword-skills`) instead of printing values or passing secrets on command lines. Scrub `OP_*` environment variables before spawning Chrome so the browser never inherits 1Password service-account tokens while `op` subprocesses still receive them:
 
-1. Call `op item get ITEM_ID --vault agent-vault --format json` with `subprocess.check_output` and `stderr=subprocess.DEVNULL`.
-2. Extract `username` and `password` in memory, send them via `element.send_keys(...)`, and `del` local references immediately after submission.
-3. For 6-digit TOTP codes, check remaining step time first so codes never expire in flight:
+1. Call `op item get ITEM_ID --vault agent-vault --format json` with `subprocess.check_output`, `timeout=15`, and `stderr=subprocess.DEVNULL`.
+2. Extract `username` and `password` in memory, verify `location.origin === "https://accounts.google.com"` immediately before entering each value via `element.send_keys(...)`, and clear local references immediately after submission.
+3. Select and focus `#totpPin` first, wait if `< 6s` remain in the 30s TOTP step, read `op --otp` with `timeout=15`, recheck remaining step time (`>= 3s`), and submit:
 
 ```python
-remaining = 30 - (int(time.time()) % 30)
-if remaining < 6:
-    await asyncio.sleep(remaining + 1)
-code = subprocess.check_output(
-    ["op", "item", "get", item_id, "--vault", "agent-vault", "--otp"],
-    text=True,
-    stderr=subprocess.DEVNULL,
-).strip()
+def read_otp_with_headroom(item_id: str) -> str:
+    remaining = 30.0 - (time.time() % 30.0)
+    if remaining < 6:
+        time.sleep(remaining + 1.0)
+    code = subprocess.check_output(
+        ["op", "item", "get", item_id, "--vault", "agent-vault", "--otp"],
+        text=True,
+        stderr=subprocess.DEVNULL,
+        timeout=15,
+    ).strip()
+    after = 30.0 - (time.time() % 30.0)
+    if after < 3:
+        time.sleep(after + 1.0)
+        code = subprocess.check_output(
+            ["op", "item", "get", item_id, "--vault", "agent-vault", "--otp"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+        ).strip()
+    return code
 ```
 
 ## Verified Google Sign-In Sequence (Passkey-First Accounts with TOTP)

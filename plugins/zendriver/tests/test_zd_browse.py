@@ -3,7 +3,15 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import json
+import os
+import socket
+import subprocess
 import sys
+import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -13,7 +21,106 @@ import zd_browse
 
 
 class ZdBrowseTests(unittest.TestCase):
-    """Verify helper validation, inspect JS generation, TOTP timing, and argument parsing."""
+    """Verify URL hardening, OP isolation, screen classification, and argument parsing."""
+
+    def test_is_google_accounts_url_enforces_exact_https_origin(self) -> None:
+        """Accept only strict HTTPS accounts.google.com origins without userinfo or query spoofing."""
+        self.assertTrue(zd_browse.is_google_accounts_url("https://accounts.google.com/ServiceLogin"))
+        self.assertTrue(zd_browse.is_google_accounts_url("https://accounts.google.com:443/v3/signin"))
+        self.assertFalse(zd_browse.is_google_accounts_url("http://accounts.google.com/ServiceLogin"))
+        self.assertFalse(zd_browse.is_google_accounts_url("https://idp.example/?next=https://accounts.google.com"))
+        self.assertFalse(zd_browse.is_google_accounts_url("https://accounts.google.com@evil.com/login"))
+        self.assertFalse(zd_browse.is_google_accounts_url("https://accounts.google.com.evil.com/login"))
+        self.assertFalse(zd_browse.is_google_accounts_url("https://accounts.google.com:8443/login"))
+
+    def test_is_expected_destination_and_build_google_login_url(self) -> None:
+        """Preserve full continue query and fragment parameters and reject unexpected redirects."""
+        dest = "https://mail.google.com/mail/u/0/?tab=rm&ogbl#inbox"
+        built = zd_browse.build_google_login_url(dest)
+        parsed = zd_browse.urllib.parse.urlsplit(built)
+        params = zd_browse.urllib.parse.parse_qs(parsed.query)
+        self.assertEqual(params["continue"], [dest])
+        self.assertTrue(zd_browse.is_expected_destination("https://mail.google.com/mail/u/0/#inbox", dest))
+        self.assertFalse(zd_browse.is_expected_destination("https://sso.corp.example/login", dest))
+        self.assertFalse(zd_browse.is_expected_destination("https://accounts.google.com/v3/signin", dest))
+        with self.assertRaises(ValueError):
+            zd_browse.build_google_login_url("https://accounts.google.com/ServiceLogin")
+
+    def test_sanitize_url_strips_userinfo_query_and_fragment(self) -> None:
+        """Redact credentials, queries, and fragments while keeping clean origins and paths."""
+        self.assertEqual(
+            zd_browse.sanitize_url("https://user:secret@app.example.com/cb?code=abc#token=xyz"),
+            "https://app.example.com/cb",
+        )
+        self.assertEqual(zd_browse.sanitize_url("https://[::1]:8443/path?k=v#frag"), "https://[::1]:8443/path")
+        self.assertEqual(zd_browse.sanitize_url("/oauth/done?code=123#state=4"), "/oauth/done")
+        self.assertEqual(zd_browse.sanitize_url("javascript:alert(1)"), "")
+
+    def test_has_google_session_cookie_requires_google_domain(self) -> None:
+        """Accept authenticated cookies on google.com domains and reject third-party lookalikes."""
+        self.assertTrue(zd_browse.has_google_session_cookie([{"name": "SID", "value": "v", "domain": ".google.com"}]))
+        self.assertFalse(
+            zd_browse.has_google_session_cookie([{"name": "SID", "value": "v", "domain": "evilgoogle.com"}])
+        )
+        self.assertFalse(zd_browse.has_google_session_cookie([{"name": "SID", "value": "", "domain": ".google.com"}]))
+
+    def test_classify_google_screen_routes_rejections_and_chooser(self) -> None:
+        """Classify account chooser, rejected credentials, passkey prompts, and unsupported steps."""
+        base = "https://accounts.google.com/v3/signin/challenge/pwd"
+        self.assertEqual(
+            zd_browse.classify_google_screen(
+                "https://accounts.google.com/v3/signin/accountchooser", "Choose an account", False, False, False
+            ),
+            "account_chooser",
+        )
+        self.assertEqual(
+            zd_browse.classify_google_screen(
+                base, "Wrong password. Try again or click Forgot password", False, True, False
+            ),
+            "password_rejected",
+        )
+        self.assertEqual(
+            zd_browse.classify_google_screen(
+                "https://accounts.google.com/v3/signin/challenge/totp", "Wrong code. Try again.", False, False, True
+            ),
+            "totp_rejected",
+        )
+        self.assertEqual(
+            zd_browse.classify_google_screen(
+                "https://accounts.google.com/v3/signin/challenge/pk", "", False, False, False
+            ),
+            "passkey",
+        )
+        self.assertEqual(
+            zd_browse.classify_google_screen(
+                "https://accounts.google.com/v3/signin/challenge/pk/presend",
+                "Use your passkey to confirm it's really you",
+                False,
+                True,
+                False,
+            ),
+            "passkey",
+        )
+        self.assertEqual(
+            zd_browse.classify_google_screen(
+                "https://accounts.google.com/v3/signin/identifier",
+                "Couldn't find your Google Account",
+                True,
+                False,
+                False,
+            ),
+            "account_not_found",
+        )
+        self.assertEqual(
+            zd_browse.classify_google_screen(
+                "https://accounts.google.com/v3/signin/challenge/dp", "Check your phone", False, False, False
+            ),
+            "unsupported_challenge",
+        )
+        self.assertEqual(
+            zd_browse.classify_google_screen("https://myaccount.google.com/", "", False, False, False),
+            "external",
+        )
 
     def test_totp_sleep_seconds_respects_boundary(self) -> None:
         """Sleep only when fewer than min_remaining seconds stay in the 30s step."""
@@ -36,12 +143,35 @@ class ZdBrowseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             zd_browse.extract_op_credentials({"fields": [{"id": "username", "value": "user@example.com"}]})
 
-    def test_validate_otp_code_rejects_invalid_without_leaking_value(self) -> None:
-        """Accept 6-digit numeric strings with whitespace and omit raw input from errors."""
+    def test_validate_otp_code_requires_ascii_digits_without_leaking_value(self) -> None:
+        """Accept 6 ASCII digits, reject non-ASCII digits, and omit raw input from errors."""
         self.assertEqual(zd_browse.validate_otp_code(" 123456\n"), "123456")
-        with self.assertRaises(ValueError) as ctx:
-            zd_browse.validate_otp_code("secret-abc")
-        self.assertNotIn("secret-abc", str(ctx.exception))
+        for bad in ("secret-abc", "\uff11\uff12\uff13\uff14\uff15\uff16"):
+            with self.assertRaises(ValueError) as ctx:
+                zd_browse.validate_otp_code(bad)
+            self.assertNotIn(bad, str(ctx.exception))
+
+    def test_scrub_op_env_removes_op_vars_and_restores_on_exit(self) -> None:
+        """Scrub OP_* variables from os.environ while yielding the full environment copy."""
+        with mock.patch.dict(os.environ, {"OP_SERVICE_ACCOUNT_TOKEN": "tok-123", "OP_ACCOUNT": "acc", "KEEP_ME": "1"}):
+            with zd_browse._scrub_op_env() as op_env:
+                self.assertNotIn("OP_SERVICE_ACCOUNT_TOKEN", os.environ)
+                self.assertNotIn("OP_ACCOUNT", os.environ)
+                self.assertEqual(os.environ.get("KEEP_ME"), "1")
+                self.assertEqual(op_env.get("OP_SERVICE_ACCOUNT_TOKEN"), "tok-123")
+            self.assertEqual(os.environ.get("OP_SERVICE_ACCOUNT_TOKEN"), "tok-123")
+            self.assertEqual(os.environ.get("OP_ACCOUNT"), "acc")
+
+    def test_profile_lock_active_checks_dangling_singleton_symlink(self) -> None:
+        """Detect live SingletonLock symlinks while treating dead PIDs as inactive."""
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            lock = p / "SingletonLock"
+            os.symlink(f"{socket.gethostname()}-{os.getpid()}", lock)
+            self.assertTrue(zd_browse._profile_lock_active(p))
+            lock.unlink()
+            os.symlink(f"{socket.gethostname()}-99999999", lock)
+            self.assertFalse(zd_browse._profile_lock_active(p))
 
     def test_build_inspect_js_and_parse_args(self) -> None:
         """Embed text_limit cleanly inside inspect JS and parse all subcommands."""
@@ -50,24 +180,47 @@ class ZdBrowseTests(unittest.TestCase):
         self.assertIn("limit > 0 ? raw.slice(0, limit) : raw", js)
 
         inspect_args = zd_browse.parse_args(
-            ["inspect", "https://example.com", "--wait-selector", "#app", "--text-limit", "250", "--headed"]
+            [
+                "inspect",
+                "https://example.com",
+                "--wait-selector",
+                "#app",
+                "--text-limit",
+                "250",
+                "--headed",
+                "--raw-urls",
+            ]
         )
         self.assertEqual(inspect_args.command, "inspect")
         self.assertEqual(inspect_args.wait_selector, "#app")
         self.assertEqual(inspect_args.text_limit, 250)
         self.assertTrue(inspect_args.headed)
+        self.assertTrue(inspect_args.raw_urls)
 
-        eval_args = zd_browse.parse_args(["eval", "https://example.com"])
+        eval_args = zd_browse.parse_args(["eval", "https://example.com", "--timeout", "12.5"])
         self.assertEqual(eval_args.command, "eval")
+        self.assertAlmostEqual(eval_args.timeout, 12.5)
 
         login_args = zd_browse.parse_args(["google-login", "--item", "abc", "--profile", "/tmp/chrome", "--headed"])
         self.assertEqual(login_args.item, "abc")
         self.assertEqual(login_args.vault, "agent-vault")
         self.assertTrue(login_args.headed)
 
+    def test_main_sanitizes_subprocess_and_unexpected_errors(self) -> None:
+        """Omit raw subprocess output and arbitrary exception strings on stderr."""
+        with mock.patch.object(zd_browse, "run_eval", side_effect=subprocess.CalledProcessError(1, ["op"], "SECRET")):
+            buf = tempfile.SpooledTemporaryFile(mode="w+")
+            with contextlib.redirect_stderr(buf):
+                code = zd_browse.main(["eval", "https://example.com"])
+            buf.seek(0)
+            err_text = buf.read()
+        self.assertEqual(code, 1)
+        self.assertNotIn("SECRET", err_text)
+        self.assertIn("exit code 1", err_text)
+
 
 class AsyncHelperTests(unittest.IsolatedAsyncioTestCase):
-    """Verify event-driven polling and async browser shutdown."""
+    """Verify event-driven polling, async shutdown, inspect, and eval edge cases."""
 
     async def test_wait_until_returns_true_then_times_out(self) -> None:
         """Return True as soon as predicate matches and False on timeout."""
@@ -85,10 +238,12 @@ class AsyncHelperTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls, 3)
         self.assertFalse(await zd_browse.wait_until(_never_true, timeout=0.01, interval=0.01))
 
-    async def test_close_browser_flushes_and_stops(self) -> None:
-        """Send CDP browser close, wait for process exit, and stop the driver."""
+    async def test_close_browser_flushes_and_handles_stalled_cdp_close(self) -> None:
+        """Send CDP browser close cleanly and still close/stop if CDP send stalls."""
         browser = mock.Mock()
+        browser.connection.closed = False
         browser.connection.send = mock.AsyncMock()
+        browser.connection.aclose = mock.AsyncMock()
         browser._process = mock.Mock()
         browser._process.wait = mock.Mock(return_value=0)
         browser.stop = mock.AsyncMock()
@@ -97,8 +252,160 @@ class AsyncHelperTests(unittest.IsolatedAsyncioTestCase):
             await zd_browse.close_browser(browser)
 
         browser.connection.send.assert_awaited_once()
-        browser._process.wait.assert_called_once_with()
+        browser._process.wait.assert_called_once_with(5.0)
+        browser.connection.aclose.assert_awaited_once()
         browser.stop.assert_awaited_once()
+
+        stalled_browser = mock.Mock()
+        stalled_browser.connection.closed = False
+        stalled_browser.connection.send = mock.AsyncMock(side_effect=asyncio.TimeoutError)
+        stalled_browser.connection.aclose = mock.AsyncMock()
+        stalled_browser._process = mock.Mock()
+        stalled_browser._process.wait = mock.Mock(return_value=0)
+        stalled_browser.stop = mock.AsyncMock()
+
+        with mock.patch.dict(sys.modules, {"zendriver": mock.Mock(cdp=mock.Mock()), "zendriver.cdp": mock.Mock()}):
+            await zd_browse.close_browser(stalled_browser)
+
+        stalled_browser._process.wait.assert_not_called()
+        stalled_browser.connection.aclose.assert_awaited_once()
+        stalled_browser.stop.assert_awaited_once()
+
+    async def test_run_inspect_sanitizes_urls_and_requests_png_screenshot(self) -> None:
+        """Redact inspect URLs by default, preserve them with --raw-urls, and pass PNG format."""
+        tab = mock.Mock()
+        raw_payload = {
+            "url": "https://user:pw@app.example.com/cb?token=secret#frag",
+            "title": "App",
+            "interactive": [{"tag": "a", "text": "Go", "href": "https://app.example.com/next?code=99#s"}],
+            "text": "App",
+        }
+        tab.evaluate = mock.AsyncMock(return_value=json.dumps(raw_payload))
+        tab.save_screenshot = mock.AsyncMock(return_value="/tmp/shot.png")
+        browser = mock.Mock()
+        browser.get = mock.AsyncMock(return_value=tab)
+
+        async def _fake_with_browser(profile: str | None, headed: bool, fn: zd_browse.Callable) -> dict:
+            return await fn(browser)
+
+        args = zd_browse.parse_args(["inspect", "https://app.example.com/cb", "--screenshot", "/tmp/shot.png"])
+        with mock.patch.object(zd_browse, "_with_browser", side_effect=_fake_with_browser):
+            sanitized = await zd_browse.run_inspect(args)
+        self.assertEqual(sanitized["url"], "https://app.example.com/cb")
+        self.assertEqual(sanitized["interactive"][0]["href"], "https://app.example.com/next")
+        tab.save_screenshot.assert_awaited_once_with("/tmp/shot.png", format="png")
+
+        tab.evaluate.reset_mock()
+        tab.save_screenshot.reset_mock()
+        raw_args = zd_browse.parse_args(
+            ["inspect", "https://app.example.com/cb", "--raw-urls", "--screenshot", "/tmp/s.jpg"]
+        )
+        with mock.patch.object(zd_browse, "_with_browser", side_effect=_fake_with_browser):
+            unredacted = await zd_browse.run_inspect(raw_args)
+        self.assertEqual(unredacted["url"], raw_payload["url"])
+        tab.save_screenshot.assert_awaited_once_with("/tmp/s.jpg", format="jpeg")
+
+    async def test_run_eval_handles_promises_bigint_and_redacted_throws(self) -> None:
+        """Resolve async eval results, reject BigInt, and omit JS error payloads."""
+        fake_cdp = types.SimpleNamespace(runtime=types.SimpleNamespace(evaluate=lambda **kw: kw))
+
+        class _FakeProtocolException(Exception):
+            pass
+
+        fake_conn_mod = types.SimpleNamespace(ProtocolException=_FakeProtocolException)
+        fake_zd = types.SimpleNamespace(cdp=fake_cdp, core=types.SimpleNamespace(connection=fake_conn_mod))
+
+        tab = mock.Mock()
+        tab.evaluate = mock.AsyncMock(return_value="https://app.example.com/home?secret=1#h")
+        browser = mock.Mock()
+        browser.get = mock.AsyncMock(return_value=tab)
+
+        async def _fake_with_browser(profile: str | None, headed: bool, fn: zd_browse.Callable) -> dict:
+            return await fn(browser)
+
+        args = zd_browse.parse_args(["eval", "https://app.example.com/home"])
+        ro_ok = types.SimpleNamespace(type_="number", value=42, unserializable_value=None)
+        tab.send = mock.AsyncMock(return_value=(ro_ok, None))
+
+        with (
+            mock.patch.dict(
+                sys.modules,
+                {
+                    "zendriver": fake_zd,
+                    "zendriver.cdp": fake_cdp,
+                    "zendriver.core": fake_zd.core,
+                    "zendriver.core.connection": fake_conn_mod,
+                },
+            ),
+            mock.patch.object(zd_browse, "_with_browser", side_effect=_fake_with_browser),
+            mock.patch("sys.stdin", new=mock.Mock(read=mock.Mock(return_value="Promise.resolve(42)"))),
+        ):
+            res = await zd_browse.run_eval(args)
+        self.assertEqual(res, {"url": "https://app.example.com/home", "result": 42})
+
+        ro_bigint = types.SimpleNamespace(type_="bigint", value=None, unserializable_value="1n")
+        tab.send = mock.AsyncMock(return_value=(ro_bigint, None))
+        with (
+            mock.patch.dict(
+                sys.modules,
+                {
+                    "zendriver": fake_zd,
+                    "zendriver.cdp": fake_cdp,
+                    "zendriver.core": fake_zd.core,
+                    "zendriver.core.connection": fake_conn_mod,
+                },
+            ),
+            mock.patch.object(zd_browse, "_with_browser", side_effect=_fake_with_browser),
+            mock.patch("sys.stdin", new=mock.Mock(read=mock.Mock(return_value="1n"))),
+            self.assertRaises(ValueError),
+        ):
+            await zd_browse.run_eval(args)
+
+        err_obj = types.SimpleNamespace(exception=types.SimpleNamespace(class_name="TypeError", description="SECRET"))
+        tab.send = mock.AsyncMock(
+            return_value=(types.SimpleNamespace(type_="object", value={}, unserializable_value=None), err_obj)
+        )
+        with (
+            mock.patch.dict(
+                sys.modules,
+                {
+                    "zendriver": fake_zd,
+                    "zendriver.cdp": fake_cdp,
+                    "zendriver.core": fake_zd.core,
+                    "zendriver.core.connection": fake_conn_mod,
+                },
+            ),
+            mock.patch.object(zd_browse, "_with_browser", side_effect=_fake_with_browser),
+            mock.patch("sys.stdin", new=mock.Mock(read=mock.Mock(return_value="throw new TypeError('SECRET')"))),
+        ):
+            with self.assertRaises(RuntimeError) as ctx:
+                await zd_browse.run_eval(args)
+            self.assertNotIn("SECRET", str(ctx.exception))
+            self.assertIn("TypeError", str(ctx.exception))
+
+        custom_err = types.SimpleNamespace(
+            exception=types.SimpleNamespace(class_name="SECRET_CLASS", description="SECRET")
+        )
+        tab.send = mock.AsyncMock(
+            return_value=(types.SimpleNamespace(type_="object", value={}, unserializable_value=None), custom_err)
+        )
+        with (
+            mock.patch.dict(
+                sys.modules,
+                {
+                    "zendriver": fake_zd,
+                    "zendriver.cdp": fake_cdp,
+                    "zendriver.core": fake_zd.core,
+                    "zendriver.core.connection": fake_conn_mod,
+                },
+            ),
+            mock.patch.object(zd_browse, "_with_browser", side_effect=_fake_with_browser),
+            mock.patch("sys.stdin", new=mock.Mock(read=mock.Mock(return_value="throw new SECRET_CLASS()"))),
+        ):
+            with self.assertRaises(RuntimeError) as ctx:
+                await zd_browse.run_eval(args)
+            self.assertNotIn("SECRET_CLASS", str(ctx.exception))
+            self.assertIn("Error", str(ctx.exception))
 
 
 if __name__ == "__main__":
