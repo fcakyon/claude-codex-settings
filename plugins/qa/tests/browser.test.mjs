@@ -469,3 +469,129 @@ test('long panes need wheel travel and reachable controls in each browser', {ski
   assert.equal(missing.code, 2, missing.stdout);
   assert.match(missing.stdout, /BLOCKED working: Install Playwright WebKit/);
 });
+
+test('assertInlineAlignment catches wrapper margin overflow and unaligned flex rows while sparing clean, vertical, multi-row, and multiline controls', {skip: !process.env.QA_BROWSER_EXECUTABLE}, async t => {
+  const {assertInlineAlignment} = await import('../scripts/layout.mjs');
+  const root = await mkdtemp(path.join(tmpdir(), 'qa-inline-alignment-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const context = await openBrowser({root, browser: {actionDelayMs: 0}}, root, []);
+  t.after(() => context.close());
+  const page = await context.newPage();
+
+  // 1. Wrapped <svg> inside 18x18 <span class="pbauth-logo"> with button descendant svg margin-block: 4px
+  await page.setContent(`
+    <style>
+      .button { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; font: 14px/20px sans-serif; }
+      .pbauth-logo { display: inline-grid; place-items: center; width: 18px; height: 18px; }
+      .button svg { margin-block: 4px; width: 16px; height: 16px; }
+    </style>
+    <button class="button">
+      <span class="pbauth-logo"><svg viewBox="0 0 18 18"><circle cx="9" cy="9" r="8"/></svg></span>
+      Sign in with Google
+    </button>
+  `);
+  await assert.rejects(
+    assertInlineAlignment(page),
+    /Sign in with Google.*deltaY=.*descendant <svg> has asymmetric\/block margin inside wrapper/,
+  );
+
+  // 2. Horizontal display: flex button missing align-items: center with tall icon and small text
+  await page.setContent(`
+    <button style="display:flex;gap:8px;padding:6px 12px;font-size:12px;line-height:14px">
+      <svg width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24"/></svg>
+      <span>Save</span>
+    </button>
+  `);
+  await assert.rejects(
+    assertInlineAlignment(page),
+    /Save.*deltaY=.*flex row missing align-items: center/,
+  );
+
+  // 3-6. Clean aligned button, vertical tab with absolute badge, multi-row button, and multiline card link
+  await page.setContent(`
+    <style>
+      body { font: 14px/20px sans-serif; margin: 16px; }
+      .button { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; }
+      .pbauth-logo { display: inline-grid; place-items: center; width: 18px; height: 18px; }
+      .pbauth-logo svg { margin: 0; width: 100%; height: 100%; }
+      .inline-flex { display: inline-flex; }
+      .items-center { align-items: center; }
+      .tab { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 64px; padding: 8px 4px; }
+      .badge { position: absolute; top: 2px; right: 6px; font-size: 11px; }
+      .month-pill { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px 12px; }
+      .card-link { display: flex; align-items: flex-start; gap: 10px; width: 180px; font: 14px/20px sans-serif; }
+    </style>
+    <button class="button">
+      <span class="pbauth-logo"><svg viewBox="0 0 18 18"><circle cx="9" cy="9" r="8"/></svg></span>
+      Sign in with Google
+    </button>
+    <button role="tab" class="tab">
+      <svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/></svg>
+      <span>Home</span>
+      <span class="badge">2</span>
+    </button>
+    <button class="month-pill">
+      <span>Ara 26</span>
+      <span class="inline-flex items-center" style="gap:4px">
+        <svg width="14" height="14" viewBox="0 0 14 14"><circle cx="7" cy="7" r="6"/></svg>
+        Yayında
+      </span>
+    </button>
+    <a href="/docs" class="card-link">
+      <svg width="18" height="18" viewBox="0 0 18 18" style="flex-shrink:0"><rect width="18" height="18"/></svg>
+      <span>This description wraps across three lines inside the narrow card link container.</span>
+    </a>
+    <button aria-label="Close">
+      <svg width="16" height="16" viewBox="0 0 16 16"></svg>
+      <span style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">Close</span>
+    </button>
+    <button style="position:relative;display:inline-flex;align-items:center;padding:8px 16px">
+      <span aria-hidden="true" style="position:absolute;inset:0;display:block"><svg width="100%" height="100%"></svg></span>
+      <span>Backdrop</span>
+    </button>
+    <button class="skip-align" style="display:flex;gap:8px;font-size:12px;line-height:14px">
+      <svg width="24" height="24"></svg>
+      <span>Ignored</span>
+    </button>
+  `);
+  const valid = await assertInlineAlignment(page, {ignoreSelector: '.skip-align'});
+  assert.equal(valid.checked, 2);
+  assert.deepEqual(valid.violations, []);
+
+  await page.setContent(`
+    <button style="font:14px/20px sans-serif"><svg width="20" height="20"></svg> Baseline</button>
+  `);
+  await assert.rejects(
+    assertInlineAlignment(page),
+    /Baseline.*deltaY=.*inline graphic sitting on text baseline/,
+  );
+
+  // Verify qa.assertInlineAlignment wiring inside runSuite
+  const suiteDir = path.join(root, '.agents/qa');
+  await mkdir(suiteDir, {recursive: true});
+  await writeFile(path.join(suiteDir, 'config.json'), JSON.stringify({name: 'alignment-contract', browser: {actionDelayMs: 0}}));
+  await writeFile(path.join(suiteDir, 'suite.mjs'), `export const cases = [
+    {id: 'align-pass', surface: 'website', async run(qa) {
+      const p = await (await qa.browser()).newPage();
+      await p.setContent('<button style="display:inline-flex;align-items:center;gap:6px;font:14px/20px sans-serif"><svg width="16" height="16"></svg><span>Save</span></button>');
+      const res = await qa.assertInlineAlignment(p);
+      qa.assert.equal(res.checked, 1);
+      await p.close();
+    }},
+    {id: 'align-fail', surface: 'website', async run(qa) {
+      const p = await (await qa.browser()).newPage();
+      await p.setContent('<button style="display:flex;gap:6px;font:12px/14px sans-serif"><svg width="24" height="24"></svg><span>Save</span></button>');
+      await qa.assertInlineAlignment(p);
+    }},
+  ];`);
+  const cli = new URL('../scripts/qa.mjs', import.meta.url).pathname;
+  const runResult = await command(process.execPath, [cli, 'run', '--root', root, '--output', path.join(root, 'results')], {
+    env: {...process.env, QA_STATE_DIR: path.join(root, 'state')},
+  });
+  assert.equal(runResult.code, 1, runResult.stdout + runResult.stderr);
+  const report = JSON.parse(await readFile(path.join(root, 'results/report.json'), 'utf8'));
+  assert.equal(report.results[0].status, 'pass');
+  assert.equal(report.results[0].assertions, 2);
+  assert.equal(report.results[1].status, 'fail');
+  assert.match(report.results[1].reason, /Inline icon alignment failed.*flex row missing align-items: center/);
+});
