@@ -267,6 +267,12 @@ def classify_google_screen(
         not has_password
         or "Choose how you want to sign in" in body_text
         or "Google Authenticator" in body_text
+        or "Use your passkey" in body_text
+        or (
+            "Enter your password" not in body_text
+            and "Wrong password" not in body_text
+            and "Try again or click Forgot password" not in body_text
+        )
     ):
         return "selection"
     if has_password:
@@ -531,10 +537,24 @@ async def _wait_for_page(
         await asyncio.sleep(wait_seconds)
 
 
-async def _call_google_root(tab: Any, fn_js: str, arg: str) -> str:
-    """Resolve `document.documentElement` and run a Google-origin-guarded JS call."""
+async def _call_google_root(tab: Any, body_js: str, arg: str) -> str:
+    """Resolve `document.documentElement`, enforce Google origin and root identity, and run `body_js`.
+
+    Args:
+        tab (Any): Active `zendriver` tab instance.
+        body_js (str): JavaScript function body receiving `arg`.
+        arg (str): String argument passed safely via `CallArgument`.
+
+    Returns:
+        (str): String result from `body_js`, or `"unexpected_origin"` on guard failure.
+    """
     from zendriver import cdp
 
+    guarded_js = f"""function(arg) {{
+      if (location.origin !== "https://accounts.google.com") return "unexpected_origin"
+      if (!document || this !== document.documentElement) return "unexpected_origin"
+      {body_js}
+    }}"""
     try:
         root, root_err = await tab.send(
             cdp.runtime.evaluate(
@@ -547,7 +567,7 @@ async def _call_google_root(tab: Any, fn_js: str, arg: str) -> str:
             return "unexpected_origin"
         res, err = await tab.send(
             cdp.runtime.call_function_on(
-                fn_js,
+                guarded_js,
                 object_id=root.object_id,
                 arguments=[cdp.runtime.CallArgument(value=arg)],
                 user_gesture=True,
@@ -565,25 +585,37 @@ async def _google_dom_click_text(tab: Any, substring: str) -> str:
     """Verify Google Accounts origin and click smallest matching visible control atomically."""
     return await _call_google_root(
         tab,
-        """function(sub) {
-          if (location.origin !== "https://accounts.google.com") return "unexpected_origin"
-          const els = [...document.querySelectorAll('button, a, [role="button"], [role="link"]')]
-          const matches = els.filter(el => el.innerText && el.innerText.includes(sub) && el.getBoundingClientRect().width > 0)
-          matches.sort((a, b) => a.innerText.length - b.innerText.length)
-          if (!matches.length) return "missing"
-          matches[0].click()
-          return "clicked"
-        }""",
+        """const els = [...document.querySelectorAll('button, a, [role="button"], [role="link"]')]
+        const matches = els.filter(el => el.innerText && el.innerText.includes(arg) && el.getBoundingClientRect().width > 0)
+        matches.sort((a, b) => a.innerText.length - b.innerText.length)
+        if (!matches.length) return "missing"
+        matches[0].click()
+        return "clicked" """,
         substring,
     )
 
 
 async def _atomic_google_element_call(
-    tab: Any, elem: Any, fn_js: str, args: list[Any] | None = None
+    tab: Any, elem: Any, body_js: str, args: list[Any] | None = None
 ) -> bool:
-    """Resolve `elem`, verify HTTPS Google origin and document ownership, and run `fn_js`."""
+    """Resolve `elem`, enforce Google origin and ownership, and run `body_js`.
+
+    Args:
+        tab (Any): Active `zendriver` tab instance.
+        elem (Any): Target `zendriver` element with `backend_node_id`.
+        body_js (str): JavaScript body returning boolean, receiving `val` if provided.
+        args (list[Any], optional): CDP `CallArgument` entries passed to `body_js`.
+
+    Returns:
+        (bool): True when origin, ownership, and `body_js` all return True.
+    """
     from zendriver import cdp
 
+    guarded_js = f"""function(val) {{
+      if (location.origin !== "https://accounts.google.com") return false
+      if (this.ownerDocument !== document || !this.isConnected) return false
+      {body_js}
+    }}"""
     try:
         resolved = await tab.send(
             cdp.dom.resolve_node(backend_node_id=elem.backend_node_id)
@@ -592,7 +624,7 @@ async def _atomic_google_element_call(
             return False
         res, err = await tab.send(
             cdp.runtime.call_function_on(
-                fn_js,
+                guarded_js,
                 object_id=resolved.object_id,
                 arguments=args,
                 user_gesture=True,
@@ -604,25 +636,41 @@ async def _atomic_google_element_call(
         return False
 
 
-async def _atomic_google_fill(tab: Any, elem: Any, value: str) -> bool:
-    """Atomically verify document origin and ownership before setting input `value`."""
+async def _atomic_google_fill(
+    tab: Any, elem: Any, value: str, require_totp_field: bool = False
+) -> bool:
+    """Atomically verify origin and ownership before setting an input field value.
+
+    Args:
+        tab (Any): Active `zendriver` tab instance.
+        elem (Any): Target input element on Google Accounts.
+        value (str): Credential or OTP value to write.
+        require_totp_field (bool, optional): Enforce `#totpPin` or `/challenge/totp` `tel` field check.
+
+    Returns:
+        (bool): True when the origin-checked element assignment succeeded.
+    """
     from zendriver import cdp
 
+    totp_guard = (
+        """const isTotpPin = this.id === "totpPin" || this.getAttribute("name") === "totpPin"
+        const isTotpRoute = location.pathname.toLowerCase().includes("/challenge/totp")
+        if (!isTotpPin && !(isTotpRoute && this.type === "tel")) return false"""
+        if require_totp_field
+        else ""
+    )
     return await _atomic_google_element_call(
         tab,
         elem,
-        """function(val) {
-          if (location.origin !== "https://accounts.google.com") return false
-          if (this.ownerDocument !== document || !this.isConnected) return false
-          const proto = Object.getPrototypeOf(this)
-          const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set
-          this.focus()
-          if (setter) setter.call(this, val)
-          else this.value = val
-          this.dispatchEvent(new Event("input", { bubbles: true }))
-          this.dispatchEvent(new Event("change", { bubbles: true }))
-          return this.value === val
-        }""",
+        f"""{totp_guard}
+        const proto = Object.getPrototypeOf(this)
+        const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set
+        this.focus()
+        if (setter) setter.call(this, val)
+        else this.value = val
+        this.dispatchEvent(new Event("input", {{ bubbles: true }}))
+        this.dispatchEvent(new Event("change", {{ bubbles: true }}))
+        return this.value === val""",
         args=[cdp.runtime.CallArgument(value=value)],
     )
 
@@ -632,12 +680,8 @@ async def _atomic_google_click(tab: Any, elem: Any) -> bool:
     return await _atomic_google_element_call(
         tab,
         elem,
-        """function() {
-          if (location.origin !== "https://accounts.google.com") return false
-          if (this.ownerDocument !== document || !this.isConnected) return false
-          this.click()
-          return true
-        }""",
+        """this.click()
+        return true""",
     )
 
 
@@ -645,19 +689,15 @@ async def _atomic_google_choose_account(tab: Any, account: str) -> str:
     """Atomically verify origin and click matching chooser account without string interpolation."""
     return await _call_google_root(
         tab,
-        """function(acct) {
-          if (location.origin !== "https://accounts.google.com") return "unexpected_origin"
-          if (!document || !document.documentElement) return "unexpected_origin"
-          const target = (acct || "").toLowerCase()
-          const match = [...document.querySelectorAll("[data-identifier]")].find(
-            el => (el.getAttribute("data-identifier") || "").toLowerCase() === target
-          )
-          if (match) {
-            match.click()
-            return "clicked"
-          }
-          return "missing"
-        }""",
+        """const target = (arg || "").toLowerCase()
+        const match = [...document.querySelectorAll("[data-identifier]")].find(
+          el => (el.getAttribute("data-identifier") || "").toLowerCase() === target
+        )
+        if (match) {
+          match.click()
+          return "clicked"
+        }
+        return "missing" """,
         account,
     )
 
@@ -710,19 +750,25 @@ async def _current_google_href(tab: Any) -> str:
     return href if isinstance(href, str) and is_google_accounts_url(href) else ""
 
 
-async def _read_google_account_labels(tab: Any) -> list[str]:
-    """Read `[aria-label]` values containing `@` from the active Google page."""
+async def _read_active_google_account_label(tab: Any) -> str:
+    """Read the primary Google Account switcher label strictly on `https://myaccount.google.com`.
+
+    Args:
+        tab (Any): Active `zendriver` tab instance.
+
+    Returns:
+        (str): Switcher aria-label text on myaccount.google.com, or empty string otherwise.
+    """
     raw = await tab.evaluate(
-        """JSON.stringify(
-          [...document.querySelectorAll('[aria-label*="@"]')]
-            .map(el => el.getAttribute('aria-label') || '')
-            .filter(Boolean)
-        )"""
+        """(() => {
+          if (location.origin !== "https://myaccount.google.com") return ""
+          const btn = document.querySelector(
+            'a[aria-label^="Google Account:"], button[aria-label^="Google Account:"], [role="button"][aria-label^="Google Account:"]'
+          )
+          return btn ? (btn.getAttribute("aria-label") || "") : ""
+        })()"""
     )
-    if not isinstance(raw, str):
-        return []
-    parsed = json.loads(raw)
-    return [item for item in parsed if isinstance(item, str)]
+    return raw if isinstance(raw, str) else ""
 
 
 async def _inspect_google_screen(tab: Any) -> tuple[str, str]:
@@ -988,6 +1034,8 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
                         )
 
                     await wait_until(_try_way_or_changed, timeout=6.0)
+                if await _screen_changed(tab, "passkey"):
+                    continue
                 click_res = await _google_dom_click_text(tab, "Try another way")
                 if click_res == "unexpected_origin":
                     return _fail("unexpected_origin", href)
@@ -1081,7 +1129,14 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
             if screen == "totp":
                 if not await _current_google_href(tab):
                     return _fail("unexpected_origin", href)
-                otp_sel = f"{TOTP_STRICT_SELECTORS}, {TEL_SELECTOR}"
+                is_totp_route = (
+                    "/challenge/totp" in urllib.parse.urlsplit(href).path.lower()
+                )
+                otp_sel = (
+                    f"{TOTP_STRICT_SELECTORS}, {TEL_SELECTOR}"
+                    if is_totp_route
+                    else TOTP_STRICT_SELECTORS
+                )
                 otp_inp = await _select_visible_element(tab, otp_sel, timeout=5.0)
                 await otp_inp.mouse_click()
                 await asyncio.sleep(0.15)
@@ -1093,7 +1148,9 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
                 if post_delay > 0:
                     await asyncio.sleep(post_delay)
                     code = _fetch_op_otp(args.item, args.vault, env=op_env)
-                filled = await _atomic_google_fill(tab, otp_inp, code)
+                filled = await _atomic_google_fill(
+                    tab, otp_inp, code, require_totp_field=True
+                )
                 code = ""
                 if not filled:
                     return _fail("unexpected_origin", href)
@@ -1135,28 +1192,17 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
         if not has_google_session_cookie(cookies):
             return _fail("not_authenticated", raw_final_str)
 
-        async def _has_labels(target_tab: Any) -> bool:
-            return bool(await _read_google_account_labels(target_tab))
+        async def _has_active_label(target_tab: Any) -> bool:
+            return bool(await _read_active_google_account_label(target_tab))
 
         verify_tab = tab
-        if (
-            urllib.parse.urlsplit(raw_final_str).hostname or ""
-        ).lower() != "myaccount.google.com":
+        if not is_expected_destination(raw_final_str, GOOGLE_MYACCOUNT_URL):
             verify_tab = await browser.get(GOOGLE_MYACCOUNT_URL)
-            await wait_until(
-                lambda: _has_labels(verify_tab),
-                timeout=4.0,
-            )
-            check_url = await verify_tab.evaluate("location.href")
-            check_str = check_url if isinstance(check_url, str) else ""
-            if not is_expected_destination(check_str, GOOGLE_MYACCOUNT_URL):
-                return _fail("account_unverified", raw_final_str)
-        else:
-            await wait_until(lambda: _has_labels(verify_tab), timeout=4.0)
-        labels = await _read_google_account_labels(verify_tab)
-        if not labels:
+        await wait_until(lambda: _has_active_label(verify_tab), timeout=4.0)
+        active_label = await _read_active_google_account_label(verify_tab)
+        if not active_label:
             return _fail("account_unverified", raw_final_str)
-        if not account_matches(expected_account, labels):
+        if not account_matches(expected_account, [active_label]):
             return _fail("wrong_account", raw_final_str)
 
         return {

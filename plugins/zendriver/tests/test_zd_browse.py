@@ -207,12 +207,32 @@ class ZdBrowseTests(unittest.TestCase):
         self.assertEqual(
             zd_browse.classify_google_screen(
                 "https://accounts.google.com/v3/signin/challenge/selection",
+                "Use your passkey to confirm",
+                False,
+                True,
+                False,
+            ),
+            "selection",
+        )
+        self.assertEqual(
+            zd_browse.classify_google_screen(
+                "https://accounts.google.com/v3/signin/challenge/selection",
                 "Enter your password",
                 False,
                 True,
                 False,
             ),
             "password",
+        )
+        self.assertEqual(
+            zd_browse.classify_google_screen(
+                "https://accounts.google.com/v3/signin/challenge/selection",
+                "Try again or click Forgot password",
+                False,
+                True,
+                False,
+            ),
+            "password_rejected",
         )
         self.assertEqual(
             zd_browse.classify_google_screen(
@@ -440,12 +460,13 @@ class AsyncHelperTests(unittest.IsolatedAsyncioTestCase):
             await zd_browse.wait_until(_never_true, timeout=0.01, interval=0.01)
         )
 
-    async def test_atomic_google_fill_and_click_bind_to_resolved_node(self) -> None:
-        """Resolve DOM node and run origin-checked call_function_on atomically."""
+    async def test_atomic_google_fill_click_and_root_guards(self) -> None:
+        """Verify origin-bound element, root, TOTP route, and active account JS guards."""
         fake_cdp = types.SimpleNamespace(
             dom=types.SimpleNamespace(resolve_node=lambda **kw: ("resolve", kw)),
             runtime=types.SimpleNamespace(
                 CallArgument=lambda value: ("arg", value),
+                evaluate=lambda **kw: ("eval", kw),
                 call_function_on=lambda fn, **kw: ("call", fn, kw),
             ),
         )
@@ -458,14 +479,38 @@ class AsyncHelperTests(unittest.IsolatedAsyncioTestCase):
                 (types.SimpleNamespace(value=True), None),
                 types.SimpleNamespace(object_id="obj-1"),
                 (types.SimpleNamespace(value=False), None),
+                (types.SimpleNamespace(object_id="root-1"), None),
+                (types.SimpleNamespace(value="clicked"), None),
             ]
         )
 
         with mock.patch.dict(
             sys.modules, {"zendriver": fake_zd, "zendriver.cdp": fake_cdp}
         ):
-            self.assertTrue(await zd_browse._atomic_google_fill(tab, elem, "pw"))
+            self.assertTrue(
+                await zd_browse._atomic_google_fill(
+                    tab, elem, "123456", require_totp_field=True
+                )
+            )
+            totp_call = tab.send.await_args_list[1].args[0]
+            self.assertIn("/challenge/totp", totp_call[1])
+            self.assertIn("totpPin", totp_call[1])
             self.assertFalse(await zd_browse._atomic_google_click(tab, elem))
+            self.assertEqual(
+                await zd_browse._google_dom_click_text(tab, "Try another way"),
+                "clicked",
+            )
+            root_call = tab.send.await_args_list[5].args[0]
+            self.assertIn("this !== document.documentElement", root_call[1])
+
+        tab.evaluate = mock.AsyncMock(return_value="Google Account: User (u@gmail.com)")
+        self.assertEqual(
+            await zd_browse._read_active_google_account_label(tab),
+            "Google Account: User (u@gmail.com)",
+        )
+        eval_js = tab.evaluate.await_args.args[0]
+        self.assertIn("https://myaccount.google.com", eval_js)
+        self.assertIn("querySelector(", eval_js)
 
     async def test_close_browser_flushes_and_handles_stalled_cdp_close(self) -> None:
         """Send CDP browser close cleanly and still close/stop if CDP send stalls."""
