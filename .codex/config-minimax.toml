@@ -24,6 +24,15 @@ base_url = "http://localhost:4000/v1"   # local Responses API proxy, not api.min
 env_key = "MINIMAX_API_KEY"
 wire_api = "responses"
 
+[plugins."frontend-design-skills@claude-settings"]
+enabled = true
+
+[plugins."test-audit@claude-settings"]
+enabled = true
+
+[plugins."seo-skills@claude-settings"]
+enabled = true
+
 [plugins."remote-mcp-skills@claude-settings"]
 enabled = true
 

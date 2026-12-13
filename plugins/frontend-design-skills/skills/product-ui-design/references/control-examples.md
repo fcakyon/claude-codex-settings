@@ -726,6 +726,10 @@ Scan ten rows with the pointer outside the list. Can you tell which items need w
 | A row of unlabeled icons replaces the row of buttons. | Keep a familiar primary icon only when its meaning is clear. Give it an item-specific accessible name. Put ambiguous or destructive actions in a labeled menu. |
 | Photos, initials and missing-photo placeholders each set their own size. Owner and date labels compete with titles. | Use one avatar component and one box size across loading, image, initials and fallback states. Share a title style, a quieter metadata style and a common baseline for peer icons and labels. |
 
+**Choose by frequency.** For an occasional action, keep only **More** at rest. Hover or focus one row to reveal **Edit** there. When editing is the main job, leave a small pencil beside **More**. Add Share only if people routinely use it. A compact Edit, Share and Delete group can work when all three icons are unmistakable. Look at ten rows together. If the icons compete with the titles, move Delete and other occasional commands into **More**.
+
+Use matching monochrome strokes, modest spacing and no permanent fills. Provide item-specific accessible names, tooltips on hover and focus, and generous targets around small glyphs. Reserve danger color for a destructive interaction and keep confirmation or Undo.
+
 For example, a single menu can serve every input method. The row title opens the item. Its menu contains the commands that apply to that item.
 
 ```tsx

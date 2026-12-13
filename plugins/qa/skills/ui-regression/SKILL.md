@@ -36,7 +36,7 @@ Use the browser tools available and permitted in the current environment. When u
 
 ## Language, layout, and feedback
 
-- For repeated rows, compare idle, one row hovered, keyboard focus and touch. Fail a wall of secondary buttons or ambiguous icons. Only the active row should reveal extra commands. Verify a visible touch entry point, Tab access, Escape and focus return, and no title or date shift. Keep identity, due dates and useful status readable at rest.
+- For repeated rows, compare idle, one row hovered, keyboard focus and touch. Fail a wall of secondary buttons or ambiguous icons. One or two clear, quiet icons can stay visible. Only the active row should reveal extra commands. Verify a visible touch entry point, Tab access, Escape and focus return, and no title or date shift. Keep identity, due dates and useful status readable at rest.
 - Mix open, completed and canceled items. Compare each visible mark and accessible state to the fixture. A checked square on open work fails even when the color differs. Compare photo, initials and missing-image bounds, peer icon sizes, text styles and baselines across rows with short and wrapped titles.
 
 - Test every in-scope screen in each supported locale, including transient labels and errors. Check language detection/fallback, localized destinations, natural copy, and mixed-language strings.
