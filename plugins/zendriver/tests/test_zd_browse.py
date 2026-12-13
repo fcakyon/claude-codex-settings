@@ -97,6 +97,23 @@ class ZdBrowseTests(unittest.TestCase):
             )
         )
         self.assertEqual(
+            zd_browse.extract_account_slot("https://mail.google.com/mail/u/1/"), "1"
+        )
+        self.assertEqual(
+            zd_browse.extract_account_slot(
+                "https://mail.google.com/mail/u/0/?authuser=2"
+            ),
+            "2",
+        )
+        self.assertIsNone(zd_browse.extract_account_slot("https://docs.google.com/"))
+        self.assertIsNone(
+            zd_browse.extract_account_slot("https://app.example.com/u/1/?authuser=2")
+        )
+        self.assertIsNone(
+            zd_browse.extract_account_slot("https://evil-google.com/u/1/")
+        )
+        self.assertIsNone(zd_browse.extract_account_slot(""))
+        self.assertEqual(
             zd_browse.build_myaccount_verify_url("https://mail.google.com/mail/u/1/"),
             ("https://myaccount.google.com/u/1/", "/u/1"),
         )
@@ -107,9 +124,35 @@ class ZdBrowseTests(unittest.TestCase):
             ("https://myaccount.google.com/u/2/", "/u/2"),
         )
         self.assertEqual(
+            zd_browse.build_myaccount_verify_url(
+                "https://mail.google.com/",
+                "https://mail.google.com/mail/u/1/",
+            ),
+            ("https://myaccount.google.com/u/1/", "/u/1"),
+        )
+        self.assertEqual(
+            zd_browse.build_myaccount_verify_url(
+                "https://drive.google.com/",
+                "https://drive.google.com/?authuser=2",
+            ),
+            ("https://myaccount.google.com/u/2/", "/u/2"),
+        )
+        self.assertEqual(
             zd_browse.build_myaccount_verify_url("https://docs.google.com/"),
             (zd_browse.GOOGLE_MYACCOUNT_URL, ""),
         )
+        self.assertEqual(
+            zd_browse.build_myaccount_verify_url(
+                "https://app.example.com/u/0/",
+                "https://app.example.com/u/1/",
+            ),
+            (zd_browse.GOOGLE_MYACCOUNT_URL, ""),
+        )
+        with self.assertRaises(ValueError):
+            zd_browse.build_myaccount_verify_url(
+                "https://mail.google.com/mail/u/0/",
+                "https://mail.google.com/mail/u/1/",
+            )
         for bad in (
             "https://accounts.google.com/ServiceLogin",
             "https://accounts.google.com:8443/",
@@ -760,6 +803,102 @@ class AsyncHelperTests(unittest.IsolatedAsyncioTestCase):
                     await zd_browse.run_eval(args)
                 self.assertNotIn("SECRET_CLASS", str(ctx.exception))
                 self.assertIn("Error", str(ctx.exception))
+
+    async def test_run_google_login_preserves_and_guards_account_slot(self) -> None:
+        """Preserve requested slot when omitted on landing and reject conflicting slots."""
+        fake_cdp = types.SimpleNamespace(
+            network=types.SimpleNamespace(get_cookies=lambda **kw: kw)
+        )
+        fake_zd = types.SimpleNamespace(cdp=fake_cdp)
+
+        args = zd_browse.parse_args(
+            [
+                "google-login",
+                "--item",
+                "Google (user)",
+                "--continue-url",
+                "https://mail.google.com/mail/u/1/",
+            ]
+        )
+
+        async def _fake_with_browser(
+            profile: str | None, headed: bool, fn: zd_browse.Callable
+        ) -> dict:
+            return await fn(browser)
+
+        with (
+            mock.patch.dict(
+                sys.modules, {"zendriver": fake_zd, "zendriver.cdp": fake_cdp}
+            ),
+            mock.patch.object(
+                zd_browse,
+                "_fetch_op_credentials",
+                return_value=("user@example.com", "pw"),
+            ),
+            mock.patch.object(
+                zd_browse, "has_google_session_cookie", return_value=True
+            ),
+            mock.patch.object(
+                zd_browse, "_with_browser", side_effect=_fake_with_browser
+            ),
+        ):
+            conflict_tab = mock.Mock()
+            conflict_tab.evaluate = mock.AsyncMock(
+                return_value="https://mail.google.com/mail/u/0/"
+            )
+            conflict_tab.send = mock.AsyncMock(return_value=[])
+            browser = mock.Mock()
+            browser.get = mock.AsyncMock(return_value=conflict_tab)
+            with mock.patch.object(
+                zd_browse,
+                "_inspect_google_screen",
+                new=mock.AsyncMock(
+                    return_value=("https://mail.google.com/mail/u/0/", "external")
+                ),
+            ):
+                conflict = await zd_browse.run_google_login(args)
+            self.assertEqual(
+                (conflict["signed_in"], conflict["reason"]),
+                (False, "wrong_account"),
+            )
+            self.assertEqual(browser.get.await_count, 1)
+
+            land_tab = mock.Mock()
+            land_tab.evaluate = mock.AsyncMock(return_value="https://mail.google.com/")
+            land_tab.send = mock.AsyncMock(return_value=[])
+            verify_tab = mock.Mock()
+            verify_tab.close = mock.AsyncMock()
+            browser = mock.Mock()
+            browser.get = mock.AsyncMock(side_effect=[land_tab, verify_tab])
+            seen_prefixes: list[str] = []
+
+            async def _fake_label(
+                target: object, required_path_prefix: str = ""
+            ) -> str:
+                seen_prefixes.append(required_path_prefix)
+                return "Google Account: User (user@example.com)"
+
+            with (
+                mock.patch.object(
+                    zd_browse,
+                    "_inspect_google_screen",
+                    new=mock.AsyncMock(
+                        return_value=("https://mail.google.com/", "external")
+                    ),
+                ),
+                mock.patch.object(
+                    zd_browse,
+                    "_read_active_google_account_label",
+                    side_effect=_fake_label,
+                ),
+            ):
+                preserved = await zd_browse.run_google_login(args)
+            self.assertTrue(preserved["signed_in"])
+            self.assertIn("/u/1", seen_prefixes)
+            browser.get.assert_any_await(
+                "https://myaccount.google.com/u/1/", new_tab=True
+            )
+            verify_tab.close.assert_awaited_once()
 
 
 if __name__ == "__main__":

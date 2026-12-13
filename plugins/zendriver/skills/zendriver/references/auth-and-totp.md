@@ -8,7 +8,7 @@ Fetch credentials directly into Python memory with `op` (`OP_SERVICE_ACCOUNT_TOK
 
 1. Call `op item get ITEM_ID --vault agent-vault --format json` with `subprocess.check_output`, `timeout=15`, and `stderr=subprocess.DEVNULL`.
 2. Extract `username` and `password` in memory, bind origin verification and input assignment atomically via `cdp.runtime.call_function_on` on the resolved element (checking `location.origin === "https://accounts.google.com"` and `this.ownerDocument === document && this.isConnected`), and clear local references immediately after submission.
-3. Select and focus `#totpPin` (or `input[name="totpPin"]`) first, wait if `< 6s` remain in the 30s TOTP step, read `op --otp` with `timeout=15`, recheck remaining step time (`>= 3s`), and submit atomically via `call_function_on`:
+3. Select `#totpPin` (or `input[name="totpPin"]`) first, wait if `< 6s` remain in the 30s TOTP step, read `op --otp` with `timeout=15`, recheck remaining step time (`>= 3s`), focus and fill atomically via `call_function_on`, then click `#totpNext button` via an origin-checked `call_function_on`:
 
 ```python
 def read_otp_with_headroom(item_id: str) -> str:

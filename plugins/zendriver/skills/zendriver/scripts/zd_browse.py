@@ -75,27 +75,49 @@ def _is_totp_challenge_path(path: str) -> bool:
     return bool(TOTP_PATH_RE.search(path))
 
 
-def build_myaccount_verify_url(final_url: str) -> tuple[str, str]:
-    """Derive the matching My Account verification URL and path prefix for `final_url`.
+def extract_account_slot(url: str) -> str | None:
+    """Extract the numeric Google account slot from a Google URL query or path.
+
+    Args:
+        url (str): Google URL to inspect.
+
+    Returns:
+        (str | None): Numeric account index for Google hosts, or None.
+    """
+    if not url:
+        return None
+    parsed = urllib.parse.urlsplit(url)
+    host = (parsed.hostname or "").lower()
+    if host != "google.com" and not host.endswith(".google.com"):
+        return None
+    authuser = urllib.parse.parse_qs(parsed.query).get("authuser", [])
+    if authuser and authuser[0].isascii() and authuser[0].isdigit():
+        return authuser[0]
+    match = USER_SLOT_RE.search(parsed.path)
+    return match.group(1) if match else None
+
+
+def build_myaccount_verify_url(
+    final_url: str, continue_url: str = ""
+) -> tuple[str, str]:
+    """Derive the matching My Account verification URL and path prefix.
 
     Args:
         final_url (str): Final continuation destination URL.
+        continue_url (str, optional): Requested continuation URL.
 
     Returns:
-        verify_url (str): Verification URL preferring numeric `authuser` then `/u/N/` slot.
-        required_path_prefix (str): Required `/u/N` path prefix, or empty for default account.
+        verify_url (str): My Account verification URL preferring requested slot.
+        required_path_prefix (str): Required `/u/N` prefix or empty string.
+
+    Raises:
+        SafeValueError: When requested and landed Google account slots conflict.
     """
-    parsed = urllib.parse.urlsplit(final_url)
-    authuser = urllib.parse.parse_qs(parsed.query).get("authuser", [])
-    idx = (
-        authuser[0]
-        if authuser and authuser[0].isascii() and authuser[0].isdigit()
-        else None
-    )
-    if idx is None:
-        match = USER_SLOT_RE.search(parsed.path)
-        if match:
-            idx = match.group(1)
+    req_slot = extract_account_slot(continue_url)
+    landed_slot = extract_account_slot(final_url)
+    if req_slot is not None and landed_slot is not None and req_slot != landed_slot:
+        raise SafeValueError("Conflicting Google account slots")
+    idx = req_slot if req_slot is not None else landed_slot
     if idx is not None:
         return f"https://myaccount.google.com/u/{idx}/", f"/u/{idx}"
     return GOOGLE_MYACCOUNT_URL, ""
@@ -1242,7 +1264,12 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
                 )
             )
 
-        verify_url, required_prefix = build_myaccount_verify_url(raw_final_str)
+        try:
+            verify_url, required_prefix = build_myaccount_verify_url(
+                raw_final_str, args.continue_url
+            )
+        except ValueError:
+            return _fail("wrong_account", raw_final_str)
         final_path = urllib.parse.urlsplit(raw_final_str).path
         same_myaccount_slot = is_expected_destination(
             raw_final_str, GOOGLE_MYACCOUNT_URL
