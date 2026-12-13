@@ -159,3 +159,6 @@ enabled = true
 
 [plugins."google-telemetry@claude-settings"]
 enabled = true
+
+[plugins."zendriver@claude-settings"]
+enabled = true

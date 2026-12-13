@@ -136,6 +136,9 @@ jobs:
       - name: Test 1Password vault audit
         run: python plugins/onepassword-skills/tests/test_audit_vault.py
 
+      - name: Test zendriver browser helper
+        run: python plugins/zendriver/tests/test_zd_browse.py
+
   qa-macos-contract:
     runs-on: macos-latest
     steps:
