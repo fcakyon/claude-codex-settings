@@ -133,6 +133,9 @@ jobs:
       - name: Test format hook
         run: python .github/scripts/test_post_write.py
 
+      - name: Test 1Password vault audit
+        run: python plugins/onepassword-skills/tests/test_audit_vault.py
+
   qa-macos-contract:
     runs-on: macos-latest
     steps:
