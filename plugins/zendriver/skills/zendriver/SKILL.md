@@ -42,10 +42,13 @@ On macOS (`darwin`), pass `--headed` when testing logins or BotGuard flows inter
 - **Always close Chrome through CDP**: exiting cleanly writes refreshed cookies to disk and frees the profile lock before the next run:
 
 ```python
-await asyncio.wait_for(browser.connection.send(cdp.browser.close()), timeout=3.0)
-await asyncio.wait_for(asyncio.to_thread(browser._process.wait), timeout=5.0)
-await browser.connection.aclose()
-await browser.stop()
+with contextlib.suppress(Exception):
+    await asyncio.wait_for(browser.connection.send(cdp.browser.close()), timeout=3.0)
+    await asyncio.to_thread(browser._process.wait, 5.0)
+with contextlib.suppress(Exception):
+    await asyncio.wait_for(browser.connection.aclose(), timeout=1.0)
+with contextlib.suppress(Exception):
+    await asyncio.wait_for(browser.stop(), timeout=5.0)
 ```
 
 ## Bundled Helper CLI

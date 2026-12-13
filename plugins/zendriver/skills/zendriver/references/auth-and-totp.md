@@ -7,8 +7,8 @@ Patterns verified live against headless Linux (`xvfb-run -a` + `headless=False`)
 Fetch credentials directly into Python memory with `op` (`OP_SERVICE_ACCOUNT_TOKEN` configured per `onepassword-skills`) instead of printing values or passing secrets on command lines. Scrub `OP_*` environment variables before spawning Chrome so the browser never inherits 1Password service-account tokens while `op` subprocesses still receive them:
 
 1. Call `op item get ITEM_ID --vault agent-vault --format json` with `subprocess.check_output`, `timeout=15`, and `stderr=subprocess.DEVNULL`.
-2. Extract `username` and `password` in memory, verify `location.origin === "https://accounts.google.com"` immediately before entering each value via `element.send_keys(...)`, and clear local references immediately after submission.
-3. Select and focus `#totpPin` first, wait if `< 6s` remain in the 30s TOTP step, read `op --otp` with `timeout=15`, recheck remaining step time (`>= 3s`), and submit:
+2. Extract `username` and `password` in memory, bind origin verification and input assignment atomically via `cdp.runtime.call_function_on` on the resolved element (checking `location.origin === "https://accounts.google.com"` and `this.ownerDocument === document && this.isConnected`), and clear local references immediately after submission.
+3. Select and focus `#totpPin` (or `input[name="totpPin"]`) first, wait if `< 6s` remain in the 30s TOTP step, read `op --otp` with `timeout=15`, recheck remaining step time (`>= 3s`), and submit atomically via `call_function_on`:
 
 ```python
 def read_otp_with_headroom(item_id: str) -> str:
@@ -37,11 +37,11 @@ def read_otp_with_headroom(item_id: str) -> str:
 
 Google serves different overlays across steps, so match the click mechanism to each screen:
 
-1. **Email step (`v3/signin/identifier`)**: select `#identifierId`, call `send_keys(username)`, then click `#identifierNext button`. Note `input[type=email]` times out here because `#identifierId` uses `type="text"`.
+1. **Email step (`v3/signin/identifier`)**: select `#identifierId`, fill atomically via origin-checked `call_function_on`, then click `#identifierNext button`. Note `input[type=email]` times out here because `#identifierId` uses `type="text"`.
 2. **Passkey prompt (`challenge/pk`)**: Google renders a transparent WebAuthn overlay (`div.ZQxJQe`) that blocks raw coordinate clicks. Dispatch a DOM `.click()` on the visible `"Try another way"` button via `tab.evaluate(...)`.
-3. **Challenge picker (`challenge/selection`)**: DOM `.click()` ignores Google's `jsaction` challenge rows. Locate `"Enter your password"` with `await tab.find("Enter your password", best_match=True)` and call `await el.click()` (real CDP click).
-4. **Password step (`challenge/pwd`)**: fill `input[name="Passwd"]` (avoiding Google's offscreen `name="hiddenPassword"` decoy) via `send_keys(password)`, then click `#passwordNext button`.
-5. **2FA step (`challenge/selection` or `challenge/totp`)**: if Google opens a second selection screen, DOM `.click()` `"Try another way"` (or `"More ways"`), then CDP-click `await tab.find("Google Authenticator", best_match=True)`. On `challenge/totp`, wait for `>= 6s` left in the 30s TOTP window, call `await otp_inp.mouse_click()` before `otp_inp.send_keys(code)` on `#totpPin`, and click `#totpNext button`.
+3. **Challenge picker (`challenge/selection`)**: Generic `querySelectorAll('button, a')` selectors miss Google's `jsaction` challenge rows. Locate `"Enter your password"` with `await tab.find("Enter your password", best_match=True)` and invoke `call_function_on(..., user_gesture=True)` on the resolved element (same mechanism `Element.click()` uses, with the added origin and document ownership guard).
+4. **Password step (`challenge/pwd`)**: fill `input[name="Passwd"]` (avoiding Google's offscreen `name="hiddenPassword"` decoy) via origin-bound `call_function_on`, then click `#passwordNext button`.
+5. **2FA step (`challenge/selection` or `challenge/totp`)**: if Google opens a second selection screen or `challenge/pk/presend`, click `"Try another way"` (or `"More ways"`), then find `"Google Authenticator"` and invoke origin-bound `call_function_on(..., user_gesture=True)`. On `challenge/totp`, select `#totpPin, input[name="totpPin"]` (falling back to `input[type="tel"]` only on `/challenge/totp`), call `await otp_inp.mouse_click()` first, wait for `>= 6s` left in the 30s TOTP window, read `op --otp`, recheck `>= 3s`, fill via origin-bound `call_function_on`, click `#totpNext button`, and confirm `[aria-label*="@"]` on `myaccount.google.com` matches the expected account.
 
 ## When to Escalate to Fallback (`agent-browser` over Shared CDP)
 
