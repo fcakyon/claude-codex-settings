@@ -1,6 +1,6 @@
 {
   "name": "compliance",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Audit web and OAuth apps for CASA AL1, Zoom review, headers, leaks, and privacy.",
   "author": {
     "name": "Fatih C. Akyon"

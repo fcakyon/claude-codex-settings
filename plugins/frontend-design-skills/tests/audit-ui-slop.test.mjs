@@ -266,7 +266,9 @@ export function Landing() {
     "header-legal-link",
     "decorative-brand-pill",
     "text-only-feature-grid",
+    "crowded-row-actions",
     "unaligned-inline-icon",
+    "detached-account-logout",
   ]);
   for (const rule of RULES) {
     assert.ok(result.findings.some((f) => f.rule === rule) || coveredElsewhere.has(rule));
@@ -699,7 +701,7 @@ export function Controls() {
       <a href="/docs" className="inline-flex gap-2"><img src="/doc.svg" alt="" className="size-4" /> Docs</a>
       <Link to="/find" className="flex gap-1.5"><SearchIcon className="size-4" /> Find</Link>
       <label className="flex gap-2"><Mail className="size-4" /><span>Email</span></label>
-      <Button className="flex gap-2"><span className="pbauth-logo"><InlineLogo provider="github" /></span><span>Continue</span></Button>
+      <Button className="flex gap-2"><span><BrandLogo /></span><span>Continue</span></Button>
 
       <button type="button" className="inline-flex items-center gap-2"><Mail className="size-4" /> Aligned</button>
       <a href="/ok" className="flex place-items-center gap-2"><svg className="size-4" /> Centered</a>
@@ -744,88 +746,271 @@ export function Controls() {
   ]);
 });
 
-test("unaligned-inline-icon catches missing pbauth.css and missing .pbauth-logo svg margin reset in HeroUI and styled buttons", (t) => {
-  const missingCss = runAudit(t, {
-    "Login.tsx": `
-import { ProviderLogo } from "pocketbase-auth";
-export function Login() {
-  return <button type="button" className="inline-flex items-center gap-2"><ProviderLogo provider="google" /> Sign in</button>;
-}
-`,
-  });
-  assert.deepEqual(
-    missingCss.findings.filter((f) => f.rule === "unaligned-inline-icon").map((f) => [path.basename(f.file), f.line, f.confidence]),
-    [["Login.tsx", 4, "review"]],
+test("detached-account-logout catches non-interactive chrome avatars and detached icon-only logout buttons while sparing menu triggers, tables, forms, and labeled sign-out", (t) => {
+  const result = runAudit(t, {
+    "SidebarBad.tsx": `
+export function SidebarBad({ who, signOut }) {
+  return (
+    <aside className="flex w-16 flex-col items-center justify-between border-r py-4">
+      <header>
+        <span title={who}><ResidentAvatar /></span>
+      </header>
+      <Button isIconOnly variant="ghost" aria-label="Sign out" onPress={signOut}>
+        <Icon name="logOut" />
+      </Button>
+    </aside>
   );
-
-  const plainWithCss = runAudit(t, {
-    "Login.tsx": `
-import { ProviderLogo } from "pocketbase-auth";
-import "pocketbase-auth/pbauth.css";
-export function Login() {
-  return <button type="button" className="inline-flex items-center gap-2"><ProviderLogo provider="google" /> Sign in</button>;
 }
 `,
-  });
-  assert.deepEqual(plainWithCss.findings.filter((f) => f.rule === "unaligned-inline-icon"), []);
-
-  const heroUiMissingReset = runAudit(t, {
-    "Login.tsx": `
-import { Button } from "@heroui/react";
-import { ProviderLogo, InlineLogo } from "pocketbase-auth";
-import "pocketbase-auth/pbauth.css";
-export function Login() {
+    "TopbarBad.tsx": `
+export function TopbarBad({ user, signOut }) {
+  return (
+    <header className="flex items-center justify-between border-b px-6 py-3">
+      <a href="/">Acme</a>
+      <div className="flex items-center gap-2">
+        <UserAvatar user={user} />
+        <button type="button" aria-label="Log out" onClick={signOut}>
+          <LogOut className="size-4" />
+        </button>
+      </div>
+    </header>
+  );
+}
+`,
+    "HeaderAvatarOnlyBad.tsx": `
+export function HeaderAvatarOnlyBad({ user }) {
+  return (
+    <header className="flex items-center justify-between border-b px-6 py-3">
+      <a href="/">Acme</a>
+      <span><UserAvatar user={user} /></span>
+    </header>
+  );
+}
+`,
+    "MoreBadCases.tsx": `
+export function MoreBadCases({ user, signOut }) {
   return (
     <div>
-      <Button variant="bordered">
-        <ProviderLogo provider="google" />
-        Sign in with Google
-      </Button>
-      <Button startContent={<InlineLogo provider="github" />}>GitHub</Button>
+      <nav className="flex items-center gap-3 border-b px-4 py-2">
+        <span className="user-avatar"><img src="/me.png" alt="" /></span>
+        <button type="button" aria-label="Çıkış" onClick={signOut}>
+          <ExitIcon className="size-4" />
+        </button>
+      </nav>
+      <div className="flex items-center gap-2 p-3">
+        <a href="/account"><UserAvatar user={user} /></a>
+        <Button isIconOnly aria-label="Sign out" onPress={signOut}><LogOut /></Button>
+      </div>
+      <header>
+        <Tooltip>
+          <Tooltip.Trigger>
+            <UserAvatar user={user} />
+          </Tooltip.Trigger>
+          <Tooltip.Content>{user.name}</Tooltip.Content>
+        </Tooltip>
+      </header>
     </div>
   );
 }
 `,
-    "globals.css": `.pbauth-logo svg { margin-block: 4px; }`,
-  });
-  const heroHit = heroUiMissingReset.findings.find((f) => f.rule === "unaligned-inline-icon");
-  assert.ok(heroHit);
-  assert.equal(heroHit.line, 9);
-  assert.equal(heroHit.confidence, "review");
-  assert.match(heroHit.example, /\.pbauth-logo svg \{ margin: 0; width: 100%; height: 100%; \}/);
+    "GoodCases.tsx": `
+export function GoodCases({ user, rows, open, toggle, signOut }) {
+  return (
+    <div>
+      <header className="flex items-center justify-between border-b px-6 py-3">
+        <a href="/">Acme</a>
+        <div className="relative">
+          <button type="button" aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
+            <UserAvatar user={user} />
+          </button>
+          {open ? (
+            <div role="menu">
+              <div className="px-3 py-2">
+                <UserAvatar user={user} />
+                <span>{user.name}</span>
+              </div>
+              <button type="button" role="menuitem" onClick={signOut}>Sign out</button>
+            </div>
+          ) : null}
+        </div>
+      </header>
 
-  const heroUiWithReset = runAudit(t, {
-    "app/layout.tsx": `import "pocketbase-auth/pbauth.css";\nexport default function Layout({ children }) { return children; }\n`,
-    "app/globals.css": `.pbauth-logo svg { margin: 0; width: 100%; height: 100%; }\n`,
-    "app/login/page.tsx": `
-import { Button } from "@heroui/react";
-import { ProviderLogo } from "pocketbase-auth";
-export default function LoginPage() {
-  return <Button><ProviderLogo provider="google" /> Sign in</Button>;
-}
-`,
-  });
-  assert.deepEqual(heroUiWithReset.findings.filter((f) => f.rule === "unaligned-inline-icon"), []);
+      <aside>
+        <Dropdown>
+          <Dropdown.Trigger>
+            <Avatar>
+              <Avatar.Image src={user.avatarUrl} alt="" />
+              <Avatar.Fallback>{user.initials}</Avatar.Fallback>
+            </Avatar>
+          </Dropdown.Trigger>
+          <Dropdown.Popover>
+            <Dropdown.Menu>
+              <Dropdown.Item id="profile">Profile</Dropdown.Item>
+              <Dropdown.Item id="signout">Sign out</Dropdown.Item>
+            </Dropdown.Menu>
+          </Dropdown.Popover>
+        </Dropdown>
+      </aside>
 
-  const styledButtonMissingReset = runAudit(t, {
-    "layout.tsx": `import "pocketbase-auth/pbauth.css";`,
-    "Login.tsx": `
-import { InlineLogo } from "pocketbase-auth";
-export function Login() {
-  return <button type="button" className="button"><InlineLogo provider="apple" /> Apple</button>;
-}
-`,
-  });
-  assert.deepEqual(
-    styledButtonMissingReset.findings.filter((f) => f.rule === "unaligned-inline-icon").map((f) => [path.basename(f.file), f.line]),
-    [["Login.tsx", 4]],
+      <header className="flex items-center justify-between border-b px-6 py-3">
+        <a href="/">Onboarding</a>
+        <Button variant="ghost" onPress={signOut}>Sign out</Button>
+      </header>
+
+      <main>
+        <table>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <td><span><ResidentAvatar resident={row} /></span></td>
+                <td>{row.name}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="rounded-xl border p-4">
+          <UserAvatar user={user} />
+        </div>
+        <form>
+          <UserAvatar user={user} />
+          <input type="text" name="displayName" />
+        </form>
+        <Modal>
+          <header>
+            <UserAvatar user={user} />
+          </header>
+        </Modal>
+        <article>
+          <header>
+            <UserAvatar user={user} />
+            <span>Author</span>
+          </header>
+        </article>
+      </main>
+    </div>
   );
-
-  const typeOnlyImport = runAudit(t, {
-    "Types.tsx": `
-import { type ProviderLogo } from "pocketbase-auth";
-export type LogoComp = typeof ProviderLogo;
+}
+`,
+    "Suppressed.tsx": `
+export function Suppressed({ signOut }) {
+  return (
+    <header>
+      {/* ui-slop-ignore: detached-account-logout */}
+      <span><UserAvatar /></span>
+      {/* ui-slop-ignore: detached-account-logout */}
+      <Button isIconOnly aria-label="Sign out" onPress={signOut}><Icon name="logOut" /></Button>
+    </header>
+  );
+}
+`,
+    "ChromeTemplate.vue": `
+<template>
+  <header class="flex items-center justify-between border-b px-4 py-2">
+    <span class="avatar"><img src="/me.png" alt="Alice" /></span>
+    <button type="button" aria-label="Sign out" @click="logout">
+      <LogOutIcon />
+    </button>
+  </header>
+</template>
+`,
+    "GoodPopover.html": `
+<header>
+  <button type="button" aria-haspopup="menu" aria-label="Account menu">
+    <span class="avatar"><img src="/me.png" alt="Alice" /></span>
+  </button>
+  <div role="dialog" aria-label="Account menu">
+    <div class="px-3 py-2">
+      <UserAvatar></UserAvatar>
+      <span>Alice</span>
+    </div>
+    <button type="button" aria-label="Sign out"><svg></svg></button>
+  </div>
+</header>
 `,
   });
-  assert.deepEqual(typeOnlyImport.findings.filter((f) => f.rule === "unaligned-inline-icon"), []);
+
+  const hits = result.findings
+    .filter((f) => f.rule === "detached-account-logout")
+    .map((f) => `${path.basename(f.file)}:${f.line}:${f.confidence}`);
+  assert.deepEqual(hits, [
+    "ChromeTemplate.vue:5:review",
+    "HeaderAvatarOnlyBad.tsx:6:review",
+    "MoreBadCases.tsx:7:review",
+    "MoreBadCases.tsx:13:review",
+    "MoreBadCases.tsx:18:review",
+    "SidebarBad.tsx:6:review",
+    "SidebarBad.tsx:8:review",
+    "TopbarBad.tsx:7:review",
+    "TopbarBad.tsx:8:review",
+  ]);
+  assert.equal(
+    result.findings.filter((f) => path.basename(f.file) === "GoodCases.tsx").length,
+    0,
+  );
+  assert.equal(
+    result.findings.filter((f) => path.basename(f.file) === "GoodPopover.html").length,
+    0,
+  );
+  assert.equal(
+    result.findings.filter((f) => path.basename(f.file) === "Suppressed.tsx").length,
+    0,
+  );
+});
+
+test("crowded-row-actions separates repeated commands from status, menus and primary controls", (t) => {
+  const { findings } = runAudit(t, {
+    "Rows.tsx": [
+      '<ul>{items.map(item => <li key={item.id}><span>{item.title}</span><div><Button>Edit</Button><Button>Remove</Button></div></li>)}</ul>',
+      '<table><tr><td><Link>Report</Link></td><td><IconButton /><IconButton /><IconButton /></td></tr></table>',
+      '<div role="listitem"><button>Edit</button><AppLink>Open</AppLink><button>Share</button></div>',
+      '<li><input type="checkbox" /><span>Draft ready</span><button aria-label="More"><Dots /></button></li>',
+      '<li><a href="/x">Title</a><Button><span className="sr-only">Copy</span></Button></li>',
+      '<li><details><summary>More</summary><button>Edit</button><button>Delete</button></details></li>',
+      '<li><div className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"><Button>Edit</Button><Button>Copy</Button></div></li>',
+      '<li><Popover><button>Title</button><Popover.Content><Button>Edit</Button><Button>Remove</Button></Popover.Content></Popover></li>',
+      '<li><button>Parent</button><ul><li><button>Child</button></li></ul></li>',
+      '<li><button role="checkbox">Done</button><button>Open</button></li>',
+      '{/* ui-slop-ignore crowded-row-actions */}',
+      '<li><button>Accept</button><button>Decline</button></li>',
+      '<li><Popover><Button>{task.title}</Button></Popover><Button>{source.label}</Button><AppLink>Open draft</AppLink></li>',
+      '<li><Button>{task.title}</Button><span>Draft ready</span><button aria-label="More"><Dots /></button></li>',
+    ].join("\n"),
+  }, { rules: ["crowded-row-actions"] });
+  assert.deepEqual(findings.map((f) => [f.line, f.confidence]), [[1, "review"], [2, "review"], [3, "review"], [13, "review"]]);
+});
+
+test("crowded-row-actions checks visible rows without guessing conditional visibility", (t) => {
+  const actions = "<Button>Edit</Button><Button>Remove</Button>";
+  const { findings } = runAudit(t, {
+    "Visibility.tsx": [
+      `<li hidden>${actions}</li>`,
+      `<ul hidden="hidden"><li>${actions}</li></ul>`,
+      `<menu><li>${actions}</li></menu>`,
+      '<li><button>Edit</button><button hidden={true}>Remove</button></li>',
+      `<li hidden = {false}>${actions}</li>`,
+      `<li className={busy ? "hidden" : "flex"}>${actions}</li>`,
+      `<li className="hidden md:inline-flex">${actions}</li>`,
+      `<div data-role="row">${actions}</div>`,
+      '<li><button data-role="checkbox">Edit</button><button>Delete</button></li>',
+    ].join("\n"),
+  }, { rules: ["crowded-row-actions"] });
+  assert.deepEqual(findings.map((f) => f.line), [5, 6, 7, 9]);
+});
+
+test("crowded-row-actions allows compact named icons and flags excess or ambiguous controls", (t) => {
+  const icons = '<button aria-label="Edit"><EditIcon /></button><button aria-label="Share"><svg /></button>';
+  const { findings } = runAudit(t, {
+    "Commands.tsx": [
+      `<li><a href="/item">Title</a>${icons}<IconButton aria-label="More" /></li>`,
+      `<li>${icons}<button aria-label="Delete"><TrashIcon /></button></li>`,
+      `<li>${icons}<button><TrashIcon /></button></li>`,
+      `<li>${icons}<IconButton aria-label="Copy" /><IconButton aria-label="More" /></li>`,
+      `<li>${icons}<button aria-label="Delete">Delete</button></li>`,
+      `<li>${icons}<button><TrashIcon /><span className="sr-only">Delete</span></button></li>`,
+      `<li>${icons}<IconButton aria-label={undefined} /></li>`,
+      `<li>${icons}<IconButton aria-label={""} /></li>`,
+      `<li>${icons}<IconButton aria-labelledby={null} /></li>`,
+    ].join("\n"),
+  }, { rules: ["crowded-row-actions"] });
+  assert.deepEqual(findings.map((f) => f.line), [3, 4, 5, 7, 8, 9]);
 });

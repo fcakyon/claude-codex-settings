@@ -14,6 +14,15 @@ base_url = "http://127.0.0.1:8787/v1"
 wire_api = "responses"
 stream_idle_timeout_ms = 600000
 
+[plugins."frontend-design-skills@claude-settings"]
+enabled = true
+
+[plugins."test-audit@claude-settings"]
+enabled = true
+
+[plugins."seo-skills@claude-settings"]
+enabled = true
+
 [plugins."remote-mcp-skills@claude-settings"]
 enabled = true
 

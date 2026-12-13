@@ -255,6 +255,70 @@ async function syncMailbox(account: Mailbox) {
 
 The logo URL comes from the app's verified integration asset map. Reuse the existing confirmation flow. If identifying similar addresses requires the full value on mobile, allow a deliberate line break or provide an accessible detail view instead of hiding the distinguishing portion.
 
+## Bad vs good: sidebar and topbar user menu
+
+Avoid pairing a dead, non-interactive avatar with a detached icon-only sign-out button in a sidebar or top bar. People expect their avatar to open account details and session controls, whereas a bare exit icon forces them to guess what it signs out of. Turn the avatar itself into a clickable menu trigger (`aria-haspopup="menu"`) that opens a popover with the user's name and email, profile or settings link, and a labeled `Sign out` item.
+
+```tsx
+// Bad: non-interactive avatar wrapper beside a detached icon-only sign-out button
+<aside className="flex w-16 flex-col items-center justify-between border-r border-border py-4">
+  <span title={user.name}>
+    <UserAvatar user={user} />
+  </span>
+  <Button isIconOnly variant="ghost" aria-label="Sign out" onPress={signOut}>
+    <LogOutIcon className="size-4" aria-hidden="true" />
+  </Button>
+</aside>
+
+// Good: clickable avatar trigger opening a menu popover with identity, settings, and Sign out
+<header className="flex items-center justify-between border-b border-border px-6 py-3">
+  <a href="/" className="font-semibold">Workspace</a>
+  <div className="relative">
+    <button
+      type="button"
+      aria-haspopup="menu"
+      aria-expanded={menuOpen}
+      aria-controls={menuOpen ? "account-menu" : undefined}
+      aria-label={`Account menu for ${user.name}`}
+      onClick={() => setMenuOpen((prev) => !prev)}
+      className="flex items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+    >
+      <UserAvatar user={user} />
+    </button>
+    {menuOpen ? (
+      <div
+        id="account-menu"
+        role="menu"
+        aria-label="Account"
+        className="absolute right-0 mt-2 w-60 rounded-xl border border-border bg-surface p-1.5 shadow-md"
+      >
+        <div className="border-b border-border px-2.5 py-2">
+          <p className="truncate text-sm font-medium">{user.name}</p>
+          <p className="truncate text-xs text-muted">{user.email}</p>
+        </div>
+        <a
+          href="/settings/profile"
+          role="menuitem"
+          className="mt-1 flex w-full items-center rounded-lg px-2.5 py-2 text-sm hover:bg-subtle"
+        >
+          Profile and settings
+        </a>
+        <button
+          type="button"
+          role="menuitem"
+          onClick={signOut}
+          className="flex w-full items-center rounded-lg px-2.5 py-2 text-left text-sm text-danger hover:bg-subtle"
+        >
+          Sign out
+        </button>
+      </div>
+    ) : null}
+  </div>
+</header>
+```
+
+When a page renders no user avatar, such as an onboarding screen with only a brand link and session escape hatch, a clearly labeled text `Sign out` button works cleanly on its own.
+
 ## Bulk selection
 
 Two files can share a name. Show the folder beside it and give each row an independent disclosure. The group uses native checkboxes.
@@ -651,9 +715,37 @@ textarea.input-field {
 }
 ```
 
+## Bad vs good: row actions
+
+Scan ten rows with the pointer outside the list. Can you tell which items need work and which have drafts? Then move to one row. Only that row should reveal its actions.
+
+| Avoid | Prefer |
+| --- | --- |
+| Every task starts with a checked square. Only the color changes on completion. | Use an unchecked control for open work and a checked one for done. For read-only tasks, use plain state text or a neutral marker. Give canceled work a distinct state. |
+| Every row has **Open draft**, **Edit**, **Share** and **Delete** buttons. | Keep **Draft ready** visible as status. Reveal **Open draft** on row hover or focus and put occasional actions in **More**. |
+| A row of unlabeled icons replaces the row of buttons. | Keep a familiar primary icon only when its meaning is clear. Give it an item-specific accessible name. Use a labeled menu for ambiguous actions and for infrequent commands such as Delete. |
+| Photos, initials and missing-photo placeholders each set their own size. Owner and date labels compete with titles. | Use one avatar component and one box size across loading, image, initials and fallback states. Share a title style, a quieter metadata style and a common baseline for peer icons and labels. |
+
+**Choose by frequency.** For an occasional action, keep only **More** at rest. Hover or focus one row to reveal **Edit** there. When editing is the main job, leave a small pencil beside **More**. Add Share only if people routinely use it. A compact Edit, Share and Delete group can work when all three icons are unmistakable. Look at ten rows together. If the icons compete with the titles, move Delete and other occasional commands into **More**.
+
+Use matching monochrome strokes, modest spacing and no permanent fills. Provide item-specific accessible names, tooltips on hover and focus, and generous targets around small glyphs. Reserve danger color for a destructive interaction and keep confirmation or Undo.
+
+For example, a single menu can serve every input method. The row title opens the item. Its menu contains the commands that apply to that item.
+
+```tsx
+<li className="task-row">
+  <TaskCheckbox task={task} />
+  <a href={task.href}>{task.title}</a>
+  {task.draft && <span>Draft ready</span>}
+  <RowMenu task={task} aria-label={`More actions for ${task.title}`} />
+</li>
+```
+
+For a frequent shortcut, reserve its space and reveal it with the row's `:hover` and `:focus-within`. Keep it reachable by Tab and prevent invisible pointer hits. Keep the menu trigger visible while the menu is open. On touch and hybrid devices, provide the command through a visible trigger without a preliminary hover. Check that titles and dates stay put as the pointer crosses rows.
+
 ## Bad vs good: in-place editing
 
-Avoid a second row of buttons under a list item when the value it changes is already visible. A `Reschedule` button under an overdue date repeats the date, doubles the row height and pushes the next item off screen. Make the visible value the edit trigger, and tuck the remaining action into a compact icon button on the title line beside the row menu:
+Avoid a second row of buttons under a list item when the value it changes is already visible. A `Reschedule` button under an overdue date repeats the date, doubles the row height and pushes the next item off screen. Make the visible value the edit trigger, and put Dismiss in the row menu:
 
 ```tsx
 // Bad: a stacked action row repeats the visible due date and doubles the row height
@@ -677,7 +769,7 @@ Avoid a second row of buttons under a list item when the value it changes is alr
   </div>
 </li>;
 
-// Good: the visible date opens the date picker, Dismiss sits beside the row menu
+// Good: the visible date opens the date picker, Dismiss lives in the row menu
 const dueFormat = new Intl.DateTimeFormat(locale, {
   weekday: "short",
   month: "short",
@@ -698,18 +790,11 @@ const dismissWithUndo = (task: Task) => {
   <div className="task-body">
     <div className="task-title-line">
       <p className="task-title">{task.title}</p>
-      <div className="task-actions">
-        <Button
-          isIconOnly
-          size="sm"
-          variant="ghost"
-          aria-label="Dismiss"
-          onPress={() => dismissWithUndo(task)}
-        >
-          <XIcon aria-hidden="true" />
-        </Button>
-        <RowMenu task={task} />
-      </div>
+      <RowMenu
+        task={task}
+        aria-label={`More actions for ${task.title}`}
+        onDismiss={() => dismissWithUndo(task)}
+      />
     </div>
     <DuePicker value={task.due} onChange={(due) => reschedule(task.id, due)}>
       <button
@@ -726,7 +811,7 @@ const dismissWithUndo = (task: Task) => {
 </li>;
 ```
 
-Keep the icon group tight (`gap: 2px`) and non-shrinking so the title wraps first, and give the date trigger a quiet hover surface instead of a border. The overdue icon keeps the state readable without relying on red alone. Check the row at `320px`:
+Keep the menu trigger at its natural size so the title wraps first, and give the date trigger a quiet hover surface instead of a border. The overdue icon keeps the state readable without relying on red alone. Check the row at `320px`:
 
 ```css
 .task-title-line {
@@ -739,11 +824,6 @@ Keep the icon group tight (`gap: 2px`) and non-shrinking so the title wraps firs
   flex: 1 1 auto;
   min-width: 0;
   overflow-wrap: anywhere;
-}
-.task-actions {
-  display: flex;
-  gap: 2px;
-  flex-shrink: 0;
 }
 .due-trigger {
   display: inline-flex;
