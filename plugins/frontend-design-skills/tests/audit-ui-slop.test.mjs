@@ -1007,7 +1007,10 @@ test("crowded-row-actions allows compact named icons and flags excess or ambiguo
       `<li>${icons}<IconButton aria-label="Copy" /><IconButton aria-label="More" /></li>`,
       `<li>${icons}<button aria-label="Delete">Delete</button></li>`,
       `<li>${icons}<button><TrashIcon /><span className="sr-only">Delete</span></button></li>`,
+      `<li>${icons}<IconButton aria-label={undefined} /></li>`,
+      `<li>${icons}<IconButton aria-label={""} /></li>`,
+      `<li>${icons}<IconButton aria-labelledby={null} /></li>`,
     ].join("\n"),
   }, { rules: ["crowded-row-actions"] });
-  assert.deepEqual(findings.map((f) => f.line), [3, 4, 5]);
+  assert.deepEqual(findings.map((f) => f.line), [3, 4, 5, 7, 8, 9]);
 });

@@ -2769,7 +2769,7 @@ function checkRowActions(row, iconSymbols, emit) {
       buttons++;
       if (hasVisibleButtonText(node)) labeled++;
       else if (
-        (extractAttrValues(node.tagText, ["aria-label", "aria-labelledby"]).some((v) => v.body.trim()) ||
+        (extractAttrValues(node.tagText, ["aria-label", "aria-labelledby"]).some((v) => v.kind === "expr" ? hasMeaningfulButtonExpr(v.body) : v.body.trim()) ||
           hasSubtreeTag(node, (child) => (getNodeBaseSet(child).has("sr-only") || getNodeBaseSet(child).has("visually-hidden")) && hasVisibleButtonText(child))) &&
         (node.tagName.endsWith("IconButton") || hasDirectInlineIcon(node, iconSymbols))
       ) namedIcons++;
