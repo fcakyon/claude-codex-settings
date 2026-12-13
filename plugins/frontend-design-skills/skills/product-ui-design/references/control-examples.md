@@ -177,7 +177,12 @@ Inside the host's dialog, give the results the scrolling space. The query and fi
 ```jsx
 <section className="manager" aria-label="Manage items">
   <label>
-    Find an item <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} />
+    Find an item{" "}
+    <input
+      type="search"
+      value={query}
+      onChange={(event) => setQuery(event.target.value)}
+    />
   </label>
   <ul className="manager-results">{matchingItems.map(renderRow)}</ul>
   <button type="button" onClick={close}>
@@ -243,8 +248,8 @@ Use the same sync path for a manual refresh and a scheduled run. Queue optional 
 
 ```ts
 async function syncMailbox(account: Mailbox) {
-  await syncMessages(account)
-  if (account.contactAccess) enqueueContactPhotoSync(account.id)
+  await syncMessages(account);
+  if (account.contactAccess) enqueueContactPhotoSync(account.id);
 }
 ```
 
@@ -276,7 +281,9 @@ export function FileSelection({ files }: { files: FileRow[] }) {
           ref={(box) => {
             if (box) box.indeterminate = count > 0 && !allSelected;
           }}
-          onChange={() => setSelectedIds(allSelected ? [] : files.map((file) => file.id))}
+          onChange={() =>
+            setSelectedIds(allSelected ? [] : files.map((file) => file.id))
+          }
         />
         Select all
       </label>
@@ -288,7 +295,9 @@ export function FileSelection({ files }: { files: FileRow[] }) {
               checked={selected.has(file.id)}
               onChange={(event) =>
                 setSelectedIds(
-                  event.target.checked ? [...selectedIds, file.id] : selectedIds.filter((id) => id !== file.id),
+                  event.target.checked
+                    ? [...selectedIds, file.id]
+                    : selectedIds.filter((id) => id !== file.id),
                 )
               }
             />
@@ -314,7 +323,13 @@ When loading failed, retry the current request. When saving failed, keep the edi
 ```tsx
 import { useState } from "react";
 
-export function NoteEditor({ initial, save }: { initial: string; save: (text: string) => Promise<void> }) {
+export function NoteEditor({
+  initial,
+  save,
+}: {
+  initial: string;
+  save: (text: string) => Promise<void>;
+}) {
   const [draft, setDraft] = useState(initial);
   const [state, setState] = useState("idle");
 
@@ -343,9 +358,19 @@ export function NoteEditor({ initial, save }: { initial: string; save: (text: st
         />
       </label>
       <button disabled={state === "saving"}>
-        {state === "saving" ? "Saving…" : state === "failed" ? "Retry save" : "Save"}
+        {state === "saving"
+          ? "Saving…"
+          : state === "failed"
+            ? "Retry save"
+            : "Save"}
       </button>
-      <output>{state === "failed" ? "Couldn’t save your note." : state === "saved" ? "Saved" : ""}</output>
+      <output>
+        {state === "failed"
+          ? "Couldn’t save your note."
+          : state === "saved"
+            ? "Saved"
+            : ""}
+      </output>
     </form>
   );
 }
@@ -385,8 +410,16 @@ A preview earns its space when it answers a question before someone opens the it
 
 ```html
 <nav aria-label="Sample pages" class="samples">
-  <a href="/manual/pages/1"><img src="/thumbs/cover.webp" alt="Cover page" width="80" height="80" /></a>
-  <a href="/manual/pages/2"><img src="/thumbs/assembly.webp" alt="Assembly diagram" width="80" height="80" /></a>
+  <a href="/manual/pages/1"
+    ><img src="/thumbs/cover.webp" alt="Cover page" width="80" height="80"
+  /></a>
+  <a href="/manual/pages/2"
+    ><img
+      src="/thumbs/assembly.webp"
+      alt="Assembly diagram"
+      width="80"
+      height="80"
+  /></a>
 </nav>
 ```
 
@@ -440,11 +473,15 @@ const rangeLabel = new Intl.DateTimeFormat(locale, {
 }).formatRange(rangeStart, rangeEnd);
 
 <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5">
-  <h1 className="min-w-0 truncate text-xl font-semibold sm:text-2xl">{rangeLabel}</h1>
+  <h1 className="min-w-0 truncate text-xl font-semibold sm:text-2xl">
+    {rangeLabel}
+  </h1>
   {hasChooser || !readOnly ? (
     <div className="flex w-full items-center gap-2 sm:w-auto">
       {hasChooser ? <SourceChooser /> : null}
-      {!readOnly ? <ToolbarActions className="ml-auto flex items-center gap-2 sm:ml-0" /> : null}
+      {!readOnly ? (
+        <ToolbarActions className="ml-auto flex items-center gap-2 sm:ml-0" />
+      ) : null}
     </div>
   ) : null}
 </header>;
@@ -470,7 +507,11 @@ Avoid repeating filler nouns beside a compact counter, placing low-contrast dark
 
 ```tsx
 // Bad: filler noun + low-contrast muddy button fill
-<Button variant="secondary" size="sm" className="bg-accent/15 text-accent-foreground">
+<Button
+  variant="secondary"
+  size="sm"
+  className="bg-accent/15 text-accent-foreground"
+>
   Pending <span className="count-dark-on-accent">{n}</span>
 </Button>;
 
@@ -608,4 +649,354 @@ textarea.input-field {
     transition: none;
   }
 }
+```
+
+## Bad vs good: in-place editing
+
+Avoid a second row of buttons under a list item when the value it changes is already visible. A `Reschedule` button under an overdue date repeats the date, doubles the row height and pushes the next item off screen. Make the visible value the edit trigger, and tuck the remaining action into a compact icon button on the title line beside the row menu:
+
+```tsx
+// Bad: a stacked action row repeats the visible due date and doubles the row height
+<li className="task-row">
+  <Checkbox aria-label={`Complete ${task.title}`} />
+  <div>
+    <p className="task-title">{task.title}</p>
+    <p className="text-danger">Overdue · Fri, Jan 10</p>
+    <div className="mt-2 flex gap-2">
+      <Button
+        size="sm"
+        variant="secondary"
+        onPress={() => openRescheduleModal(task)}
+      >
+        Reschedule
+      </Button>
+      <Button size="sm" variant="ghost" onPress={() => dismiss(task.id)}>
+        Dismiss
+      </Button>
+    </div>
+  </div>
+</li>;
+
+// Good: the visible date opens the date picker, Dismiss sits beside the row menu
+const dueFormat = new Intl.DateTimeFormat(locale, {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+}); // once per locale, not per row
+const dueLabel = dueFormat.format(task.due);
+const overdue = isOverdue(task);
+
+const dismissWithUndo = (task: Task) => {
+  dismiss(task.id);
+  toast("Dismissed", {
+    actionProps: { children: "Undo", onPress: () => restore(task.id) },
+  });
+};
+
+<li className="task-row">
+  <TaskCheckbox task={task} />
+  <div className="task-body">
+    <div className="task-title-line">
+      <p className="task-title">{task.title}</p>
+      <div className="task-actions">
+        <Button
+          isIconOnly
+          size="sm"
+          variant="ghost"
+          aria-label="Dismiss"
+          onPress={() => dismissWithUndo(task)}
+        >
+          <XIcon aria-hidden="true" />
+        </Button>
+        <RowMenu task={task} />
+      </div>
+    </div>
+    <DuePicker value={task.due} onChange={(due) => reschedule(task.id, due)}>
+      <button
+        type="button"
+        className="due-trigger"
+        data-overdue={overdue || undefined}
+        aria-label={`Due ${dueLabel}, change`}
+      >
+        {overdue ? <ClockAlertIcon aria-hidden="true" /> : null}
+        {dueLabel}
+      </button>
+    </DuePicker>
+  </div>
+</li>;
+```
+
+Keep the icon group tight (`gap: 2px`) and non-shrinking so the title wraps first, and give the date trigger a quiet hover surface instead of a border. The overdue icon keeps the state readable without relying on red alone. Check the row at `320px`:
+
+```css
+.task-title-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.task-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.task-actions {
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.due-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: -4px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition: background-color 150ms ease;
+}
+.due-trigger:hover {
+  background: var(--subtle);
+}
+.due-trigger[data-overdue] {
+  color: var(--danger);
+}
+```
+
+## Bad vs good: row metadata
+
+Avoid hiding who owns an item behind a click or hover card, since people scan a list for exactly that. Also avoid repeating the same person on every row when the list is already filtered to that person. Show one quiet metadata line under the title and drop the part the page scope already answers:
+
+```tsx
+// Bad: assignee hidden behind a popover, owner repeated on every row of their own page
+<li className="task-row">
+  <p className="task-title">{task.title}</p>
+  <p className="text-xs">Owner: {person.name}</p>
+  <Popover>
+    <Button isIconOnly size="sm" aria-label="Details"><InfoIcon aria-hidden="true" /></Button>
+    <Popover.Content>
+      <Popover.Dialog>
+        <p>Assigned to {task.assignee?.name ?? "nobody"}</p>
+        <p>Due {task.due?.toDateString()}</p>
+      </Popover.Dialog>
+    </Popover.Content>
+  </Popover>
+</li>
+
+// Good: one scannable line, owner omitted when the list is scoped to that person
+const showAssignee = scope.personId !== task.assignee?.id
+const assigneeName = !task.assignee ? "Unassigned" : task.assignee.isSelf ? "You" : task.assignee.name
+
+<div className="task-meta">
+  {showAssignee ? (
+    <span className="task-assignee">
+      {task.assignee ? (
+        <Avatar size="sm" className="size-4 shrink-0">
+          <Avatar.Image src={task.assignee.avatarUrl} alt="" />
+          <Avatar.Fallback>{task.assignee.initials}</Avatar.Fallback>
+        </Avatar>
+      ) : null}
+      <span className="task-assignee-name">{assigneeName}</span>
+    </span>
+  ) : null}
+  {showAssignee && task.due ? <span aria-hidden="true">·</span> : null}
+  {task.due ? <DueTrigger task={task} /> : null} {/* the date trigger from in-place editing */}
+</div>
+```
+
+Give the assignee a higher `flex-shrink` than the date so a long name truncates first and the date stays whole:
+
+```css
+.task-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
+}
+.task-assignee {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 0 3 auto;
+}
+.task-assignee-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+```
+
+## Bad vs good: universal composer
+
+Avoid making people pick a field type before they write. A record menu with `Add role`, `Add skill`, `Add relation`, `Add email` and `Add note`, each opening its own multi-field modal, front-loads a classification the app can do itself. Offer one borderless input on the record and show what it understood as live preview chips before saving:
+
+```tsx
+// Bad: one typed menu item and one modal per field
+<Dropdown>
+  <Button variant="secondary">Add detail</Button>
+  <Dropdown.Popover>
+    <Dropdown.Menu onAction={(key) => openFieldModal(String(key))}>
+      <Dropdown.Item id="role">Add role</Dropdown.Item>
+      <Dropdown.Item id="skill">Add skill</Dropdown.Item>
+      <Dropdown.Item id="relation">Add relation</Dropdown.Item>
+      <Dropdown.Item id="email">Add email</Dropdown.Item>
+      <Dropdown.Item id="note">Add note</Dropdown.Item>
+    </Dropdown.Menu>
+  </Dropdown.Popover>
+</Dropdown>
+
+// Good: one input, live preview chips, one save with Undo
+const preview = useInferredFields(draft) // debounced, aborts stale requests
+
+<form className="input-shell flex flex-col px-3 py-2" onSubmit={save}>
+  <MentionInput
+    aria-label={`Add to ${record.name}`}
+    placeholder="Type anything, @ to link"
+    value={draft}
+    onChange={setDraft}
+    className="input-field"
+  />
+  <ul className="preview-chips" aria-live="polite">
+    {preview.fields.map((field) => (
+      <li key={field.key} className="preview-chip">
+        <span className="preview-chip-kind">{field.label}</span>
+        {field.value}
+      </li>
+    ))}
+  </ul>
+  <Button type="submit" size="sm" variant="primary" className="self-end" isDisabled={!draft.trim()}>
+    Save
+  </Button>
+</form>
+```
+
+Show the free literal matches (emails, URLs, `@` mentions) as chips while typing, and run any model classification after a pause or on Save, never per keystroke. Save the `@` linked record IDs beside the plain text so links survive renames, and offer Undo on the save toast.
+
+```css
+.preview-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.preview-chips:not(:empty) {
+  margin-block: 6px;
+}
+.preview-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.preview-chip-kind {
+  color: var(--muted);
+  font-weight: 500;
+}
+```
+
+## Bad vs good: reversible deletion
+
+Avoid leaving delete out of the UI, which sends people to support or to workarounds, and avoid a loud warning box that lists every child item. Put `Delete` in the record menu only where it is allowed, confirm with one short dialog, and offer Undo after the fact:
+
+```tsx
+// Bad: a warning wall that lists every child item
+<AlertDialog.Body>
+  <div className="warning-box">
+    <p className="font-bold uppercase">Warning! This action is permanent!</p>
+    <p>The following items will be affected:</p>
+    <ul>{children.map((child) => <li key={child.id}>{child.title}</li>)}</ul>
+  </div>
+</AlertDialog.Body>
+
+// Good: guarded menu item, minimal confirmation, Undo toast that reopens the record
+const canDelete = canDeleteRecord(record)
+
+<Dropdown.Menu onAction={(key) => (key === "delete" ? setConfirming(true) : runAction(key))}>
+  <Dropdown.Item id="rename">Rename</Dropdown.Item>
+  {canDelete ? (
+    <Dropdown.Item id="delete" variant="danger">
+      Delete
+    </Dropdown.Item>
+  ) : null}
+</Dropdown.Menu>
+
+<AlertDialog isOpen={confirming} onOpenChange={setConfirming}>
+  <AlertDialog.Backdrop>
+    <AlertDialog.Container>
+      <AlertDialog.Dialog className="sm:max-w-[400px]">
+        <AlertDialog.Header>
+          <AlertDialog.Heading>Delete {record.name}?</AlertDialog.Heading>
+        </AlertDialog.Header>
+        <AlertDialog.Body className="text-sm text-muted">
+          Related items stay. You can undo this right after.
+        </AlertDialog.Body>
+        <AlertDialog.Footer>
+          <Button slot="close" variant="tertiary">Cancel</Button>
+          <Button slot="close" variant="danger" onPress={() => deleteWithUndo(record)}>Delete</Button>
+        </AlertDialog.Footer>
+      </AlertDialog.Dialog>
+    </AlertDialog.Container>
+  </AlertDialog.Backdrop>
+</AlertDialog>
+
+const deleteWithUndo = async (record: RecordItem) => {
+  await deleteRecord(record.id)
+  navigate(listPath)
+  toast("Deleted", {
+    timeout: 8000,
+    actionProps: { children: "Undo", onPress: () => restoreRecord(record.id).then(() => navigate(recordPath(record.id))) },
+  })
+}
+```
+
+Hide the item rather than disabling it for records that can never be deleted, since no action on the page can make it available.
+
+## Bad vs good: label target controls
+
+Check which part of a compound component renders the clickable label and the hidden input. In HeroUI v3, `<Checkbox.Content>` renders the React Aria label with the hidden `<input>`, and `<Checkbox.Control>` is a plain styled `<span>`. A control placed outside the content element looks like a checkbox but ignores clicks on the square:
+
+```tsx
+// Bad: the control is a sibling outside the label, so clicking the square does nothing
+<Checkbox isSelected={done} onChange={setDone}>
+  <Checkbox.Control className="checkbox__control">
+    <Checkbox.Indicator />
+  </Checkbox.Control>
+  <Checkbox.Content>
+    <Label>{task.title}</Label>
+  </Checkbox.Content>
+</Checkbox>
+
+// Good: the control sits inside the label target, so the square and the text both toggle
+<Checkbox isSelected={done} onChange={setDone}>
+  <Checkbox.Content className="flex min-h-11 items-center gap-2.5">
+    <Checkbox.Control className="checkbox__control">
+      <Checkbox.Indicator />
+    </Checkbox.Control>
+    <Label>{task.title}</Label>
+  </Checkbox.Content>
+</Checkbox>
+```
+
+Keep descriptions and field errors as siblings of `<Checkbox.Content>` so they do not toggle the box. Test a pointer click directly on `.checkbox__control`, not only on the label text, since the text alone passes even when the square is dead:
+
+```ts
+await page.locator(".checkbox__control").first().click();
+await expect(page.getByRole("checkbox").first()).toBeChecked();
 ```
