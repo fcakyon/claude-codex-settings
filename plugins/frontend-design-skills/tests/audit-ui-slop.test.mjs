@@ -267,6 +267,7 @@ export function Landing() {
     "decorative-brand-pill",
     "text-only-feature-grid",
     "unaligned-inline-icon",
+    "detached-account-logout",
   ]);
   for (const rule of RULES) {
     assert.ok(result.findings.some((f) => f.rule === rule) || coveredElsewhere.has(rule));
@@ -828,4 +829,215 @@ export type LogoComp = typeof ProviderLogo;
 `,
   });
   assert.deepEqual(typeOnlyImport.findings.filter((f) => f.rule === "unaligned-inline-icon"), []);
+});
+
+test("detached-account-logout catches non-interactive chrome avatars and detached icon-only logout buttons while sparing menu triggers, tables, forms, and labeled sign-out", (t) => {
+  const result = runAudit(t, {
+    "SidebarBad.tsx": `
+export function SidebarBad({ who, signOut }) {
+  return (
+    <aside className="flex w-16 flex-col items-center justify-between border-r py-4">
+      <header>
+        <span title={who}><ResidentAvatar /></span>
+      </header>
+      <Button isIconOnly variant="ghost" aria-label="Sign out" onPress={signOut}>
+        <Icon name="logOut" />
+      </Button>
+    </aside>
+  );
+}
+`,
+    "TopbarBad.tsx": `
+export function TopbarBad({ user, signOut }) {
+  return (
+    <header className="flex items-center justify-between border-b px-6 py-3">
+      <a href="/">Acme</a>
+      <div className="flex items-center gap-2">
+        <UserAvatar user={user} />
+        <button type="button" aria-label="Log out" onClick={signOut}>
+          <LogOut className="size-4" />
+        </button>
+      </div>
+    </header>
+  );
+}
+`,
+    "HeaderAvatarOnlyBad.tsx": `
+export function HeaderAvatarOnlyBad({ user }) {
+  return (
+    <header className="flex items-center justify-between border-b px-6 py-3">
+      <a href="/">Acme</a>
+      <span><UserAvatar user={user} /></span>
+    </header>
+  );
+}
+`,
+    "MoreBadCases.tsx": `
+export function MoreBadCases({ user, signOut }) {
+  return (
+    <div>
+      <nav className="flex items-center gap-3 border-b px-4 py-2">
+        <span className="user-avatar"><img src="/me.png" alt="" /></span>
+        <button type="button" aria-label="Çıkış" onClick={signOut}>
+          <ExitIcon className="size-4" />
+        </button>
+      </nav>
+      <div className="flex items-center gap-2 p-3">
+        <a href="/account"><UserAvatar user={user} /></a>
+        <Button isIconOnly aria-label="Sign out" onPress={signOut}><LogOut /></Button>
+      </div>
+      <header>
+        <Tooltip>
+          <Tooltip.Trigger>
+            <UserAvatar user={user} />
+          </Tooltip.Trigger>
+          <Tooltip.Content>{user.name}</Tooltip.Content>
+        </Tooltip>
+      </header>
+    </div>
+  );
+}
+`,
+    "GoodCases.tsx": `
+export function GoodCases({ user, rows, open, toggle, signOut }) {
+  return (
+    <div>
+      <header className="flex items-center justify-between border-b px-6 py-3">
+        <a href="/">Acme</a>
+        <div className="relative">
+          <button type="button" aria-haspopup="menu" aria-expanded={open} onClick={toggle}>
+            <UserAvatar user={user} />
+          </button>
+          {open ? (
+            <div role="menu">
+              <div className="px-3 py-2">
+                <UserAvatar user={user} />
+                <span>{user.name}</span>
+              </div>
+              <button type="button" role="menuitem" onClick={signOut}>Sign out</button>
+            </div>
+          ) : null}
+        </div>
+      </header>
+
+      <aside>
+        <Dropdown>
+          <Dropdown.Trigger>
+            <Avatar>
+              <Avatar.Image src={user.avatarUrl} alt="" />
+              <Avatar.Fallback>{user.initials}</Avatar.Fallback>
+            </Avatar>
+          </Dropdown.Trigger>
+          <Dropdown.Popover>
+            <Dropdown.Menu>
+              <Dropdown.Item id="profile">Profile</Dropdown.Item>
+              <Dropdown.Item id="signout">Sign out</Dropdown.Item>
+            </Dropdown.Menu>
+          </Dropdown.Popover>
+        </Dropdown>
+      </aside>
+
+      <header className="flex items-center justify-between border-b px-6 py-3">
+        <a href="/">Onboarding</a>
+        <Button variant="ghost" onPress={signOut}>Sign out</Button>
+      </header>
+
+      <main>
+        <table>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <td><span><ResidentAvatar resident={row} /></span></td>
+                <td>{row.name}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="rounded-xl border p-4">
+          <UserAvatar user={user} />
+        </div>
+        <form>
+          <UserAvatar user={user} />
+          <input type="text" name="displayName" />
+        </form>
+        <Modal>
+          <header>
+            <UserAvatar user={user} />
+          </header>
+        </Modal>
+        <article>
+          <header>
+            <UserAvatar user={user} />
+            <span>Author</span>
+          </header>
+        </article>
+      </main>
+    </div>
+  );
+}
+`,
+    "Suppressed.tsx": `
+export function Suppressed({ signOut }) {
+  return (
+    <header>
+      {/* ui-slop-ignore: detached-account-logout */}
+      <span><UserAvatar /></span>
+      {/* ui-slop-ignore: detached-account-logout */}
+      <Button isIconOnly aria-label="Sign out" onPress={signOut}><Icon name="logOut" /></Button>
+    </header>
+  );
+}
+`,
+    "ChromeTemplate.vue": `
+<template>
+  <header class="flex items-center justify-between border-b px-4 py-2">
+    <span class="avatar"><img src="/me.png" alt="Alice" /></span>
+    <button type="button" aria-label="Sign out" @click="logout">
+      <LogOutIcon />
+    </button>
+  </header>
+</template>
+`,
+    "GoodPopover.html": `
+<header>
+  <button type="button" aria-haspopup="menu" aria-label="Account menu">
+    <span class="avatar"><img src="/me.png" alt="Alice" /></span>
+  </button>
+  <div role="dialog" aria-label="Account menu">
+    <div class="px-3 py-2">
+      <UserAvatar></UserAvatar>
+      <span>Alice</span>
+    </div>
+    <button type="button" aria-label="Sign out"><svg></svg></button>
+  </div>
+</header>
+`,
+  });
+
+  const hits = result.findings
+    .filter((f) => f.rule === "detached-account-logout")
+    .map((f) => `${path.basename(f.file)}:${f.line}:${f.confidence}`);
+  assert.deepEqual(hits, [
+    "ChromeTemplate.vue:5:review",
+    "HeaderAvatarOnlyBad.tsx:6:review",
+    "MoreBadCases.tsx:7:review",
+    "MoreBadCases.tsx:13:review",
+    "MoreBadCases.tsx:18:review",
+    "SidebarBad.tsx:6:review",
+    "SidebarBad.tsx:8:review",
+    "TopbarBad.tsx:7:review",
+    "TopbarBad.tsx:8:review",
+  ]);
+  assert.equal(
+    result.findings.filter((f) => path.basename(f.file) === "GoodCases.tsx").length,
+    0,
+  );
+  assert.equal(
+    result.findings.filter((f) => path.basename(f.file) === "GoodPopover.html").length,
+    0,
+  );
+  assert.equal(
+    result.findings.filter((f) => path.basename(f.file) === "Suppressed.tsx").length,
+    0,
+  );
 });
