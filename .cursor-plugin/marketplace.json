@@ -326,6 +326,13 @@
       "description": "Create, extract, and audit structured DESIGN.md design systems across repos.",
       "version": "1.1.1",
       "license": "Apache-2.0"
+    },
+    {
+      "name": "onepassword-skills",
+      "source": "./plugins/onepassword-skills",
+      "description": "Manage logins, 2FA, and API keys across coding machines with 1Password.",
+      "version": "1.0.0",
+      "license": "Apache-2.0"
     }
   ]
 }
