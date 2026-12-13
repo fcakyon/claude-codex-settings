@@ -23,6 +23,7 @@ export const RULES = [
   "header-legal-link",
   "decorative-brand-pill",
   "text-only-feature-grid",
+  "crowded-row-actions",
   "unaligned-inline-icon",
   "detached-account-logout",
 ];
@@ -150,6 +151,7 @@ const STRUCTURAL_RULES = new Set([
   "header-legal-link",
   "decorative-brand-pill",
   "text-only-feature-grid",
+  "crowded-row-actions",
   "unaligned-inline-icon",
   "detached-account-logout",
 ]);
@@ -325,6 +327,10 @@ const RULE_REMEDIES = {
   "text-only-feature-grid": {
     suggestion: "Needs human context: replace the multi-box text card grid with one compact interactive product surface, structured table, or live UI component instead of marketing copy.",
     example: '<section className="rounded-xl border border-border bg-surface"><div className="flex items-center justify-between border-b border-border px-4 py-3"><span className="font-medium">Dec 2026</span><span className="text-xs tabular-nums text-muted">Core 4/5</span></div><ScheduleTable rows={rows} /></section>',
+  },
+  "crowded-row-actions": {
+    suggestion: "Needs human context: keep status visible. Reveal secondary actions on row hover and focus, or use one accessible More menu with a touch target. Check the rendered list at rest.",
+    example: '<li><span>{task.title}</span><span>Draft ready</span><RowMenu aria-label={`More actions for ${task.title}`} /></li>',
   },
   "unaligned-inline-icon": {
     flex: {
@@ -2745,6 +2751,44 @@ function hasMultiLineCardStructure(controlNode) {
   return multiLine;
 }
 
+function isListRow(node) {
+  return node.tagLow === "li" || node.tagLow === "tr" || /\srole\s*=\s*["'](?:row|listitem)["']/i.test(node.tagText);
+}
+
+function hidesRowActions(node) {
+  if (isMenuOrPopoverBody(node) || /^(?:nav|menu|details|dialog)$/.test(node.tagLow)) return true;
+  if (/\shidden(?:\s*=\s*(?:["'][^"']*["']|\{\s*true\s*\}|hidden\b)|(?=\s*(?:[/>]|[\w-]+\b)))/i.test(node.tagText)) return true;
+  const classes = extractAttrValues(node.tagText, ["class", "className"]).find((v) => v.kind === "quoted");
+  if (!classes) return false;
+  const tokens = classes.body.split(/\s+/);
+  return tokens.some((t) => ["hidden", "invisible", "opacity-0", "sr-only"].includes(t)) &&
+    !tokens.some((t) => /^(?:sm|md|lg|xl|2xl):(?:flex|inline-flex|block|inline|grid|visible|opacity-100)$/.test(t));
+}
+
+function checkRowActions(row, emit) {
+  let buttons = 0;
+  let labeled = 0;
+  let links = 0;
+  const visit = (node) => {
+    if (isListRow(node) || hidesRowActions(node)) return;
+    if (/\srole\s*=\s*["'](?:navigation|checkbox|switch|radio|tab)["']/i.test(node.tagText)) return;
+    if (isButtonControl(node) || node.tagName.endsWith("Button") || hasButtonClassToken(node)) {
+      buttons++;
+      if (hasVisibleButtonText(node)) labeled++;
+    } else if (node.tagLow === "a" || node.tagName.endsWith("Link")) {
+      links++;
+    } else {
+      node.children.forEach(visit);
+    }
+  };
+  row.children.forEach(visit);
+  if (labeled >= 2 || buttons >= 3 || (buttons >= 2 && links >= 1)) {
+    emit(row.openOffset, "crowded-row-actions", "review",
+      "Several controls share a list row. Check whether each needs to be visible on every item.",
+      RULE_REMEDIES["crowded-row-actions"]);
+  }
+}
+
 function checkUnalignedFlexControl(node, iconSymbols, emit) {
   if (!INLINE_CONTROL_TAGS.has(node.tagLow) && !INLINE_CONTROL_COMPONENTS.has(node.tagName)) return;
   const baseSet = getNodeBaseSet(node);
@@ -3140,6 +3184,7 @@ function scanMarkupStructure(masked, ext, ruleFilter, emit, pbauthConsumer = nul
   const checkHeader = !ruleFilter || ruleFilter.has("header-legal-link");
   const checkPill = !ruleFilter || ruleFilter.has("decorative-brand-pill");
   const checkGrid = !ruleFilter || ruleFilter.has("text-only-feature-grid");
+  const checkRows = !ruleFilter || ruleFilter.has("crowded-row-actions");
   const checkAlign = !ruleFilter || ruleFilter.has("unaligned-inline-icon");
   const checkAccount = !ruleFilter || ruleFilter.has("detached-account-logout");
   const { roots, allNodes } = parseMarkupElements(masked, ext);
@@ -3154,6 +3199,9 @@ function scanMarkupStructure(masked, ext, ruleFilter, emit, pbauthConsumer = nul
     if (checkHeader) checkHeaderLegalLink(node, ancestors, emit);
     if (checkPill) checkDecorativeBrandPill(node, ancestors, allNodes, iconSymbols, emit);
     if (checkGrid) checkTextOnlyFeatureGrid(node, iconSymbols, emit);
+    if (checkRows && isListRow(node) && !hidesRowActions(node) && !ancestors.some(hidesRowActions) && !isInsideMenuBodyPath(node, ancestors)) {
+      checkRowActions(node, emit);
+    }
     if (checkAlign) checkUnalignedFlexControl(node, iconSymbols, emit);
     if (pbauthConsumer) {
       if (pbauthConsumer.localNames.has(node.tagName)) {

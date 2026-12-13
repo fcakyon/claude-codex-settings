@@ -36,6 +36,9 @@ Use the browser tools available and permitted in the current environment. When u
 
 ## Language, layout, and feedback
 
+- For repeated rows, compare idle, one row hovered, keyboard focus and touch. Fail a wall of secondary buttons or ambiguous icons. Only the active row should reveal extra commands. Verify a visible touch entry point, Tab access, Escape and focus return, and no title or date shift. Keep identity, due dates and useful status readable at rest.
+- Mix open, completed and canceled items. Compare each visible mark and accessible state to the fixture. A checked square on open work fails even when the color differs. Compare photo, initials and missing-image bounds, peer icon sizes, text styles and baselines across rows with short and wrapped titles.
+
 - Test every in-scope screen in each supported locale, including transient labels and errors. Check language detection/fallback, localized destinations, natural copy, and mixed-language strings.
 - Check localized text integrity across the affected display, search, input and copy flows. Choose representative cases from supported languages and real content: case mappings, accents and combining marks, non-Latin or mixed scripts, right-to-left text, punctuation, long names, and date/number/currency formats. Cover the mechanisms touched by the change rather than imposing every case on every edit.
 - Verify the expected displayed value under the actual page/content language and direction, not only the browser locale. Compare rendered text, accessible names and copied values where relevant, and inspect screenshots for clipping or missing glyphs. Source `textContent` alone misses CSS casing, while `innerText` alone does not prove correct visual layout. Preserve names and identifiers when that is the product contract, while allowing intentional translation, normalization and locale formatting.
