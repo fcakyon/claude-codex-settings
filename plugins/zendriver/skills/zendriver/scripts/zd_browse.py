@@ -35,7 +35,7 @@ ACCOUNT_LABEL_BARE_RE = re.compile(
     re.I,
 )
 TOTP_PATH_RE = re.compile(r"(?:^|/)challenge/totp(?:/|$)", re.I)
-USER_SLOT_RE = re.compile(r"/u/([0-9]+)(?=/|$)")
+USER_SLOT_RE = re.compile(r"/u/([^/]*)(?=/|$)")
 ACCOUNTS_SAFE_PATH_RE = re.compile(
     r"^/(?:ServiceLogin|(?:v3/signin|signin/v2)(?:/(?:identifier|accountchooser|rejected|challenge/(?:pwd|totp|selection|pk(?:/presend)?|ipp|dp|sk|bc)))?)/?$",
     re.I,
@@ -129,9 +129,10 @@ def extract_account_slot(url: str) -> str | None:
     if host != "google.com" and not host.endswith(".google.com"):
         return None
     slots: set[str] = set()
-    for val in urllib.parse.parse_qs(parsed.query).get("authuser", []):
-        if val and val.isascii() and val.isdigit():
-            slots.add(_normalize_account_slot(val))
+    for val in urllib.parse.parse_qs(parsed.query, keep_blank_values=True).get(
+        "authuser", []
+    ):
+        slots.add(_normalize_account_slot(val))
     for match in USER_SLOT_RE.finditer(parsed.path):
         slots.add(_normalize_account_slot(match.group(1)))
     if len(slots) > 1:
@@ -1430,10 +1431,22 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
                     code, code_step = await _read_op_otp_fresh(
                         args.item, args.vault, op_env
                     )
-                    filled = await _atomic_google_fill(
-                        tab, otp_inp, code, require_totp_field=True
-                    )
-                    code = ""
+                    now_fill = time.time()
+                    remaining_fill = 30.0 - (now_fill % 30.0)
+                    if int(now_fill // 30) != code_step or remaining_fill < 1.0:
+                        code = ""
+                        continue
+                    try:
+                        filled = await asyncio.wait_for(
+                            _atomic_google_fill(
+                                tab, otp_inp, code, require_totp_field=True
+                            ),
+                            timeout=remaining_fill,
+                        )
+                    except asyncio.TimeoutError:
+                        continue
+                    finally:
+                        code = ""
                     if not filled:
                         return _fail("unexpected_origin", href)
                     now_sub = time.time()
@@ -1445,6 +1458,30 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
                             _atomic_google_click(tab, next_btn), timeout=remaining_sub
                         )
                     except asyncio.TimeoutError:
+                        post_deadline = time.monotonic() + 2.0
+                        seen_response = False
+                        while True:
+                            remaining_post = post_deadline - time.monotonic()
+                            if remaining_post <= 0:
+                                break
+                            try:
+                                _, post_screen = await asyncio.wait_for(
+                                    _inspect_google_screen(tab), timeout=remaining_post
+                                )
+                            except asyncio.TimeoutError:
+                                if not seen_response:
+                                    return _fail("totp_timeout", href)
+                                break
+                            seen_response = True
+                            if post_screen != "totp":
+                                submitted = True
+                                break
+                            remaining_post = post_deadline - time.monotonic()
+                            if remaining_post <= 0:
+                                break
+                            await asyncio.sleep(min(0.25, remaining_post))
+                        if submitted:
+                            break
                         continue
                     if not clicked:
                         return _fail("unexpected_origin", href)

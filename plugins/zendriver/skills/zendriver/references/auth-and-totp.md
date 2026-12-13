@@ -8,10 +8,13 @@ Fetch credentials directly into Python memory with `op` (`OP_SERVICE_ACCOUNT_TOK
 
 1. Call `op item get ITEM_ID --vault agent-vault --format json` with `subprocess.check_output`, `timeout=15`, and `stderr=subprocess.DEVNULL`.
 2. Extract `username` and `password` in memory, bind origin verification and input assignment atomically via `cdp.runtime.call_function_on` on the resolved element (checking `location.origin === "https://accounts.google.com"` and `this.ownerDocument === document && this.isConnected`), and clear local references immediately after submission.
-3. Select both `#totpPin` (or `input[name="totpPin"]`) and `#totpNext button` first, wait if `< 6s` remain in the 30s TOTP step, confirm the read starts and ends within the same 30s step with `>= 3s` remaining and return `(code, step)`, fill atomically via `call_function_on`, then verify the same step still has `>= 1s` remaining right before clicking `#totpNext button` via an origin-checked `call_function_on` (retrying once if the step changed):
+3. Select both `#totpPin` (or `input[name="totpPin"]`) and `#totpNext button` first, wait if `< 6s` remain in the 30s TOTP step, confirm the read starts and ends within the same 30s step with `>= 3s` remaining to return `(code, step)`, bound the origin-checked `call_function_on` fill and click each to the remaining seconds in `step` (requiring `>= 1s` left before each), and on a click timeout inspect the screen for up to 2s to check whether Chrome left the TOTP screen before retrying once (failing if CDP stops responding):
 
 ```python
 from __future__ import annotations
+
+import subprocess
+import time
 
 
 def read_otp_with_headroom(item_id: str) -> tuple[str, int]:
@@ -44,7 +47,7 @@ Google serves different overlays across steps, so match the click mechanism to e
 2. **Passkey prompt (`challenge/pk`)**: Google renders a transparent WebAuthn overlay (`div.ZQxJQe`) that blocks raw coordinate clicks. Click `"Try another way"` via root-bound `cdp.runtime.call_function_on(..., user_gesture=True)` after verifying `location.origin === "https://accounts.google.com"` and `this === document.documentElement`.
 3. **Challenge picker (`challenge/selection`)**: Generic `querySelectorAll('button, a')` selectors miss Google's `jsaction` challenge rows. Locate `"Enter your password"` with `await tab.find("Enter your password", best_match=True)` and invoke `call_function_on(..., user_gesture=True)` on the resolved element (same mechanism `Element.click()` uses, with the added origin and document ownership guard).
 4. **Password step (`challenge/pwd`)**: fill `input[name="Passwd"]` (avoiding Google's offscreen `name="hiddenPassword"` decoy) via origin-bound `call_function_on`, then click `#passwordNext button`.
-5. **2FA step (`challenge/selection` or `challenge/totp`)**: if Google opens a second selection screen or `challenge/pk/presend`, click `"Try another way"` (or `"More ways"`), then find `"Google Authenticator"` and invoke origin-bound `call_function_on(..., user_gesture=True)`. On `challenge/totp`, select visible `#totpPin, input[name="totpPin"]` (falling back to `input[type="tel"]` only on `/challenge/totp` segment paths) and `#totpNext button` first, read `(code, step)` from `op --otp` inside one 30s step with `>= 3s` remaining, focus and fill atomically via origin-bound `call_function_on`, recheck `>= 1s` remains in `step` before clicking `#totpNext button` (retrying once on rollover), and confirm the parsed `[aria-label^="Google Account:"]` identity field on `https://myaccount.google.com` matches the expected account.
+5. **2FA step (`challenge/selection` or `challenge/totp`)**: if Google opens a second selection screen or `challenge/pk/presend`, click `"Try another way"` (or `"More ways"`), then find `"Google Authenticator"` and invoke origin-bound `call_function_on(..., user_gesture=True)`. On `challenge/totp`, select visible `#totpPin, input[name="totpPin"]` (falling back to `input[type="tel"]` only on `/challenge/totp` segment paths) and `#totpNext button` first, read `(code, step)` from `op --otp` inside one 30s step with `>= 3s` remaining, bound the origin-bound `call_function_on` focus+fill and `#totpNext button` click to the seconds remaining in `step` (requiring `>= 1s` left before each), inspect for up to 2s on a click timeout so an already-processed submit does not retry twice (retrying once otherwise), and confirm the parsed `[aria-label^="Google Account:"]` identity field on `https://myaccount.google.com` matches the expected account.
 
 ## When to Escalate to Fallback (`agent-browser` over Shared CDP)
 

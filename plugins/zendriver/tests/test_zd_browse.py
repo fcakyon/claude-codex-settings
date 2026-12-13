@@ -119,23 +119,29 @@ class ZdBrowseTests(unittest.TestCase):
             with self.assertRaises(zd_browse.SafeValueError) as bad_slot:
                 zd_browse.extract_account_slot(conflict_url)
             self.assertEqual(str(bad_slot.exception), "wrong_account")
-        for oversized_url in (
+        for bad_slot_url in (
             "https://mail.google.com/?authuser=" + "9" * 5000,
             "https://mail.google.com/mail/u/" + "9" * 5000 + "/",
             "https://mail.google.com/?authuser=" + "0" * 5000 + "1",
+            "https://mail.google.com/mail/u/\u0661/",
+            "https://mail.google.com/?authuser=\u0661",
+            "https://mail.google.com/mail/u/1/?authuser=other%40example.com",
+            "https://mail.google.com/?authuser=",
+            "https://mail.google.com/mail/u/abc/",
+            "https://mail.google.com/mail/u//",
+            "https://mail.google.com/mail/u/",
         ):
             with self.assertRaises(zd_browse.SafeValueError) as bad_size:
-                zd_browse.extract_account_slot(oversized_url)
+                zd_browse.extract_account_slot(bad_slot_url)
             self.assertEqual(str(bad_size.exception), "account_unverified")
-        self.assertIsNone(
-            zd_browse.extract_account_slot("https://mail.google.com/mail/u/\u0661/")
-        )
-        self.assertIsNone(
-            zd_browse.extract_account_slot("https://mail.google.com/?authuser=\u0661")
-        )
         self.assertIsNone(zd_browse.extract_account_slot("https://docs.google.com/"))
         self.assertIsNone(
             zd_browse.extract_account_slot("https://app.example.com/u/1/?authuser=2")
+        )
+        self.assertIsNone(
+            zd_browse.extract_account_slot(
+                "https://app.example.com/u/alice/?authuser=other%40example.com"
+            )
         )
         self.assertIsNone(
             zd_browse.extract_account_slot("https://evil-google.com/u/1/")
@@ -1046,18 +1052,33 @@ class AsyncHelperTests(unittest.IsolatedAsyncioTestCase):
                 events.append(("click", str(getattr(elem, "backend_node_id", ""))))
                 return True
 
+            cancelled: list[str] = []
+
+            async def _fill_timeout_then_ok(
+                target: object,
+                elem: object,
+                value: str,
+                require_totp_field: bool = False,
+            ) -> bool:
+                events.append(("fill", value))
+                if value == "111111":
+                    try:
+                        await asyncio.sleep(5.0)
+                    except asyncio.CancelledError:
+                        cancelled.append("fill")
+                        raise
+                return True
+
+            async def _click_ambiguous(target: object, elem: object) -> bool:
+                events.append(("click", str(getattr(elem, "backend_node_id", ""))))
+                try:
+                    await asyncio.sleep(5.0)
+                except asyncio.CancelledError:
+                    cancelled.append("click")
+                    raise
+                return True
+
             with (
-                mock.patch.object(
-                    zd_browse,
-                    "_inspect_google_screen",
-                    new=mock.AsyncMock(
-                        side_effect=[
-                            (totp_url, "totp"),
-                            (totp_url, "totp"),
-                            ("https://accounts.google.com/", "external"),
-                        ]
-                    ),
-                ),
                 mock.patch.object(
                     zd_browse, "_current_google_href", return_value=totp_url
                 ),
@@ -1066,12 +1087,6 @@ class AsyncHelperTests(unittest.IsolatedAsyncioTestCase):
                 ),
                 mock.patch.object(
                     zd_browse, "_read_op_otp_fresh", side_effect=_fake_fresh
-                ),
-                mock.patch.object(
-                    zd_browse, "_atomic_google_fill", side_effect=_fake_fill
-                ),
-                mock.patch.object(
-                    zd_browse, "_atomic_google_click", side_effect=_fake_click
                 ),
                 mock.patch.object(
                     zd_browse, "_screen_changed", new=mock.AsyncMock(return_value=True)
@@ -1083,22 +1098,87 @@ class AsyncHelperTests(unittest.IsolatedAsyncioTestCase):
                         return_value="Google Account: User (user@example.com)"
                     ),
                 ),
-                mock.patch.object(zd_browse.time, "time", side_effect=[30.1, 35.0]),
             ):
-                res = await zd_browse.run_google_login(args)
-            self.assertTrue(res["signed_in"])
-            self.assertEqual(
-                events,
-                [
-                    ("select", '#totpPin, input[name="totpPin"], input[type="tel"]'),
-                    ("select", "#totpNext button"),
-                    ("read", "111111"),
-                    ("fill", "111111"),
-                    ("read", "222222"),
-                    ("fill", "222222"),
-                    ("click", "12"),
-                ],
-            )
+                with (
+                    mock.patch.object(
+                        zd_browse,
+                        "_inspect_google_screen",
+                        new=mock.AsyncMock(
+                            side_effect=[
+                                (totp_url, "totp"),
+                                (totp_url, "totp"),
+                                ("https://accounts.google.com/", "external"),
+                            ]
+                        ),
+                    ),
+                    mock.patch.object(
+                        zd_browse, "_atomic_google_fill", side_effect=_fake_fill
+                    ),
+                    mock.patch.object(
+                        zd_browse, "_atomic_google_click", side_effect=_fake_click
+                    ),
+                    mock.patch.object(
+                        zd_browse.time, "time", side_effect=[25.0, 30.1, 34.0, 35.0]
+                    ),
+                ):
+                    res = await zd_browse.run_google_login(args)
+                self.assertTrue(res["signed_in"])
+                self.assertEqual(
+                    events,
+                    [
+                        (
+                            "select",
+                            '#totpPin, input[name="totpPin"], input[type="tel"]',
+                        ),
+                        ("select", "#totpNext button"),
+                        ("read", "111111"),
+                        ("fill", "111111"),
+                        ("read", "222222"),
+                        ("fill", "222222"),
+                        ("click", "12"),
+                    ],
+                )
+
+                events.clear()
+                with (
+                    mock.patch.object(
+                        zd_browse,
+                        "_inspect_google_screen",
+                        new=mock.AsyncMock(
+                            side_effect=[
+                                (totp_url, "totp"),
+                                (totp_url, "totp"),
+                                (totp_url, "totp"),
+                                ("https://accounts.google.com/", "external"),
+                                ("https://accounts.google.com/", "external"),
+                            ]
+                        ),
+                    ),
+                    mock.patch.object(
+                        zd_browse,
+                        "_atomic_google_fill",
+                        side_effect=_fill_timeout_then_ok,
+                    ),
+                    mock.patch.object(
+                        zd_browse, "_atomic_google_click", side_effect=_click_ambiguous
+                    ),
+                    mock.patch.object(
+                        zd_browse.time, "time", side_effect=[28.99, 58.0, 58.99]
+                    ),
+                ):
+                    ambig_res = await zd_browse.run_google_login(args)
+                self.assertTrue(ambig_res["signed_in"])
+                self.assertEqual(cancelled, ["fill", "click"])
+                self.assertEqual(
+                    [e for e in events if e[0] in ("read", "fill", "click")],
+                    [
+                        ("read", "111111"),
+                        ("fill", "111111"),
+                        ("read", "222222"),
+                        ("fill", "222222"),
+                        ("click", "12"),
+                    ],
+                )
 
             calls: list[int] = []
             offset = [0.0]
@@ -1232,6 +1312,10 @@ class AsyncHelperTests(unittest.IsolatedAsyncioTestCase):
 
             for bad_url, expected_reason in (
                 ("https://mail.google.com/mail/u/0/?authuser=1", "wrong_account"),
+                (
+                    "https://mail.google.com/mail/u/1/?authuser=other%40example.com",
+                    "account_unverified",
+                ),
                 (
                     "https://mail.google.com/?authuser=" + "9" * 5000,
                     "account_unverified",
