@@ -81,6 +81,7 @@ guards = (local / "contract-guards.md").read_text().strip()
 # Each overlay replaces an anchor that must appear exactly once in the adapted upstream file.
 overlays = [
     ("references/audit.md", junk_intro, junk_intro + (local / "audit-junk.md").read_text().strip() + "\n"),
+    ("SKILL.md", "\n- Auditing candidates:", "\n- Tests asserting a feature is off or excluded for a case must name the blocking\n  precondition (name or adjacent comment), so lifting it fails the test.\n- Auditing candidates:"),
     ("references/audit.md", "\n## Retention bar\n\n", "\n## Retention bar\n\n- Keep sound [structural and anti-drift contract tests](../SKILL.md#structural-and-anti-drift-contract-tests).\n"),
     ("references/audit.md", "\n## Candidate evidence\n\n", "\n## Candidate evidence\n\n- First run [candidate surfacing](surfacing.md). It lists candidates, never verdicts.\n"),
     ("SKILL.md", "\n## Audit and validation\n\n", f"\n{guards}\n\n## Audit and validation\n\n- Start discovery with [candidate surfacing](references/surfacing.md), then apply its audit lessons.\n"),

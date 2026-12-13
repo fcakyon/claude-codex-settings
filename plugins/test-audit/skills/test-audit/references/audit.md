@@ -14,6 +14,7 @@ contract. Audit existing matches:
 - Scroll tests that move the page with script and never check wheel or swipe access to the first and last actions. A width check can pass with a clipped composer. A phone viewport in Chromium leaves WebKit behavior unverified.
 - Sign-in tests that accept the final URL alone when a direct return is required. Inspect the first destination to catch an intermediate login screen.
 - Journeys that check only whether a control appears and miss the result, such as a download's saved filename or the page sign-in returns to.
+- Exclusion tests and contributor-doc "must never" rules that do not name the precondition blocking them.
 - Assertion-free probes, self-comparisons, identity copiers, subject-generated
   expected values.
 - Copied inventories/manifests/export lists; exact source/import/string greps.
@@ -25,8 +26,6 @@ contract. Audit existing matches:
   persistence asserted against store path never writes.
 - Capability flags asserted instead of promised delivery/acknowledgement.
 - Negative controls passing on unrelated guard or unreachable rejection.
-- Exclusion tests and contributor-doc "must never" rules that do not name the
-  precondition blocking them.
 - Names promising behavior inputs/assertions never exercise.
 
 ## Retention bar
