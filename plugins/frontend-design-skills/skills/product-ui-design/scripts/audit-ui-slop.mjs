@@ -2,7 +2,7 @@
 // Static auditor for AI-slop UI patterns (left accent bars, curved left borders,
 // pulsing kickers, gradient text, giant blur blobs, heavy static glass, garish neon
 // glows, UI emojis, hover-scale cards, transition: all, header legal links,
-// decorative brand pills, and text-only feature grids). Zero dependencies, Node 18.3+.
+// decorative brand pills, text-only feature grids, and detached account logout). Zero dependencies, Node 18.3+.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -24,6 +24,7 @@ export const RULES = [
   "decorative-brand-pill",
   "text-only-feature-grid",
   "unaligned-inline-icon",
+  "detached-account-logout",
 ];
 
 const RULE_SET = new Set(RULES);
@@ -145,7 +146,13 @@ const REGEX_PREFIX_KEYWORDS = new Set([
   "yield",
   "await",
 ]);
-const STRUCTURAL_RULES = new Set(["header-legal-link", "decorative-brand-pill", "text-only-feature-grid", "unaligned-inline-icon"]);
+const STRUCTURAL_RULES = new Set([
+  "header-legal-link",
+  "decorative-brand-pill",
+  "text-only-feature-grid",
+  "unaligned-inline-icon",
+  "detached-account-logout",
+]);
 const HTML_VOID_TAGS = new Set([
   "area",
   "base",
@@ -185,6 +192,28 @@ const KPI_LITERAL_RE =
   /^[+\-~≈<>]?[$€£₺¥]?\s*\d[\d.,\s]*[%kKmMbB]?(?:\s*(?:ms|s|m|h|d|wk|mo|yr|px|%|TL|USD|EUR|\/\s*\d+))?$/i;
 const KPI_EXPR_RE =
   /(?:\b(?:count|total|metric|kpi|stats?|percent(?:age)?|rate|amount|revenue|score|avg|average|median|sum|ratio|delta|uptime|latency|formatNumber|NumberFormat)\b|\.(?:value|count|total|metric|num|number|percent|rate|amount|score)\b)/i;
+const CHROME_TAGS = new Set(["header", "aside", "nav"]);
+const NON_CHROME_BLOCK_TAGS = new Set(["article", "dialog", "table", "thead", "tbody", "tr", "td", "th"]);
+const NON_CHROME_COMPONENT_RE = /(?:Modal|Dialog|AlertDialog|Card|Table)$/i;
+const MENU_OR_POPOVER_BODY_TAG_RE =
+  /^(?:MenuItems|MenuContent|MenuList|DropdownContent|DropdownPanel|PopoverContent|PopoverDialog|PopoverPanel|PopoverHeader|DropdownPopover|DropdownMenuContent|DropdownMenuLabel|MenuItem|DropdownItem|DropdownMenuItem)$/;
+const MENU_OR_POPOVER_WRAPPER_RE = /^(?:Menu|DropdownMenu|Dropdown|Popover|[A-Z]\w*(?:DropdownMenu|Popover))$/;
+const MENU_OR_POPOVER_COMPOUND_RE =
+  /^(?:Menu|DropdownMenu|Dropdown|Popover)\.(?:Items|Content|List|Popover|Dialog|Panel|Header|Menu|Item|Label)$/;
+const AVATAR_TRIGGER_TAG_RE =
+  /^(?:Button|IconButton|Link|NavLink|RouterLink|NuxtLink|Pressable|MenuTrigger|DropdownTrigger|DropdownMenuTrigger|PopoverTrigger|DialogTrigger|ModalTrigger|AccountTrigger|ProfileTrigger|UserTrigger)$/;
+const AVATAR_TRIGGER_SUFFIX_RE =
+  /(?:^|\.)(?:Button|IconButton|Link|NavLink|RouterLink|NuxtLink)$|^(?:Menu|Dropdown|DropdownMenu|Popover|Account|Profile|User)(?:\.|)(?:Trigger|Button)$/;
+const INTERACTIVE_PROP_RE =
+  /\b(?:href|to|onClick|onPress|onMouseDown|onPointerDown|aria-haspopup|aria-expanded)\s*=|\brole\s*=\s*["']?(?:button|link|menuitem|tab)["']?/i;
+const LOGOUT_LABEL_RE =
+  /\b(?:sign[\s_-]?out|log[\s_-]?out|logout|signout|cikis(?:\s+yap)?|oturumu\s+kapat)\b|^exit(?:\s+(?:app|account|session))?$/i;
+const LOGOUT_EXPR_RE =
+  /\b(?:sign[\s_-]?out|log[\s_-]?out|logout|signout|handleSignOut|handleLogout|onSignOut|onLogout)\b/i;
+const LOGOUT_ICON_TAG_RE =
+  /(?:LogOut|Logout|SignOut|ArrowRight(?:Start)?OnRectangle|ArrowLeft(?:Start)?OnRectangle|ExitToApp|ExitIcon|BoxArrowRight|LogoutBox)/i;
+const LOGOUT_ICON_NAME_RE =
+  /^(?:[\w-]+:)?(?:log[-_]?out|sign[-_]?out|logout|signout|exit[-_]to[-_]app|arrow[-_](?:right|left)(?:[-_]start)?[-_]on[-_]rectangle|box[-_]arrow[-_]right)$/i;
 
 const RULE_REMEDIES = {
   "rounded-accent-border": {
@@ -305,6 +334,16 @@ const RULE_REMEDIES = {
     pbauth: {
       suggestion: "Needs human context: import `pocketbase-auth/pbauth.css` and reset `.pbauth-logo svg` margins and sizing so button descendant SVG rules cannot offset the logo.",
       example: ".pbauth-logo svg { margin: 0; width: 100%; height: 100%; }",
+    },
+  },
+  "detached-account-logout": {
+    logout: {
+      suggestion: "Needs human context: move the detached icon-only logout button inside a clickable avatar menu trigger (`aria-haspopup=\"menu\"`) with user identity and a labeled Sign out item.",
+      example: '<button type="button" aria-haspopup="menu" aria-expanded={open} aria-label="Account menu" onClick={toggle}><UserAvatar user={user} /></button>{open ? <div role="menu"><p>{user.name}</p><button type="button" role="menuitem" onClick={signOut}>Sign out</button></div> : null}',
+    },
+    avatar: {
+      suggestion: "Needs human context: turn this chrome avatar into an interactive menu trigger (`<button aria-haspopup=\"menu\">` or `<Dropdown.Trigger>`) opening an account popover with profile info and Sign out.",
+      example: '<button type="button" aria-haspopup="menu" aria-expanded={open} aria-label="Account menu" onClick={toggle}><UserAvatar user={user} /></button>{open ? <div role="menu"><p>{user.name}</p><button type="button" role="menuitem" onClick={signOut}>Sign out</button></div> : null}',
     },
   },
 };
@@ -2798,12 +2837,311 @@ function hasButtonClassToken(node) {
   return getNodeTokens(node).some((tok) => stripVariantPrefix(tok) === "button");
 }
 
+function isChromeDisqualifiedNode(node, { allowFooter = false } = {}) {
+  if (!allowFooter && node.tagLow === "footer") return true;
+  return NON_CHROME_BLOCK_TAGS.has(node.tagLow) || NON_CHROME_COMPONENT_RE.test(node.tagName);
+}
+
+function isTriggerContainer(node) {
+  return AVATAR_TRIGGER_TAG_RE.test(node.tagName) || AVATAR_TRIGGER_SUFFIX_RE.test(node.tagName);
+}
+
+function isAvatarTriggerWrapper(node) {
+  if (!node.tagName) return false;
+  if (node.tagLow === "button" || node.tagLow === "a" || node.tagLow === "summary") return true;
+  if (isTriggerContainer(node)) return true;
+  return INTERACTIVE_PROP_RE.test(node.tagText);
+}
+
+function isMenuOrPopoverBody(node) {
+  if (/\brole\s*=\s*["']?(?:menu|listbox|dialog|menuitem)["']?/i.test(node.tagText)) return true;
+  return MENU_OR_POPOVER_BODY_TAG_RE.test(node.tagName) || MENU_OR_POPOVER_COMPOUND_RE.test(node.tagName);
+}
+
+function isMenuOrPopoverWrapper(node) {
+  return MENU_OR_POPOVER_WRAPPER_RE.test(node.tagName);
+}
+
+function isAvatarComponent(node) {
+  if (!node.tagName) return false;
+  if (node.tagLow === "avatar") return true;
+  if (/^\w*Avatar$/.test(node.tagName) || /^\w*Avatar\.Root$/.test(node.tagName)) return true;
+  return /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*-avatar$/.test(node.tagName);
+}
+
+function hasAvatarIndicatorNode(node) {
+  if (isAvatarComponent(node)) return true;
+  if (getNodeTokens(node).some((tok) => /(?:^|[-_])avatar(?:$|[-_])/i.test(stripVariantPrefix(tok)))) return true;
+  for (const val of extractAttrValues(node.tagText, ["class", "className"])) {
+    if (val.kind === "expr" && /\b(?:[a-z]+[-_]?)*avatar\b|\.\w*avatar\b/i.test(val.body)) return true;
+  }
+  return node.tagLow === "img" && /\bavatar/i.test(node.tagText);
+}
+
+function isButtonControl(node) {
+  if (node.tagLow === "button") return true;
+  if (node.tagName === "Button" || node.tagName === "IconButton") return true;
+  if (/(?:^|\.)(?:Button|IconButton)$/.test(node.tagName) && !/^(?:Menu|Dropdown|DropdownMenu|Popover)\./.test(node.tagName)) {
+    return true;
+  }
+  if (/\brole\s*=\s*["']?button["']?/i.test(node.tagText)) return true;
+  if (node.tagLow === "a" || /^(?:Link|NavLink|RouterLink|NuxtLink)$/.test(node.tagName)) {
+    return extractAttrValues(node.tagText, ["href", "to"]).some((v) =>
+      v.kind === "quoted" ? /\/(?:log[-_]?out|sign[-_]?out)\b/i.test(v.body) : /\b(?:logout|signOut|logOut)\b/.test(v.body),
+    );
+  }
+  return false;
+}
+
+function isHiddenTextNode(node) {
+  if (node.tagLow === "svg" || node.tagLow === "title") return true;
+  if (/\baria-hidden\s*=\s*(?:["']true["']|\{\s*true\s*\}|(?![\w=-]))/i.test(node.tagText)) return true;
+  const baseSet = getNodeBaseSet(node);
+  return baseSet.has("sr-only") || baseSet.has("visually-hidden");
+}
+
+function hasMeaningfulButtonExpr(expr) {
+  const trimmed = expr.trim();
+  if (!trimmed || /^(?:null|undefined|false|true|""|''|``)$/.test(trimmed)) return false;
+  const chunks = extractJsStringChunks(trimmed);
+  if (chunks.length > 0 && chunks.every((c) => !/[\p{L}\d]/u.test(c)) && /^(?:["'][^"']*["']|`[^`]*`)$/.test(trimmed)) {
+    return false;
+  }
+  return !/^(?:icon|Icon|logoutIcon)$/i.test(trimmed);
+}
+
+function hasVisibleButtonText(node) {
+  if (node.selfClosing) {
+    return extractAttrValues(node.tagText, ["label", "text", "children"]).some((v) =>
+      v.kind === "quoted" ? /[\p{L}\d]/u.test(v.body) : hasMeaningfulButtonExpr(v.body),
+    );
+  }
+  const walk = (n) => {
+    if (n !== node && isHiddenTextNode(n)) return false;
+    if (n.ownTexts.some((t) => /[\p{L}\d]/u.test(t.text))) return true;
+    if (n.ownExprs.some((e) => hasMeaningfulButtonExpr(e.expr))) return true;
+    return n.children.some(walk);
+  };
+  return walk(node);
+}
+
+function hasLogoutIconSignal(node) {
+  if (LOGOUT_ICON_TAG_RE.test(node.tagName)) return true;
+  for (const val of extractAttrValues(node.tagText, ["name", "icon", "id", "type"])) {
+    if (val.kind === "quoted" && LOGOUT_ICON_NAME_RE.test(val.body.trim())) return true;
+    if (val.kind === "expr" && extractJsStringChunks(val.body).some((c) => LOGOUT_ICON_NAME_RE.test(c.trim()))) return true;
+  }
+  return getNodeTokens(node).some((tok) =>
+    /(?:^|[-_])(?:log[-_]?out|sign[-_]?out|logout|signout)(?:$|[-_])/i.test(stripVariantPrefix(tok)),
+  );
+}
+
+function hasExplicitIsIconOnly(tagText) {
+  const m = /\bisIconOnly(?:\s*=\s*(?:\{([^}]*)\}|["']([^"']*)["']))?(?=[\s/>])/i.exec(tagText);
+  if (!m) return false;
+  const raw = (m[1] ?? m[2] ?? "").trim().toLowerCase();
+  return raw !== "false";
+}
+
+function isIconOnlyLogoutButton(btn) {
+  if (!isButtonControl(btn)) return false;
+  const iconOnlyProp = hasExplicitIsIconOnly(btn.tagText);
+  if (!iconOnlyProp && hasVisibleButtonText(btn)) return false;
+
+  const hasLabelMatch = extractAttrValues(btn.tagText, ["aria-label", "title", "tooltip", "data-tooltip"]).some((v) => {
+    if (v.kind === "quoted") return LOGOUT_LABEL_RE.test(foldTurkish(v.body));
+    return LOGOUT_EXPR_RE.test(v.body) || extractJsStringChunks(v.body).some((c) => LOGOUT_LABEL_RE.test(foldTurkish(c)));
+  });
+
+  const hasHiddenLogoutLabel = hasSubtreeTag(btn, (d) => {
+    if (d.tagLow !== "title" && !isHiddenTextNode(d)) return false;
+    const text = d.ownTexts.map((t) => t.text).join(" ").trim();
+    return Boolean(text && LOGOUT_LABEL_RE.test(foldTurkish(text)));
+  });
+
+  const hasLogoutIconInTag =
+    /<(?:LogOut|Logout|SignOut)\w*\b/i.test(btn.tagText) ||
+    extractAttrValues(btn.tagText, ["icon", "name"]).some((v) =>
+      v.kind === "quoted" ? LOGOUT_ICON_NAME_RE.test(v.body.trim()) : LOGOUT_ICON_TAG_RE.test(v.body),
+    );
+
+  const hasLogoutIconDescendant = hasSubtreeTag(btn, hasLogoutIconSignal);
+  if (hasLabelMatch || hasHiddenLogoutLabel || hasLogoutIconInTag || hasLogoutIconDescendant) return true;
+
+  const hasAnyIconChild =
+    iconOnlyProp ||
+    /\b(?:icon|startContent|endContent)\s*=/.test(btn.tagText) ||
+    hasSubtreeTag(btn, (d) => d.tagLow === "svg" || /(?:Icon|^i$)$/i.test(d.tagName));
+  if (!hasAnyIconChild) return false;
+
+  return extractAttrValues(btn.tagText, ["onClick", "onPress", "href", "to"]).some((v) =>
+    v.kind === "quoted" ? /\/(?:log[-_]?out|sign[-_]?out)\b/i.test(v.body) : LOGOUT_EXPR_RE.test(v.body),
+  );
+}
+
+function isInsideMenuBodyPath(node, ancestors) {
+  for (let i = 0; i < ancestors.length; i++) {
+    const anc = ancestors[i];
+    if (isMenuOrPopoverBody(anc)) return true;
+    if (isMenuOrPopoverWrapper(anc)) {
+      const next = ancestors[i + 1] ?? node;
+      if (!isTriggerContainer(next) && !isButtonControl(next) && next.tagLow !== "a") return true;
+    }
+  }
+  return false;
+}
+
+function collectTriggerChildren(menuWrapperNode, out = []) {
+  for (const ch of menuWrapperNode.children) {
+    if (ch.tagName === "") collectTriggerChildren(ch, out);
+    else if (isTriggerContainer(ch) || isButtonControl(ch) || ch.tagLow === "a") out.push(ch);
+  }
+  return out;
+}
+
+function walkChromeForAccountPatterns(chromeNode, emit) {
+  let hasAvatar = false;
+  const logoutButtons = [];
+
+  const visit = (node, ancestorsInChrome, inForm, inMenuOrPopover) => {
+    if (node !== chromeNode && isChromeDisqualifiedNode(node, { allowFooter: true })) return;
+    if (isMenuOrPopoverBody(node)) return;
+
+    const menuWrapper = isMenuOrPopoverWrapper(node);
+    const nextInForm = inForm || node.tagLow === "form";
+    const nextInMenu = inMenuOrPopover || menuWrapper;
+
+    if (node !== chromeNode && !nextInForm) {
+      if (hasAvatarIndicatorNode(node)) hasAvatar = true;
+      if (isAvatarComponent(node)) {
+        const hasInteractiveSelf =
+          INTERACTIVE_PROP_RE.test(node.tagText) ||
+          /\bas\s*=\s*(?:["'](?:button|a)["']|\{\s*(?:Link|NavLink|Button)\s*\})/i.test(node.tagText);
+        if (!hasInteractiveSelf && !ancestorsInChrome.some(isAvatarTriggerWrapper)) {
+          emit(
+            node.openOffset,
+            "detached-account-logout",
+            "review",
+            `Non-interactive <${node.tagName}> in <${chromeNode.tagLow}> does not open an account menu.`,
+            RULE_REMEDIES["detached-account-logout"].avatar,
+          );
+        }
+      }
+    }
+
+    if (node !== chromeNode && !nextInMenu && isIconOnlyLogoutButton(node)) {
+      logoutButtons.push(node);
+    }
+
+    ancestorsInChrome.push(node);
+    const nextChildren = menuWrapper ? collectTriggerChildren(node) : node.children;
+    for (const ch of nextChildren) {
+      visit(ch, ancestorsInChrome, nextInForm, nextInMenu);
+    }
+    ancestorsInChrome.pop();
+  };
+
+  visit(chromeNode, [], false, false);
+
+  if (hasAvatar && logoutButtons.length > 0) {
+    for (const btn of logoutButtons) {
+      emit(
+        btn.openOffset,
+        "detached-account-logout",
+        "review",
+        `Detached icon-only logout button paired with an avatar inside <${chromeNode.tagLow}>.`,
+        RULE_REMEDIES["detached-account-logout"].logout,
+      );
+    }
+  }
+}
+
+function countNewlinesInSpan(text, from, to) {
+  let count = 0;
+  for (let i = from; i < to; i++) {
+    if (text[i] === "\n") count++;
+  }
+  return count;
+}
+
+function subtreeHasAvatarOutsideMenu(container) {
+  const walk = (n) => {
+    if (isChromeDisqualifiedNode(n, { allowFooter: false }) || n.tagLow === "form" || isMenuOrPopoverBody(n)) return false;
+    if (n !== container && hasAvatarIndicatorNode(n)) return true;
+    const menuWrapper = isMenuOrPopoverWrapper(n);
+    const nextChildren = menuWrapper ? collectTriggerChildren(n) : n.children;
+    for (const ch of nextChildren) {
+      if (walk(ch)) return true;
+    }
+    return false;
+  };
+  return walk(container);
+}
+
+function subtreeHasLayoutRegion(container) {
+  return hasSubtreeTag(
+    container,
+    (d) => d.tagLow === "main" || d.tagLow === "body" || d.tagLow === "html" || isChromeDisqualifiedNode(d, { allowFooter: false }),
+  );
+}
+
+function checkDetachedAccountLogout(roots, masked, emit) {
+  const chromeRoots = [];
+  const collectChrome = (node, ancestors) => {
+    if (isChromeDisqualifiedNode(node, { allowFooter: false }) || node.tagLow === "form") return;
+    if (CHROME_TAGS.has(node.tagLow)) {
+      if (!isMenuOrPopoverBody(node) && !isInsideMenuBodyPath(node, ancestors)) {
+        chromeRoots.push(node);
+      }
+      return;
+    }
+    ancestors.push(node);
+    for (const ch of node.children) collectChrome(ch, ancestors);
+    ancestors.pop();
+  };
+  for (const root of roots) collectChrome(root, []);
+  for (const chromeNode of chromeRoots) walkChromeForAccountPatterns(chromeNode, emit);
+
+  // Tight parent container fallback outside <header>, <aside>, or <nav>.
+  const scanTightLogout = (node, ancestors) => {
+    if (CHROME_TAGS.has(node.tagLow) || isChromeDisqualifiedNode(node, { allowFooter: false })) return;
+    if (isMenuOrPopoverBody(node) || isMenuOrPopoverWrapper(node)) return;
+    if (isIconOnlyLogoutButton(node)) {
+      let hops = 0;
+      for (let i = ancestors.length - 1; i >= 0 && hops < 3; i--) {
+        const anc = ancestors[i];
+        if (!anc.tagName) continue;
+        if (anc.tagLow === "main" || anc.tagLow === "body" || anc.tagLow === "html") break;
+        if (isChromeDisqualifiedNode(anc, { allowFooter: false }) || isMenuOrPopoverBody(anc) || isMenuOrPopoverWrapper(anc)) break;
+        hops++;
+        if (anc.endOffset > anc.openOffset && countNewlinesInSpan(masked, anc.openOffset, anc.endOffset) > 25) break;
+        if (subtreeHasLayoutRegion(anc)) break;
+        if (subtreeHasAvatarOutsideMenu(anc)) {
+          emit(
+            node.openOffset,
+            "detached-account-logout",
+            "review",
+            "Detached icon-only logout button paired with an avatar.",
+            RULE_REMEDIES["detached-account-logout"].logout,
+          );
+          break;
+        }
+      }
+    }
+    ancestors.push(node);
+    for (const ch of node.children) scanTightLogout(ch, ancestors);
+    ancestors.pop();
+  };
+  for (const root of roots) scanTightLogout(root, []);
+}
+
 function scanMarkupStructure(masked, ext, ruleFilter, emit, pbauthConsumer = null) {
   if (!masked.includes("<")) return;
   const checkHeader = !ruleFilter || ruleFilter.has("header-legal-link");
   const checkPill = !ruleFilter || ruleFilter.has("decorative-brand-pill");
   const checkGrid = !ruleFilter || ruleFilter.has("text-only-feature-grid");
   const checkAlign = !ruleFilter || ruleFilter.has("unaligned-inline-icon");
+  const checkAccount = !ruleFilter || ruleFilter.has("detached-account-logout");
   const { roots, allNodes } = parseMarkupElements(masked, ext);
   if (allNodes.length === 0) return;
   const iconSymbols = extractIconSymbols(masked);
@@ -2859,6 +3197,7 @@ function scanMarkupStructure(masked, ext, ruleFilter, emit, pbauthConsumer = nul
     ancestors.pop();
   };
   for (const root of roots) walk(root);
+  if (checkAccount) checkDetachedAccountLogout(roots, masked, emit);
 }
 
 function checkFile(file, src, ruleFilter, projectContext = null, findings = []) {

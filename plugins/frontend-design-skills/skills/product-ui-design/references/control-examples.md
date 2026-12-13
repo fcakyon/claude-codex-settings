@@ -255,6 +255,70 @@ async function syncMailbox(account: Mailbox) {
 
 The logo URL comes from the app's verified integration asset map. Reuse the existing confirmation flow. If identifying similar addresses requires the full value on mobile, allow a deliberate line break or provide an accessible detail view instead of hiding the distinguishing portion.
 
+## Bad vs good: sidebar and topbar user menu
+
+Avoid pairing a dead, non-interactive avatar with a detached icon-only sign-out button in a sidebar or top bar. People expect their avatar to open account details and session controls, whereas a bare exit icon forces them to guess what it signs out of. Turn the avatar itself into a clickable menu trigger (`aria-haspopup="menu"`) that opens a popover with the user's name and email, profile or settings link, and a labeled `Sign out` item.
+
+```tsx
+// Bad: non-interactive avatar wrapper beside a detached icon-only sign-out button
+<aside className="flex w-16 flex-col items-center justify-between border-r border-border py-4">
+  <span title={user.name}>
+    <UserAvatar user={user} />
+  </span>
+  <Button isIconOnly variant="ghost" aria-label="Sign out" onPress={signOut}>
+    <LogOutIcon className="size-4" aria-hidden="true" />
+  </Button>
+</aside>
+
+// Good: clickable avatar trigger opening a menu popover with identity, settings, and Sign out
+<header className="flex items-center justify-between border-b border-border px-6 py-3">
+  <a href="/" className="font-semibold">Workspace</a>
+  <div className="relative">
+    <button
+      type="button"
+      aria-haspopup="menu"
+      aria-expanded={menuOpen}
+      aria-controls={menuOpen ? "account-menu" : undefined}
+      aria-label={`Account menu for ${user.name}`}
+      onClick={() => setMenuOpen((prev) => !prev)}
+      className="flex items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+    >
+      <UserAvatar user={user} />
+    </button>
+    {menuOpen ? (
+      <div
+        id="account-menu"
+        role="menu"
+        aria-label="Account"
+        className="absolute right-0 mt-2 w-60 rounded-xl border border-border bg-surface p-1.5 shadow-md"
+      >
+        <div className="border-b border-border px-2.5 py-2">
+          <p className="truncate text-sm font-medium">{user.name}</p>
+          <p className="truncate text-xs text-muted">{user.email}</p>
+        </div>
+        <a
+          href="/settings/profile"
+          role="menuitem"
+          className="mt-1 flex w-full items-center rounded-lg px-2.5 py-2 text-sm hover:bg-subtle"
+        >
+          Profile and settings
+        </a>
+        <button
+          type="button"
+          role="menuitem"
+          onClick={signOut}
+          className="flex w-full items-center rounded-lg px-2.5 py-2 text-left text-sm text-danger hover:bg-subtle"
+        >
+          Sign out
+        </button>
+      </div>
+    ) : null}
+  </div>
+</header>
+```
+
+When a page renders no user avatar, such as an onboarding screen with only a brand link and session escape hatch, a clearly labeled text `Sign out` button works cleanly on its own.
+
 ## Bulk selection
 
 Two files can share a name. Show the folder beside it and give each row an independent disclosure. The group uses native checkboxes.
