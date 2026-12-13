@@ -62,3 +62,6 @@ enabled = true
 
 [plugins."onepassword-skills@claude-settings"]
 enabled = true
+
+[plugins."apple-app-skills@claude-settings"]
+enabled = true

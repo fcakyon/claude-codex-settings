@@ -3,6 +3,9 @@
     "agent-browser": {
       "enabled": true
     },
+    "apple-app-skills": {
+      "enabled": true
+    },
     "capture": {
       "enabled": true
     },

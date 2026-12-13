@@ -21,10 +21,17 @@
     },
     {
       "name": "swift-skills",
-      "version": "1.1.2",
+      "version": "1.1.3",
       "description": "Review SwiftUI code and verify signed, notarized Mac app releases.",
       "license": "MIT",
       "source": "./plugins/swift-skills"
+    },
+    {
+      "name": "apple-app-skills",
+      "version": "1.0.0",
+      "description": "Build, test, sign, and ship iOS and Mac apps to TestFlight and the App Store.",
+      "license": "MIT",
+      "source": "./plugins/apple-app-skills"
     },
     {
       "name": "typescript-skills",
