@@ -22,6 +22,8 @@ function fixture(t, files) {
 
 const findings = (root) => audit({ paths: [root] }).findings.map((f) => `${path.relative(root, f.file)}:${f.line}:${f.rule}`)
 
+const NO_UI = 'RUN go build -tags no_ui -o /app .\n'
+
 const pbauthApp = (version) => ({
   'go.mod': `module example.com/app\n\ngo 1.26\n\nrequire (\n\tgithub.com/fcakyon/pbauth ${version}\n\tgithub.com/pocketbase/pocketbase v0.40.6\n)\n`,
   'main.go': 'package main\n\nimport "github.com/fcakyon/pbauth"\n\nfunc main() { pbauth.Register(nil, pbauth.Config{}) }\n',
@@ -32,8 +34,22 @@ test('a pbauth app before v0.7.0 keeps the new-location alert and is flagged at 
   assert.deepEqual(findings(fixture(t, pbauthApp('v0.7.0-0.20261201000000-abcdef123456'))), ['go.mod:6:pocketbase-auth-alert'])
 })
 
+test('pbauth counts only where the app applies it', (t) => {
+  const oauthOnly = 'package main\n\nfunc main() { apis.RecordAuthResponse(e, r, "oauth2", nil) }\n'
+  const registerInTest = 'package main\n\nimport "github.com/fcakyon/pbauth"\n\nfunc TestX() { pbauth.Register(nil, pbauth.Config{}) }\n'
+  const result = audit({ paths: [fixture(t, { ...pbauthApp('v0.7.0'), 'main.go': oauthOnly, 'docs.html': '<pre>pbauth.Register(app, cfg)</pre>', 'main_test.go': registerInTest, 'testdata/x.go': registerInTest })] })
+  assert.deepEqual(result.findings.map((f) => `${f.line}:${f.rule}`), ['7:pocketbase-auth-alert'])
+  assert.match(result.findings[0].fix, /^Turn it off in a migration/)
+  const applyOnly = 'package main\n\nimport "github.com/fcakyon/pbauth"\n\nfunc main() { pbauth.ApplySettings(nil, pbauth.Config{}) }\n'
+  const linkOnly = audit({ paths: [fixture(t, { ...pbauthApp('v0.7.0'), 'main.go': applyOnly, Dockerfile: NO_UI })] }).findings
+  assert.deepEqual(linkOnly.map((f) => `${f.line}:${f.rule}`), ['1:stock-pocketbase-template'])
+  assert.match(linkOnly[0].fix, /^Call pbauth\.Register/)
+  const aliased = 'package main\n\nimport auth "github.com/fcakyon/pbauth"\n\nfunc main() { auth.Register(nil, auth.Config{}) }\n'
+  assert.deepEqual(findings(fixture(t, { ...pbauthApp('v0.7.0'), 'main.go': aliased, Dockerfile: NO_UI })), [])
+})
+
 test('a pbauth app on v0.7.0 or later is clean', (t) => {
-  assert.deepEqual(findings(fixture(t, { ...pbauthApp('v0.7.0'), Dockerfile: 'RUN go build -tags no_ui -o /app .\n' })), [])
+  assert.deepEqual(findings(fixture(t, pbauthApp('v0.7.0'))), [])
   assert.deepEqual(findings(fixture(t, pbauthApp('v0.10.2'))), [])
   assert.deepEqual(findings(fixture(t, pbauthApp('v0.7.1-0.20261201000000-abcdef123456'))), [])
 })

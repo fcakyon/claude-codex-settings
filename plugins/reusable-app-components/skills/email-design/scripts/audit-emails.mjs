@@ -71,6 +71,8 @@ const POCKETBASE_REQUIRE_RE = /^[ \t]*(?:require[ \t]+)?github\.com\/pocketbase\
 const PBAUTH_REQUIRE_RE = /^[ \t]*(?:require[ \t]+)?github\.com\/fcakyon\/pbauth[ \t]+v(\d+\.\d+\.\d+)(\S*)/m;
 // First pbauth release that turns the new-location alert off and renders PocketBase's link mails itself.
 const PBAUTH_FIXED = "0.7.0";
+// pbauth's root package under any import name. ApplySettings turns the alert off, and Register also binds the mail hooks.
+const PBAUTH_IMPORT_RE = /^[ \t]*(?:import[ \t]+)?(?:(\w+)[ \t]+)?"github\.com\/fcakyon\/pbauth"/m;
 const AUTH_USE_RE = /\bNewAuthCollection\s*\(|\bRecordAuthResponse\s*\(|\bauthWith(?:Password|OAuth2|OTP)\s*\(|\/api\/collections\/(?!_superusers\/)\w+\/auth-with-/;
 const AUTH_COLLECTION_RE = /["']?type["']?\s*:\s*["']auth["']/;
 const ALERT_OFF_RE = /\b[Aa]uthAlert\.[Ee]nabled\s*=\s*false\b/;
@@ -244,7 +246,10 @@ function readFile(file, inMailPath) {
   return { file, name, ext, raw, text, isEmail, migration, stock: isEmail || migration ? [...text.matchAll(STOCK_RE)] : [] };
 }
 
-/** Find project-wide omissions: the new-location alert left on and stock /_/ links in a no_ui build. pbauth v0.7.0 or later fixes both. */
+/**
+ * Find project-wide omissions: the new-location alert left on and stock /_/ links in a no_ui build. pbauth v0.7.0 or
+ * later turns the alert off where an app calls its ApplySettings, and also renders the link mails where it calls Register.
+ */
 function checkProject(files, emit) {
   const goApps = files
     .filter((f) => f.name === "go.mod")
@@ -253,6 +258,19 @@ function checkProject(files, emit) {
   const jsApp = files.find((f) => /[/\\]pb_(?:migrations|hooks)[/\\]/.test(f.file));
   if (!goApps.length && !jsApp) return;
   const pbauth = goApps.map((app) => app.pbauth).filter(Boolean);
+  const calls = new Set();
+  for (const f of pbauth.length ? files : []) {
+    const imported = f.ext === ".go" && !TEST_FILE_RE.test(f.name) && !f.file.split(/[/\\]/).some((part) => TEST_DIRS.has(part)) && f.text.match(PBAUTH_IMPORT_RE);
+    for (const fn of imported ? ["Register", "ApplySettings"] : []) {
+      if (new RegExp(String.raw`\b${imported[1] ?? "pbauth"}\.${fn}\s*\(`).test(f.text)) calls.add(fn);
+    }
+  }
+  const usesPbauth = calls.size > 0;
+  const current = usesPbauth && pbauth.some(([, version, pre]) => {
+    const order = compareVersions(version, PBAUTH_FIXED);
+    return order > 0 || (order === 0 && !pre);
+  });
+  if (current && calls.has("Register")) return;
   let authIndex = -1;
   const authSite = files.find((f) => {
     if (f.name === "go.mod") return false;
@@ -260,20 +278,13 @@ function checkProject(files, emit) {
     if (authIndex === -1 && f.migration) authIndex = f.text.search(AUTH_COLLECTION_RE);
     return authIndex !== -1;
   });
-  if (!pbauth.length && !authSite) return;
+  if (!usesPbauth && !authSite) return;
+  const fix = (lead, rest) => (usesPbauth ? `${lead}, or ${rest}` : rest[0].toUpperCase() + rest.slice(1));
 
-  const pbauthFixed = pbauth.some(([, version, pre]) => {
-    const order = compareVersions(version, PBAUTH_FIXED);
-    return order > 0 || (order === 0 && !pre);
-  });
-  if (pbauthFixed) return;
-  const upgrade = pbauth.length ? `Upgrade github.com/fcakyon/pbauth to v${PBAUTH_FIXED} or later, which ` : "";
-  if (!files.some((f) => alertTurnedOff(f.text))) {
-    const fix = upgrade
-      ? `${upgrade}turns the alert off, or set AuthAlert.Enabled = false on each auth collection in a migration.`
-      : "Turn it off in a migration: set AuthAlert.Enabled = false on each auth collection (users.authAlert.enabled = false in a JS migration).";
-    const sites = goApps.length ? goApps.map((app) => ({ f: app.f, index: (app.pbauth ?? app.pocketbase).index })) : [{ f: authSite, index: authIndex }];
-    for (const { f, index } of sites) emit(f, index, "pocketbase-auth-alert", AUTH_ALERT_MESSAGE, fix);
+  if (!current && !files.some((f) => alertTurnedOff(f.text))) {
+    const sites = goApps.length ? goApps.map((app) => ({ f: app.f, index: ((usesPbauth && app.pbauth) || app.pocketbase).index })) : [{ f: authSite, index: authIndex }];
+    const text = fix(`Upgrade github.com/fcakyon/pbauth to v${PBAUTH_FIXED} or later, which turns the alert off`, "turn it off in a migration: set AuthAlert.Enabled = false on each auth collection (users.authAlert.enabled = false in a JS migration).");
+    for (const { f, index } of sites) emit(f, index, "pocketbase-auth-alert", AUTH_ALERT_MESSAGE, text);
   }
 
   const builds = files.filter((f) => !f.isEmail && NO_UI_RE.test(f.text));
@@ -286,7 +297,10 @@ function checkProject(files, emit) {
       noUi.text.search(NO_UI_RE),
       "stock-pocketbase-template",
       `This app builds with -tags no_ui, so PocketBase’s stock ${list(flows.map((flow) => flow.name))} mails link to {APP_URL}/_/#/auth/confirm-…, a page the binary does not serve, whenever those flows are on.`,
-      `${upgrade ? `${upgrade}renders these mails itself, or set` : "Set"} ${list(flows.map((flow) => flow.go))} with links to a page the app serves (pbauth’s AuthCard reads ?verify= and ?reset= tokens from the host page), or turn off the flows the app does not offer.`,
+      fix(
+        `Call pbauth.Register on github.com/fcakyon/pbauth v${PBAUTH_FIXED} or later, which renders these mails itself`,
+        `set ${list(flows.map((flow) => flow.go))} with links to a page the app serves (pbauth’s AuthCard reads ?verify= and ?reset= tokens from the host page), or turn off the flows the app does not offer.`,
+      ),
     );
   }
 }
