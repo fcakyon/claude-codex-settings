@@ -206,6 +206,10 @@
     "onepassword-skills": {
       "title": "Manage logins, 2FA, and API keys across coding machines",
       "description": "Configure 1Password CLI and Service Accounts across Linux and macOS. Manage browser logins, TOTP codes, SSO links, and op run secrets across agent hosts."
+    },
+    "zendriver": {
+      "title": "Unattended stealth Chrome testing and browser login",
+      "description": "Automate Chrome with zendriver and uv for unattended tests, anti-bot pages, and op TOTP logins. Keep agent-browser as interactive fallback."
     }
   },
   "skills": {
@@ -245,11 +249,7 @@
     "swift-skills/swiftui-best-practices": {
       "title": "SwiftUI code review and development practices",
       "description": "Review SwiftUI views, state, navigation and accessibility for iOS and macOS. Find guidance for modern APIs and performance.",
-      "related": [
-        "swift-skills/swiftui-audit",
-        "swift-skills/macos-release",
-        "apple-app-skills/mobilebuildmcp-cli"
-      ]
+      "related": ["swift-skills/swiftui-audit", "swift-skills/macos-release", "apple-app-skills/mobilebuildmcp-cli"]
     },
     "apple-app-skills/mobilebuildmcp-cli": {
       "title": "Build, test and debug Apple apps from the terminal",
@@ -279,10 +279,7 @@
     "apple-app-skills/asc-build-lifecycle": {
       "title": "Track App Store Connect build processing and retention",
       "description": "Wait for uploaded builds to finish processing, find the latest build for a version, and expire old builds to keep App Store Connect tidy.",
-      "related": [
-        "apple-app-skills/asc-xcode-build",
-        "apple-app-skills/asc-testflight-orchestration"
-      ]
+      "related": ["apple-app-skills/asc-xcode-build", "apple-app-skills/asc-testflight-orchestration"]
     },
     "apple-app-skills/asc-notarization": {
       "title": "Notarize and staple Mac apps with the asc CLI",
@@ -292,10 +289,7 @@
     "apple-app-skills/asc-release-flow": {
       "title": "Submit App Store releases for review with asc",
       "description": "Stage an App Store version, upload or build the artifact, and submit the release for App Store review from the terminal with asc.",
-      "related": [
-        "apple-app-skills/asc-submission-health",
-        "apple-app-skills/asc-testflight-orchestration"
-      ]
+      "related": ["apple-app-skills/asc-submission-health", "apple-app-skills/asc-testflight-orchestration"]
     },
     "apple-app-skills/asc-testflight-orchestration": {
       "title": "Roll out TestFlight betas to testers and groups",
@@ -324,7 +318,12 @@
     "agent-browser/agent-browser": {
       "title": "Agent browser automation skill for websites",
       "description": "Navigate websites, fill forms, inspect pages and capture screenshots with agent-browser. Follow a snapshot based workflow with named browser sessions.",
-      "related": ["agent-browser/derive-client", "agent-browser/dogfood", "agent-browser/electron"]
+      "related": [
+        "zendriver/zendriver",
+        "agent-browser/derive-client",
+        "agent-browser/dogfood",
+        "agent-browser/electron"
+      ]
     },
     "agent-browser/derive-client": {
       "title": "Derive an API client from browser traffic",
@@ -1143,7 +1142,17 @@
     "onepassword-skills/onepassword": {
       "title": "1Password logins, 2FA, and zero-leak secret workflows",
       "description": "Use 1Password CLI to fill browser logins, read TOTP codes, preserve SSO and passkeys, and replace plaintext .env files via op run and op inject without leaks.",
-      "related": ["onepassword-skills/setup", "compliance/casa-audit", "google-telemetry/google-telemetry"]
+      "related": [
+        "onepassword-skills/setup",
+        "zendriver/zendriver",
+        "compliance/casa-audit",
+        "google-telemetry/google-telemetry"
+      ]
+    },
+    "zendriver/zendriver": {
+      "title": "Automate Chrome browser tests and Google TOTP logins",
+      "description": "Run unattended zendriver sessions with uv on Linux and macOS, sign in with 1Password TOTP, isolate profiles, and escalate to agent-browser.",
+      "related": ["onepassword-skills/onepassword", "agent-browser/agent-browser", "qa/run-qa"]
     }
   }
 }

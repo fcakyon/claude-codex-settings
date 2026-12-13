@@ -74,6 +74,9 @@
     },
     "ultralytics-dev": {
       "enabled": true
+    },
+    "zendriver": {
+      "enabled": true
     }
   }
 }

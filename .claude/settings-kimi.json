@@ -215,6 +215,7 @@
     "github-dev@claude-settings": true,
     "capture@claude-settings": true,
     "onepassword-skills@claude-settings": true,
+    "zendriver@claude-settings": true,
     "humanize@claude-settings": true
   },
   "extraKnownMarketplaces": {

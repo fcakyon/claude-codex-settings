@@ -72,11 +72,17 @@ for field in json.loads(raw).get("fields", []):
 - For JSON service accounts (`service-account.json`), compact via `json.dumps(data, separators=(",", ":"))` before storing. Single-line JSON remains valid JSON and preserves `\n` inside `private_key` verbatim through `<input>`.
 - For `.p8` PEM keys stored in `.env` files with literal `\n` escapes, verify the stored string has no raw `\n` before using a concealed field, or use a multi-line `Text` field when raw newlines must stay intact.
 
+## Enrolling TOTP with read-only Service Accounts
+
+1. **Never overwrite unknown authenticators**: if an account already shows an active secret not stored in 1Password (such as GitHub `Authenticator app: Configured` or Google `Change authenticator app`), stop and get explicit user approval before replacing it.
+2. **Save and verify before clicking site Verify**: read the 32-char Base32 setup key strictly into Python memory, save it to the target `agent-vault` item first, poll `op item get <id> --vault agent-vault --otp` until it returns 6 digits matching local RFC 6238 calculation, and only then submit that live code to finish site setup.
+3. **Assert target item in the browser extension popup**: when saving through 1Password's `"Save one-time password?"` popup in Chrome, select the exact `agent-vault` item (`Google (<email>)`), assert its radio shows checked (`checked=true`) and any default `Personal` row shows unchecked (`checked=false`), and only then click `Save`.
+
 ## Safe 1Password Web UI automation notes
 
 Read-only Service Accounts (`op`) cannot create or edit items in 1Password without write grants, so interactive browser automation on `my.1password.com/app#/` via an already unlocked user tab is safer than elevating agent tokens:
 
 1. Never close or navigate away from the user's unlocked `my.1password.com` tab. Unlocked vault keys live in that tab's memory, so opening a new tab hits the lock screen.
 2. Inject secret values using React's native `HTMLInputElement.prototype` or `HTMLTextAreaElement.prototype` `value` setter plus `input` and `change` events over `stdin`, never via inline shell arguments.
-3. Click real UI controls rather than calling synthetic DOM `.click()` handlers, and immediately verify `op item get` digests, WebAuthn passkeys, and `"sign in with"` targets after every Move or Edit.
+3. Use real UI controls for `Edit` on standard fields and `"sign in with"` links, then immediately verify `op item get` digests, WebAuthn passkeys, and cross-vault SSO links (`Missing Item` appears whenever an identity item changes UUID on Move). 1Password Web's `Edit` -> `add more` menu mounts `.backdrop--Menu_*` overlays that intercept menu-item clicks (`One-Time Password`), so use the 1Password extension popup for TOTP enrollment instead.
 4. Keep `.env` cleanup auditable: verify `.gitignore` excludes modified `.env` files before staging or committing nearby changes.

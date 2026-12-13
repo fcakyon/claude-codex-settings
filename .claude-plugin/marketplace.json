@@ -672,7 +672,7 @@
       "name": "onepassword-skills",
       "source": "./plugins/onepassword-skills",
       "description": "Manage logins, 2FA, and API keys across coding machines with 1Password.",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "author": {
         "name": "Fatih C. Akyon"
       },
@@ -682,6 +682,21 @@
       "keywords": ["secrets", "logins", "totp", "service-account", "cross-machine"],
       "category": "productivity",
       "tags": ["secrets", "logins", "security"]
+    },
+    {
+      "name": "zendriver",
+      "source": "./plugins/zendriver",
+      "description": "Run unattended stealth Chrome sessions, logins, and browser tests with zendriver.",
+      "author": {
+        "name": "Fatih C. Akyon"
+      },
+      "homepage": "https://github.com/fcakyon/claude-codex-settings#plugins",
+      "repository": "https://github.com/fcakyon/claude-codex-settings",
+      "version": "1.0.0",
+      "license": "Apache-2.0",
+      "keywords": ["browser", "automation", "headless", "stealth", "totp"],
+      "category": "productivity",
+      "tags": ["browser", "automation", "testing"]
     }
   ]
 }

@@ -1,0 +1,11 @@
+{
+  "name": "zendriver",
+  "version": "1.0.0",
+  "description": "Run unattended stealth Chrome sessions, logins, and browser tests with zendriver.",
+  "author": {
+    "name": "Fatih C. Akyon"
+  },
+  "homepage": "https://github.com/fcakyon/claude-codex-settings#plugins",
+  "repository": "https://github.com/fcakyon/claude-codex-settings",
+  "license": "Apache-2.0"
+}
