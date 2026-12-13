@@ -21,7 +21,7 @@ Run the zero-dependency auditor from this skill’s folder before changing templ
 node scripts/audit-emails.mjs <dir-or-file...> [--json] [--rule <id[,id...]>] [--include-tests]
 ```
 
-It reports redundant, spammy or confusing templates and triggers, each with a fix: PocketBase’s new-location alert left on, sign-in alert mails, stock PocketBase templates, filler greetings and sign-offs, codes in subjects, HTML sends without a text part, and email documents without a color-scheme meta. Exit code 1 means findings, 0 clean and 2 a usage error. Mark an intentional exception with `email-audit-ignore <rule-id>` in a comment on or above its line.
+Check for one-time codes in subjects and HTML sends missing a plain-text alternative. Missing color-scheme metadata is advisory. Exit 1 means an error was found, 0 means no errors and 2 means incorrect usage. Use `email-audit-ignore <rule-id>` on or just above a deliberate exception. Review the rendered message and delivery settings for cases the source scan cannot see.
 
 ## Design around the action
 
@@ -29,15 +29,14 @@ It reports redundant, spammy or confusing templates and triggers, each with a fi
 - Password reset: continue the app’s actual recovery flow. Do not invent links, token lifetimes or automatic sign-in. Say what to do if the recipient did not request it.
 - Billing: show the amount, currency, period, renewal or cancellation date when relevant. Link to the exact plan or receipt. Do not shorten away billing terms or add upgrade pressure to a receipt.
 - Notifications: name the event and link to the affected item. Include preferences where supported. Keep marketing consent separate from required account messages.
-- Security alerts: mail only for account changes the person didn’t make, such as a changed password or email. Turn off PocketBase’s new-location alert (`AuthAlert.Enabled = false`, or pbauth v0.7.0 and later), because it fires on browser updates and network changes and tells people who sign in with Google or GitHub to change a password they do not have.
 
-Use one main action. A code-entry email needs a readable code, rather than a competing button. Write direct headings such as “Verify your email” and “Reset your password”. Cut greetings, registration ceremony, congratulations and technical pipeline details when they do not help the next step.
+Use one main action. A code-entry email needs a readable code, rather than a competing button. Write direct headings such as “Verify your email” and “Reset your password”. Use `writing-guidelines` to review greetings, sign-offs and other copy in context.
 
 Remove accent rules, colored top edges and similar lines added only as decoration. Keep useful card surfaces, rounded corners, code highlights, brand color and spacing. Make the requested cleanup without flattening the surrounding design.
 
 ## Build for email readers
 
-Adapt [the layout asset](assets/email.html) to the app’s existing template engine. Its placeholder names describe content slots, not a required runtime. When the backend already wraps messages in its own document, as PocketBase does for auth emails, send only the asset's head tags and body content, and reset the wrapper's body padding and background. Replace its example theme with the app’s tokens. Keep action or code sections only when needed. Use the server’s escaping template engine for all dynamic text and validate action destinations where they are created. Never accept raw HTML from form fields or interpolate account data into markup.
+Adapt [the layout asset](assets/email.html) to the app’s existing template engine. Its placeholder names describe content slots, not a required runtime. When the backend already wraps messages in its own document, send only the asset's head tags and body content, and reset the wrapper's body padding and background. Replace its example theme with the app’s tokens. Keep action or code sections only when needed. Use the server’s escaping template engine for all dynamic text and validate action destinations where they are created. Never accept raw HTML from form fields or interpolate account data into markup.
 
 Use a fluid single column up to 560 px, presentation tables and inline CSS for essential layout. Include explicit foreground and background colors.
 
