@@ -19,6 +19,7 @@ import {withNetwork} from './network.mjs';
 import {createMediaChecks} from './media.mjs';
 import {emulateTouch, gestures, touchGesture} from './touch.mjs';
 import {assertScrollReachable} from './scroll.mjs';
+import {assertInlineAlignment} from './layout.mjs';
 import {captureAudio} from './audio.mjs';
 
 export function privateDirectory(root, config) {
@@ -294,6 +295,7 @@ export async function runSuite(root, {browser, filter = [], exclude = [], readOn
     signIn: page => signIn(qa, page),
     assertDirectRedirect: (response, target) => assertDirectRedirect(response, target, qa.assert),
     assertScrollReachable: (page, opts) => assertScrollReachable(page, opts, qa.assert),
+    assertInlineAlignment: (page, opts) => assertInlineAlignment(page, opts, qa.assert),
     checkOAuthRedirect: opts => checkOAuthRedirect(qa, opts),
     assertRequestBudget: (page, opts, run) => assertRequestBudget(page, opts, run, qa.assert),
     network: (args, run) => withNetwork(qa, args, run),
