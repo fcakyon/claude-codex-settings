@@ -545,10 +545,10 @@
       "category": "design"
     },
     {
-      "name": "onepassword-secrets",
+      "name": "onepassword-skills",
       "source": {
         "source": "local",
-        "path": "./plugins/onepassword-secrets"
+        "path": "./plugins/onepassword-skills"
       },
       "policy": {
         "installation": "AVAILABLE",

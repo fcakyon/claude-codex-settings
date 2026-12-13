@@ -1362,30 +1362,30 @@ Pairs naturally with `frontend-design-skills`.
 </details>
 
 <details>
-<summary><strong>onepassword-secrets</strong> - Share API keys and logins safely across coding machines with 1Password.</summary>
+<summary><strong>onepassword-skills</strong> - Manage logins, 2FA, and API keys across coding machines with 1Password.</summary>
 
-| Claude Code                                                 | Codex CLI                                              | Cursor                                            | Antigravity CLI                                                     |
-| ----------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------- | ------------------------------------------------------------------- |
-| `claude plugin install onepassword-secrets@claude-settings` | `codex plugin add onepassword-secrets@claude-settings` | Run `agent`, enter `/plugin`, and install by name | `uv run .github/scripts/antigravity.py install onepassword-secrets` |
+| Claude Code                                                | Codex CLI                                             | Cursor                                            | Antigravity CLI                                                    |
+| ---------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------ |
+| `claude plugin install onepassword-skills@claude-settings` | `codex plugin add onepassword-skills@claude-settings` | Run `agent`, enter `/plugin`, and install by name | `uv run .github/scripts/antigravity.py install onepassword-skills` |
 
 **Skills CLI**
 
 ```bash
-npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/onepassword-secrets --skill '*'
+npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/onepassword-skills --skill '*'
 ```
 
-Keep API keys, OAuth client secrets, and service account JSONs in one shared 1Password `agent-vault` across Linux servers and macOS laptops without printing raw credentials.
+Manage browser logins, 2FA codes, `"sign in with"` SSO links, OAuth secrets, and API keys across Linux servers and macOS laptops from one shared 1Password `agent-vault` without printing raw credentials.
 
 - Set up `op` and read-only Service Accounts across Linux non-interactive shells, macOS `~/.zshenv`, LaunchAgents (`launchctl setenv`), and T3 Code secret providers.
-- Run commands with in-memory secret injection (`op run`) and generate gitignored config files cleanly (`op inject`).
-- Organize `agent-vault` as a single source of truth with cross-vault sign-in links, verified passkeys, and HTTP 401 token cleanup before migrating `.env` files.
+- Automate browser sign-ins and TOTP 2FA safely via in-memory reads and `stdin`, while organizing `agent-vault` with intact passkeys and cross-vault SSO targets.
+- Inject runtime secrets without `.env` copies using `op run` and `op inject` after pruning dead HTTP `401` and superseded tokens.
 
 **Skills** (ZIP for claude.ai, Claude Code, Cursor, Codex, VS Code):
 
-| Skill                                                                                      | Description                                                        | ZIP                                                                                                                                                                              |
-| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`setup`](./plugins/onepassword-secrets/skills/setup/SKILL.md)                             | Install `op`, configure Service Accounts across Linux/macOS and T3 | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/onepassword-secrets-setup.zip) |
-| [`onepassword-secrets`](./plugins/onepassword-secrets/skills/onepassword-secrets/SKILL.md) | Run `op run`/`op inject`, unify `agent-vault`, prune dead `.env`   | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/onepassword-secrets.zip)       |
+| Skill                                                                     | Description                                                             | ZIP                                                                                                                                                                             |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`setup`](./plugins/onepassword-skills/skills/setup/SKILL.md)             | Install `op`, configure Service Accounts across Linux/macOS and T3      | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/onepassword-skills-setup.zip) |
+| [`onepassword`](./plugins/onepassword-skills/skills/onepassword/SKILL.md) | Fill browser logins and 2FA, organize `agent-vault`, run `op run` flows | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/onepassword.zip)              |
 
 </details>
 

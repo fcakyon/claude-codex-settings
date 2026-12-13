@@ -49,7 +49,7 @@ Wire each host execution surface:
 [ -f "$HOME/.config/op/service-account.env" ] && . "$HOME/.config/op/service-account.env"
 ```
 
-- **macOS (`~/.zshenv` and `LaunchAgent`)**: add Homebrew and the token file in `~/.zshenv` so all interactive and non-interactive zsh calls see `op`, then load a `LaunchAgent` calling `launchctl setenv` from `~/.config/op/service-account.env` (see [cross-machine runtime details](../onepassword-secrets/references/cross-machine.md) for the XML plist template and rationale):
+- **macOS (`~/.zshenv` and `LaunchAgent`)**: add Homebrew and the token file in `~/.zshenv` so all interactive and non-interactive zsh calls see `op`, then load a `LaunchAgent` calling `launchctl setenv` from `~/.config/op/service-account.env` (see [cross-machine runtime details](../onepassword/references/cross-machine.md) for the XML plist template and rationale):
 
 ```sh
 export PATH="/opt/homebrew/bin:$PATH"
@@ -93,4 +93,4 @@ launchctl getenv OP_SERVICE_ACCOUNT_TOKEN | wc -c
 launchctl getenv T3CODE_FEATURE_FLAGS
 ```
 
-Next: use [`onepassword-secrets`](../onepassword-secrets/SKILL.md) to migrate `.env` keys and launch apps cleanly. References: [1Password Service Accounts](https://developer.1password.com/docs/service-accounts/), [T3 Code 1Password guide](https://github.com/pingdotgg/t3code/blob/main/docs/user/secrets-1password-service-account.md).
+Next: use [`onepassword`](../onepassword/SKILL.md) to fill browser logins, migrate `.env` keys, and launch apps cleanly. References: [1Password Service Accounts](https://developer.1password.com/docs/service-accounts/), [T3 Code 1Password guide](https://github.com/pingdotgg/t3code/blob/main/docs/user/secrets-1password-service-account.md).

@@ -328,9 +328,9 @@
       "license": "Apache-2.0"
     },
     {
-      "name": "onepassword-secrets",
-      "source": "./plugins/onepassword-secrets",
-      "description": "Share API keys and logins safely across coding machines with 1Password.",
+      "name": "onepassword-skills",
+      "source": "./plugins/onepassword-skills",
+      "description": "Manage logins, 2FA, and API keys across coding machines with 1Password.",
       "version": "1.0.0",
       "license": "Apache-2.0"
     }
