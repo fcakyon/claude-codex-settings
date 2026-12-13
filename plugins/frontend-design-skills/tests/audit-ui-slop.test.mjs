@@ -260,8 +260,15 @@ export function Landing() {
     "Landing.tsx:19:emoji-as-ui-icon:review",
     "Landing.tsx:20:pulsing-kicker-badge:review",
   ]);
+  const coveredElsewhere = new Set([
+    "rounded-accent-border",
+    "left-accent-bar",
+    "header-legal-link",
+    "decorative-brand-pill",
+    "text-only-feature-grid",
+  ]);
   for (const rule of RULES) {
-    assert.ok(result.findings.some((f) => f.rule === rule) || rule === "rounded-accent-border" || rule === "left-accent-bar");
+    assert.ok(result.findings.some((f) => f.rule === rule) || coveredElsewhere.has(rule));
   }
 });
 
@@ -359,4 +366,322 @@ export const c = <button className="transition-all">Save</button>;
   const missingPath = spawnSync(process.execPath, [CLI, path.join(root, "nope")], { encoding: "utf8" });
   assert.equal(missingPath.status, 2);
   assert.match(missingPath.stderr, /Path not found/);
+});
+
+test("header-legal-link catches privacy, terms, legal, and KVKK links in header or top-bar nav while sparing footer and settings", (t) => {
+  const result = runAudit(t, {
+    "HeaderCases.tsx": `
+export function HeaderCases() {
+  return (
+    <div>
+      <header className="border-b">
+        <a href="/privacy">Gizlilik Politikası</a>
+        <Link to="/terms">Terms of Service</Link>
+        <NavLink to="/legal">Legal</NavLink>
+        <button type="button" onClick={openKvkk}>KVKK</button>
+        <Button variant="ghost" onPress={openCookie}>Cookie Policy</Button>
+        <a href="/kullanim-kosullari">Kullanım Koşulları</a>
+        <button type="button" onClick={openI18n}>{t("nav.privacy")}</button>
+        <Link to={routes.legal.terms}>{copy.terms}</Link>
+        <a href="/legal-cases">Legal Cases</a>
+        <button type="button">Search terms</button>
+        <a href="/pricing">Pricing</a>
+      </header>
+      <nav className="sticky top-0 border-b bg-white px-6">
+        <Link to="/">Acme</Link>
+        <Link to="/privacy">Privacy</Link>
+      </nav>
+      <footer>
+        <nav aria-label="Legal">
+          <a href="/privacy">Privacy</a>
+          <Link to="/terms">Terms of Service</Link>
+          <a href="/kvkk">KVKK</a>
+          <a href="/gizlilik">Gizlilik Politikası</a>
+        </nav>
+      </footer>
+      <div className="border-t py-6">
+        <nav aria-label="Footer">
+          <a href="/privacy">Privacy Policy</a>
+        </nav>
+      </div>
+      <main>
+        <nav aria-label="Settings">
+          <Link to="/settings/privacy">Privacy settings</Link>
+          <button type="button">Privacy</button>
+        </nav>
+      </main>
+      <aside>
+        <nav>
+          <a href="/terms">Terms</a>
+        </nav>
+      </aside>
+      <article>
+        <header>
+          <h2>Update</h2>
+          <a href="/blog/privacy">Read more</a>
+        </header>
+      </article>
+      {/* <header><a href="/privacy">Commented out</a></header> */}
+    </div>
+  );
+}
+`,
+    "HeaderTemplate.vue": `
+<template>
+  <header>
+    <a href="/info">{{ t("footer.privacy") }}</a>
+  </header>
+  <footer>
+    <a href="/privacy">Privacy</a>
+  </footer>
+</template>
+`,
+  });
+
+  const hits = result.findings
+    .filter((f) => f.rule === "header-legal-link")
+    .map((f) => `${path.basename(f.file)}:${f.line}:${f.confidence}`);
+  assert.deepEqual(hits, [
+    "HeaderCases.tsx:6:fix",
+    "HeaderCases.tsx:7:fix",
+    "HeaderCases.tsx:8:fix",
+    "HeaderCases.tsx:9:fix",
+    "HeaderCases.tsx:10:fix",
+    "HeaderCases.tsx:11:fix",
+    "HeaderCases.tsx:12:fix",
+    "HeaderCases.tsx:13:fix",
+    "HeaderCases.tsx:20:fix",
+    "HeaderTemplate.vue:4:fix",
+  ]);
+});
+
+test("decorative-brand-pill catches static dot eyebrows and header lockup pills while sparing interactive triggers and semantic status", (t) => {
+  const result = runAudit(t, {
+    "BrandPills.tsx": `
+export function BrandPills() {
+  return (
+    <div>
+      <header className="border-b px-6 py-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <a href="/" className="flex items-center gap-2 font-semibold">
+              <BrandLogo className="size-6" />
+              <span>Acme</span>
+            </a>
+            <span className="rounded-full border border-teal-200 bg-teal-50 px-2.5 py-0.5 text-xs text-teal-800">Enterprise</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="flex size-8 items-center justify-center rounded-lg bg-teal-600 font-bold text-white">A</div>
+            <span className="font-semibold">Acme</span>
+            <Chip color="success" variant="soft" className="rounded-full">Enterprise</Chip>
+          </div>
+          <div className="flex items-center gap-2">
+            <a href="/"><BrandLogo /><span>App</span><Badge color="teal" className="bg-teal-50">Workspace</Badge></a>
+            <button type="button" className="rounded-full bg-teal-50 px-2.5 py-0.5 text-xs">Enterprise</button>
+            <a href="/pricing" className="rounded-full bg-teal-50 px-3 py-1 text-xs">Pro</a>
+            <button type="button" aria-haspopup="menu" className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2.5 py-0.5 text-xs">
+              <span>Enterprise</span>
+              <ChevronDown className="size-3.5" />
+            </button>
+            <Menu.Button className="inline-flex items-center gap-1">
+              <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-xs">Enterprise</span>
+              <ChevronDown className="size-3.5" />
+            </Menu.Button>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs">Synced</span>
+            <button type="button">Account</button>
+          </div>
+        </div>
+      </header>
+      <header className="flex items-center justify-between px-6 py-3">
+        <a href="/"><BrandLogo /><span>App</span></a>
+        <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs">Online</span>
+      </header>
+      <main>
+        <span className="inline-flex items-center gap-2 rounded-full border border-teal-200 bg-teal-50 px-3 py-1 text-xs">
+          <span className="size-2 rounded-full bg-teal-500" />
+          Acme Platform · Operations
+        </span>
+        <h1>Team Schedules</h1>
+        <div className="mb-3">
+          <span className="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-xs">• Workspace · Operations</span>
+        </div>
+        <h2>Capabilities</h2>
+        <div className="flex items-center justify-between">
+          <h2>Sync Status</h2>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs">
+            <span className="size-1.5 rounded-full bg-emerald-500" />
+            Connected
+          </span>
+        </div>
+        <span className="size-2 rounded-full bg-teal-500" />
+        <h1>Plain heading</h1>
+      </main>
+      <footer>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs">
+          <span className="size-1.5 rounded-full bg-emerald-500" />
+          Operational
+        </span>
+      </footer>
+    </div>
+  );
+}
+`,
+  });
+
+  const hits = result.findings
+    .filter((f) => f.rule === "decorative-brand-pill")
+    .map((f) => `${f.line}:${f.confidence}`);
+  assert.deepEqual(hits, [
+    "12:review",
+    "17:review",
+    "20:review",
+    "43:review",
+    "49:review",
+  ]);
+});
+
+test("text-only-feature-grid catches static and mapped text-only card grids while sparing icons, KPIs, and interactive cards", (t) => {
+  const result = runAudit(t, {
+    "FeatureGrids.tsx": `
+import { Shield } from "lucide-react";
+
+export function FeatureGrids({ features, stats }) {
+  return (
+    <main>
+      <div className="grid gap-4 md:grid-cols-3">
+        <div className="rounded-xl border border-slate-200 bg-white p-6">
+          <h3 className="font-semibold">Automated Checks</h3>
+          <p className="mt-2 text-sm text-slate-600">Enforce daily capacity limits and conflict alerts automatically</p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-6">
+          <h3 className="font-semibold">Team Schedules</h3>
+          <p className="mt-2 text-sm text-slate-600">1st and 15th day cycle planning windows across groups</p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-6">
+          <h3 className="font-semibold">Role Access</h3>
+          <p className="mt-2 text-sm text-slate-600">Encrypted member records with audited team permissions</p>
+        </div>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        {features.map((item) => (
+          <div key={item.id} className="rounded-xl border bg-white p-6">
+            <h3 className="font-semibold">{item.title}</h3>
+            <p className="mt-1 text-sm text-slate-600">{item.description}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-3">
+        <div className="rounded-xl border bg-white p-6">
+          <Shield className="size-5 text-teal-600" />
+          <h3 className="font-semibold">Guarded rules</h3>
+          <p className="text-sm text-slate-600">Has imported Lucide icon.</p>
+        </div>
+        <div className="rounded-xl border bg-white p-6">
+          <CalendarIcon className="size-5 text-teal-600" />
+          <h3 className="font-semibold">Schedules</h3>
+          <p className="text-sm text-slate-600">Has *Icon component.</p>
+        </div>
+        <div className="rounded-xl border bg-white p-6">
+          <img src="/lock.svg" alt="" className="size-5" />
+          <h3 className="font-semibold">Encrypted</h3>
+          <p className="text-sm text-slate-600">Has image asset.</p>
+        </div>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-3">
+        <div className="rounded-xl border bg-white p-4">
+          <p className="text-xs text-slate-500">Active Members</p>
+          <p className="mt-1 text-2xl font-semibold tabular-nums">42</p>
+        </div>
+        <div className="rounded-xl border bg-white p-4">
+          <p className="text-xs text-slate-500">Coverage</p>
+          <p className="mt-1 text-2xl font-semibold tabular-nums">98.4%</p>
+        </div>
+        <div className="rounded-xl border bg-white p-4">
+          <p className="text-xs text-slate-500">Open Tasks</p>
+          <p className="mt-1 text-2xl font-semibold tabular-nums">{stats.open}</p>
+        </div>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className="rounded-xl border bg-white p-5">
+          <h3 className="font-semibold">Notifications</h3>
+          <p className="text-sm text-slate-600">Manage alert delivery.</p>
+          <Switch checked={true} />
+        </div>
+        <Link to="/rules" className="rounded-xl border bg-white p-5">
+          <h3 className="font-semibold">Rules</h3>
+          <p className="text-sm text-slate-600">Configure quotas.</p>
+        </Link>
+      </div>
+
+      <div className="grid gap-4 grid-cols-3">
+        {[1, 2, 3].map((idx) => (
+          <div key={idx} className="rounded-xl border bg-white p-5">
+            <div className="h-4 w-24 animate-pulse bg-slate-200" />
+            <div className="mt-2 h-3 w-full animate-pulse bg-slate-100" />
+          </div>
+        ))}
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        {features.map((item) => (
+          <div key={item.id} className="rounded-xl border bg-white p-6">
+            <item.icon className="size-5 text-teal-600" />
+            <h3 className="font-semibold">{item.title}</h3>
+            <p className="mt-1 text-sm text-slate-600">{item.description}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className="rounded-xl border bg-white p-6">
+          <h3 className="font-semibold">Single text card</h3>
+          <p className="text-sm text-slate-600">Only one text card in grid.</p>
+        </div>
+        <div className="rounded-xl border bg-white p-6">
+          <Shield className="size-5 text-teal-600" />
+          <h3 className="font-semibold">Has icon</h3>
+          <p className="text-sm text-slate-600">Sibling has icon.</p>
+        </div>
+      </div>
+
+      <dl className="grid gap-4 grid-cols-2">
+        <div className="rounded-xl border bg-white p-5"><dt className="font-semibold">Owner</dt><dd>Platform</dd></div>
+        <div className="rounded-xl border bg-white p-5"><dt className="font-semibold">Team</dt><dd>Operations</dd></div>
+      </dl>
+
+      {/* ui-slop-ignore: text-only-feature-grid */}
+      <div className="grid gap-4 grid-cols-2">
+        <div className="rounded-xl border bg-white p-5"><h3>A</h3><p>Alpha</p></div>
+        <div className="rounded-xl border bg-white p-5"><h3>B</h3><p>Beta</p></div>
+      </div>
+    </main>
+  );
+}
+`,
+    "GridTemplate.vue": `
+<template>
+  <section class="grid gap-4 md:grid-cols-3">
+    <article v-for="item in items" :key="item.id" class="rounded-xl border bg-white p-5">
+      <h3>{{ item.title }}</h3>
+      <p>{{ item.summary }}</p>
+    </article>
+  </section>
+</template>
+`,
+  });
+
+  const hits = result.findings
+    .filter((f) => f.rule === "text-only-feature-grid")
+    .map((f) => `${path.basename(f.file)}:${f.line}:${f.confidence}`);
+  assert.deepEqual(hits, [
+    "FeatureGrids.tsx:7:review",
+    "FeatureGrids.tsx:22:review",
+    "GridTemplate.vue:3:review",
+  ]);
 });
