@@ -1,8 +1,5 @@
 #!/usr/bin/env node
-// Static auditor for AI-slop UI patterns (left accent bars, curved left borders,
-// pulsing kickers, gradient text, giant blur blobs, heavy static glass, garish neon
-// glows, UI emojis, hover-scale cards, transition: all, header legal links,
-// decorative brand pills, text-only feature grids, and detached account logout). Zero dependencies, Node 18.3+.
+// Static auditor for AI-slop UI patterns listed in RULES. Zero dependencies, Node 18.3+.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -37,7 +34,6 @@ const SKIP_DIRS = new Set([
   ".git",
   ".next",
   ".nuxt",
-  ".openship",
   ".pytest_cache",
   ".ruff_cache",
   ".svelte-kit",
@@ -45,7 +41,6 @@ const SKIP_DIRS = new Set([
   ".venv",
   ".vercel",
   ".wrangler",
-  "analysis",
   "build",
   "Carthage",
   "coverage",
@@ -54,7 +49,6 @@ const SKIP_DIRS = new Set([
   "dist-demo",
   "node_modules",
   "out",
-  "output",
   "pb_data",
   "playwright-report",
   "Pods",
@@ -66,14 +60,14 @@ const SKIP_DIRS = new Set([
 
 const TEST_DIRS = new Set(["test", "tests", "__tests__", "fixtures"]);
 const TEST_FILE_RE = /(?:\.(?:test|spec)\.[A-Za-z0-9]+|Tests\.swift)$/;
-const CSS_EXTS = new Set([".css", ".scss", ".sass", ".less"]);
+const CSS_EXTS = new Set([".css", ".scss", ".less"]);
 const JS_EXTS = new Set([".js", ".mjs", ".ts", ".tsx", ".jsx"]);
 const HTML_TEMPLATE_EXTS = new Set([".html", ".htm", ".vue", ".svelte"]);
 const STYLE_TAG_EXTS = new Set([...HTML_TEMPLATE_EXTS, ".astro", ".svg"]);
 const MARKUP_EXTS = new Set([...JS_EXTS, ...HTML_TEMPLATE_EXTS, ".astro"]);
 const CODE_EXTS = new Set([...CSS_EXTS, ...MARKUP_EXTS, ".swift", ".svg"]);
 const HTML_COMMENT_EXTS = new Set([...STYLE_TAG_EXTS, ".tsx", ".jsx"]);
-const SLASH_COMMENT_EXTS = new Set([".scss", ".sass", ".less", ".swift", ".astro", ...JS_EXTS]);
+const SLASH_COMMENT_EXTS = new Set([".scss", ".less", ".swift", ".astro", ...JS_EXTS]);
 const EMBED_OPEN_RE = /<(script|style|textarea|title)\b([^>]*)>/yi;
 
 const MAX_FILE_BYTES = 500_000;
@@ -116,8 +110,14 @@ const NEUTRAL_COLOR_TOKENS = new Set([
 const ACCENT_TOKEN_RE =
   /(?:primary|accent|brand|note|info|warn|warning|danger|error|destructive|success|emerald|green|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|red|coral|orange|amber|yellow|lime|aqua)/i;
 
-const NEUTRAL_CSS_VAR_RE =
-  /^var\(\s*--(?:border(?:-[\w-]+)?|separator|divider|line(?:-\d+)?|hairline(?:-[\w-]+)?|muted|subtle|fg|foreground|ink(?:-\d+)?|text(?:-[\w-]+)?|surface(?:-[\w-]+)?|bg(?:-[\w-]+)?|gray(?:-\d+)?|grey(?:-\d+)?|zinc(?:-\d+)?|slate(?:-\d+)?|neutral(?:-\d+)?|stone(?:-\d+)?)\b/i;
+// "primary" after a neutral role names a tier (--text-primary), not the brand color
+const ACCENT_SEGMENT_RE = new RegExp(`^(?!primary$)${ACCENT_TOKEN_RE.source}$`, "i");
+const NEUTRAL_ROLES = new Set(
+  "border bg background fg text surface line hairline ink separator divider foreground muted subtle gray grey zinc slate neutral stone".split(" "),
+);
+
+const MEDIA_TAGS = new Set(["img", "picture", "video", "canvas"]);
+const MEDIA_SELECTOR_RE = new RegExp(`(?:^|[\\s>+~(])(?:${[...MEDIA_TAGS].join("|")})(?![\\w-])`);
 
 const DECORATIVE_EMOJI = "🚀✨⚡🔥💡🎯🤖🎨💎🌟⭐🎉🔮🧠";
 const EMOJI_RE = new RegExp(`[${DECORATIVE_EMOJI}🛡🔒📊📈✅❌⚠📌⚙🛠📦]`, "u");
@@ -125,6 +125,8 @@ const NAV_EMOJI_RE = new RegExp(`^[${DECORATIVE_EMOJI}]\\uFE0F?\\s+\\p{L}`, "u")
 const MIDDOT_KICKER_RE = /[A-Z0-9]{2,}\s*[·•]\s*[A-Z0-9]{2,}/;
 const TACTICAL_KICKER_RE = /^(?:(?:0\d\s*(?:[—–-]\s+|\/{1,2}\s*))|\/\/\s*)[A-Z][A-Z0-9 ,:|/—–-]*$/;
 const TW_TOKEN_RE = /^[A-Za-z0-9_.:/\-\[\]#%,()!]+$/;
+const BARE_UTILITY_RE =
+  /^(?:flex|grid|block|inline|hidden|contents|relative|absolute|fixed|sticky|static|border|rounded|shadow|transition|uppercase|lowercase|capitalize|truncate|italic|underline|group|peer|container|isolate|invisible|visible|outline|ring|blur|grow|shrink|antialiased)$/;
 const TW_BORDER_WIDTH_RE = /^(0|1|2|4|8|\[(\d+(?:\.\d+)?)px\])$/;
 const TW_BORDER_STYLES = new Set(["solid", "dashed", "dotted", "double", "none"]);
 const CSS_LENGTH_RE = "(\\d+(?:\\.\\d+)?(?:px|rem|em))";
@@ -204,8 +206,7 @@ const MENU_OR_POPOVER_BODY_TAG_RE =
 const MENU_OR_POPOVER_WRAPPER_RE = /^(?:Menu|DropdownMenu|Dropdown|Popover|[A-Z]\w*(?:DropdownMenu|Popover))$/;
 const MENU_OR_POPOVER_COMPOUND_RE =
   /^(?:Menu|DropdownMenu|Dropdown|Popover)\.(?:Items|Content|List|Popover|Dialog|Panel|Header|Menu|Item|Label)$/;
-const AVATAR_TRIGGER_TAG_RE =
-  /^(?:Button|IconButton|Link|NavLink|RouterLink|NuxtLink|Pressable|MenuTrigger|DropdownTrigger|DropdownMenuTrigger|PopoverTrigger|DialogTrigger|ModalTrigger|AccountTrigger|ProfileTrigger|UserTrigger)$/;
+const AVATAR_TRIGGER_TAG_RE = /^(?:Pressable|DialogTrigger|ModalTrigger)$/;
 const AVATAR_TRIGGER_SUFFIX_RE =
   /(?:^|\.)(?:Button|IconButton|Link|NavLink|RouterLink|NuxtLink)$|^(?:Menu|Dropdown|DropdownMenu|Popover|Account|Profile|User)(?:\.|)(?:Trigger|Button)$/;
 const INTERACTIVE_PROP_RE =
@@ -349,8 +350,8 @@ const RULE_REMEDIES = {
     },
   },
   "crowded-row-actions": {
-    suggestion: "Needs human context: keep status visible. Reveal actions on row hover and focus, use one or two clear icons, or group commands under More. Check the rendered list at rest.",
-    example: '<li><span>{task.title}</span><span>Draft ready</span><RowMenu aria-label={`More actions for ${task.title}`} /></li>',
+    suggestion: "Keep status visible, keep More visible on every row and show at most two icons. See row actions in control-examples.md.",
+    example: '<li><span>{task.title}</span><span>Overdue</span><RowMenu aria-label={`More actions for ${task.title}`} /></li>',
   },
   "unaligned-inline-icon": {
     suggestion: "Needs human context: add `items-center` (or `align-items: center`) to horizontal flex controls pairing an icon or logo with text.",
@@ -744,8 +745,17 @@ function isNeutralCssColor(raw) {
   if (!raw) return true;
   const s = raw.trim().toLowerCase();
   if (!s || NEUTRAL_COLOR_TOKENS.has(s)) return true;
-  if (NEUTRAL_CSS_VAR_RE.test(s)) return true;
-  if (ACCENT_TOKEN_RE.test(s)) return false;
+  // A neutral role token stays neutral unless a later dash segment names an accent, so --border-accent and
+  // --color-bg-brand are accents while --color-bg-hovered and the --text-primary tier are not
+  const roleVar = /^var\(\s*--(?:color-)?([\w-]+)/.exec(s);
+  const [role, ...segments] = roleVar ? roleVar[1].split("-") : [];
+  if (NEUTRAL_ROLES.has(role)) return !segments.some((seg) => ACCENT_SEGMENT_RE.test(seg));
+  const wrappedVar = /^(?:hsla?|rgba?|oklch|oklab)\(\s*(var\([^)]*\))/.exec(s);
+  if (wrappedVar) return isNeutralCssColor(wrappedVar[1]);
+  const hsl = /^hsla?\(\s*[\d.]+(?:deg)?[,\s]+([\d.]+)%[,\s]+([\d.]+)%/.exec(s);
+  if (hsl) return (1 - Math.abs((2 * hsl[2]) / 100 - 1)) * (hsl[1] / 100) * 255 <= 18;
+  const oklch = /^oklch\(\s*[\d.]+%?\s+([\d.]+)/.exec(s);
+  if (oklch) return parseFloat(oklch[1]) <= 0.015;
   if (s.startsWith("#")) {
     const spread = parseColorChannelSpread(s.slice(1));
     return spread !== null && spread <= 18;
@@ -754,9 +764,8 @@ function isNeutralCssColor(raw) {
   if (rgb) {
     return Math.max(+rgb[1], +rgb[2], +rgb[3]) - Math.min(+rgb[1], +rgb[2], +rgb[3]) <= 18;
   }
-  const cm = /color-mix\([^,]+,\s*([^,)]+)/.exec(s);
-  if (cm && NEUTRAL_CSS_VAR_RE.test(cm[1].trim())) return true;
-  return false;
+  const cm = /color-mix\((.*)\)/.exec(s);
+  return cm ? splitTopLevel(cm[1], /,/).slice(1).every((arg) => isNeutralCssColor(arg.replace(/^[\d.]+%\s+|\s+[\d.]+%$/g, ""))) : false;
 }
 
 function splitTopLevel(val, sepRe) {
@@ -1038,6 +1047,8 @@ function getCssSegments(masked, ext) {
 
 function parseBoxAlpha(colorText) {
   const s = colorText.toLowerCase();
+  const hexAlpha = /#(?:[0-9a-f]{3}([0-9a-f])|[0-9a-f]{6}([0-9a-f]{2}))\b/.exec(s);
+  if (hexAlpha) return parseInt(hexAlpha[1]?.repeat(2) ?? hexAlpha[2], 16) / 255;
   if (s.includes("#")) return 1;
   const slashAlpha = /\/\s*(\d*\.?\d+)(%?)\s*\)/.exec(s);
   if (slashAlpha) {
@@ -1065,7 +1076,7 @@ function evaluateLeftBorder({ offset, widthPx, isAccent, hasLeftRadius, isBlockq
       emit(offset, "rounded-accent-border", "fix", `Combines ${widthPx}px left border with rounded corners, creating a curved stripe.`, remedies.rounded);
       return true;
     }
-    const conf = isAccent || widthPx >= remedies.fixWidthFloor ? "fix" : "review";
+    const conf = isAccent || widthPx >= 3 ? "fix" : "review";
     emit(
       offset,
       "left-accent-bar",
@@ -1132,7 +1143,6 @@ function checkDeclarations(decls, { selector = "", tagName = "", syntax = "css",
           left: RULE_REMEDIES["left-accent-bar"].css,
           leftNeutral: RULE_REMEDIES["left-accent-bar"].cssNeutral,
           leftModifier: RULE_REMEDIES["left-accent-bar"].cssModifier,
-          fixWidthFloor: 3,
         },
       },
       emit,
@@ -1142,7 +1152,7 @@ function checkDeclarations(decls, { selector = "", tagName = "", syntax = "css",
   // 2. Top border >= 3px on rounded non-tab cards
   if (!emittedLeft && !isTriangle && !/(?:tab|nav|tooltip|caret|arrow)/i.test(selLow)) {
     const top = extractEdgeBorder(last, "border-top", "border-block-start");
-    if (top.widthPx >= 3 && (!isNeutralCssColor(top.color) || top.widthPx >= 4) && getAnyRadius()) {
+    if (top.widthPx >= 3 && !isNeutralCssColor(top.color) && getAnyRadius()) {
       emit(
         top.offset || fallbackOffset,
         "rounded-accent-border",
@@ -1235,24 +1245,34 @@ function checkDeclarations(decls, { selector = "", tagName = "", syntax = "css",
   }
 
   // 7. ambient-gradient-blob
+  const pos = last("position")?.value?.toLowerCase();
   const filterDecl = last("filter");
   const filterBlur = extractBlurPx(filterDecl);
-  if (filterBlur && filterBlur.px >= 48) {
+  if (
+    filterBlur?.px >= 48 &&
+    !selLow.split(",").every((sel) => MEDIA_SELECTOR_RE.test(sel)) &&
+    (pos === "absolute" ||
+      pos === "fixed" ||
+      last("pointer-events")?.value === "none" ||
+      ["background", "background-color", "background-image"].some((prop) => {
+        const v = last(prop)?.value ?? "";
+        return v && !/^(?:initial|unset)$|url\(/i.test(v) && !isNeutralCssColor(v);
+      }))
+  ) {
     emit(filterDecl.offset || fallbackOffset, "ambient-gradient-blob", "review", `Large ${filterBlur.raw} blur filter creates an ambient decorative orb.`, RULE_REMEDIES["ambient-gradient-blob"]);
   }
 
   // 8. heavy-glass-panel
   const bdFilter = last("backdrop-filter") ?? last("-webkit-backdrop-filter");
-  const pos = last("position")?.value?.toLowerCase();
   if (bdFilter && pos !== "sticky" && pos !== "fixed" && !/(?:header|nav|navbar|modal|dialog|overlay|scrim|backdrop|drawer)/i.test(selLow)) {
     const bdBlur = extractBlurPx(bdFilter);
-    if (bdBlur && bdBlur.px >= 16) {
+    if (bdBlur && bdBlur.px >= 24) {
       emit(bdFilter.offset || fallbackOffset, "heavy-glass-panel", "review", `Heavy ${bdBlur.raw} backdrop blur on a static surface.`, RULE_REMEDIES["heavy-glass-panel"]);
     }
   }
 
   // 9. hover-scale-card (CSS rule-only)
-  if (isCssRule && /:hover\b/i.test(selLow) && !/(?:^|[\s>+~])(?:img|svg|a|button)\b|icon|avatar|logo|\.btn/i.test(selLow)) {
+  if (isCssRule && /:hover\b/i.test(selLow) && !/(?:^|[\s>+~])(?:img|svg|button)\b|icon|avatar|logo|\.btn/i.test(selLow)) {
     const tr = last("transform")?.value ?? "";
     const sc = last("scale")?.value ?? "";
     const sm = /scale(?:3d|x|y)?\(\s*(1\.\d+)/i.exec(tr) ?? /^(1\.\d+)/.exec(sc);
@@ -1286,7 +1306,7 @@ function stripVariantPrefix(cls) {
 function isNeutralTwColor(color) {
   const base = color.split("/")[0].toLowerCase();
   if (NEUTRAL_COLOR_TOKENS.has(base) || NEUTRAL_COLOR_TOKENS.has(base.replace(/-\d+$/, ""))) return true;
-  if (base.startsWith("[") && base.endsWith("]")) return isNeutralCssColor(base.slice(1, -1));
+  if (base.startsWith("[") && base.endsWith("]")) return isNeutralCssColor(base.slice(1, -1).replace(/_/g, " "));
   return false;
 }
 
@@ -1437,7 +1457,7 @@ function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagText, em
     if (b.startsWith("backdrop-blur") && b !== "backdrop-blur-none") {
       hasBackdropBlur = true;
       const bdArb = /^backdrop-blur-\[(\d+)px\]$/.exec(b);
-      if (/^backdrop-blur-(?:xl|2xl|3xl)$/.test(b) || (bdArb && parseInt(bdArb[1], 10) >= 16)) {
+      if (/^backdrop-blur-(?:xl|2xl|3xl)$/.test(b) || (bdArb && parseInt(bdArb[1], 10) >= 24)) {
         heavyBlurTw = true;
       }
     }
@@ -1470,7 +1490,6 @@ function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagText, em
           rounded: RULE_REMEDIES["rounded-accent-border"].tw,
           left: RULE_REMEDIES["left-accent-bar"].tw,
           leftNeutral: RULE_REMEDIES["left-accent-bar"].twNeutral,
-          fixWidthFloor: 4,
         },
       },
       emit,
@@ -1504,7 +1523,7 @@ function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagText, em
     emit(offset, "gradient-text", "review", "Gradient text fill (`bg-clip-text text-transparent`).", RULE_REMEDIES["gradient-text"]);
   }
 
-  if (hasHugeBlur && (baseSet.has("rounded-full") || baseSet.has("pointer-events-none") || baseSet.has("absolute") || baseSet.has("fixed"))) {
+  if (hasHugeBlur && !MEDIA_TAGS.has(tagLow) && (baseSet.has("rounded-full") || baseSet.has("pointer-events-none") || baseSet.has("absolute") || baseSet.has("fixed"))) {
     emit(offset, "ambient-gradient-blob", "review", "Large blurred decorative background blob.", RULE_REMEDIES["ambient-gradient-blob"]);
   }
 
@@ -1635,11 +1654,11 @@ function tokenizeClassLiterals(chunks, tokenPattern = TW_TOKEN_RE) {
   return tokens;
 }
 
-function extractTagClasses(tagText, tokenPattern = TW_TOKEN_RE) {
+function extractTagClasses(tagText, tokenPattern = TW_TOKEN_RE, skipConditional = false) {
   const chunks = [];
   for (const m of tagText.matchAll(/(?<![\w-])(?:class|className)\s*=\s*/g)) {
     const val = readAttrValue(tagText, m.index + m[0].length);
-    if (!val) continue;
+    if (!val || (skipConditional && val.kind !== "quoted" && /\?|&&|\|\|/.test(val.body))) continue;
     if (val.kind === "quoted") chunks.push(val.body);
     else chunks.push(...extractJsStringChunks(val.body));
   }
@@ -1724,7 +1743,7 @@ function scanMarkupTags(masked, ext, navLinks, emit) {
     if (
       (navLinks?.has(lt) && NAV_EMOJI_RE.test(innerText)) ||
       (EMOJI_RE.test(innerText) &&
-        (/^(?:h[1-4]|button|summary|dt|th)$/.test(tagLow) || /(?:heading|title|badge|kicker|alert|callout)/i.test(tokens.join(" "))))
+        (/^(?:h[1-4]|button|summary)$/.test(tagLow) || /(?:heading|title|badge|kicker|alert|callout)/i.test(tokens.join(" "))))
     ) {
       emit(lt, "emoji-as-ui-icon", "review", `Decorative UI emoji inside <${tagName}>.`, RULE_REMEDIES["emoji-as-ui-icon"]);
     }
@@ -1741,7 +1760,11 @@ function scanMarkupTags(masked, ext, navLinks, emit) {
       const raw = m[1] ?? m[2] ?? m[3] ?? "";
       const chunks = m[3] !== undefined ? extractJsStringChunks(`\`${raw}\``) : [raw];
       const tokens = tokenizeClassLiterals(chunks);
-      if (tokens.length >= 2) analyzeClassTokens(tokens, m.index, "", false, raw, emit);
+      if (tokens.length < 2) continue;
+      const isUtility = (tok) => /[-[]|:./.test(tok) || BARE_UTILITY_RE.test(tok);
+      const utilities = tokens.filter(isUtility).length;
+      const words = chunks.join(" ").split(/\s+/).filter(Boolean).length;
+      if (utilities * 2 > words) analyzeClassTokens(tokens, m.index, "", false, raw, emit);
     }
   }
 }
@@ -2243,11 +2266,6 @@ function isInteractiveElement(node) {
     node.tagLow === "textarea" ||
     node.tagLow === "label" ||
     node.tagLow === "summary" ||
-    node.tagName === "Link" ||
-    node.tagName === "NavLink" ||
-    node.tagName === "Button" ||
-    node.tagName === "RouterLink" ||
-    node.tagName === "NuxtLink" ||
     /(?:Button|Link|Trigger|Select|Toggle|Switch|Control|Tab|MenuItem|Checkbox|Radio|Slider)$/.test(node.tagName)
   ) {
     return true;
@@ -2316,9 +2334,6 @@ function referencesLegal(node) {
   }
 
   for (const expr of exprCandidates) {
-    if ((LEGAL_EXPR_PROP_RE.test(expr) || LEGAL_EXPR_CONST_RE.test(expr)) && !LEGAL_SETTINGS_PROP_RE.test(expr)) {
-      return true;
-    }
     for (const chunk of extractJsStringChunks(expr)) {
       if (LEGAL_I18N_KEY_RE.test(chunk) && !LEGAL_SETTINGS_PROP_RE.test(chunk)) return true;
     }
@@ -2561,18 +2576,11 @@ function hasCardMediaAttr(tagText) {
 function isVisualOrIconNode(node, iconSymbols) {
   if (
     node.tagLow === "svg" ||
-    node.tagLow === "img" ||
-    node.tagLow === "picture" ||
-    node.tagLow === "video" ||
-    node.tagLow === "canvas" ||
+    MEDIA_TAGS.has(node.tagLow) ||
     node.tagLow === "iframe" ||
     node.tagName === "Image" ||
     node.tagName === "Picture" ||
     node.tagName === "Video" ||
-    node.tagName === "Avatar" ||
-    node.tagName === "Logo" ||
-    node.tagName === "BrandMark" ||
-    node.tagName === "Icon" ||
     /(?:Icon|Logo|Mark|Avatar|Illustration|Graphic|Chart|Sparkline|Preview|Mockup|Screenshot|Thumbnail)$/.test(node.tagName) ||
     /\.(?:icon|Icon|logo|Logo)$/.test(node.tagName) ||
     iconSymbols.has(node.tagName)
@@ -2770,9 +2778,7 @@ function isListRow(node) {
 function hidesRowActions(node) {
   if (isMenuOrPopoverBody(node) || /^(?:nav|menu|details|dialog)$/.test(node.tagLow)) return true;
   if (/\shidden(?:\s*=\s*(?:["'][^"']*["']|\{\s*true\s*\}|hidden\b)|(?=\s*(?:[/>]|[\w-]+\b)))/i.test(node.tagText)) return true;
-  const classes = extractAttrValues(node.tagText, ["class", "className"]).find((v) => v.kind === "quoted");
-  if (!classes) return false;
-  const tokens = classes.body.split(/\s+/);
+  const tokens = extractTagClasses(node.tagText, TW_TOKEN_RE, true);
   return tokens.some((t) => ["hidden", "invisible", "opacity-0", "sr-only"].includes(t)) &&
     !tokens.some((t) => /^(?:sm|md|lg|xl|2xl):(?:flex|inline-flex|block|inline|grid|visible|opacity-100)$/.test(t));
 }
@@ -2800,7 +2806,7 @@ function checkRowActions(row, iconSymbols, emit) {
     }
   };
   row.children.forEach(visit);
-  if (buttons <= 3 && buttons === namedIcons) return;
+  if (buttons <= 2 && buttons === namedIcons) return;
   if (labeled >= 2 || buttons >= 3 || (buttons >= 2 && links >= 1)) {
     emit(row.openOffset, "crowded-row-actions", "review",
       "Several controls share a list row. Check whether each needs to be visible on every item.",
@@ -2816,15 +2822,13 @@ function checkUnalignedFlexControl(node, iconSymbols, emit) {
     baseSet.has("flex-col") ||
     baseSet.has("flex-col-reverse") ||
     baseSet.has("items-center") ||
-    baseSet.has("place-items-center") ||
-    baseSet.has("align-center") ||
-    baseSet.has("items-stretch")
+    baseSet.has("place-items-center")
   ) {
     return;
   }
   const inline = getNodeInlineDecls(node);
   if (inline.some((d) => d.prop === "flex-direction" && /^column(?:-reverse)?$/i.test(d.value))) return;
-  if (inline.some((d) => (d.prop === "align-items" || d.prop === "place-items") && /\b(?:center|stretch)\b/i.test(d.value))) {
+  if (inline.some((d) => (d.prop === "align-items" || d.prop === "place-items") && /\bcenter\b/i.test(d.value))) {
     return;
   }
   if (hasMultiLineCardStructure(node)) return;
@@ -2883,7 +2887,6 @@ function hasAvatarIndicatorNode(node) {
 
 function isButtonControl(node) {
   if (node.tagLow === "button") return true;
-  if (node.tagName === "Button" || node.tagName === "IconButton") return true;
   if (/(?:^|\.)(?:Button|IconButton)$/.test(node.tagName) && !/^(?:Menu|Dropdown|DropdownMenu|Popover)\./.test(node.tagName)) {
     return true;
   }
@@ -3419,32 +3422,27 @@ function checkDetachedAccountLogout(roots, masked, emit) {
 
 function scanMarkupStructure(masked, ext, ruleFilter, emit) {
   if (!masked.includes("<")) return;
-  const checkHeader = !ruleFilter || ruleFilter.has("header-legal-link");
-  const checkPill = !ruleFilter || ruleFilter.has("decorative-brand-pill");
-  const checkGrid = !ruleFilter || ruleFilter.has("text-only-feature-grid");
-  const checkRows = !ruleFilter || ruleFilter.has("crowded-row-actions");
-  const checkFit = !ruleFilter || ruleFilter.has("tight-label-box");
-  const checkAlign = !ruleFilter || ruleFilter.has("unaligned-inline-icon");
-  const checkAccount = !ruleFilter || ruleFilter.has("detached-account-logout");
+  const on = (rule) => !ruleFilter || ruleFilter.has(rule);
   const { roots, allNodes } = parseMarkupElements(masked, ext);
   if (allNodes.length === 0) return;
   const iconSymbols = extractIconSymbols(masked);
   const ancestors = [];
-  const walk = (node) => {
-    if (checkHeader) checkHeaderLegalLink(node, ancestors, emit);
-    if (checkPill) checkDecorativeBrandPill(node, ancestors, allNodes, iconSymbols, emit);
-    if (checkGrid) checkTextOnlyFeatureGrid(node, iconSymbols, emit);
-    if (checkRows && isListRow(node) && !hidesRowActions(node) && !ancestors.some(hidesRowActions) && !isInsideMenuBodyPath(node, ancestors)) {
+  const walk = (node, hiddenAbove = false) => {
+    const hidden = hiddenAbove || (on("crowded-row-actions") && hidesRowActions(node));
+    if (on("header-legal-link")) checkHeaderLegalLink(node, ancestors, emit);
+    if (on("decorative-brand-pill")) checkDecorativeBrandPill(node, ancestors, allNodes, iconSymbols, emit);
+    if (on("text-only-feature-grid")) checkTextOnlyFeatureGrid(node, iconSymbols, emit);
+    if (on("crowded-row-actions") && isListRow(node) && !hidden && !isInsideMenuBodyPath(node, ancestors)) {
       checkRowActions(node, iconSymbols, emit);
     }
-    if (checkAlign) checkUnalignedFlexControl(node, iconSymbols, emit);
-    if (checkFit) checkTightLabelBox(node, ancestors, emit);
+    if (on("unaligned-inline-icon")) checkUnalignedFlexControl(node, iconSymbols, emit);
+    if (on("tight-label-box")) checkTightLabelBox(node, ancestors, emit);
     ancestors.push(node);
-    for (const ch of node.children) walk(ch);
+    for (const ch of node.children) walk(ch, hidden);
     ancestors.pop();
   };
   for (const root of roots) walk(root);
-  if (checkAccount) checkDetachedAccountLogout(roots, masked, emit);
+  if (on("detached-account-logout")) checkDetachedAccountLogout(roots, masked, emit);
 }
 
 function checkFile(file, src, ruleFilter, findings) {

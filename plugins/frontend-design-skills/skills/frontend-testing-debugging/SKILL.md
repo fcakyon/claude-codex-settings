@@ -20,21 +20,20 @@ Interactive inspection is useful for new visual issues and failed journeys. It d
 
 Confirm the intended URL and meaningful rendered content. Check relevant console errors and framework overlays before diagnosing layout. Exercise the target interaction and observe its result through visible state, navigation or persisted application behavior.
 
-For rendered validation, use the installed `ui-regression` skill when available. It owns state coverage, input contrast, asset density, screenshot inspection and the separate functional, rendered-quality and runtime verdicts. Keep investigation here and reuse the project runner for executable checks.
+For rendered validation, use the installed `ui-regression` skill when available for state coverage, the coverage ledger, text fit, locale fit, icon alignment and the separate functional, rendered-quality and runtime verdicts. Investigation, the capture matrix and the visual verification handoff stay here. Reuse the project runner for executable checks.
 
-Without that skill, inspect desktop/mobile screenshots after media loads, exercise typed and cleared inputs, check contrast and asset sharpness at the target display density, and verify the intended surrounding layout across search results and empty states. Keep reference comparisons at matching state and viewport. Mark uninspected visuals as unverified.
+**Capture matrix.** Capture desktop and `390 px` PNGs of the changed surface in every supported theme, with tight close-ups of changed compact controls. Add a `320 px` PNG when compact toolbars, view headings or tab strips change, and a `360 px`-scaled card when an OG image changes. Run the `scrollWidth <= clientWidth` overflow check at `390 px` and `320 px`, and reach the final action there by wheel or touch scrolling, since a locator click scrolls its target into view. Open and inspect every capture after media loads, keep reference comparisons at matching state and viewport, and mark uninspected visuals as unverified.
 
-For landing pages and docs, inspect the production-shaped surface: the production build served the way visitors receive it, not a dev overlay or an isolated component. Check desktop, 390 px, and 320 px in every supported theme, then:
+Without `ui-regression`, also check text fit inside controls across real translations after fonts load, exercise typed and cleared inputs, check contrast and asset sharpness at the target display density, and verify the intended surrounding layout across search results and empty states.
+
+For landing pages and docs, inspect the production-shaped surface: the production build served the way visitors receive it, not a dev overlay or an isolated component. Capture it across the matrix, then:
 
 1. Tab through the header and primary action. If sign-in opens an overlay, check visible focus, Escape dismissal and focus returning to its trigger.
 2. Follow the primary action and confirm its final URL, or the downloaded filename and type.
-3. Compare art, canvas and video bounds with their containers, and check `scrollWidth <= clientWidth` on both `documentElement` AND inner UI controls (headings, `[role="tablist"]`, `[role="tab"]` height `<= 36 px` so tabs never wrap onto two lines, copy/install `<code>` bars, and nav bars) at `390 px` and `320 px` mobile width. For horizontally scrollable mobile views, verify the active item scrolls into view. Check inline icon-to-text vertical centering across buttons, links, and tabs (with `qa.assertInlineAlignment(page)` when using the QA runner) so no graphic sits off-center or overflows its wrapper.
-4. Open and visually inspect actual captured PNG screenshots across both light and dark themes (including desktop, `390 px` phone, separate `320 px` captures when modifying compact toolbars or view headings, and `360 px`-scaled OG social cards).
-5. Emulate `prefers-reduced-motion: reduce` and confirm each animated example stops on a meaningful still frame.
-6. Run `audit-design-md.mjs` when `DESIGN.md` exists, and run `seo-audit` (`check_head.mjs`, `check_llms_txt.mjs`) plus `schema` (`validate_schema.mjs`) whenever a landing page, docs route, or OG card changes.
-7. Open representative docs pages and compare their screenshots and quoted labels with the current UI.
-
-Run `qa.assertTextFit(page)` to check clipping, ellipsis, and padding inside controls after fonts load. Use `qa.assertLocaleFit(page, {locales, switchLocale, viewports})` to repeat the check across real translations at desktop and mobile widths. Have `switchLocale` wait for the new labels to render before returning.
+3. Compare art, canvas and video bounds with their containers. Run the matrix overflow check on `documentElement` AND inner UI controls (headings, `[role="tablist"]`, copy/install `<code>` bars, and nav bars), and confirm tabs stay on one line. For horizontally scrollable mobile views, verify the active item scrolls into view.
+4. Emulate `prefers-reduced-motion: reduce` and confirm each animated example stops on a meaningful still frame.
+5. Run `audit-design-md.mjs` when `DESIGN.md` exists, and run `seo-audit` (`check_head.mjs`, `check_llms_txt.mjs`) plus `schema` (`validate_schema.mjs`) whenever a landing page, docs route, or OG card changes.
+6. Open representative docs pages and compare their screenshots and quoted labels with the current UI.
 
 When text changes unexpectedly between locales or screens, trace the source value through translation, formatting, Unicode normalization, JavaScript casing and CSS to the rendered result. Inspect inherited `lang`, text direction, font coverage and clipping where relevant. Distinguish translated interface copy from names, titles and identifiers whose spelling must survive presentation. Fix the owning transformation or layout rule instead of replacing individual characters, stripping accents, or forcing the whole page to one language. Use the actual content language for intentional transformations and locale formatting.
 
@@ -54,6 +53,6 @@ Close only task-created tabs and sessions, stop task-owned preview servers, and 
 
 ## Related skills
 
-Use `product-ui-design` for product UX, design rules and the desktop, mobile and supported-theme visual handoff. Use the project's tracked runner for repeatable checks and `ui-regression` for visual evidence. Consult the installed `modern-web-guidance` skill when a specific browser behavior or fallback affects the diagnosis.
+Use `product-ui-design` for product UX and design rules. Use the project's tracked runner for repeatable checks and `ui-regression` for coverage and verdicts. Consult the installed `modern-web-guidance` skill when a specific browser behavior or fallback affects the diagnosis.
 
 Use `openai-frontend-design` for design creation or fidelity to an accepted concept. Use the installed React best-practices skill for relevant React/Next.js changes. Image generation is only needed when the task calls for new or revised visual assets.
