@@ -20,6 +20,7 @@ Use the browser tools available and permitted in the current environment. When u
 
 - Exercise the actual UI, API, and persistence together against an authorized environment. A mocked UI test plus a direct endpoint test does not prove their integration.
 - Use fixtures or an isolated test environment to reproduce loading, empty, failure, and recovery states. Do not inject failures into production. Keep fixture results separate from live integration and packaged-extension results. Never present simulated playback as real third-party playback.
+- Test uploads and imports with one representative real file per imported format, including legacy `.xls`, plus real files with wrong extensions and hand-entry mistakes, to catch failures synthetic fixtures miss. Use only a local instance with a throwaway database. Keep real data out of git and PRs, including screenshots and logs. Delete the copies and database afterward. Reproduce each failure pattern in a synthetic fixture with invented values.
 - Use dedicated test accounts and test-mode resources for side effects. Existing task authorization still applies. QA alone does not authorize payments, emails, production mutations, or broader access. Prefer read-only deployed checks unless the requested workflow authorizes more.
 - If credentials, browser capabilities, source access, or external dependencies block a check, record the exact boundary. Continue independent checks. Never bypass browser protections or substitute a mock to claim a pass.
 
