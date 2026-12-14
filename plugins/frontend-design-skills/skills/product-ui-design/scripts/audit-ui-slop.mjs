@@ -24,6 +24,7 @@ export const RULES = [
   "decorative-brand-pill",
   "text-only-feature-grid",
   "crowded-row-actions",
+  "tight-label-box",
   "unaligned-inline-icon",
   "detached-account-logout",
 ];
@@ -152,6 +153,7 @@ const STRUCTURAL_RULES = new Set([
   "decorative-brand-pill",
   "text-only-feature-grid",
   "crowded-row-actions",
+  "tight-label-box",
   "unaligned-inline-icon",
   "detached-account-logout",
 ]);
@@ -327,6 +329,24 @@ const RULE_REMEDIES = {
   "text-only-feature-grid": {
     suggestion: "Needs human context: replace the multi-box text card grid with one compact interactive product surface, structured table, or live UI component instead of marketing copy.",
     example: '<section className="rounded-xl border border-border bg-surface"><div className="flex items-center justify-between border-b border-border px-4 py-3"><span className="font-medium">Dec 2026</span><span className="text-xs tabular-nums text-muted">Core 4/5</span></div><ScheduleTable rows={rows} /></section>',
+  },
+  "tight-label-box": {
+    rail: {
+      suggestion: "Give the labeled rail room to grow or hide its visible labels at the width that makes it icon-only. Keep accessible names.",
+      example: '<nav className="w-max min-w-24">',
+    },
+    control: {
+      suggestion: "Let the control size to its label and keep horizontal padding. Check the longest supported translation.",
+      example: '<button className="w-auto px-3">',
+    },
+    truncateCol: {
+      suggestion: "Bound the label to the control width so ellipsis can take effect.",
+      example: '<span className="max-w-full truncate">',
+    },
+    truncateFlex: {
+      suggestion: "Let the growing flex child shrink so its nested label can truncate.",
+      example: '<div className="min-w-0 flex-1"><span className="block truncate">',
+    },
   },
   "crowded-row-actions": {
     suggestion: "Needs human context: keep status visible. Reveal actions on row hover and focus, use one or two clear icons, or group commands under More. Check the rendered list at rest.",
@@ -1605,17 +1625,17 @@ function extractJsStringChunks(expr) {
   return chunks;
 }
 
-function tokenizeClassLiterals(chunks) {
+function tokenizeClassLiterals(chunks, tokenPattern = TW_TOKEN_RE) {
   const tokens = [];
   for (const chunk of chunks) {
     for (const tok of chunk.split(/\s+/)) {
-      if (tok && TW_TOKEN_RE.test(tok)) tokens.push(tok);
+      if (tok && tokenPattern.test(tok)) tokens.push(tok);
     }
   }
   return tokens;
 }
 
-function extractTagClasses(tagText) {
+function extractTagClasses(tagText, tokenPattern = TW_TOKEN_RE) {
   const chunks = [];
   for (const m of tagText.matchAll(/(?<![\w-])(?:class|className)\s*=\s*/g)) {
     const val = readAttrValue(tagText, m.index + m[0].length);
@@ -1623,7 +1643,7 @@ function extractTagClasses(tagText) {
     if (val.kind === "quoted") chunks.push(val.body);
     else chunks.push(...extractJsStringChunks(val.body));
   }
-  return tokenizeClassLiterals(chunks);
+  return tokenizeClassLiterals(chunks, tokenPattern);
 }
 
 function scanMarkupTags(masked, ext, navLinks, emit) {
@@ -2876,11 +2896,10 @@ function isButtonControl(node) {
   return false;
 }
 
-function isHiddenTextNode(node) {
+function isHiddenTextNode(node, classes = getNodeBaseSet(node)) {
   if (node.tagLow === "svg" || node.tagLow === "title") return true;
   if (/\baria-hidden\s*=\s*(?:["']true["']|\{\s*true\s*\}|(?![\w=-]))/i.test(node.tagText)) return true;
-  const baseSet = getNodeBaseSet(node);
-  return baseSet.has("sr-only") || baseSet.has("visually-hidden");
+  return classes.has("sr-only") || classes.has("visually-hidden");
 }
 
 function hasMeaningfulButtonExpr(expr) {
@@ -2893,19 +2912,299 @@ function hasMeaningfulButtonExpr(expr) {
   return !/^(?:icon|Icon|logoutIcon)$/i.test(trimmed);
 }
 
-function hasVisibleButtonText(node) {
+function hasVisibleButtonText(node, isHidden = isHiddenTextNode) {
   if (node.selfClosing) {
     return extractAttrValues(node.tagText, ["label", "text", "children"]).some((v) =>
       v.kind === "quoted" ? /[\p{L}\d]/u.test(v.body) : hasMeaningfulButtonExpr(v.body),
     );
   }
   const walk = (n) => {
-    if (n !== node && isHiddenTextNode(n)) return false;
+    if (n !== node && isHidden(n)) return false;
     if (n.ownTexts.some((t) => /[\p{L}\d]/u.test(t.text))) return true;
     if (n.ownExprs.some((e) => hasMeaningfulButtonExpr(e.expr))) return true;
     return n.children.some(walk);
   };
   return walk(node);
+}
+
+const BREAKPOINT_PREFIXES = ["", "sm:", "md:", "lg:", "xl:", "2xl:"];
+const CONTAINER_STEP_INDEX = new Map(["3xs", "2xs", "xs", "sm", "md", "lg", "xl", "2xl", "3xl", "4xl", "5xl", "6xl", "7xl"].map((s, i) => [s, i]));
+const CONTAINER_VARIANT_RE = /^@(3xs|2xs|xs|sm|md|lg|xl|[2-7]xl)(\/[\w-]+)?:$/;
+
+function cascadeSingleVariant(variant) {
+  if (!variant) return [""];
+  const bpIndex = BREAKPOINT_PREFIXES.indexOf(variant);
+  if (bpIndex > 0) return BREAKPOINT_PREFIXES.slice(0, bpIndex + 1);
+  const cq = CONTAINER_VARIANT_RE.exec(variant);
+  if (cq) {
+    const step = CONTAINER_STEP_INDEX.get(cq[1]);
+    const suffix = cq[2] || "";
+    const out = [""];
+    for (const [name, idx] of CONTAINER_STEP_INDEX) {
+      if (idx <= step) out.push(`@${name}${suffix}:`);
+    }
+    return out;
+  }
+  return ["", variant];
+}
+
+function cascadeLabelBoxVariants(state) {
+  if (!state) return [""];
+  const out = [""];
+  const seen = new Set(out);
+  for (const part of state.split("|")) {
+    for (const layer of cascadeSingleVariant(part)) {
+      if (!seen.has(layer)) {
+        seen.add(layer);
+        out.push(layer);
+      }
+    }
+  }
+  return out;
+}
+
+function expandLabelBoxStates(variants) {
+  const viewports = [""];
+  const containers = new Map();
+  const others = [];
+  for (const variant of variants) {
+    if (!variant) continue;
+    if (BREAKPOINT_PREFIXES.includes(variant)) {
+      if (!viewports.includes(variant)) viewports.push(variant);
+      continue;
+    }
+    const cq = CONTAINER_VARIANT_RE.exec(variant);
+    if (cq) {
+      const name = cq[2] || "";
+      let group = containers.get(name);
+      if (!group) containers.set(name, group = [""]);
+      if (!group.includes(variant)) group.push(variant);
+      continue;
+    }
+    others.push(variant);
+  }
+  let states = viewports;
+  for (const group of containers.values()) {
+    const next = [];
+    for (const prefix of states) {
+      for (const part of group) {
+        next.push([prefix, part].filter(Boolean).join("|"));
+        if (next.length >= 64) break;
+      }
+      if (next.length >= 64) break;
+    }
+    states = next;
+  }
+  const result = [...new Set(states)];
+  for (const other of others) {
+    if (!result.includes(other)) result.push(other);
+  }
+  return result;
+}
+
+function labelBoxUtilityRank(base) {
+  if (base.startsWith("w-") || base.startsWith("px-")) return 1;
+  if (/^p[se]-/.test(base)) return 2;
+  if (/^p[lr]-/.test(base)) return 3;
+  return 0;
+}
+
+const LABEL_BOX_TOKEN_RE = /^[@A-Za-z0-9_.:/\-\[\]#%,()!]+$/;
+const LABEL_BOX_DISPLAY_RE = /^(?:hidden|block|inline|inline-block|contents|flex|inline-flex|grid|inline-grid|flow-root|list-item|table(?:-[\w-]+)?)$/;
+const LABEL_BOX_SR_RE = /^(?:not-)?sr-only$/;
+const LABEL_BOX_WIDTH_RE = /^(?:w|size)-/;
+const LABEL_BOX_CLASS_GROUPS = [
+  LABEL_BOX_DISPLAY_RE,
+  LABEL_BOX_SR_RE,
+  LABEL_BOX_WIDTH_RE,
+  /^max-w-/,
+  /^flex-(?:row|col)(?:-reverse)?$/,
+  /^items-(?:center|start|end|baseline|stretch)$/,
+  /^overflow-(?![xy]-)/,
+  /^overflow-x-/,
+];
+
+function labelBoxTokens(node) {
+  return node.labelBoxTokens ??= extractTagClasses(node.tagText, LABEL_BOX_TOKEN_RE).map((token) => {
+    const base = stripVariantPrefix(token);
+    return {base, variant: token.slice(0, token.length - base.length)};
+  });
+}
+
+function labelBoxVariants(nodes) {
+  return new Set(["", ...nodes.flatMap((node) => labelBoxTokens(node).map(({variant}) => variant))]);
+}
+
+function labelBoxVisibilityVariants(node) {
+  if (node.labelBoxVisibilityVariants) return node.labelBoxVisibilityVariants;
+  const variants = new Set();
+  for (const child of node.children) {
+    for (const {base, variant} of labelBoxTokens(child)) {
+      if (variant && (LABEL_BOX_DISPLAY_RE.test(base) || LABEL_BOX_SR_RE.test(base))) variants.add(variant);
+    }
+    for (const variant of labelBoxVisibilityVariants(child)) variants.add(variant);
+  }
+  return node.labelBoxVisibilityVariants = variants;
+}
+
+function labelBoxClasses(node, variant) {
+  const cache = node.labelBoxClasses ??= new Map();
+  if (cache.has(variant)) return cache.get(variant);
+  const tokens = labelBoxTokens(node);
+  const active = new Map();
+  for (const layer of cascadeLabelBoxVariants(variant)) {
+    const layerTokens = tokens.filter(({variant: prefix}) => prefix === layer)
+      .sort((a, b) => labelBoxUtilityRank(a.base) - labelBoxUtilityRank(b.base));
+    for (const {base} of layerTokens) {
+      const key = LABEL_BOX_CLASS_GROUPS.find((group) => group.test(base)) ?? base;
+      active.delete(key);
+      active.set(key, base);
+    }
+  }
+  const classes = new Set(active.values());
+  cache.set(variant, classes);
+  return classes;
+}
+
+function labelBoxLength(value) {
+  if (/^\d+(?:\.\d+)?$/.test(value)) return Number(value) * 4;
+  return value.startsWith("[") && value.endsWith("]") ? parseLengthPx(value.slice(1, -1)) : null;
+}
+
+function labelBoxControl(node, rail = false) {
+  const roles = rail ? ["tab"] : ["tab", "menuitem", "option"];
+  return /^(?:button|a)$/.test(node.tagLow) || node.tagName === "Link" ||
+    extractAttrValues(node.tagText, ["role"]).some((value) => roles.includes(value.body.trim().replace(/^['"]|['"]$/g, "")));
+}
+
+function labelBoxHidden(node, variant) {
+  const classes = labelBoxClasses(node, variant);
+  return isHiddenTextNode(node, classes) || classes.has("hidden");
+}
+
+function staticControlLabel(node, variant) {
+  if (labelBoxHidden(node, variant)) return "";
+  const literal = (expr) => /^(?:"([^"]*)"|'([^']*)'|`([^`$]*)`)$/.exec(expr.trim())?.slice(1).find((part) => part !== undefined);
+  const parts = node.selfClosing
+    ? extractAttrValues(node.tagText, ["label", "text", "children"]).map((value) => value.kind === "quoted" ? value.body : literal(value.body))
+    : [...node.ownTexts.map((part) => part.text), ...node.ownExprs.map((part) => literal(part.expr)),
+      ...node.children.map((child) => staticControlLabel(child, variant))];
+  return parts.some((part) => part === undefined) ? undefined : parts.join("").replace(/\s+/g, " ").trim();
+}
+
+function labelBoxPadding(classes, inline) {
+  const sides = [0, 0];
+  for (const token of classes) {
+    const match = /^(p|px|ps|pe|pl|pr)-(.+)$/.exec(token);
+    if (!match) continue;
+    const [, prefix, value] = match;
+    const px = labelBoxLength(value);
+    if (px === null) continue;
+    if (prefix !== "pe" && prefix !== "pr") sides[0] = px;
+    if (prefix !== "ps" && prefix !== "pl") sides[1] = px;
+  }
+  for (const { prop, value } of inline) {
+    const values = value.trim().split(/\s+/).map(parseLengthPx);
+    if (prop === "padding") {
+      sides[0] = values[3] ?? values[1] ?? values[0] ?? sides[0];
+      sides[1] = values[1] ?? values[0] ?? sides[1];
+    } else if (prop === "padding-inline") {
+      sides[0] = values[0] ?? sides[0];
+      sides[1] = values[1] ?? values[0] ?? sides[1];
+    } else if (prop === "padding-left" || prop === "padding-inline-start") {
+      sides[0] = values[0] ?? sides[0];
+    } else if (prop === "padding-right" || prop === "padding-inline-end") {
+      sides[1] = values[0] ?? sides[1];
+    }
+  }
+  return sides[0] + sides[1];
+}
+
+function hasLabelBoxWidth(classes, inline) {
+  return [...classes].some((token) => /^(?:(?:max-)?w|size)-(?!auto$|none$).+/.test(token)) ||
+    inline.some(({ prop, value }) => /^(?:max-)?width$/.test(prop) && !/^(?:auto|none)$/.test(value));
+}
+
+function hasLabelBoxTruncate(classes) {
+  return classes.has("truncate") || ["text-ellipsis", "overflow-hidden", "whitespace-nowrap"].every((token) => classes.has(token));
+}
+
+function truncateDescendants(node) {
+  if (node._truncDescendants) return node._truncDescendants;
+  const list = [];
+  for (const ch of node.children) {
+    if (labelBoxTokens(ch).some(({base}) => base === "truncate" || base === "text-ellipsis")) list.push(ch);
+    list.push(...truncateDescendants(ch));
+  }
+  node._truncDescendants = list;
+  return list;
+}
+
+function checkTightLabelBox(node, ancestors, emit) {
+  const report = (variant, problem) =>
+    emit(node.openOffset, "tight-label-box", "review", problem, RULE_REMEDIES["tight-label-box"][variant]);
+  const rail = CHROME_TAGS.has(node.tagLow);
+  const control = labelBoxControl(node);
+  const inline = getNodeInlineDecls(node);
+  if ((rail || control) && hasLabelBoxWidth(new Set(labelBoxTokens(node).map(({base}) => base)), inline)) {
+    const variants = labelBoxVariants([node]);
+    for (const variant of labelBoxVisibilityVariants(node)) variants.add(variant);
+    for (const variant of expandLabelBoxStates(variants)) {
+      const classes = labelBoxClasses(node, variant);
+      const widths = [["width", LABEL_BOX_WIDTH_RE], ["max-width", /^max-w-/]].map(([prop, pattern]) => {
+        const decl = inline.findLast((item) => item.prop === prop);
+        if (decl) return parseLengthPx(decl.value);
+        const token = [...classes].find((value) => pattern.test(value));
+        return token ? labelBoxLength(token.replace(pattern, "")) : null;
+      });
+      const width = Math.min(...widths.filter((px) => px > 0));
+      if (!Number.isFinite(width) || labelBoxHidden(node, variant)) continue;
+      const narrow = width >= 32 && width <= 84;
+      const hidden = (child) => labelBoxHidden(child, variant);
+      if (rail && narrow) {
+        const hasLabel = (parent) => parent.children.some((child) => !hidden(child) &&
+          ((labelBoxControl(child, true) && !hasExplicitIsIconOnly(child.tagText) && hasVisibleButtonText(child, hidden)) || hasLabel(child)));
+        if (hasLabel(node)) return report("rail", `A ${width}px navigation rail contains visible control labels.`);
+      }
+      if (!control || hasExplicitIsIconOnly(node.tagText) || !hasVisibleButtonText(node, hidden)) continue;
+      const square = [...classes].some((token) => /^size-(?!auto$)/.test(token) || (/^w-(?!auto$)/.test(token) && classes.has("h-" + token.slice(2))));
+      const label = staticControlLabel(node, variant);
+      if (label && /^[\p{Lu}\d/+\-×✕?<>]{1,4}$/u.test(label) && /[\p{Lu}\d?×✕]/u.test(label)) continue;
+      if (square && hasSubtreeTag(node, hasAvatarIndicatorNode)) continue;
+      const available = width - labelBoxPadding(classes, inline);
+      if (narrow || (label && [...label].reduce((px, ch) => px + (/\s/u.test(ch) ? 4 : /\p{Script=Han}|\p{Script=Hangul}|\p{Script=Hiragana}|\p{Script=Katakana}/u.test(ch) ? 14 : /[ilI1.,'’]/u.test(ch) ? 4 : 7), 0) > available)) {
+        return report("control", `A visible control label may not fit the ${width}px width.`);
+      }
+    }
+  }
+
+  const parent = ancestors.at(-1);
+  if (!parent) return;
+  const variants = labelBoxVariants([node, parent]);
+  const growing = labelBoxTokens(node).some(({base}) => ["flex-1", "grow", "flex-auto"].includes(base));
+  const truncNodes = growing ? truncateDescendants(node) : [];
+  if (truncNodes.length) {
+    for (const child of truncNodes) {
+      for (const variant of labelBoxVariants([child])) variants.add(variant);
+    }
+  }
+  for (const variant of expandLabelBoxStates(variants)) {
+    const classes = labelBoxClasses(node, variant);
+    const parentClasses = labelBoxClasses(parent, variant);
+    const column = parentClasses.has("flex-col") || parentClasses.has("flex-col-reverse");
+    if (hasLabelBoxWidth(classes, inline)) continue;
+    if (hasLabelBoxTruncate(classes) && column &&
+      ["items-center", "items-start", "items-end", "items-baseline"].some((token) => parentClasses.has(token)) &&
+      !classes.has("self-stretch")) {
+      return report("truncateCol", "A truncating label in a non-stretch flex column has no width bound.");
+    }
+    if ((parentClasses.has("flex") || parentClasses.has("inline-flex")) && !column &&
+      ["flex-1", "grow", "flex-auto"].some((token) => classes.has(token)) &&
+      !["min-w-0", "overflow-hidden", "overflow-x-hidden"].some((token) => classes.has(token)) &&
+      truncNodes.some((child) => hasLabelBoxTruncate(labelBoxClasses(child, variant)))) {
+      return report("truncateFlex", "A growing flex child can keep a nested truncating label from shrinking.");
+    }
+  }
 }
 
 function hasLogoutIconSignal(node) {
@@ -3124,6 +3423,7 @@ function scanMarkupStructure(masked, ext, ruleFilter, emit) {
   const checkPill = !ruleFilter || ruleFilter.has("decorative-brand-pill");
   const checkGrid = !ruleFilter || ruleFilter.has("text-only-feature-grid");
   const checkRows = !ruleFilter || ruleFilter.has("crowded-row-actions");
+  const checkFit = !ruleFilter || ruleFilter.has("tight-label-box");
   const checkAlign = !ruleFilter || ruleFilter.has("unaligned-inline-icon");
   const checkAccount = !ruleFilter || ruleFilter.has("detached-account-logout");
   const { roots, allNodes } = parseMarkupElements(masked, ext);
@@ -3138,6 +3438,7 @@ function scanMarkupStructure(masked, ext, ruleFilter, emit) {
       checkRowActions(node, iconSymbols, emit);
     }
     if (checkAlign) checkUnalignedFlexControl(node, iconSymbols, emit);
+    if (checkFit) checkTightLabelBox(node, ancestors, emit);
     ancestors.push(node);
     for (const ch of node.children) walk(ch);
     ancestors.pop();

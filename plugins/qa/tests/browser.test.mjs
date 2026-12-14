@@ -595,3 +595,303 @@ test('assertInlineAlignment catches wrapper margin overflow and unaligned flex r
   assert.equal(report.results[1].status, 'fail');
   assert.match(report.results[1].reason, /Inline icon alignment failed.*flex row missing align-items: center/);
 });
+
+test('assertTextFit detects clipping, ellipsis, extrusion, and tight edges in translated controls', {skip: !process.env.QA_BROWSER_EXECUTABLE}, async t => {
+  const {assertTextFit} = await import('../scripts/layout.mjs');
+  const root = await mkdtemp(path.join(tmpdir(), 'qa-text-fit-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const context = await openBrowser({root, browser: {actionDelayMs: 0}}, root, []);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.setContent(`
+    <html lang="tr">
+    <style>
+      nav { width:76px }
+      nav button { width:100%; padding:0; border:0; background:#eee; font:12px/20px monospace; white-space:nowrap; }
+      .fit-clip { overflow:hidden }
+      .fit-ellipsis { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+      #clip-y,#out-y { height:8px }
+      #rail #ellipsis { font-size:11px }
+      .badge { position:absolute; top:-80px; left:100px }
+      .sr-only { position:absolute; width:1px; height:1px; clip-path:inset(50%) }
+      .sr-1px { position:absolute; width:1px; height:1px; overflow:hidden }
+      .scroll { display:flex; width:76px; overflow-x:auto; }
+      .scroll button { white-space:nowrap; flex:none }
+      .clamp { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; width:90px }
+    </style>
+    <nav id="rail">
+      <button id="clip-x" class="fit-clip">Yapılacaklar</button>
+      <button id="ellipsis"><span id="inner" class="fit-ellipsis">Einstellungen</span></button>
+      <button id="clip-y" class="fit-clip">Save</button>
+      <button id="out-x">Yapılacaklar</button>
+      <button id="out-y">Save</button>
+      <button id="tight">Abrechnung</button>
+    </nav>
+    <main id="clean">
+      <nav style="width:92px"><button>Yapılacaklar</button><button style="font-size:11px">Einstellungen</button></nav>
+      <div role="tablist" class="scroll"><button role="tab">Long scrolling tab label</button><button role="tab">Second tab</button></div>
+      <button style="position:relative">Save<span class="badge">Absolute badge</span><span class="sr-only">Hidden label</span><span class="sr-1px">Visually hidden 1px label</span></button>
+      <div hidden><button style="width:10px">Hidden ancestor</button></div>
+      <button style="display:none">Zero size</button>
+      <h3 class="clamp">An intentional preview of this paragraph runs over several lines.</h3>
+    </main>
+    <div id="custom" style="width:40px;white-space:nowrap">A custom label</div>
+    </html>`);
+  const noThrow = {equal() {}};
+  const result = await assertTextFit(page, {root: '#rail'}, noThrow);
+  assert.equal(result.locale, 'tr');
+  assert.equal(result.viewport, '1365x900');
+  assert.equal(result.checked, 6);
+  for (const [kind, target] of [
+    ['clipped-x', 'button#clip-x'], ['truncated-ellipsis', 'span#inner'], ['clipped-y', 'button#clip-y'],
+    ['extruded-x', 'button#out-x'], ['extruded-y', 'button#out-y'], ['crowded-edge', 'button#tight'],
+  ]) {
+    assert.ok(result.violations.some(v => v.kind === kind && v.target.startsWith(target)), JSON.stringify(result.violations));
+  }
+  await assert.rejects(assertTextFit(page, {root: '#rail'}), /Text fit failed.*tr 1365x900[\s\S]*Einstellungen/);
+  const filtered = await assertTextFit(page, {
+    root: '#rail', ignoreSelector: '#clip-x, #out-x, #tight', allowEllipsisSelector: '#ellipsis', checkVertical: false,
+  });
+  assert.equal(filtered.checked, 3);
+  await assertTextFit(page, {root: '#ellipsis', checkEllipsis: false});
+  const clean = await assertTextFit(page, {root: '#clean', extraSelector: '[role="tablist"]'});
+  assert.equal(clean.checked, 7);
+  const extra = await assertTextFit(page, {extraSelector: '#custom', ignoreSelector: '#rail', locale: 'de'}, noThrow);
+  assert.equal(extra.locale, 'de');
+  assert.ok(extra.violations.some(({target}) => target === 'div#custom'));
+});
+
+test('assertLocaleFit checks each locale and viewport, restores the original viewport, and counts one suite assertion', {skip: !process.env.QA_BROWSER_EXECUTABLE}, async t => {
+  const {assertLocaleFit} = await import('../scripts/layout.mjs');
+  const root = await mkdtemp(path.join(tmpdir(), 'qa-locale-fit-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const context = await openBrowser({root, browser: {actionDelayMs: 0}}, root, []);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  const original = page.viewportSize();
+  const viewports = [{width: 1280, height: 800}, {width: 390, height: 844}];
+  const locales = ['en', 'tr', 'de'];
+  const labels = {en: 'Settings', tr: 'Yapılacaklar', de: 'Einstellungen'};
+  const calls = [];
+  const switchLocale = async (locale, target) => {
+    calls.push([locale, target.viewportSize().width]);
+    await target.setContent(`<!doctype html><html lang="${locale}"><button style="white-space:nowrap;padding:0 12px">${labels[locale]}</button></html>`);
+  };
+  const options = {locales, switchLocale, viewports, checkInlineAlignment: true};
+  const result = await assertLocaleFit(page, options);
+  assert.deepEqual(calls, locales.flatMap(locale => viewports.map(({width}) => [locale, width])));
+  assert.deepEqual(result.locales.map(({locale, viewport}) => [locale, viewport]), locales.flatMap(locale => ['1280x800', '390x844'].map(viewport => [locale, viewport])));
+  assert.ok(result.locales.every(({textFit, inlineAlignment, overflow}) => textFit.checked === 1 && !inlineAlignment.violations.length && !overflow.length));
+  assert.deepEqual(page.viewportSize(), original);
+  await assert.rejects(assertLocaleFit(page, {switchLocale}), /at least one locale/);
+  await assert.rejects(assertLocaleFit(page, {locales}), /switchLocale function/);
+
+  await assert.rejects(assertLocaleFit(page, {...options, switchLocale: async (locale, target) => {
+    await switchLocale(locale, target);
+    if (locale !== 'en') {
+      await target.addStyleTag({content: `
+        button { width:42px; overflow:hidden }
+        @media (max-width: 400px) { body { min-width:500px } }
+      `});
+    } else {
+      await target.locator('button').evaluate(button => {
+        button.style.display = 'flex';
+        button.insertAdjacentHTML('afterbegin', '<svg width="30" height="40"></svg>');
+      });
+    }
+  }}), error => {
+    assert.match(error.message, /Locale fit failed[\s\S]*\[en 1280x800\][\s\S]*Inline icon alignment failed/);
+    for (const locale of ['tr', 'de']) {
+      for (const viewport of ['1280x800', '390x844']) assert.ok(error.message.includes(`[${locale} ${viewport}]`));
+    }
+    assert.match(error.message, /Viewport overflow/);
+    return true;
+  });
+  assert.deepEqual(page.viewportSize(), original);
+  const cause = new Error('Switch failed');
+  await assert.rejects(assertLocaleFit(page, {...options, async switchLocale(locale, target) {
+    if (locale === 'tr') throw cause;
+    await switchLocale(locale, target);
+    await target.locator('button').evaluate(button => Object.assign(button.style, {width: '24px', overflow: 'hidden'}));
+  }}), error => {
+    assert.equal(error.cause, cause);
+    assert.match(error.message, /Locale switch failed \[tr 1280x800\] Switch failed/);
+    for (const viewport of ['1280x800', '390x844']) {
+      assert.ok(error.message.includes(`[en ${viewport}] Text fit failed`));
+    }
+    return true;
+  });
+  assert.deepEqual(page.viewportSize(), original);
+  await page.close();
+
+  const suiteDir = path.join(root, '.agents/qa');
+  await mkdir(suiteDir, {recursive: true});
+  await writeFile(path.join(suiteDir, 'config.json'), JSON.stringify({name: 'locale-fit-contract', browser: {actionDelayMs: 0}}));
+  await writeFile(path.join(suiteDir, 'suite.mjs'), `export const cases = [
+    {id: 'fit-pass', surface: 'website', async run(qa) {
+      const page = await (await qa.browser()).newPage()
+      await page.setContent('<button>Save</button>')
+      await qa.assertTextFit(page)
+      await qa.assertLocaleFit(page, {locales: ['en'], switchLocale: async () => {}})
+      await page.close()
+    }},
+    {id: 'fit-fail', surface: 'website', async run(qa) {
+      const page = await (await qa.browser()).newPage()
+      await page.setContent('<button style="width:24px;white-space:nowrap;overflow:hidden">Settings</button>')
+      await qa.assertLocaleFit(page, {locales: ['en', 'tr'], switchLocale: async () => {}})
+    }},
+  ]`);
+  const cli = new URL('../scripts/qa.mjs', import.meta.url).pathname;
+  const runResult = await command(process.execPath, [cli, 'run', '--root', root, '--output', path.join(root, 'results')], {
+    env: {...process.env, QA_STATE_DIR: path.join(root, 'state')},
+  });
+  assert.equal(runResult.code, 1, runResult.stdout + runResult.stderr);
+  const report = JSON.parse(await readFile(path.join(root, 'results/report.json'), 'utf8'));
+  assert.equal(report.results[0].status, 'pass');
+  assert.equal(report.results[0].assertions, 2);
+  assert.equal(report.results[1].status, 'fail');
+  assert.equal(report.results[1].assertions, 1);
+  assert.match(report.results[1].reason, /Locale fit failed[\s\S]*\[en 1365x900\][\s\S]*\[tr 1365x900\]/);
+});
+
+test('text fit reports clipping at nested targets and ancestors on the physical start edges', {skip: !process.env.QA_BROWSER_EXECUTABLE}, async t => {
+  const {assertTextFit} = await import('../scripts/layout.mjs');
+  const root = await mkdtemp(path.join(tmpdir(), 'qa-clip-edges-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const context = await openBrowser({root, browser: {actionDelayMs: 0}}, root, []);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.setContent(`
+    <a id="nested"><h2>Account settings</h2></a>
+    <div id="ancestor"><h2>Account settings</h2></div>
+    <a id="left"><span>Account settings</span></a>
+    <a id="top"><span>Account settings</span></a>
+  `);
+  await page.evaluate(() => {
+    for (const el of document.querySelectorAll('a, div')) {
+      Object.assign(el.style, {display: 'block', overflow: 'hidden', width: '180px', height: '28px', font: '12px/18px monospace'});
+    }
+    for (const heading of document.querySelectorAll('h2')) Object.assign(heading.style, {width: '180px', margin: 0, font: 'inherit'});
+    for (const id of ['nested', 'ancestor']) document.getElementById(id).style.width = '40px';
+    document.querySelector('#left span').style.transform = 'translateX(-60px)';
+    document.querySelector('#top span').style.transform = 'translateY(-12px)';
+    for (const span of document.querySelectorAll('span')) span.style.display = 'block';
+  });
+  const scrollOverflow = await page.evaluate(() => {
+    const left = document.querySelector('#left');
+    const top = document.querySelector('#top');
+    return [left.scrollWidth - left.clientWidth, top.scrollHeight - top.clientHeight];
+  });
+  assert.deepEqual(scrollOverflow, [0, 0]);
+  const result = await assertTextFit(page, {}, {equal() {}});
+  assert.equal(result.checked, 5);
+  assert.deepEqual(result.violations.map(({kind, target, label}) => [kind, target, label]), [
+    ['clipped-x', 'a#nested', 'Account settings'],
+    ['clipped-x', 'div#ancestor', 'Account settings'],
+    ['clipped-x', 'a#left', 'Account settings'],
+    ['clipped-y', 'a#top', 'Account settings'],
+  ]);
+});
+
+test('text fit allows horizontal ellipsis while checking vertical clipping and extrusion', {skip: !process.env.QA_BROWSER_EXECUTABLE}, async t => {
+  const {assertTextFit} = await import('../scripts/layout.mjs');
+  const root = await mkdtemp(path.join(tmpdir(), 'qa-ellipsis-axes-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const context = await openBrowser({root, browser: {actionDelayMs: 0}}, root, []);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.setContent('<a id="extrusion"><span>Account settings</span></a><a id="clipping">Account settings</a>');
+  await page.evaluate(() => {
+    for (const el of document.querySelectorAll('a')) {
+      Object.assign(el.style, {display: 'block', width: '40px', height: '12px', font: '16px/24px monospace'});
+    }
+    for (const el of document.querySelectorAll('span, #clipping')) {
+      Object.assign(el.style, {display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'});
+    }
+  });
+  const options = {allowEllipsisSelector: 'a'};
+  const result = await assertTextFit(page, options, {equal() {}});
+  assert.deepEqual(result.violations.map(({kind, target}) => [kind, target]), [
+    ['extruded-y', 'a#extrusion'], ['clipped-y', 'a#clipping'],
+  ]);
+  await assertTextFit(page, {...options, checkVertical: false});
+});
+
+test('layout checks use rendered visibility for text and controls', {skip: !process.env.QA_BROWSER_EXECUTABLE}, async t => {
+  const {assertInlineAlignment, assertTextFit} = await import('../scripts/layout.mjs');
+  const root = await mkdtemp(path.join(tmpdir(), 'qa-rendered-visibility-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const context = await openBrowser({root, browser: {actionDelayMs: 0}}, root, []);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.setContent(`
+    <a id="aria"><span aria-hidden="true">Account settings</span></a>
+    <a id="class"><span class="sr-only">Account settings</span></a>
+    <a id="invisible"><span>Account settings</span></a>
+    <a id="override"><span>Account settings</span></a>
+    <button hidden id="visible"><svg width="24" height="24"></svg><span aria-hidden="true">Save</span></button>
+    <button id="transparent"><svg width="24" height="24"></svg><span>Save</span></button>
+  `);
+  await page.evaluate(() => {
+    for (const link of document.querySelectorAll('a')) {
+      Object.assign(link.style, {display: 'block', width: '40px', whiteSpace: 'nowrap', overflow: 'hidden'});
+    }
+    document.querySelector('#invisible span').style.visibility = 'hidden';
+    document.querySelector('#override').style.visibility = 'hidden';
+    document.querySelector('#override span').style.visibility = 'visible';
+    for (const button of document.querySelectorAll('button')) {
+      Object.assign(button.style, {display: 'inline-flex', alignItems: 'start', font: '12px/14px sans-serif'});
+    }
+    document.querySelector('#transparent').style.opacity = '0';
+  });
+  const fit = await assertTextFit(page, {selector: 'a', extraSelector: '#override span'}, {equal() {}});
+  const clips = fit.violations.filter(({kind}) => kind === 'clipped-x');
+  assert.deepEqual(clips.map(({target}) => target), ['a#aria', 'a#class', 'a#override']);
+  const alignment = await assertInlineAlignment(page, {selector: 'button'}, {equal() {}});
+  assert.equal(alignment.checked, 1);
+  assert.deepEqual(alignment.violations.map(({target, label}) => [target, label]), [['button#visible > svg', 'Save']]);
+});
+
+test('text fit bounds a pending web font request and reports the locale and viewport', {skip: !process.env.QA_BROWSER_EXECUTABLE, timeout: 10000}, async t => {
+  const {assertLocaleFit} = await import('../scripts/layout.mjs');
+  const root = await mkdtemp(path.join(tmpdir(), 'qa-font-timeout-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const context = await openBrowser({root, browser: {actionDelayMs: 0}}, root, []);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  const url = 'https://example.test/settings';
+  await page.route(url, route => route.fulfill({contentType: 'text/html', body: '<!doctype html><button>Save</button>'}));
+  const {promise: requested, resolve: requestStarted} = Promise.withResolvers();
+  await page.route('**/pending.woff2', route => requestStarted(route));
+  await page.goto(url);
+  await page.evaluate(() => {
+    const font = new FontFace('Pending', 'url(/pending.woff2)');
+    document.fonts.add(font);
+    document.querySelector('button').style.fontFamily = 'Pending';
+    void font.load().catch(() => {});
+  });
+  const pending = await requested;
+  try {
+    await assert.rejects(assertLocaleFit(page, {
+      locales: ['de'], viewports: [{width: 390, height: 844}], switchLocale() {},
+    }), /Fonts did not load within 3000ms at https:\/\/example\.test\/settings \[de 390x844\]/);
+    assert.deepEqual(page.viewportSize(), {width: 1365, height: 900});
+  } finally {
+    await pending.abort();
+  }
+});
+
+test('text fit allows tight display heading line-height while catching vertical box extrusion', {skip: !process.env.QA_BROWSER_EXECUTABLE}, async t => {
+  const {assertTextFit} = await import('../scripts/layout.mjs');
+  const root = await mkdtemp(path.join(tmpdir(), 'qa-heading-line-height-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const context = await openBrowser({root, browser: {actionDelayMs: 0}}, root, []);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.setContent(`
+    <h1 style="margin:0;font:600 30px/1.12 sans-serif;max-width:400px">Rotations, leave and tasks in one plan</h1>
+    <button style="display:block;height:12px;border:0;padding:0 12px;font:16px/24px monospace">Save</button>
+  `);
+  const result = await assertTextFit(page, {}, {equal() {}});
+  assert.deepEqual(result.violations.map(({kind, target}) => [kind, target]), [['extruded-y', 'button']]);
+});
