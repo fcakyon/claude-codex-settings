@@ -5,9 +5,7 @@ description: This skill should be used when the user asks for "visual concepts",
 
 # Frontend App Builder
 
-For product screens, controls and UX flows, use the installed `product-ui-design` skill first. It covers existing design systems and creating product-specific design rules. Use this skill for new visual concepts or substantial art direction. Image concepts are optional for routine product UI changes.
-
-
+For product screens, controls and UX flows, use the installed `product-ui-design` skill first. It covers existing design systems and creating product-specific design rules. Use this skill when an image concept should lead and the build must match it.
 
 For interface copy and supporting text, read and apply the installed `writing-guidelines` skill.
 For rendered UI testing and debugging, use the installed `frontend-testing-debugging` skill.

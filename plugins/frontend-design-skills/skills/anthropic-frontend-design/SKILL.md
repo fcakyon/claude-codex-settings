@@ -6,9 +6,7 @@ license: Apache-2.0
 
 # Frontend Design
 
-For product screens, controls and UX flows, use the installed `product-ui-design` skill first. It covers existing design systems and creating product-specific design rules. Use this skill for new visual concepts or substantial art direction. Image concepts are optional for routine product UI changes.
-
-
+For product screens, controls and UX flows, use the installed `product-ui-design` skill first. It covers existing design systems and creating product-specific design rules. Use this skill to set a new art direction in code without image concepts.
 
 For interface copy and supporting text, read and apply the installed `writing-guidelines` skill.
 

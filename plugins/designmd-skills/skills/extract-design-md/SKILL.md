@@ -1,6 +1,6 @@
 ---
 name: extract-design-md
-description: This skill should be used when the user asks to "extract DESIGN.md", "pull design tokens from code", "audit styling", or "reverse-engineer a design system" from frontend source files or a live URL.
+description: This skill should be used when the user asks to "extract DESIGN.md", "pull design tokens from code", or "reverse-engineer a design system" from frontend source files or a live URL.
 license: Apache-2.0
 allowed-tools:
   - "stitch*:*"
@@ -459,9 +459,9 @@ Before delivering the DESIGN.md, verify:
 
 ## Validate Extracted Output
 
-After writing `DESIGN.md` (prefer repository root `DESIGN.md`, or `.stitch/DESIGN.md` inside Stitch workspaces), align tokens and sections with `design-md` (`version: alpha` front matter, top-level `colors.primary`, canonical `##` section order, and WCAG AA `>= 4.5:1` component pairs) and run the audit check:
+After writing `DESIGN.md` (prefer repository root `DESIGN.md`, or `.stitch/DESIGN.md` inside Stitch workspaces), validate it with the `design-md` skill and run its audit:
 
 ```bash
-node "../design-md/scripts/audit-design-md.mjs" .
+node "${CLAUDE_PLUGIN_ROOT}/skills/design-md/scripts/audit-design-md.mjs" .
 npx --yes @google/design.md lint DESIGN.md
 ```

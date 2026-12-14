@@ -204,7 +204,7 @@ test("sibling AI-slop rules cover both Tailwind and CSS while keeping subtle hig
   const result = runAudit(t, {
     "effects.css": `
 .grad-title { background: linear-gradient(90deg, #818cf8, #ec4899); background-clip: text; color: transparent; }
-.blob { filter: blur(64px); }
+.blob { position: absolute; filter: blur(64px); }
 .glass { backdrop-filter: blur(24px); background: rgba(255, 255, 255, 0.08); }
 header.nav-bar { position: sticky; backdrop-filter: blur(24px); }
 .neon { box-shadow: 0 0 28px 0 rgba(168, 85, 247, 0.55); }
@@ -303,6 +303,7 @@ test("review catches tactical eyebrows and decorative navigation emoji while lea
       '<nav><p>Label // <b>notes</b></p></nav>',
       'const small = min<nav > max',
       '<a href="/notes">🚀 Release notes</a>',
+      '<table><tr><th>✅</th><td>Done</td></tr><tr><th>❌</th><td>Missing</td></tr></table>',
     ].join("\n"),
     "Text.html": '<textarea><nav><a href="/sample">🚀 Sample markup</a></nav></textarea>\n<a href="/notes">🚀 Release notes</a>',
   });
@@ -430,6 +431,7 @@ export function HeaderCases() {
   );
 }
 `,
+    "SearchNav.tsx": '<header><nav className="border-b"><a href="/">Home</a><button>{search.terms}</button></nav></header>',
     "HeaderTemplate.vue": `
 <template>
   <header>
@@ -743,6 +745,8 @@ export function Controls() {
     "Controls.tsx:9:review",
     "Controls.tsx:10:review",
     "Controls.tsx:11:review",
+    "Controls.tsx:15:review",
+    "Controls.tsx:16:review",
     "Template.vue:3:review",
   ]);
 });
@@ -993,6 +997,7 @@ test("crowded-row-actions checks visible rows without guessing conditional visib
       `<li className="hidden md:inline-flex">${actions}</li>`,
       `<div data-role="row">${actions}</div>`,
       '<li><button data-role="checkbox">Edit</button><button>Delete</button></li>',
+      `<li><span>{task.title}</span><div className={cn("flex gap-1 opacity-0 group-hover:opacity-100")}>${actions}</div></li>`,
     ].join("\n"),
   }, { rules: ["crowded-row-actions"] });
   assert.deepEqual(findings.map((f) => f.line), [5, 6, 7, 9]);
@@ -1011,9 +1016,10 @@ test("crowded-row-actions allows compact named icons and flags excess or ambiguo
       `<li>${icons}<IconButton aria-label={undefined} /></li>`,
       `<li>${icons}<IconButton aria-label={""} /></li>`,
       `<li>${icons}<IconButton aria-labelledby={null} /></li>`,
+      `<li><a href="/item">Title</a>${icons}</li>`,
     ].join("\n"),
   }, { rules: ["crowded-row-actions"] });
-  assert.deepEqual(findings.map((f) => f.line), [3, 4, 5, 7, 8, 9]);
+  assert.deepEqual(findings.map((f) => f.line), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
 });
 
 test("tight-label-box reviews narrow rails, fixed controls, and translated labels", (t) => {
@@ -1147,4 +1153,84 @@ test("tight-label-box uses stylesheet cascade order and combined viewport and co
   const source = marked.map(([markup]) => markup).join("\n");
   const { findings } = runAudit(t, {"controls.tsx": source}, {rules: ["tight-label-box"]});
   assert.deepEqual(findings.map(({line, problem}) => [line, problem.match(/\d+px/)?.[0]]), expected);
+});
+
+test("neutral tokens, zero chroma colors and translucent hex glows stay off accent findings", (t) => {
+  const { findings } = runAudit(t, {
+    "tokens.css": [
+      ".a { border-left: 1px solid var(--color-gray-200); }",
+      ".b { border-left: 1px solid hsl(var(--border)); }",
+      ".c { border-left: 1px solid hsl(var(--primary)); }",
+      ".d { border-left: 1px solid oklch(0.8 0 0); }",
+      ".e { border-left: 2px solid oklch(0.8 0 0); }",
+      ".f { border-left: 1px solid hsl(0 0% 80%); }",
+      ".g { border-left: 1px solid oklch(0.7 0.15 250); }",
+      ".h { box-shadow: 0 0 24px #3b82f633; }",
+      ".i { box-shadow: 0 0 24px #3b82f6cc; }",
+    ].join("\n"),
+    "Glow.tsx": [
+      '<div className="rounded-xl shadow-[0_0_24px_#3b82f633]">Soft</div>',
+      '<div className="border-l border-[oklch(0.8_0_0)] pl-3">Neutral</div>',
+      '<div className="border-l border-[oklch(0.7_0.15_250)] pl-3">Accent</div>',
+    ].join("\n"),
+  });
+  assert.deepEqual(findings.map((f) => `${path.basename(f.file)}:${f.line}:${f.rule}:${f.confidence}`), [
+    "Glow.tsx:3:left-accent-bar:fix",
+    "tokens.css:3:left-accent-bar:fix",
+    "tokens.css:5:left-accent-bar:review",
+    "tokens.css:7:left-accent-bar:fix",
+    "tokens.css:9:neon-glow-shadow:review",
+  ]);
+});
+
+test("JS strings are read as class lists only when most words look like utilities", (t) => {
+  const { findings } = runAudit(t, {
+    "copy.ts": [
+      'export const help = "Do not use transition-all in production code";',
+      'export const hint = "avoid transition-all here";',
+      'export const error = "Error: transition-all";',
+      'export const card = "relative flex border rounded transition-all";',
+      'export const custom = "card-root transition-all";',
+      'export const toggle = `rounded-xl ${active ? "bg-primary text-white" : "bg-muted"} transition-all`;',
+    ].join("\n"),
+  });
+  assert.deepEqual(findings.map((f) => [f.line, f.rule]), [[4, "transition-all"], [5, "transition-all"], [6, "transition-all"]]);
+});
+
+test("CSS and Tailwind share thresholds for hover scale, top borders, blur and left border width", (t) => {
+  const { findings } = runAudit(t, {
+    "parity.css": [
+      "a.card:hover { transform: scale(1.05); }",
+      ".top { border-top: 4px solid #ddd; border-radius: 8px; }",
+      ".top-accent { border-top: 4px solid #3b82f6; border-radius: 8px; }",
+      ".cover { filter: blur(60px); }",
+      ".orb { position: absolute; filter: blur(60px); }",
+      ".pop { backdrop-filter: blur(16px); }",
+      ".side { border-left: 3px solid #ddd; }",
+    ].join("\n"),
+    "Parity.tsx": [
+      '<a href="/go" className="rounded-xl hover:scale-105">Card</a>',
+      '<div className="rounded-xl border-t-4 border-gray-300">Top</div>',
+      '<div className="rounded-xl backdrop-blur-[16px]">Glass</div>',
+      '<div className="border-l-[3px] border-gray-300">Side</div>',
+    ].join("\n"),
+  });
+  assert.deepEqual(findings.map((f) => `${path.basename(f.file)}:${f.line}:${f.rule}:${f.confidence}`), [
+    "parity.css:1:hover-scale-card:review",
+    "parity.css:3:rounded-accent-border:fix",
+    "parity.css:5:ambient-gradient-blob:review",
+    "parity.css:7:left-accent-bar:fix",
+    "Parity.tsx:1:hover-scale-card:review",
+    "Parity.tsx:4:left-accent-bar:fix",
+  ]);
+});
+
+test("folders named analysis or output are audited and indented Sass is not counted", (t) => {
+  const { files, findings } = runAudit(t, {
+    "src/features/analysis/a.css": ".x { transition: all 1s; }",
+    "src/output/b.css": ".y { transition: all 1s; }",
+    "c.sass": ".z\n  border-left: 4px solid red",
+  });
+  assert.equal(files, 2);
+  assert.deepEqual(findings.map((f) => `${path.basename(f.file)}:${f.rule}`), ["a.css:transition-all", "b.css:transition-all"]);
 });

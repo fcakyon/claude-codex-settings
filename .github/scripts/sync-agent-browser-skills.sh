@@ -23,4 +23,11 @@ for skill in derive-client dogfood electron webmcp-gen; do
   sync_skill "$SRC/$skill" "plugins/agent-browser/skills/$skill" Apache-2.0
 done
 
+# Leave bare QA and app testing requests to the qa plugin skills.
+sed -i '' \
+  -e '/^description:/s|"QA", ||' \
+  -e '/^description:/s|"test this app/site/platform", ||' \
+  "plugins/agent-browser/skills/dogfood/SKILL.md"
+create_zip "plugins/agent-browser/skills/dogfood"
+
 echo "Done syncing agent-browser skills."
