@@ -162,10 +162,18 @@ class RequireVisualProofTest(unittest.TestCase):
         )
         self.assertEqual(mcp_denied["hookSpecificOutput"]["permissionDecision"], "deny")
 
-        # TSX change requires visual proof, while .test.tsx alone does not
+        # TSX and test_* fixture changes: .test.tsx and test_*.mjs must not require visual proof
         subprocess.run(["git", "switch", "-qc", "tsx-branch", "main"], cwd=self.repo, check=True)
         (self.repo / "Button.test.tsx").write_text("test('ok', () => {})\n")
-        subprocess.run(["git", "add", "Button.test.tsx"], cwd=self.repo, check=True)
+        (self.repo / ".github" / "scripts").mkdir(parents=True, exist_ok=True)
+        (self.repo / ".github" / "scripts" / "test_seo_audit.mjs").write_text(
+            'const fixture = "<svg><title>Chart</title></svg>"\n'
+        )
+        subprocess.run(
+            ["git", "add", "Button.test.tsx", ".github/scripts/test_seo_audit.mjs"],
+            cwd=self.repo,
+            check=True,
+        )
         subprocess.run(["git", "commit", "-qm", "test only"], cwd=self.repo, check=True)
         self.assertIsNone(self.run_hook('gh pr create --body "plain test PR"'))
 

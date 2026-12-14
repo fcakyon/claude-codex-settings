@@ -15,6 +15,7 @@ JSX_CLOSE = r"</[A-Za-z][\w.]*>|<>\s*$|</>"
 UI_VIEW_PATHS = re.compile(r"(?:^|/)app/(?:.*/)?(?:page|layout|loading|error|not-found)\.js$")
 NON_TRIVIAL_JS_LINE = re.compile(r"^[+-]\s*(?!$|//|/\*|\*|import\b)\S")
 UI_LOCALE_JSON_PATHS = re.compile(r"(?:^|/)(?:dictionaries|locales|i18n|messages)/[a-z]{2}(?:-[A-Z]{2})?\.json$")
+TEST_FILE_RE = re.compile(r"(?:^|/)(?:__tests__|tests)/|(?:^|/)(?:test_[^/]+|test-[^/]+\.[cm]?[jt]sx?)$")
 # A file counts as UI when one of its changed lines matches the pattern for its suffix
 UI_LINES = {
     **dict.fromkeys((".astro", ".css", ".scss", ".sass", ".less", ".html", ".vue", ".svelte"), re.compile("")),
@@ -35,6 +36,8 @@ UI_PATHSPECS = [
     ":(top)*locales/*.json",
     ":(top)*i18n/*.json",
     ":(top)*messages/*.json",
+    ":(top,exclude)test_*",
+    ":(top,exclude)*/test_*",
     *(f":(top,exclude)*{part}*" for part in (".test.", ".spec.", ".stories.", "_test.")),
 ]
 RECORDING_LINK = re.compile(
@@ -95,7 +98,7 @@ def _resolve_base_ref(action: GhAction) -> str | None:
 
 def _is_design_change(path: str, changed: list[str]) -> bool:
     """Return True when the changed diff lines for path represent a UI change."""
-    if not changed:
+    if not changed or TEST_FILE_RE.search(path):
         return False
     if UI_LOCALE_JSON_PATHS.search(path):
         return True
