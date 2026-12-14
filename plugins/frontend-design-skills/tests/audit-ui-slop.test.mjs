@@ -1277,3 +1277,67 @@ test("pb_data folders hold runtime data and are never audited", (t) => {
   });
   assert.equal(files, 1);
 });
+
+test("tight-label-box flags unwrapped multi-button action rows while sparing wrapped, stacked, scrolling, and single/icon rows", (t) => {
+  const marked = [
+    '<div className="rounded-xl border p-4"><div className="flex gap-2"><Button>Einstellungen speichern</Button><Button>Abbrechen</Button></div></div>',
+    '<div className="inline-flex items-center gap-2"><PrimaryButton>Save changes</PrimaryButton><SecondaryButton>Cancel</SecondaryButton></div>',
+    '<div className="flex sm:flex-wrap gap-2"><button type="button">Approve</button><button type="button">Reject</button></div>',
+    '<div className="flex gap-2"><Tooltip><Button>Export CSV</Button></Tooltip><Button>Print report</Button></div>',
+    '<div role="dialog"><div className="flex justify-end gap-2"><Button>Cancel</Button><Button>Delete permanently</Button></div></div>',
+    '<div className="flex flex-wrap flex-nowrap gap-2"><button type="button">Save</button><button type="button">Discard</button></div>',
+  ];
+  const clean = [
+    '<div className="flex flex-wrap gap-2"><Button>Edit</Button><Button>Delete</Button></div>',
+    '<div className="flex flex-wrap-reverse gap-2"><Button>Edit</Button><Button>Delete</Button></div>',
+    '<div className="flex flex-col sm:flex-row gap-2"><Button>Save</Button><Button>Cancel</Button></div>',
+    '<div className="flex flex-col-reverse md:flex-row gap-2"><Button>Save</Button><Button>Cancel</Button></div>',
+    '<div className="flex overflow-x-auto gap-2"><Button>First</Button><Button>Second</Button></div>',
+    '<div className="flex overflow-x-scroll gap-2"><Button>First</Button><Button>Second</Button></div>',
+    '<div className="flex gap-2" style={{ flexWrap: "wrap" }}><Button>Save</Button><Button>Cancel</Button></div>',
+    '<div className="sm:flex gap-2"><Button>Save</Button><Button>Cancel</Button></div>',
+    '<div className="hidden sm:flex gap-2"><Button>Save</Button><Button>Cancel</Button></div>',
+    '<div className="flex invisible gap-2"><Button>Save</Button><Button>Cancel</Button></div>',
+    '<div className="flex sr-only gap-2"><Button>Save</Button><Button>Cancel</Button></div>',
+    '<div className="flex gap-2"><Button>Save</Button></div>',
+    '<div className="flex gap-2"><Button>Save</Button><Button isIconOnly aria-label="More"><Dots /></Button></div>',
+    '<div className="flex gap-2"><IconButton aria-label="Edit"><EditIcon /></IconButton><button type="button" aria-label="Delete"><TrashIcon /><span className="sr-only">Delete</span></button></div>',
+    '<nav className="flex gap-2"><button type="button">Previous</button><button type="button">Next</button></nav>',
+    '<header className="flex gap-2"><button type="button">Sign in</button><button type="button">Get started</button></header>',
+    '<ul className="flex gap-2"><li><button type="button">One</button></li><li><button type="button">Two</button></li></ul>',
+    '<li><div className="flex gap-2"><Button>Edit</Button><Button>Delete</Button></div></li>',
+    '<div role="row"><div className="flex gap-2"><Button>Edit</Button><Button>Delete</Button></div></div>',
+    '<div role="tablist" className="flex gap-2"><button type="button" role="tab">General</button><button type="button" role="tab">Billing</button></div>',
+    '<div role="toolbar" className="flex gap-2"><button type="button">Bold</button><button type="button">Italic</button></div>',
+    '<div role="menubar" className="flex gap-2"><button type="button">File</button><button type="button">Edit</button></div>',
+    '<Popover.Content className="flex gap-2"><Button>Apply</Button><Button>Reset</Button></Popover.Content>',
+    '<div className="flex gap-2"><Dropdown><Dropdown.Trigger><Button>Actions</Button></Dropdown.Trigger><Dropdown.Popover><Button>Edit</Button><Button>Delete</Button></Dropdown.Popover></Dropdown></div>',
+    '<div className="flex gap-4"><div className="rounded-xl border p-4"><Button>Plan A</Button></div><div className="rounded-xl border p-4"><Button>Plan B</Button></div></div>',
+    '<div className="flex items-center justify-between gap-4"><div><h3>Title</h3></div><div className="flex flex-wrap gap-2"><Button>Save</Button><Button>Cancel</Button></div></div>',
+    '{/* ui-slop-ignore tight-label-box */}',
+    '<div className="flex gap-2"><Button>Save</Button><Button>Cancel</Button></div>',
+  ];
+  const { findings } = runAudit(
+    t,
+    {
+      "actions.tsx": [...marked, ...clean].join("\n"),
+      "actions.html": '<div class="flex gap-2" style="flex-wrap: wrap;"><button>Save</button><button>Cancel</button></div>\n<div class="flex gap-2"><button>Save</button><button>Cancel</button></div>',
+    },
+    { rules: ["tight-label-box"] },
+  );
+  const tsxHits = findings.filter((f) => path.basename(f.file) === "actions.tsx");
+  assert.deepEqual(
+    tsxHits.map((f) => f.line),
+    marked.map((_, i) => i + 1),
+  );
+  for (const finding of tsxHits) {
+    assert.equal(finding.confidence, "review");
+    assert.match(finding.problem, /no wrap/i);
+    assert.match(finding.suggestion, /flex-wrap/);
+  }
+  const htmlHits = findings.filter((f) => path.basename(f.file) === "actions.html");
+  assert.deepEqual(
+    htmlHits.map((f) => f.line),
+    [2],
+  );
+});
