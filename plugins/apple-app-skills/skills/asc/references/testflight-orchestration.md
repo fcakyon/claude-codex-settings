@@ -1,9 +1,3 @@
----
-name: asc-testflight-orchestration
-description: This skill should be used when the user asks to "distribute a TestFlight build", "add TestFlight testers", or manage beta groups and What to Test notes with asc.
-license: MIT
----
-
 # asc TestFlight orchestration
 
 Use this skill when managing TestFlight testers, groups, and build distribution.
@@ -44,4 +38,4 @@ Use this skill when managing TestFlight testers, groups, and build distribution.
 
 ## Notes
 - Use `--paginate` on large groups/tester lists.
-- Prefer IDs for deterministic operations; use the ID resolver skill when needed.
+- Prefer IDs for deterministic operations; use [id-resolver.md](id-resolver.md) when needed.

@@ -1,9 +1,3 @@
----
-name: asc-cli-usage
-description: This skill should be used when the user asks to "use asc", "run an asc command", "configure asc authentication", or look up asc flags, output formats and pagination for App Store Connect.
-license: MIT
----
-
 # asc cli usage
 
 Use this skill when you need to run or design `asc` commands for App Store Connect.

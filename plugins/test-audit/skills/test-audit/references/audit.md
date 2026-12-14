@@ -15,6 +15,7 @@ contract. Audit existing matches:
 - Sign-in tests that accept the final URL alone when a direct return is required. Inspect the first destination to catch an intermediate login screen.
 - Journeys that check only whether a control appears and miss the result, such as a download's saved filename or the page sign-in returns to.
 - Exclusion tests and contributor-doc "must never" rules that do not name the precondition blocking them.
+- Host-state-coupled test harnesses that assume a third-party desktop app or daemon is running on the test host, or bind ports or paths disallowed by the repository's CI sandbox wrapper.
 - Assertion-free probes, self-comparisons, identity copiers, subject-generated
   expected values.
 - Copied inventories/manifests/export lists; exact source/import/string greps.
@@ -31,6 +32,7 @@ contract. Audit existing matches:
 ## Retention bar
 
 - Keep sound [structural and anti-drift contract tests](../SKILL.md#structural-and-anti-drift-contract-tests).
+- Keep narrow internal OS or hardware boundary overrides (such as CoreAudio or ScreenCaptureKit tap startup) that isolate unit tests from live host desktop processes, while rejecting seams that mock business logic.
 - Keep independent public API, SDK, protocol, config, migration, storage,
   security, platform, default, prompt-byte, generated cross-language, package,
   release, architecture contracts. Keep observable ordering + credible regressions.

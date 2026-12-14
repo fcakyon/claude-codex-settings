@@ -1,9 +1,3 @@
----
-name: asc-signing-setup
-description: This skill should be used when the user asks to "set up code signing with asc", "create a provisioning profile", "rotate signing certificates", or register bundle IDs and capabilities for an Apple app.
-license: MIT
----
-
 # asc signing setup
 
 Use this skill when you need to create or renew signing assets for iOS/macOS apps.

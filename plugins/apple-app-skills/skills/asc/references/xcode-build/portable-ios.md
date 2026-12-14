@@ -25,7 +25,7 @@ with owner-only permissions; the password file contains one line. Keep them
 outside the repository (or gitignored) and never commit them. The profile
 must match the exact app bundle ID and certificate and authorize the requested
 entitlements. Omission of `--entitlements` does not inherit optional capabilities.
-Use `asc-signing-setup` for separately authorized provisioning work.
+Use [signing-setup.md](../signing-setup.md) for separately authorized provisioning work.
 
 `--ad-hoc` is local test signing, not registered-device distribution: its IPA is
 not accepted by Apple or installable on an ordinary iPhone. Simulator compilation
