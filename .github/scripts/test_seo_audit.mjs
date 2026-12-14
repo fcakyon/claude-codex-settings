@@ -1003,3 +1003,161 @@ test('explicit siteOrigin maps subpaths whose canonical points elsewhere and wor
   assert.equal(parsed.valid, true)
   assert.deepEqual(parsed.previewOriginMap, { from: prod, to: origin })
 })
+
+test('ignores SVG title elements in body while still flagging HTML title elements placed in body', async (t) => {
+  const { origin } = await serve(t, (u) => {
+    if (u.pathname === '/robots.txt') return { type: 'text/plain', body: 'User-agent: *\nAllow: /' }
+    if (u.pathname === '/') {
+      return {
+        body: `<!doctype html><html><head><title>Dashboard</title><meta name="description" content="Overview page"><link rel="canonical" href="${u.origin}/"></head><body><h1><svg><title>Brand</title></svg></h1><svg><title>Chart title</title></svg><a href="/body-title">Body title</a></body></html>`,
+      }
+    }
+    if (u.pathname === '/body-title') {
+      return {
+        body: `<!doctype html><html><head><title>Head Title</title><meta name="description" content="Subpage"><link rel="canonical" href="${u.origin}/body-title"></head><body><h1>Subpage</h1><title>Misplaced Title</title></body></html>`,
+      }
+    }
+  })
+  const result = await auditSite(origin)
+  const home = result.pages.find((p) => p.url === `${origin}/`)
+  assert.deepEqual(home.titles, ['Dashboard'])
+  assert.deepEqual(home.h1, ['Brand'])
+  assert(!result.findings.some((f) => f.rule === 'page.title' && f.url === `${origin}/`))
+
+  const bad = result.pages.find((p) => p.url === `${origin}/body-title`)
+  assert.deepEqual(bad.titles, ['Head Title', 'Misplaced Title'])
+  assert(result.findings.some((f) => f.rule === 'page.title' && f.url === `${origin}/body-title` && f.status === 'review'))
+})
+
+test('expectNoindex suppresses public SEO noise across checkHead and auditSite while keeping real errors and leaks', async (t) => {
+  const cleanPrivate = await serve(t, (u) => {
+    if (u.pathname === '/robots.txt') return { type: 'text/plain', body: 'User-agent: *\nAllow: /' }
+    if (u.pathname === '/') return { status: 302, headers: { location: '/login' } }
+    if (u.pathname === '/app.css') return { type: 'text/css', headers: { 'content-encoding': 'gzip', 'cache-control': 'public, max-age=3600' }, body: gzipSync('body{color:#000}') }
+    if (u.pathname === '/share.png') return { type: 'image/png', body: fakePng(1200, 630) }
+    if (u.pathname === '/login') {
+      const org = JSON.stringify({ '@context': 'https://schema.org', '@type': 'Organization', name: 'Private App' })
+      const body = `<!doctype html><html><head><title>Sign in</title><meta name="robots" content="noindex, nosnippet"><link rel="stylesheet" href="/app.css"><script type="application/ld+json">${org}</script></head><body><form><input name="email"></form></body></html>`
+      return { headers: { 'content-encoding': 'gzip', 'set-cookie': 'sid=abc; Path=/; HttpOnly' }, body: gzipSync(body) }
+    }
+    if (u.pathname === '/login-og') {
+      const body = `<!doctype html><html><head><title>Sign in</title><meta name="robots" content="noindex"><meta property="og:image" content="${u.origin}/share.png"><link rel="stylesheet" href="/app.css"></head><body></body></html>`
+      return { headers: { 'content-encoding': 'gzip' }, body: gzipSync(body) }
+    }
+    return { body: '<!doctype html><html><head><title>Login shell</title></head><body><div id="app"></div></body></html>' }
+  })
+
+  const head = await checkHead(`${cleanPrivate.origin}/login`, { expectNoindex: true })
+  assert.equal(head.valid, true, JSON.stringify({ agents: head.agents, site: head.site }))
+  assert.deepEqual(head.agents[0].warnings, [])
+  assert.deepEqual(head.agents[0].errors, [])
+  assert.deepEqual(head.site.warnings, [])
+  assert.deepEqual(head.site.errors, [])
+
+  const headOg = await checkHead(`${cleanPrivate.origin}/login-og`, { expectNoindex: true })
+  assert.equal(headOg.valid, true)
+  assert.deepEqual(headOg.site.warnings, [])
+
+  const { stdout } = await exec(process.execPath, [join(scripts, 'check_head.mjs'), `${cleanPrivate.origin}/login`, '--expect-noindex', '--json'])
+  assert.equal(JSON.parse(stdout).valid, true)
+
+  const audit = await auditSite(cleanPrivate.origin, { expectNoindex: true })
+  assert.equal(audit.valid, true, JSON.stringify(failures(audit)))
+  assert(!audit.findings.some((f) => ['page.redirect', 'page.temporary-redirect', 'sitemap.fetch', 'head.warning', 'head.error', 'page.set-cookie'].includes(f.rule)), JSON.stringify(audit.findings))
+  assert(audit.findings.some((f) => f.rule === 'page.snippets' && f.status === 'review'))
+
+  const missingNoindex = await serve(t, (u) => {
+    if (u.pathname === '/robots.txt') return { type: 'text/plain', body: `User-agent: *\nAllow: /\nSitemap: ${u.origin}/declared.xml` }
+    if (u.pathname === '/') return { status: 302, headers: { location: '/mid' } }
+    if (u.pathname === '/mid') return { status: 302, headers: { location: '/admin' } }
+    if (u.pathname === '/admin') {
+      return {
+        headers: { 'set-cookie': 'pb_auth=secret; Path=/' },
+        body: `<!doctype html><html><head><title>Admin</title><link rel="icon" href="/missing.png"><meta property="og:url" content="http://localhost:3000/"><meta property="description" content="Admin"><div>breaker</div><script type="application/ld+json">{bad}</script></head><body></body></html>`,
+      }
+    }
+    if (u.pathname !== '/declared.xml' && u.pathname !== '/missing.png') {
+      return {
+        body: `<!doctype html><html><head><title>Fallback</title><meta name="robots" content="index"><script type="application/ld+json">{}</script></head><body></body></html>`,
+      }
+    }
+  })
+
+  const badHead = await checkHead(`${missingNoindex.origin}/admin`, { expectNoindex: true })
+  assert.equal(badHead.valid, false)
+  assert(badHead.agents[0].errors.some((e) => /Expected noindex/.test(e)))
+  assert(badHead.agents[0].errors.some((e) => /not valid JSON/.test(e)))
+  assert(badHead.agents[0].errors.some((e) => /local host/.test(e)))
+  assert(badHead.agents[0].warnings.some((w) => /ends the head early/.test(w)))
+  assert(badHead.agents[0].warnings.some((w) => /Use name="description"/.test(w)))
+  assert(badHead.agents[0].warnings.some((w) => /pb_auth/.test(w)))
+  assert(badHead.site.errors.some((e) => /missing\.png returned 404/.test(e)))
+  assert(badHead.site.warnings.some((w) => /unknown URL.*JSON-LD/i.test(w)))
+  assert(badHead.site.warnings.some((w) => /unknown URL.*robots "index"/i.test(w)))
+  assert(!badHead.site.warnings.some((w) => /soft 404/.test(w)))
+
+  const badAudit = await auditSite(missingNoindex.origin, { expectNoindex: true })
+  assert(badAudit.findings.some((f) => f.rule === 'page.redirect-chain' && f.status === 'fail'))
+  assert(badAudit.findings.some((f) => f.rule === 'sitemap.fetch' && f.url === `${missingNoindex.origin}/declared.xml` && f.status === 'review'))
+  assert(badAudit.findings.some((f) => f.rule === 'page.indexing' && f.status === 'fail'))
+})
+
+test('groups identical per-agent head findings, keeps site separate, and computes summary counts', async (t) => {
+  const { origin } = await serve(t, (u, req) => {
+    if (u.pathname === '/robots.txt') return { type: 'text/plain', body: 'User-agent: *\nAllow: /' }
+    if (u.pathname === '/') {
+      if (/PerplexityBot/i.test(req.headers['user-agent'] ?? '')) return { status: 500, body: 'Error' }
+      return { body: `<!doctype html><html><head><link rel="canonical" href="${u.origin}/"></head><body><h1>Home</h1></body></html>` }
+    }
+  })
+
+  const result = await auditSite(origin)
+  const descWarnings = result.findings.filter(
+    (f) => f.rule === 'head.warning' && f.evidence.message === 'The page has no meta description.',
+  )
+  assert.equal(descWarnings.length, 1)
+  assert.deepEqual(descWarnings[0].evidence.agents, ['browser', 'googlebot', 'gptbot', 'claudebot'])
+  assert.equal(descWarnings[0].evidence.agent, 'browser, googlebot, gptbot, claudebot')
+
+  const singleErrors = result.findings.filter(
+    (f) => f.rule === 'head.error' && f.evidence.message === 'The page returned 500.',
+  )
+  assert.equal(singleErrors.length, 1)
+  assert.equal(singleErrors[0].status, 'fail')
+  assert.equal(typeof singleErrors[0].evidence.agent, 'string')
+  assert.equal(singleErrors[0].evidence.agent, 'perplexitybot')
+  assert.deepEqual(singleErrors[0].evidence.agents, ['perplexitybot'])
+
+  const siteWarnings = result.findings.filter((f) => f.rule === 'head.warning' && f.evidence.agent === 'site')
+  assert(siteWarnings.length > 0)
+  assert(siteWarnings.every((f) => !('agents' in f.evidence)))
+
+  const counts = { pass: 0, review: 0, unchecked: 0, fail: 0 }
+  for (const f of result.findings) counts[f.status]++
+  assert.deepEqual(result.summary, counts)
+  assert.equal(result.summary.fail, failures(result).length)
+})
+
+test('prioritizes queued hreflang targets before bulk sitemap entries within maxPages', async (t) => {
+  const bulkPaths = Array.from({ length: 10 }, (_, i) => `/bulk-${i}`)
+  const { origin, hits } = await serve(t, (u) => {
+    const locales = `<link rel="alternate" hreflang="en" href="${u.origin}/"><link rel="alternate" hreflang="fr" href="${u.origin}/fr"><link rel="alternate" hreflang="es" href="${u.origin}/es">`
+    if (u.pathname === '/robots.txt') return { type: 'text/plain', body: `User-agent: *\nAllow: /\nSitemap: ${u.origin}/sitemap.xml` }
+    if (u.pathname === '/sitemap.xml') {
+      const locs = [...bulkPaths, '/fr', '/es'].map((p) => `<url><loc>${u.origin}${p}</loc></url>`).join('')
+      return { headers: { 'X-Robots-Tag': 'noindex' }, type: 'application/xml', body: `<urlset>${locs}</urlset>` }
+    }
+    if (u.pathname === '/') return { body: html(u.origin, '/', locales) }
+    if (u.pathname === '/fr') return { body: html(u.origin, '/fr', locales) }
+    if (u.pathname === '/es') return { body: html(u.origin, '/es', `<link rel="alternate" hreflang="es" href="${u.origin}/es">`) }
+    if (bulkPaths.includes(u.pathname)) return { body: html(u.origin, u.pathname) }
+  })
+
+  const result = await auditSite(origin, { maxPages: 6 })
+  assert.equal(result.coverage.visited, 6)
+  assert(hits.includes('/fr'), 'expected /fr hreflang target to be crawled before draining all sitemap entries')
+  assert(hits.includes('/es'), 'expected /es hreflang target to be crawled before draining all sitemap entries')
+  assert(result.findings.some((f) => f.rule === 'hreflang.return' && f.url === `${origin}/` && /\/es/.test(f.evidence) && f.status === 'fail'))
+  assert(!result.findings.some((f) => f.rule === 'hreflang.target' && f.status === 'unchecked'))
+  assert(result.findings.some((f) => f.rule === 'crawl.limit' && f.status === 'unchecked'))
+})
