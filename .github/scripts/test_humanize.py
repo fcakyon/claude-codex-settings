@@ -267,6 +267,68 @@ class HumanizeTest(unittest.TestCase):
         for path, content in cases:
             self.assertTrue(run_hook("Write", {"file_path": path, "content": content}))
 
+    def test_checks_python_ast_docstrings_and_ignores_multiline_strings(self):
+        """Extract real Python docstrings via AST while skipping non-docstring multiline literals."""
+        clean_py = (
+            "def query():\n"
+            "    sql = (\n"
+            f'        """\n        SELECT * FROM users{SEMICOLON}\n        """\n'
+            "    )\n"
+            '    js = """\n'
+            f"    const x = 1{SEMICOLON}\n"
+            "    # not a python comment;\n"
+            '    """\n'
+            "    x = 1\n"
+            f'    """Not a docstring{SEMICOLON}"""\n'
+            f'    b = b"""bytes{SEMICOLON}"""\n'
+            f'    f = f"""fstring {{x}}{SEMICOLON}"""\n'
+            "    return sql, js, b, f\n"
+        )
+        self.assertEqual(run_hook("Write", {"file_path": "app.py", "content": clean_py}), "")
+
+        toml_multiline = f'sql = """\nSELECT 1{SEMICOLON}\n"""\n# comment\n'
+        self.assertEqual(run_hook("Write", {"file_path": "config.toml", "content": toml_multiline}), "")
+
+        doc_py = (
+            f'"""Module café{SEMICOLON} note."""\r\n'
+            "class Widget:\r\n"
+            f'\t"""Class{SEMICOLON} note."""\r\n'
+            '\tasync def render(self, label="ü"):\r\n'
+            f'\t\t"""Async café{SEMICOLON} note."""\r\n'
+            "\t\treturn label\r\n"
+        )
+        reason = run_hook("Write", {"file_path": "app.py", "content": doc_py})
+        self.assertIn("app.py:1:15", reason)
+        self.assertIn("app.py:3:10", reason)
+        self.assertIn("app.py:5:16", reason)
+
+        broken_py = f'def broken(:\n    """unparsed{SEMICOLON}"""\n    # real comment{SEMICOLON} here\n'
+        broken_reason = run_hook("Write", {"file_path": "broken.py", "content": broken_py})
+        self.assertEqual(broken_reason.count("- semicolon at"), 1)
+        self.assertIn("broken.py:3:19", broken_reason)
+
+    def test_ignores_html_entities_in_markdown_text(self):
+        """Mask HTML entities without breaking offset reporting for real semicolons."""
+        safe = "Use &amp; and &nbsp; plus &#39; and &#x27; in Markdown.\n"
+        self.assertEqual(run_hook("Write", {"file_path": "README.md", "content": safe}), "")
+        mixed = f"Compare A &amp; B{SEMICOLON} then C.\n"
+        self.assertIn("README.md:1:18", run_hook("Write", {"file_path": "README.md", "content": mixed}))
+
+    def test_skips_ephemeral_agent_scratch_paths(self):
+        """Skip .system_generated and brain scratch paths while keeping normal and /tmp paths checked."""
+        bad = f"Bad{SEMICOLON} text."
+        for path in (
+            "/home/u/.gemini/antigravity/brain/conv-1/.system_generated/logs/out.md",
+            "/home/u/.gemini/antigravity/brain/conv-1/scratch/notes.md",
+            r"C:\Users\u\.gemini\brain\conv-1\scratch\notes.md",
+        ):
+            self.assertEqual(run_hook("Write", {"file_path": path, "content": bad}), "")
+        for path in (
+            "/home/u/.gemini/antigravity/brain/conv-1/plan.md",
+            "/tmp/wt-repo/README.md",
+        ):
+            self.assertTrue(run_hook("Write", {"file_path": path, "content": bad}))
+
 
 if __name__ == "__main__":
     unittest.main()

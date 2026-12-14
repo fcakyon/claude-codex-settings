@@ -1,6 +1,6 @@
 # Reporting recipes
 
-Replace example property IDs, dates and domains. Use JSON stdout and inspect the CLI exit code. These commands read data, except the Admin writes recipe. Keep the raw API metadata when summarizing results.
+Replace example property IDs, dates and domains. Use JSON stdout and inspect the CLI exit code. These commands read data, except the Admin and sitemap write recipes. Keep the raw API metadata when summarizing results.
 
 ## Discover the app
 
@@ -117,4 +117,28 @@ google-search-console-cli inspect sc-domain:example.com https://example.com/en
 google-search-console-cli sitemaps sc-domain:example.com
 ```
 
-Inspect only relevant URLs because URL Inspection has a separate quota. These are Google's recorded index state and sitemap reads. They neither test a live rendered page nor request indexing. Bulk Page Indexing and Links UI reports have no equivalent endpoint in the documented Search Console API.
+Always pass the exact `siteUrl` returned by `google-search-console-cli sites`. Domain properties (`sc-domain:example.com`) and URL-prefix properties (`https://example.com/`) are distinct resources, and mismatched forms return HTTP 403. Inspect only relevant URLs because URL Inspection has a separate quota. These are Google's recorded index state and sitemap reads. They neither test a live rendered page nor request indexing. Bulk Page Indexing and Links UI reports have no equivalent endpoint in the documented Search Console API. Adding or removing properties or granting service-account access still requires the Search Console web UI.
+
+### Search Console sitemap writes
+
+`google-search-console-cli` cannot submit or delete sitemaps. Run this only when the user asks for the change, replacing the example `siteUrl` and sitemap URL with the requested values. Non-interactive shells skip `~/.bashrc`, so set `GOOGLE_APPLICATION_CREDENTIALS=<key path>` on the command when it is unset:
+
+```bash
+uv run --with google-auth --with requests python -I - <<'PY'
+import os
+from urllib.parse import quote
+from google.oauth2 import service_account
+from google.auth.transport.requests import AuthorizedSession
+
+site_url = quote("sc-domain:example.com", safe="")
+feedpath = quote("https://example.com/sitemap.xml", safe="")
+creds = service_account.Credentials.from_service_account_file(
+    os.environ["GOOGLE_APPLICATION_CREDENTIALS"],
+    scopes=["https://www.googleapis.com/auth/webmasters"],
+)
+session = AuthorizedSession(creds)
+# Use session.put(...) to submit a sitemap, or session.delete(...) to delete one.
+r = session.put(f"https://www.googleapis.com/webmasters/v3/sites/{site_url}/sitemaps/{feedpath}")
+print(r.status_code, r.text)
+PY
+```

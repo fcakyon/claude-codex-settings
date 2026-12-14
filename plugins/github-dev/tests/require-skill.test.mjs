@@ -53,12 +53,27 @@ test('PR edits need a skill only when they change the title or body', t => {
   assert.equal(run(bash('gh issue comment 5 --body ok')), '')
 })
 
-test('a skill signal expires after three hours', t => {
-  const {run, markers} = setup(t)
-  run(bash('echo github-dev:skill-loaded create-pr'))
-  const old = Date.now() / 1000 - 4 * 3600
-  for (const folder of readdirSync(markers)) utimesSync(path.join(markers, folder, 'create-pr'), old, old)
-  assert.match(run(bash("gh pr create --title 'Fix x' --body 'y'")), /create-pr/)
+test('session signals last 12 hours while cwd fallback signals expire after three hours', t => {
+  const ageMarkers = (markersDir, ageSeconds) => {
+    const stamp = Date.now() / 1000 - ageSeconds
+    for (const folder of readdirSync(markersDir)) {
+      utimesSync(path.join(markersDir, folder, 'create-pr'), stamp, stamp)
+    }
+  }
+
+  const sessionCase = setup(t)
+  sessionCase.run(bash('echo github-dev:skill-loaded create-pr'))
+  ageMarkers(sessionCase.markers, 11 * 3600)
+  assert.equal(sessionCase.run(bash("gh pr create --title 'Fix x' --body 'y'")), '')
+  ageMarkers(sessionCase.markers, 13 * 3600)
+  assert.match(sessionCase.run(bash("gh pr create --title 'Fix x' --body 'y'")), /create-pr/)
+
+  const cwdCase = setup(t)
+  cwdCase.run(bash('echo github-dev:skill-loaded create-pr'), '')
+  ageMarkers(cwdCase.markers, 2 * 3600)
+  assert.equal(cwdCase.run(bash("gh pr create --title 'Fix x' --body 'y'"), ''), '')
+  ageMarkers(cwdCase.markers, 4 * 3600)
+  assert.match(cwdCase.run(bash("gh pr create --title 'Fix x' --body 'y'"), ''), /create-pr/)
 })
 
 test('cwd fallback follows cd into a subrepo and gates mcp_t3-code_tool_call', t => {
