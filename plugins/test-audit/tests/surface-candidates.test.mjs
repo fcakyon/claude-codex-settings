@@ -421,10 +421,126 @@ test("browser proof stays scoped to each journey and ignores comments and string
   const scroll = "Check real scroll input and reachable controls";
   assert.deepEqual(surfaceCandidates(root).qaBrowserProofGaps, [
     { suiteFile, line: 2, id: "feed.scroll", reason: scroll },
+    { suiteFile, line: 2, id: "feed.scroll", reason: "Check overflow at a mobile viewport too" },
     { suiteFile, line: 3, id: "history", reason: scroll },
     { suiteFile, line: 9, id: "signin", reason: "Check the first destination before the final URL" },
     { suiteFile, line: 13, id: "feed.scroll-only", reason: scroll },
   ]);
   const output = execFileSync(process.execPath, [CLI, "--root", root, "--format", "markdown"], {encoding: "utf8"});
   assert.match(output, /suite.mjs:9 signin: Check the first destination/);
+});
+
+test("env config reads are not flagged as env guards while conditional env gates are", (t) => {
+  const root = fixture(t, {
+    "web/env.test.mjs": [
+      "test('config asserted', () => { const port = process.env.PORT || 3000; assert.equal(port, 3000) })",
+      "test('config empty', () => { const port = process.env.PORT || 3000; boot(port) })",
+      "test('config return', () => { const read = () => { return process.env.PORT || 3000 }; read() })",
+      "test('env if return', () => { if (!process.env.LIVE) return })",
+      "test('env blocked', () => { if (!process.env.LIVE) throw new qa.Blocked('missing key') })",
+      "test('env skip option', { skip: !process.env.LIVE }, () => { assert.ok(true) })",
+      "test.skipIf(!process.env.LIVE)('env skipIf', () => { assert.ok(true) })",
+      "test.skip('process.env in title', () => { const port = process.env.PORT || 3000; assert.ok(port) })",
+      "",
+    ].join("\n"),
+    "svc/env_test.go": [
+      "package svc",
+      "",
+      "func TestGoConfig(t *testing.T) {",
+      "\tport := os.Getenv(\"PORT\")",
+      "\tboot(port)",
+      "}",
+      "",
+      "func TestGoGated(t *testing.T) {",
+      "\tif os.Getenv(\"X\") == \"\" {",
+      "\t\tt.Skip(\"missing X\")",
+      "\t}",
+      "}",
+      "",
+      "func TestGoReturn(t *testing.T) {",
+      "\tif os.Getenv(\"X\") == \"\" {",
+      "\t\treturn",
+      "\t}",
+      "}",
+      "",
+    ].join("\n"),
+    "py/test_env.py": [
+      "import os",
+      "import pytest",
+      "",
+      "def test_py_config():",
+      "    \"\"\"",
+      "    if not os.environ.get('LIVE'):",
+      "        return",
+      "    \"\"\"",
+      "    port = os.environ.get('PORT', '3000')",
+      "    boot(port)",
+      "",
+      "@pytest.mark.skipif(\"not os.environ.get('LIVE')\", reason='live')",
+      "def test_py_mark():",
+      "    run()",
+      "",
+      "def test_py_if_skip():",
+      "    if not os.environ.get('LIVE'):",
+      "        pytest.skip('live')",
+      "",
+      "def test_py_if_return():",
+      "    if not os.environ.get('LIVE'):",
+      "        return",
+      "",
+    ].join("\n"),
+  });
+  const report = surfaceCandidates(root);
+  assert.deepEqual(
+    report.assertionFreeTests.map(({ testFile, name, line }) => `${testFile}:${line}:${name}`),
+    ["py/test_env.py:4:test_py_config", "svc/env_test.go:3:TestGoConfig", "web/env.test.mjs:2:config empty", "web/env.test.mjs:3:config return"],
+  );
+  assert.deepEqual(
+    report.envGatedOrSkippedTests.map(({ testFile, name, line, guards }) => `${testFile}:${line}:${name}:${guards.join(",")}`),
+    [
+      "py/test_env.py:13:test_py_mark:os.environ,pytest.mark.skipif",
+      "py/test_env.py:16:test_py_if_skip:os.environ,pytest.skip",
+      "py/test_env.py:20:test_py_if_return:os.environ",
+      "svc/env_test.go:8:TestGoGated:os.Getenv,t.Skip",
+      "svc/env_test.go:14:TestGoReturn:os.Getenv",
+      "web/env.test.mjs:4:env if return:process.env",
+      "web/env.test.mjs:5:env blocked:process.env",
+      "web/env.test.mjs:6:env skip option:process.env,skip",
+      "web/env.test.mjs:7:env skipIf:process.env,test.skipIf",
+      "web/env.test.mjs:8:process.env in title:test.skip",
+    ],
+  );
+});
+
+test("desktop-only overflow checks flag once while mobile-checked suites pass", (t) => {
+  const desktopOnly = fixture(t, {
+    ".agents/qa/suite.mjs": [
+      "export const cases = [",
+      "  {id: 'landing', surface: 'website', async run(qa) { await page.setViewportSize({ width: 1280, height: 800 }); qa.assert.deepEqual(await qa.overflow(page), []) }},",
+      "  // await qa.emulateTouch(page)",
+      "  {id: 'pricing', surface: 'website', async run(qa) { qa.assert.ok('page.setViewportSize({ width: 390, height: 844 })'); qa.assert.deepEqual(await qa.overflow(page), []) }},",
+      "  {id: 'tablet', surface: 'website', async run(qa) { await browser.newContext({ viewport: { width: 501, height: 800 } }) }},",
+      "]",
+    ].join("\n"),
+  });
+  assert.deepEqual(surfaceCandidates(desktopOnly).qaBrowserProofGaps, [
+    { suiteFile: ".agents/qa/suite.mjs", line: 2, id: "landing", reason: "Check overflow at a mobile viewport too" },
+  ]);
+
+  for (const mobileCheck of [
+    "await qa.emulateTouch(page)",
+    "await qa.assertLocaleFit(page, { locales: ['en'], switchLocale: async () => {} })",
+    "await page.setViewportSize({ width: 390, height: 844 })",
+    "await browser.newContext({ viewport: { width: 500, height: 800 } })",
+  ]) {
+    const mobileChecked = fixture(t, {
+      ".agents/qa/suite.mjs": [
+        "export const cases = [",
+        "  {id: 'landing', surface: 'website', async run(qa) { qa.assert.deepEqual(await qa.overflow(page), []) }},",
+        `  {id: 'mobile', surface: 'website', async run(qa) { ${mobileCheck}; qa.assert.deepEqual(await qa.overflow(page), []) }},`,
+        "]",
+      ].join("\n"),
+    });
+    assert.deepEqual(surfaceCandidates(mobileChecked).qaBrowserProofGaps, [], `expected no mobile overflow gap for: ${mobileCheck}`);
+  }
 });

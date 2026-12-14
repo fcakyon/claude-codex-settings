@@ -289,7 +289,7 @@
       "name": "test-audit",
       "source": "./plugins/test-audit",
       "description": "Keep only tests that catch real bugs, and prune ones that just restate the code.",
-      "version": "1.4.3",
+      "version": "1.4.4",
       "license": "MIT"
     },
     {

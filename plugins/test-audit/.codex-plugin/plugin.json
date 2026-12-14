@@ -1,6 +1,6 @@
 {
   "name": "test-audit",
-  "version": "1.4.3",
+  "version": "1.4.4",
   "description": "Keep only tests that catch real bugs, and prune ones that just restate the code.",
   "license": "MIT"
 }
