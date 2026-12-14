@@ -1107,4 +1107,4 @@ Acme's Settings menu includes labels such as `Settings`, `Einstellungen`, and `Y
 </nav>
 ```
 
-Let a labeled rail grow with its content. If the design calls for an icon-only rail at a breakpoint, hide the visual labels at that breakpoint and retain accessible names. Give intentionally truncating columns a width bound such as `max-w-full`, and use `min-w-0` on growing flex-row children that wrap a truncating label. Confirm the result with real locale strings and fonts on desktop and mobile.
+Let a labeled rail grow with its content. If the design calls for an icon-only rail at a breakpoint, hide the visual labels for as long as the rail stays narrow and retain accessible names. Widen the rail when the labels reappear. Give intentionally truncating columns a width bound such as `max-w-full`, and use `min-w-0` on growing flex-row children that wrap a truncating label. An explicit width bound or hidden horizontal overflow can also let the row shrink. Confirm the result with real locale strings and fonts on desktop and mobile.

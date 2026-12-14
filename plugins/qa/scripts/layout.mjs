@@ -25,6 +25,12 @@ async function evaluateLayout(page, mode, options) {
       return cached;
     };
 
+    const rectCache = new WeakMap();
+    const rectOf = el => {
+      if (!rectCache.has(el)) rectCache.set(el, el.getBoundingClientRect());
+      return rectCache.get(el);
+    };
+
     const describeEl = el => {
       const tag = el.localName || el.tagName.toLowerCase();
       const id = el.id ? `#${el.id}` : '';
@@ -41,27 +47,18 @@ async function evaluateLayout(page, mode, options) {
         (style.overflow === 'hidden' || style.overflowX === 'hidden' || style.overflowY === 'hidden'));
 
     const ignoreSelector = options.ignoreSelector || '';
-    const matchesIgnored = el => Boolean(ignoreSelector && (el.matches(ignoreSelector) || el.closest(ignoreSelector)));
     const hiddenCache = new WeakMap();
-    const respectAriaAndSr = mode === 'textFit';
-
-    const isSelfHidden = (el, style = styleOf(el)) => {
-      if (el.hasAttribute('hidden')) return true;
-      if (respectAriaAndSr && (el.matches('[aria-hidden="true"], .sr-only') || (ignoreSelector && el.matches(ignoreSelector)))) {
-        return true;
+    const isSubtreeHidden = (el, style = styleOf(el)) => {
+      if (!hiddenCache.has(el)) {
+        const hidden = (ignoreSelector && el.matches(ignoreSelector)) || style.display === 'none' ||
+          parseFloat(style.opacity) === 0 || (style.display !== 'contents' && isVisuallyHidden(style, rectOf(el))) ||
+          (el.parentElement && isSubtreeHidden(el.parentElement));
+        hiddenCache.set(el, Boolean(hidden));
       }
-      if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return true;
-      if (parseFloat(style.opacity) === 0) return true;
-      return style.display !== 'contents' && isVisuallyHidden(style, el.getBoundingClientRect());
+      return hiddenCache.get(el);
     };
-
-    const isElementHidden = el => {
-      if (!el || el.nodeType !== 1) return false;
-      if (hiddenCache.has(el)) return hiddenCache.get(el);
-      const hidden = isSelfHidden(el) || isElementHidden(el.parentElement);
-      hiddenCache.set(el, hidden);
-      return hidden;
-    };
+    const isElementHidden = (el, style = styleOf(el)) =>
+      style.visibility === 'hidden' || style.visibility === 'collapse' || isSubtreeHidden(el, style);
 
     const collectTargets = (rootSelector, selector) => {
       const targets = new Set();
@@ -73,11 +70,27 @@ async function evaluateLayout(page, mode, options) {
     };
 
     if (mode === 'textFit') {
-      await document.fonts?.ready;
       const {
         root, selector, allowEllipsisSelector, minEdgePx, maxOverflowPx, checkVertical,
         checkEllipsis, locale, interactiveSelector,
       } = options;
+      const context = {locale: locale || document.documentElement.lang || '', viewport: `${innerWidth}x${innerHeight}`};
+      void document.documentElement.offsetWidth;
+      if (document.fonts?.status === 'loading') {
+        let timeout;
+        try {
+          await Promise.race([
+            document.fonts.ready,
+            new Promise((_, reject) => {
+              timeout = setTimeout(() => reject(new Error(
+                `Fonts did not load within 3000ms at ${location.href} [${context.locale || 'default'} ${context.viewport}]`,
+              )), 3000);
+            }),
+          ]);
+        } finally {
+          clearTimeout(timeout);
+        }
+      }
       const clips = value => value === 'hidden' || value === 'clip';
       const scrolls = value => value === 'auto' || value === 'scroll';
       const transparent = color => color === 'transparent' || /^rgba\(.*?, 0\)$/.test(color);
@@ -90,93 +103,115 @@ async function evaluateLayout(page, mode, options) {
       const violations = [];
       let checked = 0;
 
+      const paths = new Set();
       for (const target of targets) {
-        if (matchesIgnored(target) || isElementHidden(target)) continue;
-        const box = target.getBoundingClientRect();
-        if (box.width <= 0 || box.height <= 0) continue;
-        checked++;
-        const interactive = target.matches(interactiveSelector);
-        const label = [];
-        const report = (kind, element, px) => {
-          violations.push({
-            kind,
-            target: describeEl(element),
-            label: label.join(' ').replace(/\s+/g, ' ').slice(0, 100),
-            px: round1(px),
-          });
-        };
-        const visit = (element, style = styleOf(element)) => {
-          const elementBox = element.getBoundingClientRect();
-          const textRects = [];
-          for (const child of element.childNodes) {
-            if (child.nodeType === Node.TEXT_NODE && child.textContent.trim()) {
-              const text = child.textContent;
-              range.setStart(child, text.search(/\S/));
-              range.setEnd(child, text.trimEnd().length);
-              const rects = [...range.getClientRects()].filter(rect => rect.width && rect.height);
-              if (rects.length) label.push(text.trim());
-              textRects.push(...rects);
-            } else if (child.nodeType === Node.ELEMENT_NODE && child.namespaceURI === 'http://www.w3.org/1999/xhtml' && !targets.has(child)) {
-              const childStyle = styleOf(child);
-              if (childStyle.position === 'absolute' || childStyle.position === 'fixed') continue;
-              if (isSelfHidden(child, childStyle)) continue;
-              hiddenCache.set(child, false);
-              textRects.push(...visit(child, childStyle));
-            }
-          }
-          if (!textRects.length || !elementBox.width || !elementBox.height) return textRects;
-
-          const left = elementBox.left + parseFloat(style.borderLeftWidth);
-          const right = elementBox.right - parseFloat(style.borderRightWidth);
-          const top = elementBox.top + parseFloat(style.borderTopWidth);
-          const bottom = elementBox.bottom - parseFloat(style.borderBottomWidth);
-          const leftGap = Math.min(...textRects.map(rect => rect.left - left));
-          const rightGap = Math.min(...textRects.map(rect => right - rect.right));
-          const topGap = Math.min(...textRects.map(rect => rect.top - top));
-          const bottomGap = Math.min(...textRects.map(rect => bottom - rect.bottom));
-          const scrollX = element.scrollWidth - element.clientWidth;
-          const scrollY = element.scrollHeight - element.clientHeight;
-          const ellipsis = style.textOverflow === 'ellipsis';
-          const allowedEllipsis = ellipsis && (!checkEllipsis || (allowEllipsisSelector && element.closest(allowEllipsisSelector)));
-          const multilineClamp = Number(style.webkitLineClamp) > 1 && !(interactive && /^(?:nowrap|pre)$/.test(styleOf(target).whiteSpace));
-          const scrollableX = scrolls(style.overflowX);
-          const scrollableY = scrolls(style.overflowY);
-          if (element.clientWidth && scrollX > maxOverflowPx && !scrollableX && !allowedEllipsis &&
-            (leftGap + maxOverflowPx < parseFloat(style.paddingLeft) || rightGap + maxOverflowPx < parseFloat(style.paddingRight))) {
-            report(ellipsis ? 'truncated-ellipsis' : 'clipped-x', element, scrollX);
-          }
-          if (checkVertical && element.clientHeight && scrollY > maxOverflowPx && clips(style.overflowY) && !multilineClamp &&
-            (topGap + maxOverflowPx < parseFloat(style.paddingTop) || bottomGap + maxOverflowPx < parseFloat(style.paddingBottom))) {
-            report('clipped-y', element, scrollY);
-          }
-          if (allowedEllipsis && scrollX > maxOverflowPx) return [];
-          const extrudedX = -Math.min(leftGap, rightGap);
-          const extrudedY = -Math.min(topGap, bottomGap);
-          if (element === target) {
-            if (extrudedX > maxOverflowPx && !scrollableX && !clips(style.overflowX)) report('extruded-x', element, extrudedX);
-            if (checkVertical && extrudedY > maxOverflowPx && !scrollableY && !clips(style.overflowY)) report('extruded-y', element, extrudedY);
-            const parentBackground = element.parentElement && styleOf(element.parentElement).backgroundColor;
-            const boxed = (!transparent(style.backgroundColor) && style.backgroundColor !== parentBackground) ||
-              (parseFloat(style.borderLeftWidth) >= 1 && !transparent(style.borderLeftColor)) ||
-              (parseFloat(style.borderRightWidth) >= 1 && !transparent(style.borderRightColor)) ||
-              visibleShadow(style.boxShadow);
-            if (interactive && boxed && !scrollableX && !allowedEllipsis && extrudedX <= maxOverflowPx && Math.min(leftGap, rightGap) < minEdgePx) {
-              report('crowded-edge', element, minEdgePx - Math.min(leftGap, rightGap));
-            }
-          }
-          const clipX = clips(style.overflowX) || scrollableX;
-          const clipY = clips(style.overflowY) || scrollableY;
-          if (!clipX && !clipY) return textRects;
-          return textRects.map(rect => ({
-            left: clipX ? Math.max(left, rect.left) : rect.left,
-            right: clipX ? Math.min(right, rect.right) : rect.right,
-            top: clipY ? Math.max(top, rect.top) : rect.top,
-            bottom: clipY ? Math.min(bottom, rect.bottom) : rect.bottom,
-          })).filter(rect => rect.left < rect.right && rect.top < rect.bottom);
-        };
-        visit(target);
+        for (let element = target; element && !paths.has(element); element = element.parentElement) paths.add(element);
       }
-      return {locale: locale || document.documentElement.lang || '', viewport: `${innerWidth}x${innerHeight}`, checked, violations};
+
+      const visit = (element, inTarget = false, style = styleOf(element), out = []) => {
+        if (isSubtreeHidden(element, style)) return;
+        const box = rectOf(element);
+        const visible = !isElementHidden(element, style);
+        const target = targets.has(element) && visible && box.width > 0 && box.height > 0;
+        if (target) checked++;
+        const start = out.length;
+        for (const child of element.childNodes) {
+          if (child.nodeType === Node.TEXT_NODE && visible && (inTarget || target)) {
+            const text = child.textContent.trim();
+            if (!text) continue;
+            range.setStart(child, child.textContent.search(/\S/));
+            range.setEnd(child, child.textContent.trimEnd().length);
+            for (const rect of range.getClientRects()) {
+              if (rect.width && rect.height) {
+                const {left, right, top, bottom} = rect;
+                out.push({left, right, top, bottom, child, text});
+              }
+            }
+          } else if (child.nodeType === Node.ELEMENT_NODE && child.namespaceURI === 'http://www.w3.org/1999/xhtml' &&
+            (inTarget || target || paths.has(child))) {
+            const childStyle = styleOf(child);
+            const positioned = childStyle.position === 'absolute' || childStyle.position === 'fixed';
+            if (positioned && !paths.has(child)) continue;
+            visit(child, !positioned && (inTarget || target), childStyle, positioned ? [] : out);
+          }
+        }
+
+        if (out.length === start || !box.width || !box.height) return;
+        const clipX = clips(style.overflowX);
+        const clipY = clips(style.overflowY);
+        const scrollableX = scrolls(style.overflowX);
+        const scrollableY = scrolls(style.overflowY);
+        if (!target && !clipX && !clipY && !scrollableX && !scrollableY) return;
+
+        const left = box.left + parseFloat(style.borderLeftWidth);
+        const right = box.right - parseFloat(style.borderRightWidth);
+        const top = box.top + parseFloat(style.borderTopWidth);
+        const bottom = box.bottom - parseFloat(style.borderBottomWidth);
+        let leftGap = Infinity;
+        let rightGap = Infinity;
+        let topGap = Infinity;
+        let bottomGap = Infinity;
+        let edgeGap = Infinity;
+        for (let i = start; i < out.length; i++) {
+          const rect = out[i];
+          leftGap = Math.min(leftGap, rect.left - left);
+          rightGap = Math.min(rightGap, right - rect.right);
+          topGap = Math.min(topGap, rect.top - top);
+          bottomGap = Math.min(bottomGap, bottom - rect.bottom);
+          if (!rect.allowedEllipsis) edgeGap = Math.min(edgeGap, rect.left - left, right - rect.right);
+        }
+        const extrudedX = -Math.min(leftGap, rightGap);
+        const extrudedY = -Math.min(topGap, bottomGap);
+        const overflowX = Math.max(extrudedX, Math.min(element.scrollWidth - element.clientWidth,
+          Math.max(parseFloat(style.paddingLeft) - leftGap, parseFloat(style.paddingRight) - rightGap)));
+        const overflowY = Math.max(extrudedY, Math.min(element.scrollHeight - element.clientHeight,
+          Math.max(parseFloat(style.paddingTop) - topGap, parseFloat(style.paddingBottom) - bottomGap)));
+        const ellipsis = style.textOverflow === 'ellipsis';
+        const allowedEllipsis = clipX && ellipsis && (!checkEllipsis || (allowEllipsisSelector && element.closest(allowEllipsisSelector)));
+        const multilineClamp = Number(style.webkitLineClamp) > 1 && !/^(?:nowrap|pre)$/.test(style.whiteSpace);
+        const report = (kind, px) => {
+          const seen = new Map();
+          for (let i = start; i < out.length; i++) seen.set(out[i].child, out[i].text);
+          const label = [...seen.values()].join(' ').replace(/\s+/g, ' ');
+          violations.push({kind, target: describeEl(element), label: label.slice(0, 100), px: round1(px)});
+        };
+        if (clipX && overflowX > maxOverflowPx && !allowedEllipsis) report(ellipsis ? 'truncated-ellipsis' : 'clipped-x', overflowX);
+        if (checkVertical && clipY && overflowY > maxOverflowPx && !multilineClamp) report('clipped-y', overflowY);
+        if (target) {
+          if (extrudedX > maxOverflowPx && !scrollableX && !clipX) report('extruded-x', extrudedX);
+          if (checkVertical && extrudedY > maxOverflowPx && !scrollableY && !clipY &&
+            (element.scrollHeight - element.clientHeight > maxOverflowPx || extrudedY > parseFloat(style.fontSize) * 0.25)) {
+            report('extruded-y', extrudedY);
+          }
+          const parentBackground = element.parentElement && styleOf(element.parentElement).backgroundColor;
+          const boxed = (!transparent(style.backgroundColor) && style.backgroundColor !== parentBackground) ||
+            (parseFloat(style.borderLeftWidth) >= 1 && !transparent(style.borderLeftColor)) ||
+            (parseFloat(style.borderRightWidth) >= 1 && !transparent(style.borderRightColor)) ||
+            visibleShadow(style.boxShadow);
+          if (element.matches(interactiveSelector) && boxed && !scrollableX && !allowedEllipsis &&
+            extrudedX <= maxOverflowPx && edgeGap < minEdgePx) report('crowded-edge', minEdgePx - edgeGap);
+        }
+        if (!clipX && !clipY && !scrollableX && !scrollableY) return;
+        let write = start;
+        for (let i = start; i < out.length; i++) {
+          const rect = out[i];
+          if (clipX || scrollableX) {
+            rect.left = Math.max(left, rect.left);
+            rect.right = Math.min(right, rect.right);
+          }
+          if (clipY || scrollableY) {
+            rect.top = Math.max(top, rect.top);
+            rect.bottom = Math.min(bottom, rect.bottom);
+          }
+          if (rect.left < rect.right && rect.top < rect.bottom) {
+            rect.allowedEllipsis = Boolean(rect.allowedEllipsis || (allowedEllipsis && overflowX > maxOverflowPx));
+            out[write++] = rect;
+          }
+        }
+        out.length = write;
+      };
+      if (paths.size) visit(document.documentElement);
+      return {...context, checked, violations};
     }
 
     const {root, selector, maxDeltaPx} = options;
@@ -191,7 +226,7 @@ async function evaluateLayout(page, mode, options) {
     const isDecorativeBackdrop = (graphic, graphicRect, control, controlRect) => {
       if (graphic.getAttribute('aria-hidden') === 'true' && coversControl(graphicRect, controlRect)) return true;
       for (let cur = graphic.parentElement; cur && cur !== control; cur = cur.parentElement) {
-        if (cur.getAttribute('aria-hidden') === 'true' && coversControl(cur.getBoundingClientRect(), controlRect)) {
+        if (cur.getAttribute('aria-hidden') === 'true' && coversControl(rectOf(cur), controlRect)) {
           return true;
         }
       }
@@ -210,35 +245,18 @@ async function evaluateLayout(page, mode, options) {
         const trimmed = raw.trim();
         if (!trimmed) continue;
 
+        const host = node.parentElement || row;
+        if (isElementHidden(host) || parseFloat(styleOf(host).fontSize) === 0) continue;
         let skip = false;
-        for (let cur = node.parentElement; cur && cur !== row; cur = cur.parentElement) {
-          const tag = cur.localName;
-          if (tag === 'svg' || tag === 'style' || tag === 'script' || tag === 'noscript' || tag === 'template') {
-            skip = true;
-            break;
-          }
-          if (ignoreSelector && cur.matches(ignoreSelector)) {
-            skip = true;
-            break;
-          }
-          const style = styleOf(cur);
-          if (
-            style.display === 'none' ||
-            style.visibility === 'hidden' ||
-            style.visibility === 'collapse' ||
-            parseFloat(style.opacity) === 0 ||
-            parseFloat(style.fontSize) === 0 ||
-            style.position === 'absolute' ||
-            style.position === 'fixed' ||
-            (style.display !== 'contents' && isVisuallyHidden(style, cur.getBoundingClientRect()))
-          ) {
+        for (let cur = host; cur && cur !== row; cur = cur.parentElement) {
+          const {position} = styleOf(cur);
+          if (/^(?:svg|style|script|noscript|template)$/.test(cur.localName) || position === 'absolute' || position === 'fixed') {
             skip = true;
             break;
           }
         }
         if (skip) continue;
 
-        const host = node.parentElement || row;
         const startOffset = raw.length - raw.trimStart().length;
         const endOffset = raw.trimEnd().length;
         if (endOffset <= startOffset) continue;
@@ -320,8 +338,8 @@ async function evaluateLayout(page, mode, options) {
     const checkedGraphics = new Set();
 
     for (const control of collectTargets(root, selector)) {
-      if (matchesIgnored(control) || isElementHidden(control)) continue;
-      const controlRect = control.getBoundingClientRect();
+      if (isElementHidden(control)) continue;
+      const controlRect = rectOf(control);
       if (controlRect.width <= 0 || controlRect.height <= 0) continue;
 
       for (const graphic of control.querySelectorAll('svg, img')) {
@@ -329,19 +347,18 @@ async function evaluateLayout(page, mode, options) {
         checkedGraphics.add(graphic);
 
         if (graphic.parentElement?.closest('svg')) continue;
-        if (matchesIgnored(graphic) || isElementHidden(graphic)) continue;
+        if (isElementHidden(graphic)) continue;
 
         const gStyle = styleOf(graphic);
         if (gStyle.position === 'absolute' || gStyle.position === 'fixed') continue;
 
-        const graphicRect = graphic.getBoundingClientRect();
+        const graphicRect = rectOf(graphic);
         if (graphicRect.width <= 0 || graphicRect.height <= 0) continue;
         if (isDecorativeBackdrop(graphic, graphicRect, control, controlRect)) continue;
 
         const found = findInlineRow(graphic, control);
         if (!found) continue;
         const {row, textData} = found;
-        if (matchesIgnored(row)) continue;
 
         const rowStyle = styleOf(row);
         if (rowStyle.flexDirection === 'column' || rowStyle.flexDirection === 'column-reverse') continue;
@@ -363,7 +380,7 @@ async function evaluateLayout(page, mode, options) {
           const parentStyle = styleOf(parent);
           if (parentStyle.display !== 'inline' && parentStyle.display !== 'contents') {
             wrapper = parent;
-            const wrapperRect = parent.getBoundingClientRect();
+            const wrapperRect = rectOf(parent);
             const marginTop = parseFloat(gStyle.marginTop) || 0;
             const marginBottom = parseFloat(gStyle.marginBottom) || 0;
             const nonCollapsing =
@@ -477,7 +494,14 @@ export async function assertLocaleFit(page, options = {}, check = assert) {
     for (const locale of locales) {
       for (const viewport of sizes) {
         if (viewport) await page.setViewportSize(viewport);
-        await switchLocale(locale, page);
+        const size = page.viewportSize();
+        const activeViewport = size ? `${size.width}x${size.height}` : await page.evaluate(() => `${innerWidth}x${innerHeight}`);
+        try {
+          await switchLocale(locale, page);
+        } catch (err) {
+          const earlier = failures.length ? ` | Earlier fit failures ${failures.join(' | ')}` : '';
+          throw new Error(`Locale switch failed [${locale} ${activeViewport}] ${err?.message ?? err}${earlier}`, {cause: err});
+        }
         const messages = [];
         const collect = {equal(actual, expected, message) {
           if (actual !== expected) messages.push(message);

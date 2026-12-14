@@ -1041,7 +1041,8 @@ test("tight-label-box reviews narrow rails, fixed controls, and translated label
     '<aside className="md:w-16"><a href="/" aria-label="Settings"><Icon /><span className="sm:hidden">Settings</span></a></aside>',
     '<header className="@3xl/shell:w-[76px]"><button aria-label="Settings"><span className="@3xl/shell:hidden">Settings</span></button></header>',
     '<nav className="w-16"><button aria-label="Settings"><Icon /><span className="sr-only">Settings</span></button></nav>',
-    '<nav className="md:w-16"><button><span className="sr-only lg:not-sr-only">Settings</span></button></nav>',
+    '<nav className="md:w-16 lg:w-64"><button><span className="sr-only lg:not-sr-only">Settings</span></button></nav>',
+    '<nav className="@sm/rail:w-[76px] @md/rail:w-64"><button><span className="@sm/rail:hidden @md/rail:block">Settings</span></button></nav>',
     '<aside className="w-[92px]"><button>Settings</button></aside>',
     '<header className="w-full"><button>Settings</button></header>',
     '<button className="max-w-16"><svg aria-hidden="true"><title>Settings</title></svg></button>',
@@ -1082,6 +1083,7 @@ test("tight-label-box detects unbounded truncation in flex columns and growing r
     ['<div class="inline-flex"><div class="grow"><div><span class="whitespace-nowrap text-ellipsis overflow-hidden">Settings</span></div></div></div>', /from shrinking/],
     ['<div class="md:flex"><div class="md:flex-auto"><span class="md:truncate">Settings</span></div></div>', /from shrinking/],
     ['<div class="flex"><div class="flex-1"><span class="md:truncate">Settings</span></div></div>', /from shrinking/],
+    ['<div class="flex w-[76px]"><div class="grow overflow-clip"><span class="truncate">Settings</span></div></div>', /from shrinking/],
   ];
   const clean = [
     '<div class="flex flex-col items-stretch"><span class="truncate">Settings</span></div>',
@@ -1096,7 +1098,7 @@ test("tight-label-box detects unbounded truncation in flex columns and growing r
     '<div class="flex md:flex-col"><div class="grow"><span class="md:truncate">Settings</span></div></div>',
     '<div class="grid"><div class="grow"><span class="truncate">Settings</span></div></div>',
     '<div class="flex"><span class="flex-1 truncate">Settings</span></div>',
-    ...["min-w-0", "overflow-hidden", "overflow-clip", "w-0", "max-w-40"].map(token =>
+    ...["min-w-0", "overflow-hidden", "overflow-x-hidden", "w-0", "max-w-40"].map(token =>
       `<div class="flex"><div class="grow ${token}"><span class="truncate">Settings</span></div></div>`),
   ];
   const { findings } = runAudit(t, {"layout.html": [...marked.map(([markup]) => markup), ...clean].join("\n")}, {rules: ["tight-label-box"]});
@@ -1105,4 +1107,44 @@ test("tight-label-box detects unbounded truncation in flex columns and growing r
     assert.equal(finding.line, index + 1);
     assert.match(finding.problem, marked[index][1]);
   }
+});
+
+test("unaligned-inline-icon keeps checking base alignment with container alignment utilities", (t) => {
+  const source = '<button className="inline-flex @md:items-center"><svg />Settings</button>';
+  const { findings } = runAudit(t, {"control.tsx": source}, {rules: ["unaligned-inline-icon"]});
+  assert.deepEqual(findings.map(({rule, line}) => [rule, line]), [["unaligned-inline-icon", 1]]);
+});
+
+test("tight-label-box reports labels that reappear at inherited narrow widths", (t) => {
+  const source = [
+    '<nav className="md:w-16"><button><span className="sr-only lg:not-sr-only">Settings</span></button></nav>',
+    '<nav className="@sm/rail:w-[76px]"><button><span className="@sm/rail:hidden @md/rail:block">Settings</span></button></nav>',
+    '<nav className="@sm/rail:w-[76px]"><button><span className="@sm/rail:hidden @lg/rail:hidden">Settings</span></button></nav>',
+    '<nav className="md:w-16"><div className="hidden lg:block"><button>Settings</button></div></nav>',
+  ].join("\n");
+  const { findings } = runAudit(t, {"rails.tsx": source}, {rules: ["tight-label-box"]});
+  assert.deepEqual(findings.map(({line, problem}) => [line, problem.match(/\d+px/)?.[0]]), [[1, "64px"], [2, "76px"], [4, "64px"]]);
+});
+
+test("tight-label-box uses stylesheet cascade order and combined viewport and container variants", (t) => {
+  const marked = [
+    ['<button className="size-16 md:w-32"><span className="hidden md:inline">Settings</span></button>', /visible/],
+    ['<button className="w-[100px] px-0 md:p-6">Einstellungen</button>', /100px/],
+    ['<button className="w-20 md:w-[76px]"><span className="hidden md:inline">Settings</span></button>', /76px/],
+    ['<button className="w-[100px] md:p-6 md:ps-0 md:pr-0">Einstellungen</button>', /visible/],
+    ['<button className="w-[100px] px-0 p-6">Einstellungen</button>', /visible/],
+    ['<button className="w-[100px] p-6 px-0">Einstellungen</button>', /visible/],
+    ['<button className="w-[100px] md:px-0 md:p-6">Einstellungen</button>', /visible/],
+    ['<button className="w-32 size-16">Settings</button>', /visible/],
+    ['<button className="size-16 w-32">Settings</button>', /visible/],
+    ['<button className="w-[76px] size-32">Settings</button>', /76px/],
+    ['<button className="size-32 w-[76px]">Settings</button>', /76px/],
+    ['<nav className="md:w-16"><button><span className="@sm:hidden @md:block">Settings</span></button></nav>', /64px/],
+    ['<nav className="md:w-16"><button><span className="hidden @md:block">Settings</span></button></nav>', /64px/],
+    ['<nav className="md:w-16 @md:w-64"><button><span className="hidden @md:block">Settings</span></button></nav>', /visible/],
+  ];
+  const expected = [[2, "100px"], [3, "76px"], [10, "76px"], [11, "76px"], [12, "64px"], [13, "64px"]];
+  const source = marked.map(([markup]) => markup).join("\n");
+  const { findings } = runAudit(t, {"controls.tsx": source}, {rules: ["tight-label-box"]});
+  assert.deepEqual(findings.map(({line, problem}) => [line, problem.match(/\d+px/)?.[0]]), expected);
 });

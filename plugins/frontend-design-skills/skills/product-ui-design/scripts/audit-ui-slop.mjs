@@ -124,7 +124,7 @@ const EMOJI_RE = new RegExp(`[${DECORATIVE_EMOJI}🛡🔒📊📈✅❌⚠📌�
 const NAV_EMOJI_RE = new RegExp(`^[${DECORATIVE_EMOJI}]\\uFE0F?\\s+\\p{L}`, "u");
 const MIDDOT_KICKER_RE = /[A-Z0-9]{2,}\s*[·•]\s*[A-Z0-9]{2,}/;
 const TACTICAL_KICKER_RE = /^(?:(?:0\d\s*(?:[—–-]\s+|\/{1,2}\s*))|\/\/\s*)[A-Z][A-Z0-9 ,:|/—–-]*$/;
-const TW_TOKEN_RE = /^[A-Za-z0-9_.:/@\-\[\]#%,()!]+$/;
+const TW_TOKEN_RE = /^[A-Za-z0-9_.:/\-\[\]#%,()!]+$/;
 const TW_BORDER_WIDTH_RE = /^(0|1|2|4|8|\[(\d+(?:\.\d+)?)px\])$/;
 const TW_BORDER_STYLES = new Set(["solid", "dashed", "dotted", "double", "none"]);
 const CSS_LENGTH_RE = "(\\d+(?:\\.\\d+)?(?:px|rem|em))";
@@ -1625,17 +1625,17 @@ function extractJsStringChunks(expr) {
   return chunks;
 }
 
-function tokenizeClassLiterals(chunks) {
+function tokenizeClassLiterals(chunks, tokenPattern = TW_TOKEN_RE) {
   const tokens = [];
   for (const chunk of chunks) {
     for (const tok of chunk.split(/\s+/)) {
-      if (tok && TW_TOKEN_RE.test(tok)) tokens.push(tok);
+      if (tok && tokenPattern.test(tok)) tokens.push(tok);
     }
   }
   return tokens;
 }
 
-function extractTagClasses(tagText) {
+function extractTagClasses(tagText, tokenPattern = TW_TOKEN_RE) {
   const chunks = [];
   for (const m of tagText.matchAll(/(?<![\w-])(?:class|className)\s*=\s*/g)) {
     const val = readAttrValue(tagText, m.index + m[0].length);
@@ -1643,7 +1643,7 @@ function extractTagClasses(tagText) {
     if (val.kind === "quoted") chunks.push(val.body);
     else chunks.push(...extractJsStringChunks(val.body));
   }
-  return tokenizeClassLiterals(chunks);
+  return tokenizeClassLiterals(chunks, tokenPattern);
 }
 
 function scanMarkupTags(masked, ext, navLinks, emit) {
@@ -2931,7 +2931,7 @@ const BREAKPOINT_PREFIXES = ["", "sm:", "md:", "lg:", "xl:", "2xl:"];
 const CONTAINER_STEP_INDEX = new Map(["3xs", "2xs", "xs", "sm", "md", "lg", "xl", "2xl", "3xl", "4xl", "5xl", "6xl", "7xl"].map((s, i) => [s, i]));
 const CONTAINER_VARIANT_RE = /^@(3xs|2xs|xs|sm|md|lg|xl|[2-7]xl)(\/[\w-]+)?:$/;
 
-function cascadeLabelBoxVariants(variant) {
+function cascadeSingleVariant(variant) {
   if (!variant) return [""];
   const bpIndex = BREAKPOINT_PREFIXES.indexOf(variant);
   if (bpIndex > 0) return BREAKPOINT_PREFIXES.slice(0, bpIndex + 1);
@@ -2948,37 +2948,122 @@ function cascadeLabelBoxVariants(variant) {
   return ["", variant];
 }
 
+function cascadeLabelBoxVariants(state) {
+  if (!state) return [""];
+  const out = [""];
+  const seen = new Set(out);
+  for (const part of state.split("|")) {
+    for (const layer of cascadeSingleVariant(part)) {
+      if (!seen.has(layer)) {
+        seen.add(layer);
+        out.push(layer);
+      }
+    }
+  }
+  return out;
+}
+
+function expandLabelBoxStates(variants) {
+  const viewports = [""];
+  const containers = new Map();
+  const others = [];
+  for (const variant of variants) {
+    if (!variant) continue;
+    if (BREAKPOINT_PREFIXES.includes(variant)) {
+      if (!viewports.includes(variant)) viewports.push(variant);
+      continue;
+    }
+    const cq = CONTAINER_VARIANT_RE.exec(variant);
+    if (cq) {
+      const name = cq[2] || "";
+      let group = containers.get(name);
+      if (!group) containers.set(name, group = [""]);
+      if (!group.includes(variant)) group.push(variant);
+      continue;
+    }
+    others.push(variant);
+  }
+  let states = viewports;
+  for (const group of containers.values()) {
+    const next = [];
+    for (const prefix of states) {
+      for (const part of group) {
+        next.push([prefix, part].filter(Boolean).join("|"));
+        if (next.length >= 64) break;
+      }
+      if (next.length >= 64) break;
+    }
+    states = next;
+  }
+  const result = [...new Set(states)];
+  for (const other of others) {
+    if (!result.includes(other)) result.push(other);
+  }
+  return result;
+}
+
+function labelBoxUtilityRank(base) {
+  if (base.startsWith("w-") || base.startsWith("px-")) return 1;
+  if (/^p[se]-/.test(base)) return 2;
+  if (/^p[lr]-/.test(base)) return 3;
+  return 0;
+}
+
+const LABEL_BOX_TOKEN_RE = /^[@A-Za-z0-9_.:/\-\[\]#%,()!]+$/;
+const LABEL_BOX_DISPLAY_RE = /^(?:hidden|block|inline|inline-block|contents|flex|inline-flex|grid|inline-grid|flow-root|list-item|table(?:-[\w-]+)?)$/;
+const LABEL_BOX_SR_RE = /^(?:not-)?sr-only$/;
+const LABEL_BOX_WIDTH_RE = /^(?:w|size)-/;
+const LABEL_BOX_CLASS_GROUPS = [
+  LABEL_BOX_DISPLAY_RE,
+  LABEL_BOX_SR_RE,
+  LABEL_BOX_WIDTH_RE,
+  /^max-w-/,
+  /^flex-(?:row|col)(?:-reverse)?$/,
+  /^items-(?:center|start|end|baseline|stretch)$/,
+  /^overflow-(?![xy]-)/,
+  /^overflow-x-/,
+];
+
+function labelBoxTokens(node) {
+  return node.labelBoxTokens ??= extractTagClasses(node.tagText, LABEL_BOX_TOKEN_RE).map((token) => {
+    const base = stripVariantPrefix(token);
+    return {base, variant: token.slice(0, token.length - base.length)};
+  });
+}
+
 function labelBoxVariants(nodes) {
-  return new Set(["", ...nodes.flatMap((node) => getNodeTokens(node).map((token) => token.slice(0, token.length - stripVariantPrefix(token).length)))]);
+  return new Set(["", ...nodes.flatMap((node) => labelBoxTokens(node).map(({variant}) => variant))]);
+}
+
+function labelBoxVisibilityVariants(node) {
+  if (node.labelBoxVisibilityVariants) return node.labelBoxVisibilityVariants;
+  const variants = new Set();
+  for (const child of node.children) {
+    for (const {base, variant} of labelBoxTokens(child)) {
+      if (variant && (LABEL_BOX_DISPLAY_RE.test(base) || LABEL_BOX_SR_RE.test(base))) variants.add(variant);
+    }
+    for (const variant of labelBoxVisibilityVariants(child)) variants.add(variant);
+  }
+  return node.labelBoxVisibilityVariants = variants;
 }
 
 function labelBoxClasses(node, variant) {
-  const cascade = cascadeLabelBoxVariants(variant);
-  const byVariant = new Map(cascade.map((v) => [v, []]));
-  for (const token of getNodeTokens(node)) {
-    const base = stripVariantPrefix(token);
-    const prefix = token.slice(0, token.length - base.length);
-    if (byVariant.has(prefix)) byVariant.get(prefix).push(base);
-  }
-  const active = new Set();
-  const groups = [
-    /^(?:hidden|block|inline|inline-block|contents|flex|inline-flex|grid|inline-grid)$/,
-    /^flex-(?:row|col)(?:-reverse)?$/,
-    /^items-(?:center|start|end|baseline|stretch)$/,
-    /^(?:not-)?sr-only$/,
-    /^w-/, /^max-w-/, /^size-/,
-  ];
-  for (const layer of cascade) {
-    const tokens = byVariant.get(layer);
-    if (!tokens.length) continue;
-    for (const group of groups) {
-      if (tokens.some((token) => group.test(token))) {
-        for (const existing of active) if (group.test(existing)) active.delete(existing);
-      }
+  const cache = node.labelBoxClasses ??= new Map();
+  if (cache.has(variant)) return cache.get(variant);
+  const tokens = labelBoxTokens(node);
+  const active = new Map();
+  for (const layer of cascadeLabelBoxVariants(variant)) {
+    const layerTokens = tokens.filter(({variant: prefix}) => prefix === layer)
+      .sort((a, b) => labelBoxUtilityRank(a.base) - labelBoxUtilityRank(b.base));
+    for (const {base} of layerTokens) {
+      const key = LABEL_BOX_CLASS_GROUPS.find((group) => group.test(base)) ?? base;
+      active.delete(key);
+      active.set(key, base);
     }
-    for (const token of tokens) active.add(token);
   }
-  return active;
+  const classes = new Set(active.values());
+  cache.set(variant, classes);
+  return classes;
 }
 
 function labelBoxLength(value) {
@@ -3009,9 +3094,11 @@ function staticControlLabel(node, variant) {
 
 function labelBoxPadding(classes, inline) {
   const sides = [0, 0];
-  for (const prefix of ["p", "px", "ps", "pe", "pl", "pr"]) {
-    const token = [...classes].findLast((value) => value.startsWith(prefix + "-"));
-    const px = token ? labelBoxLength(token.slice(prefix.length + 1)) : null;
+  for (const token of classes) {
+    const match = /^(p|px|ps|pe|pl|pr)-(.+)$/.exec(token);
+    if (!match) continue;
+    const [, prefix, value] = match;
+    const px = labelBoxLength(value);
     if (px === null) continue;
     if (prefix !== "pe" && prefix !== "pr") sides[0] = px;
     if (prefix !== "ps" && prefix !== "pl") sides[1] = px;
@@ -3046,8 +3133,7 @@ function truncateDescendants(node) {
   if (node._truncDescendants) return node._truncDescendants;
   const list = [];
   for (const ch of node.children) {
-    const base = getNodeBaseSet(ch);
-    if (base.has("truncate") || base.has("text-ellipsis")) list.push(ch);
+    if (labelBoxTokens(ch).some(({base}) => base === "truncate" || base === "text-ellipsis")) list.push(ch);
     list.push(...truncateDescendants(ch));
   }
   node._truncDescendants = list;
@@ -3060,16 +3146,16 @@ function checkTightLabelBox(node, ancestors, emit) {
   const rail = CHROME_TAGS.has(node.tagLow);
   const control = labelBoxControl(node);
   const inline = getNodeInlineDecls(node);
-  if (rail || control) {
-    for (const variant of labelBoxVariants([node])) {
+  if ((rail || control) && hasLabelBoxWidth(new Set(labelBoxTokens(node).map(({base}) => base)), inline)) {
+    const variants = labelBoxVariants([node]);
+    for (const variant of labelBoxVisibilityVariants(node)) variants.add(variant);
+    for (const variant of expandLabelBoxStates(variants)) {
       const classes = labelBoxClasses(node, variant);
-      const widths = ["width", "max-width"].flatMap((prop) => {
+      const widths = [["width", LABEL_BOX_WIDTH_RE], ["max-width", /^max-w-/]].map(([prop, pattern]) => {
         const decl = inline.findLast((item) => item.prop === prop);
-        if (decl) return [parseLengthPx(decl.value)];
-        const prefixes = prop === "width" ? ["w-", "size-"] : ["max-w-"];
-        return [...classes]
-          .filter((token) => prefixes.some((prefix) => token.startsWith(prefix)))
-          .map((token) => labelBoxLength(token.slice(token.indexOf("-") + 1 + (token.startsWith("max-") ? 2 : 0))));
+        if (decl) return parseLengthPx(decl.value);
+        const token = [...classes].find((value) => pattern.test(value));
+        return token ? labelBoxLength(token.replace(pattern, "")) : null;
       });
       const width = Math.min(...widths.filter((px) => px > 0));
       if (!Number.isFinite(width) || labelBoxHidden(node, variant)) continue;
@@ -3095,14 +3181,14 @@ function checkTightLabelBox(node, ancestors, emit) {
   const parent = ancestors.at(-1);
   if (!parent) return;
   const variants = labelBoxVariants([node, parent]);
-  const growing = [...getNodeBaseSet(node)].some((token) => ["flex-1", "grow", "flex-auto"].includes(token));
+  const growing = labelBoxTokens(node).some(({base}) => ["flex-1", "grow", "flex-auto"].includes(base));
   const truncNodes = growing ? truncateDescendants(node) : [];
   if (truncNodes.length) {
     for (const child of truncNodes) {
       for (const variant of labelBoxVariants([child])) variants.add(variant);
     }
   }
-  for (const variant of variants) {
+  for (const variant of expandLabelBoxStates(variants)) {
     const classes = labelBoxClasses(node, variant);
     const parentClasses = labelBoxClasses(parent, variant);
     const column = parentClasses.has("flex-col") || parentClasses.has("flex-col-reverse");
@@ -3114,7 +3200,7 @@ function checkTightLabelBox(node, ancestors, emit) {
     }
     if ((parentClasses.has("flex") || parentClasses.has("inline-flex")) && !column &&
       ["flex-1", "grow", "flex-auto"].some((token) => classes.has(token)) &&
-      !["min-w-0", "overflow-hidden", "overflow-clip"].some((token) => classes.has(token)) &&
+      !["min-w-0", "overflow-hidden", "overflow-x-hidden"].some((token) => classes.has(token)) &&
       truncNodes.some((child) => hasLabelBoxTruncate(labelBoxClasses(child, variant)))) {
       return report("truncateFlex", "A growing flex child can keep a nested truncating label from shrinking.");
     }
