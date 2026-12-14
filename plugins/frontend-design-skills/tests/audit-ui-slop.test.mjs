@@ -1175,6 +1175,8 @@ test("neutral tokens, zero chroma colors and translucent hex glows stay off acce
       ".n { border-top: 3px solid var(--color-bg-hovered); border-radius: 8px; }",
       ".o { border-top: 3px solid var(--bg-hovered); border-radius: 8px; }",
       ".p { border-top: 3px solid var(--border-accent); border-radius: 8px; }",
+      ".q { border-top: 3px solid color-mix(in srgb, #cccccc 40%, transparent); border-radius: 8px; }",
+      ".r { border-top: 3px solid color-mix(in oklab, var(--border) 60%, var(--brand)); border-radius: 8px; }",
     ].join("\n"),
     "Glow.tsx": [
       '<div className="rounded-xl shadow-[0_0_24px_#3b82f633]">Soft</div>',
@@ -1191,6 +1193,7 @@ test("neutral tokens, zero chroma colors and translucent hex glows stay off acce
     "tokens.css:10:rounded-accent-border:fix",
     "tokens.css:11:rounded-accent-border:fix",
     "tokens.css:16:rounded-accent-border:fix",
+    "tokens.css:18:rounded-accent-border:fix",
   ]);
 });
 
@@ -1259,9 +1262,12 @@ test("ambient-gradient-blob flags colored blur orbs positioned elsewhere and spa
       "video { filter: blur(90px); background: #000; }",
       ".hero-backdrop { position: absolute; filter: blur(90px); background: #a855f7; }",
       ".hero-art { filter: blur(90px); background-image: url(a.jpg); }",
+      ".panel { filter: blur(60px); background: var(--surface); }",
+      ".orb3, img { position: absolute; filter: blur(90px); }",
     ].join("\n"),
+    "Art.tsx": '<img className="absolute blur-3xl rounded-full" src="a.png" />',
   });
-  assert.deepEqual(findings.map((f) => [f.line, f.rule]), [1, 2, 3, 4, 8].map((line) => [line, "ambient-gradient-blob"]));
+  assert.deepEqual(findings.map((f) => [f.line, f.rule]), [1, 2, 3, 4, 8, 11].map((line) => [line, "ambient-gradient-blob"]));
 });
 
 test("pb_data folders hold runtime data and are never audited", (t) => {

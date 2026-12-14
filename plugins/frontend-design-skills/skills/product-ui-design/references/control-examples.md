@@ -353,7 +353,7 @@ When a view merges several feeds, show when each one updated and keep a feed's w
 {mail.warning && <button aria-haspopup="dialog" onClick={openMailIssues}>Mail warning</button>}
 ```
 
-Show a missing or unparseable reading as unknown, never as the good default. Render nothing while a check runs, so a Connect label never flashes on and off.
+Show a missing or non-numeric reading as unknown, never as the good default. Render nothing while a check runs, so a Connect label never flashes on and off.
 
 ```tsx
 // Bad: an unreadable value reads as ok, and Connect flashes during the check

@@ -113,8 +113,11 @@ const ACCENT_TOKEN_RE =
 // "primary" after a neutral role names a tier (--text-primary), not the brand color
 const ACCENT_SEGMENT_RE = new RegExp(`^(?!primary$)${ACCENT_TOKEN_RE.source}$`, "i");
 const NEUTRAL_ROLES = new Set(
-  "border bg fg text surface line hairline ink separator divider foreground muted subtle gray grey zinc slate neutral stone".split(" "),
+  "border bg background fg text surface line hairline ink separator divider foreground muted subtle gray grey zinc slate neutral stone".split(" "),
 );
+
+const MEDIA_TAGS = new Set(["img", "picture", "video", "canvas"]);
+const MEDIA_SELECTOR_RE = new RegExp(`(?:^|[\\s>+~(])(?:${[...MEDIA_TAGS].join("|")})(?![\\w-])`);
 
 const DECORATIVE_EMOJI = "🚀✨⚡🔥💡🎯🤖🎨💎🌟⭐🎉🔮🧠";
 const EMOJI_RE = new RegExp(`[${DECORATIVE_EMOJI}🛡🔒📊📈✅❌⚠📌⚙🛠📦]`, "u");
@@ -761,8 +764,8 @@ function isNeutralCssColor(raw) {
   if (rgb) {
     return Math.max(+rgb[1], +rgb[2], +rgb[3]) - Math.min(+rgb[1], +rgb[2], +rgb[3]) <= 18;
   }
-  const cm = /color-mix\([^,]+,\s*([^,)]+)/.exec(s);
-  return cm ? isNeutralCssColor(cm[1].trim()) : false;
+  const cm = /color-mix\((.*)\)/.exec(s);
+  return cm ? splitTopLevel(cm[1], /,/).slice(1).every((arg) => isNeutralCssColor(arg.replace(/^[\d.]+%\s+|\s+[\d.]+%$/g, ""))) : false;
 }
 
 function splitTopLevel(val, sepRe) {
@@ -1247,13 +1250,13 @@ function checkDeclarations(decls, { selector = "", tagName = "", syntax = "css",
   const filterBlur = extractBlurPx(filterDecl);
   if (
     filterBlur?.px >= 48 &&
-    !/(?:^|[\s>+~,(])(?:img|video|picture|canvas)(?![\w-])/.test(selLow) &&
+    !selLow.split(",").every((sel) => MEDIA_SELECTOR_RE.test(sel)) &&
     (pos === "absolute" ||
       pos === "fixed" ||
       last("pointer-events")?.value === "none" ||
       ["background", "background-color", "background-image"].some((prop) => {
         const v = last(prop)?.value ?? "";
-        return v && !/^(?:none|transparent|inherit|initial|unset)$|url\(/i.test(v);
+        return v && !/^(?:initial|unset)$|url\(/i.test(v) && !isNeutralCssColor(v);
       }))
   ) {
     emit(filterDecl.offset || fallbackOffset, "ambient-gradient-blob", "review", `Large ${filterBlur.raw} blur filter creates an ambient decorative orb.`, RULE_REMEDIES["ambient-gradient-blob"]);
@@ -1520,7 +1523,7 @@ function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagText, em
     emit(offset, "gradient-text", "review", "Gradient text fill (`bg-clip-text text-transparent`).", RULE_REMEDIES["gradient-text"]);
   }
 
-  if (hasHugeBlur && (baseSet.has("rounded-full") || baseSet.has("pointer-events-none") || baseSet.has("absolute") || baseSet.has("fixed"))) {
+  if (hasHugeBlur && !MEDIA_TAGS.has(tagLow) && (baseSet.has("rounded-full") || baseSet.has("pointer-events-none") || baseSet.has("absolute") || baseSet.has("fixed"))) {
     emit(offset, "ambient-gradient-blob", "review", "Large blurred decorative background blob.", RULE_REMEDIES["ambient-gradient-blob"]);
   }
 
@@ -2573,10 +2576,7 @@ function hasCardMediaAttr(tagText) {
 function isVisualOrIconNode(node, iconSymbols) {
   if (
     node.tagLow === "svg" ||
-    node.tagLow === "img" ||
-    node.tagLow === "picture" ||
-    node.tagLow === "video" ||
-    node.tagLow === "canvas" ||
+    MEDIA_TAGS.has(node.tagLow) ||
     node.tagLow === "iframe" ||
     node.tagName === "Image" ||
     node.tagName === "Picture" ||
