@@ -12,9 +12,32 @@ export const gestures = {
   slowSwipeUp: [[0, 0, 30], [0, -10, 120], [0, -25, 120], [0, -45, 120], [0, -70, 120]],
 };
 
+const touchSessions = new WeakMap();
+
 export async function emulateTouch(page, {width = 390, height = 844} = {}) {
   await page.setViewportSize({width, height});
-  await (await page.context().newCDPSession(page)).send('Emulation.setTouchEmulationEnabled', {enabled: true, maxTouchPoints: 5});
+  let pending = touchSessions.get(page);
+  if (!pending) {
+    pending = page.context().newCDPSession(page).then(cdp => {
+      page.once('close', () => {
+        touchSessions.delete(page);
+        cdp.detach().catch(() => {});
+      });
+      return cdp;
+    }, error => {
+      touchSessions.delete(page);
+      throw error;
+    });
+    touchSessions.set(page, pending);
+  }
+  const cdp = await pending;
+  try {
+    await cdp.send('Emulation.setTouchEmulationEnabled', {enabled: true, maxTouchPoints: 5});
+  } catch (error) {
+    touchSessions.delete(page);
+    await cdp.detach().catch(() => {});
+    throw error;
+  }
 }
 
 export async function touchGesture(page, selector, steps, {observe = () => null, settle = 250, timeout = 5000} = {}) {

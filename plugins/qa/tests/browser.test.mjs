@@ -160,6 +160,8 @@ box.addEventListener('touchmove', event => box.dataset.engaged && event.preventD
     assert.equal(hold.after.state, false);
     await tab.screenshot();
     assert.deepEqual(await tab.evaluate(() => [innerWidth, matchMedia('(pointer: coarse)').matches]), [390, true], 'Screenshots keep the phone emulation');
+    await emulateTouch(tab);
+    assert.deepEqual(await tab.evaluate(() => [innerWidth, matchMedia('(pointer: coarse)').matches, navigator.maxTouchPoints]), [390, true, 5], 'Repeated emulateTouch reuses emulation cleanly');
     for (const route of ['/', '/inner']) {
       const drag = await run(gestures.holdThenDragUp, route);
       assert.equal(drag.during.state, true);
@@ -177,6 +179,7 @@ box.addEventListener('touchmove', event => box.dataset.engaged && event.preventD
     await tab.goto(`${base}/leave`);
     assert.equal((await touchGesture(tab, '#gone', gestures.tap, {observe: () => true})).after.state, null, 'A tap that removes its control still reports');
     assert.deepEqual((await touchGesture(tab, '#go', gestures.tap)).after, {navigated: `${base}/slow`}, 'A tap that leaves the page reports where it went');
+    await tab.close();
   } finally {
     await context.close();
     await new Promise(resolve => server.close(resolve));
@@ -894,4 +897,242 @@ test('text fit allows tight display heading line-height while catching vertical 
   `);
   const result = await assertTextFit(page, {}, {equal() {}});
   assert.deepEqual(result.violations.map(({kind, target}) => [kind, target]), [['extruded-y', 'button']]);
+});
+
+test('assertControlFit catches container overflow and sibling overlap while passing wrapped rows, horizontal scroll strips, and overlays', {skip: !process.env.QA_BROWSER_EXECUTABLE}, async t => {
+  const {assertControlFit, assertLocaleFit} = await import('../scripts/layout.mjs');
+  const root = await mkdtemp(path.join(tmpdir(), 'qa-control-fit-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const context = await openBrowser({root, browser: {actionDelayMs: 0}}, root, []);
+  t.after(() => context.close());
+  const page = await context.newPage();
+
+  await page.setContent(`
+    <style>
+      body { margin: 16px; font: 14px/20px sans-serif; }
+      .bordered-card { width: 140px; border: 1px solid #cbd5e1; padding: 8px; }
+      .bg-card { width: 140px; background: #f1f5f9; padding: 8px; }
+      .clipped-card { width: 140px; overflow-x: hidden; padding: 8px; }
+      .row { display: flex; align-items: center; }
+    </style>
+    <div id="bad">
+      <div id="right-card" class="bordered-card">
+        <button id="overflow-right" style="width:180px;white-space:nowrap">Exceeds border right</button>
+      </div>
+      <div id="left-card" class="bg-card">
+        <a id="overflow-left" href="#left" style="display:inline-block;margin-left:-24px">Exceeds bg left</a>
+      </div>
+      <div id="clip-card" class="clipped-card">
+        <div id="overflow-clip" role="button" style="width:180px">Clipped control</div>
+      </div>
+      <div id="overlap-row" class="row">
+        <button id="sib-a" style="width:90px;height:32px">First</button>
+        <button id="sib-b" style="width:90px;height:32px;margin-left:-16px">Second</button>
+      </div>
+    </div>
+    <div id="clean">
+      <div class="bordered-card" style="width:220px;display:flex;flex-wrap:wrap;gap:8px">
+        <button>Wrapped one</button>
+        <button>Wrapped two</button>
+        <button>Wrapped three</button>
+        <button>Wrapped four</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button style="border:1px solid #999;padding:6px 10px">Left</button>
+        <button style="border:1px solid #999;padding:6px 10px;margin-left:-1px">Right</button>
+      </div>
+      <div class="bordered-card" style="width:160px;margin-top:8px">
+        <div role="tablist" style="display:flex;gap:8px;overflow-x:auto">
+          <button role="tab" style="flex:none;width:90px">Tab One</button>
+          <button role="tab" style="flex:none;width:90px">Tab Two</button>
+          <button role="tab" style="flex:none;width:90px">Tab Three</button>
+          <button role="tab" style="flex:none;width:90px">Tab Four</button>
+        </div>
+      </div>
+      <p style="width:180px;line-height:24px">
+        Read <a href="#terms">our very long terms of service agreement</a> and <a href="#privacy">privacy policy</a> before continuing.
+      </p>
+      <div class="bordered-card" style="position:relative;width:120px">
+        <button>Base</button>
+        <div style="position:absolute;top:100%;left:0;width:200px;background:#fff;border:1px solid #ccc;padding:4px">
+          <button style="width:180px">Dropdown item</button>
+        </div>
+        <button style="position:absolute;top:-8px;right:-20px;width:48px">Badge</button>
+        <button style="position:fixed;inset:0;width:40px;height:40px;pointer-events:none">Fixed</button>
+        <button style="display:none;width:300px">Hidden</button>
+        <button style="visibility:hidden;width:300px">Invisible</button>
+        <button style="opacity:0;width:300px">Transparent</button>
+        <button style="width:0;height:0;padding:0;border:0;overflow:hidden"></button>
+        <button class="ignored" style="width:300px">Ignored</button>
+      </div>
+    </div>
+  `);
+
+  const badResult = await assertControlFit(page, {root: '#bad'}, {equal() {}});
+  assert.equal(badResult.checked, 5);
+  assert.equal(badResult.violations.length, 4);
+  assert.ok(badResult.violations.some(v => v.kind === 'container-overflow' && v.target === 'button#overflow-right' && v.container === 'div#right-card.bordered-card'));
+  assert.ok(badResult.violations.some(v => v.kind === 'container-overflow' && v.target === 'a#overflow-left' && v.container === 'div#left-card.bg-card'));
+  assert.ok(badResult.violations.some(v => v.kind === 'container-overflow' && v.target === 'div#overflow-clip' && v.container === 'div#clip-card.clipped-card'));
+  assert.ok(badResult.violations.some(v => v.kind === 'sibling-overlap' && v.target === 'button#sib-a' && v.other === 'button#sib-b'));
+  await assert.rejects(assertControlFit(page, {root: '#bad'}), /Control fit failed.*overflow-right.*sibling-overlap/);
+
+  const cleanResult = await assertControlFit(page, {root: '#clean', ignoreSelector: '.ignored'});
+  assert.equal(cleanResult.violations.length, 0);
+  assert.ok(cleanResult.checked >= 12);
+
+  await assert.rejects(
+    assertLocaleFit(page, {
+      locales: ['en', 'de'],
+      checkControlFit: true,
+      async switchLocale(locale, target) {
+        const label = locale === 'en' ? 'Save' : 'Einstellungen speichern';
+        await target.setContent(`<!doctype html><html lang="${locale}"><div style="width:100px;border:1px solid #ccc;padding:4px"><button style="white-space:nowrap">${label}</button></div></html>`);
+      },
+    }),
+    /Locale fit failed[\s\S]*\[de 1365x900\][\s\S]*Control fit failed/,
+  );
+
+  const suiteDir = path.join(root, '.agents/qa');
+  await mkdir(suiteDir, {recursive: true});
+  await writeFile(path.join(suiteDir, 'config.json'), JSON.stringify({name: 'control-fit-contract', browser: {actionDelayMs: 0}}));
+  await writeFile(path.join(suiteDir, 'suite.mjs'), `export const cases = [
+    {id: 'control-pass', surface: 'website', async run(qa) {
+      const p = await (await qa.browser()).newPage();
+      await p.setContent('<div style="width:200px;border:1px solid #ccc;padding:8px"><button>Save</button></div>');
+      const res = await qa.assertControlFit(p);
+      qa.assert.equal(res.checked, 1);
+      await p.close();
+    }},
+    {id: 'control-fail', surface: 'website', async run(qa) {
+      const p = await (await qa.browser()).newPage();
+      await p.setContent('<div style="width:80px;border:1px solid #ccc;padding:4px"><button style="width:140px;white-space:nowrap">Overflowing action</button></div>');
+      await qa.assertControlFit(p);
+    }},
+  ];`);
+  const cli = new URL('../scripts/qa.mjs', import.meta.url).pathname;
+  const runResult = await command(process.execPath, [cli, 'run', '--root', root, '--output', path.join(root, 'results')], {
+    env: {...process.env, QA_STATE_DIR: path.join(root, 'state')},
+  });
+  assert.equal(runResult.code, 1, runResult.stdout + runResult.stderr);
+  const report = JSON.parse(await readFile(path.join(root, 'results/report.json'), 'utf8'));
+  assert.equal(report.results[0].status, 'pass');
+  assert.equal(report.results[0].assertions, 2);
+  assert.equal(report.results[1].status, 'fail');
+  assert.match(report.results[1].reason, /Control fit failed.*container-overflow/);
+});
+
+test('failures capture scrubbed failedRequests, pendingRequests, and open-page scrollY and viewport across closed pages', {skip: !process.env.QA_BROWSER_EXECUTABLE}, async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'qa-request-diag-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const diagSecret = 'diag_secret_token_9876';
+  const pendingSockets = [];
+  const server = createServer((req, res) => {
+    const pathname = new URL(req.url, `http://${req.headers.host}`).pathname;
+    if (pathname.startsWith('/api/fail')) {
+      res.writeHead(500).end('boom');
+      return;
+    }
+    if (pathname.startsWith('/api/hang')) {
+      pendingSockets.push(res);
+      return;
+    }
+    if (pathname === '/page') {
+      res.setHeader('content-type', 'text/html');
+      res.end(`<!doctype html><title>Diag</title><script>
+        window.requestsDispatched = Promise.allSettled([
+          fetch('/analytics?en=page_view&token=' + ${JSON.stringify(diagSecret)}),
+          fetch('/api/fail/${diagSecret}?token=' + ${JSON.stringify(diagSecret)}),
+          fetch('http://127.0.0.1:1/dead/${diagSecret}?key=' + ${JSON.stringify(diagSecret)}),
+        ]);
+        fetch('/api/hang/${diagSecret}?key=' + ${JSON.stringify(diagSecret)}).catch(() => {});
+      </script>`);
+      return;
+    }
+    if (pathname === '/open-page') {
+      res.setHeader('content-type', 'text/html');
+      res.end('<!doctype html><body style="margin:0;height:2400px"><button>Top</button></body>');
+      return;
+    }
+    res.setHeader('content-type', 'text/html');
+    res.end('<!doctype html><title>Clean</title><button>OK</button>');
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    for (const res of pendingSockets) res.destroy();
+    server.closeAllConnections();
+    server.close();
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  await mkdir(path.join(root, '.agents/qa'), {recursive: true});
+  await writeFile(path.join(root, '.agents/qa/config.json'), JSON.stringify({
+    name: 'request-diagnostics-contract',
+    baseUrl: base,
+    browser: {actionDelayMs: 0},
+    telemetry: {urls: ['**/analytics*']},
+  }));
+  await writeFile(path.join(root, '.agents/qa/suite.mjs'), `export const cases = [
+    {id: 'closed-failure', surface: 'website', async run(qa) {
+      await qa.secret('QA_DIAG_SECRET');
+      const page = await (await qa.browser()).newPage();
+      try {
+        await page.goto(qa.config.baseUrl + '/page?session=private');
+        await page.evaluate(() => window.requestsDispatched);
+        await page.waitForTimeout(100);
+        throw new Error('Journey failed while requests were broken or pending');
+      } finally {
+        await page.close();
+      }
+    }},
+    {id: 'open-failure', surface: 'website', async run(qa) {
+      const page = await (await qa.browser()).newPage();
+      await page.setViewportSize({width: 800, height: 600});
+      await page.goto(qa.config.baseUrl + '/open-page?tab=1');
+      await page.evaluate(() => window.scrollTo(0, 240));
+      qa.assert.equal(1, 2, 'Scrolled page assertion failed');
+    }},
+    {id: 'clean-after', surface: 'website', async run(qa) {
+      const page = await (await qa.browser()).newPage();
+      await page.goto(qa.config.baseUrl + '/clean');
+      qa.assert.equal(await page.title(), 'Clean');
+      await page.close();
+    }},
+  ];`);
+
+  const cli = new URL('../scripts/qa.mjs', import.meta.url).pathname;
+  const result = await command(
+    process.execPath,
+    [cli, 'run', '--root', root, '--output', path.join(root, 'results')],
+    {env: {...process.env, QA_STATE_DIR: path.join(root, 'private'), QA_DIAG_SECRET: diagSecret}},
+  );
+  assert.equal(result.code, 1, result.stdout + result.stderr);
+  const reportText = await readFile(path.join(root, 'results/report.json'), 'utf8');
+  assert.ok(!reportText.includes(diagSecret), 'Secrets must not appear in report.json');
+  assert.ok(!result.stdout.includes(diagSecret), 'Secrets must not appear in stdout');
+  assert.ok(!reportText.includes('?token='), 'Query strings must be scrubbed from report.json');
+  assert.ok(!reportText.includes('?key='), 'Query strings must be scrubbed from report.json');
+
+  const [closedFailure, openFailure, cleanAfter] = JSON.parse(reportText).results;
+  assert.equal(closedFailure.status, 'fail');
+  assert.deepEqual(closedFailure.pages, [{url: `${base}/page`}]);
+  assert.equal(closedFailure.failedRequests.length, 2, JSON.stringify(closedFailure.failedRequests));
+  assert.ok(closedFailure.failedRequests.some(req => req.url === `${base}/api/fail/[hidden]` && req.status === 500));
+  assert.ok(closedFailure.failedRequests.some(req => req.url === 'http://127.0.0.1:1/dead/[hidden]' && typeof req.reason === 'string' && req.reason.length > 0));
+  assert.ok(!closedFailure.failedRequests.some(req => req.url.includes('/analytics')));
+  assert.deepEqual(closedFailure.pendingRequests, [{method: 'GET', url: `${base}/api/hang/[hidden]`}]);
+  assert.match(result.stdout, new RegExp(`^ {2}failed-request ${base}/api/fail/\\[hidden\\] 500$`, 'm'));
+  assert.match(result.stdout, new RegExp(`^ {2}failed-request http://127\\.0\\.0\\.1:1/dead/\\[hidden\\] `, 'm'));
+  assert.match(result.stdout, new RegExp(`^ {2}pending-request GET ${base}/api/hang/\\[hidden\\]$`, 'm'));
+
+  assert.equal(openFailure.status, 'fail');
+  assert.equal(openFailure.pages[0].url, `${base}/open-page`);
+  assert.equal(openFailure.pages[0].scrollY, 240);
+  assert.deepEqual(openFailure.pages[0].viewport, {width: 800, height: 600});
+  assert.ok((await stat(openFailure.pages[0].screenshot)).size > 0);
+  assert.equal(openFailure.failedRequests, undefined);
+  assert.equal(openFailure.pendingRequests, undefined);
+
+  assert.equal(cleanAfter.status, 'pass');
+  assert.equal(cleanAfter.failedRequests, undefined);
+  assert.equal(cleanAfter.pendingRequests, undefined);
 });
