@@ -3,8 +3,9 @@
 
 Each owning skill tells the agent to run a standalone `echo github-dev:skill-loaded <skill>` before its first write.
 The shell matcher sees that signal on every runtime that runs these hooks, so this script records a marker for the
-session (or the working folder when the runtime sends no session id) and allows matching writes for three hours. The
-deny reason names the skill but not the signal, so an agent has to load the skill to learn it.
+session (or the working folder when the runtime sends no session id) and allows matching writes for 12 hours in a
+session or three hours for the working-folder fallback. The deny reason names the skill but not the signal, so an agent
+has to load the skill to learn it.
 """
 
 from __future__ import annotations
@@ -16,7 +17,8 @@ from functools import cache
 from pathlib import Path
 
 SIGNAL = "github-dev:skill-loaded"
-TTL_SECONDS = 3 * 3600
+SESSION_TTL_SECONDS = 12 * 3600
+CWD_TTL_SECONDS = 3 * 3600
 OWNERS = {
     ("pr", "create"): ("create-pr",),
     ("pr", "edit"): ("create-pr", "update-pr-summary"),
@@ -35,7 +37,9 @@ def marker_dir(session: str | None, cwd: str) -> Path:
     from tempfile import gettempdir
 
     key = session or (
-        subprocess.run(["git", "-C", cwd, "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
+        subprocess.run(
+            ["git", "-C", cwd, "rev-parse", "--show-toplevel"], capture_output=True, text=True
+        ).stdout.strip()
         or cwd
     )
     return Path(gettempdir()) / f"github-dev-skills-{getuser()}" / sha256(key.encode()).hexdigest()[:16]
@@ -50,12 +54,13 @@ def main() -> None:
     command = (data.get("tool_input") or {}).get("command") or ""
     session, cwd = data.get("session_id"), data.get("cwd") or "."
     commands = shell_commands(command, cwd, names={"gh", "echo"}) if command else []
+    ttl = SESSION_TTL_SECONDS if session else CWD_TTL_SECONDS
     for action in gh_actions(data, commands):
         skills = OWNERS.get((action.kind, action.verb))
         if not skills or (action.verb == "edit" and not action.has_text):
             continue
         markers = (marker_dir(session, action.cwd or cwd) / skill for skill in skills)
-        if not any(m.exists() and time.time() - m.stat().st_mtime < TTL_SECONDS for m in markers):
+        if not any(m.exists() and time.time() - m.stat().st_mtime < ttl for m in markers):
             deny(
                 f"Load the github-dev:{skills[0]} skill (or read its SKILL.md) and follow it before this "
                 f"{action.kind} {action.verb}, then retry."
@@ -66,6 +71,7 @@ def main() -> None:
             marker = marker_dir(session, entry["cwd"])
             marker.mkdir(parents=True, exist_ok=True)
             (marker / words[1]).touch()
+
 
 if __name__ == "__main__":
     main()

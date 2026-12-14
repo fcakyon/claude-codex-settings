@@ -10,10 +10,14 @@ common words only when they pile up. En-dash is allowed.
 Words draw on Wikipedia "Signs of AI writing": https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing
 """
 
+import ast
+import io
 import json
+import posixpath
 import re
 import shlex
 import sys
+import tokenize
 from collections import namedtuple
 from pathlib import Path
 
@@ -98,6 +102,10 @@ HASH_EXT = {".py", ".rb", ".yaml", ".yml", ".toml"} | SHELL_EXT
 C_EXT = {".js", ".ts", ".jsx", ".tsx", ".c", ".cc", ".cpp", ".h", ".hpp", ".java", ".go", ".rs", ".css", ".scss", ".swift", ".kt", ".php"}
 # fmt: on
 
+HTML_ENTITY_RE = re.compile(r"&(?:[A-Za-z][A-Za-z0-9]+|#\d+|#x[0-9a-fA-F]+);")
+SCRATCH_PATH_RE = re.compile(r"(?:^|/)(?:\.system_generated|brain/[^/]+/scratch)/")
+_DOCSTRING_NODES = (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+
 
 Region = namedtuple("Region", "source text")
 Finding = namedtuple("Finding", "region start end rule replacement")
@@ -144,6 +152,8 @@ def md_text(text):
             continue
         keep[i : close + len(delimiter)] = [False] * (close + len(delimiter) - i)
         i = close + len(delimiter)
+    for match in HTML_ENTITY_RE.finditer(text):
+        keep[match.start() : match.end()] = [False] * (match.end() - match.start())
     return masked(text, keep)
 
 
@@ -155,12 +165,48 @@ def code_refs(text, ext):
     return text
 
 
-def hash_comments(text, ext=""):
-    """Mask everything except docstrings and quote-aware hash comments."""
+def _py_keep(text):
+    """Return a mask for Python docstrings and hash comments, or None on syntax error."""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return None
+
+    starts = [0] + [match.end() for match in re.finditer(r"\r\n|\n|\r", text)]
     keep = [False] * len(text)
-    for pattern in (r'^[ \t]*[rbuRBU]*""".*?"""', r"^[ \t]*[rbuRBU]*'''.*?'''"):
-        for match in re.finditer(pattern, text, flags=re.DOTALL | re.MULTILINE):
-            keep[match.start() : match.end()] = [True] * (match.end() - match.start())
+
+    def offset(lineno, col):
+        line_start = starts[lineno - 1]
+        line_end = starts[lineno] if lineno < len(starts) else len(text)
+        prefix = text[line_start:line_end].encode("utf-8", errors="replace")[:col].decode("utf-8", errors="replace")
+        return line_start + len(prefix)
+
+    for node in ast.walk(tree):
+        if not isinstance(node, _DOCSTRING_NODES) or not node.body:
+            continue
+        first = node.body[0]
+        if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant) and isinstance(first.value.value, str):
+            doc = first.value
+            start = offset(doc.lineno, doc.col_offset)
+            end = offset(doc.end_lineno, doc.end_col_offset)
+            keep[start:end] = [True] * (end - start)
+
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(text, newline=None).readline):
+            if tok.type == tokenize.COMMENT:
+                start = starts[tok.start[0] - 1] + tok.start[1]
+                end = starts[tok.end[0] - 1] + tok.end[1]
+                keep[start:end] = [True] * (end - start)
+    except (tokenize.TokenError, IndentationError):
+        pass
+    return keep
+
+
+def hash_comments(text, ext=""):
+    """Mask everything except Python docstrings and quote-aware hash comments."""
+    if ext == ".py" and (keep := _py_keep(text)) is not None:
+        return masked(text, keep)
+    keep = [False] * len(text)
     offset = 0
     for line in text.splitlines(keepends=True):
         quote = None
@@ -214,6 +260,9 @@ def c_comments(text):
 
 def checked(path, text, selected=None):
     """Return one source-preserving region for a known file type."""
+    normalized = posixpath.normpath(str(path).replace("\\", "/"))
+    if SCRATCH_PATH_RE.search(normalized):
+        return []
     ext = Path(path).suffix.lower()
     if ext in MD_EXT:
         text = md_text(text)
