@@ -112,6 +112,9 @@ jobs:
       - name: Test Antigravity reference packaging
         run: python .github/scripts/test_antigravity.py
 
+      - name: Test cross-tool plugin sync
+        run: python .github/scripts/test_sync_plugins.py
+
       - name: Test simplify guard
         run: python .github/scripts/test_simplify_guard.py
 

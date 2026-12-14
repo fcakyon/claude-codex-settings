@@ -126,6 +126,16 @@ The installer builds native Antigravity bundles from the shared skills and MCP s
 
 Codex and Cursor also accept the portable [Agent Plugins format](https://agent-plugins.org/). Their marketplace files and existing hook and agent settings differ, so this repo shares source content and generates tool-specific metadata instead of treating the APIs as identical.
 
+### Keep Plugins Updated
+
+Update all installed `claude-settings` plugins across Claude Code, Codex CLI, Cursor, and Antigravity CLI after pulling:
+
+```bash
+uv run .github/scripts/sync_plugins.py
+```
+
+The script skips missing CLIs, skips unconfigured Claude Code and Codex CLI marketplaces, skips Antigravity when no repo plugins are installed, ignores external non-local entries in the Claude marketplace catalog, and supports `--tools <claude|codex|cursor|antigravity>` and `--dry-run`.
+
 ### Required Tools
 
 #### jq (JSON processor - required for hooks)

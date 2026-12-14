@@ -24,6 +24,8 @@ claude-settings/
     sync-<vendor>-skills.sh              # per-vendor skill sync
     sync-versions.sh                     # version alignment
     release.sh                           # GitHub release creation
+    sync_plugins.py                      # cross-tool plugin updater
+    test_sync_plugins.py                 # cross-tool plugin updater tests
     validate_plugins.py                  # CI plugin validation
   plugins/
     <name>/
@@ -309,10 +311,12 @@ Codex and Cursor both support portable Agent Plugins (`plugin.json` and `mcp.jso
 
 ### Updating
 
-- Claude Code: `claude plugin marketplace update`, then `claude plugin update <name>@claude-settings` per plugin (no bulk flag), then run `/reload-plugins` or start a new session
-- Codex CLI: `codex plugin marketplace upgrade` refreshes the git snapshot and reinstalls configured plugins from a version-keyed cache, no per-plugin step
-- Cursor: `agent plugin marketplace update claude-settings` re-indexes the marketplace, then start a new `agent` session
-- Antigravity CLI: pull this repo and re-run `uv run .github/scripts/antigravity.py install <name>` or `sync`, which replaces the installed copy even at the same version
+Run `uv run .github/scripts/sync_plugins.py` after pulling to update installed plugins across Claude Code, Codex CLI, Cursor, and Antigravity CLI (see [INSTALL.md](INSTALL.md#keep-plugins-updated)):
+
+- Claude Code: updates `claude-settings`, then runs `claude plugin update <name>@claude-settings` per lagging plugin (then run `/reload-plugins` or start a new session)
+- Codex CLI: runs `codex plugin marketplace upgrade claude-settings`, reinstalling configured plugins from its version-keyed cache
+- Cursor: runs `agent plugin marketplace update claude-settings`, then start a new `agent` session
+- Antigravity CLI: reinstalls installed repo plugins whose version changed via `antigravity.py` (re-run `antigravity.py install <name>` or `sync` to overwrite same-version local edits)
 - Same-version edits will not ship, so bump the plugin `version` first (see Version alignment)
 
 ## Adding a New Plugin

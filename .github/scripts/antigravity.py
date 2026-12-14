@@ -49,7 +49,7 @@ def manifest_for(plugin: Path) -> dict | None:
     """
     if not any(plugin.glob("skills/*/SKILL.md")) and not (plugin / ".mcp.json").exists():
         return None
-    source = json.loads((plugin / ".claude-plugin/plugin.json").read_text())
+    source = json.loads((plugin / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
     return {"$schema": SCHEMA} | {
         key: source[key]
         for key in ("name", "version", "description", "author", "homepage", "repository", "license")
@@ -170,18 +170,19 @@ def package_plugin(plugin: Path, target: Path) -> None:
         elif source.is_file():
             shutil.copyfile(source, target / name)
     for skill in sorted((target / "skills").glob("*/SKILL.md")):
-        content = skill.read_text()
+        content = skill.read_text(encoding="utf-8")
         metadata, body = parse_frontmatter(content)
         destination = skill.parent.with_name(metadata["name"])
         if destination != skill.parent:
             skill.parent.rename(destination)
             skill = destination / "SKILL.md"
-        if len(body.encode()) > 24000:
-            skill.with_name("INSTRUCTIONS.md").write_text(content)
+        if len(body.encode("utf-8")) > 24000:
+            skill.with_name("INSTRUCTIONS.md").write_text(content, encoding="utf-8")
             skill.write_text(
                 "---" + content.split("---", 2)[1] + "---\n\n"
                 "Read [INSTRUCTIONS.md](INSTRUCTIONS.md) in this skill directory in full before starting. "
-                "Continue reading if a tool truncates it. Resolve its relative paths from this directory.\n"
+                "Continue reading if a tool truncates it. Resolve its relative paths from this directory.\n",
+                encoding="utf-8",
             )
     if (plugin / ".mcp.json").exists():
         shutil.copyfile(plugin / ".mcp.json", target / "mcp_config.json")
@@ -193,13 +194,13 @@ def package_plugin(plugin: Path, target: Path) -> None:
 
 def _read_json(path: Path) -> dict:
     """Read a JSON object file, returning an empty dict when missing."""
-    return json.loads(path.read_text()) if path.exists() else {}
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
 def _write_json(path: Path, data: dict) -> None:
     """Write a JSON object with 2-space indentation and a trailing newline."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2) + "\n")
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
 def _dedup_merge(existing: list, extra: list) -> list:
@@ -276,14 +277,51 @@ def merge_settings(existing: dict, template: dict, *, home: Path | None = None) 
     return merged
 
 
-def _run_agy_batch(names: list[str], action: str, *extra_args: str, env: dict[str, str]) -> None:
-    """Package each plugin into a shared temporary directory and run an agy plugin command."""
+def installed_plugins(env: dict[str, str] | None = None) -> dict[str, dict]:
+    """Return installed Antigravity plugins keyed by plugin name.
+
+    Args:
+        env (dict[str, str] | None, optional): Process environment for invoking agy.
+
+    Returns:
+        (dict[str, dict]): Installed plugin entries keyed by plugin name.
+    """
+    result = subprocess.run(
+        ["agy", "plugin", "list", "--json"],
+        env=env if env is not None else agy_env(),
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    entries = json.loads(result.stdout) if result.stdout.strip() else []
+    if not isinstance(entries, list):
+        raise ValueError("unexpected agy plugin list output")
+    return {entry["name"]: entry for entry in entries if isinstance(entry, dict) and "name" in entry}
+
+
+def run_agy_batch(
+    names: list[str],
+    action: str,
+    *extra_args: str,
+    env: dict[str, str],
+    binary: str = "agy",
+) -> None:
+    """Package each plugin into a shared temporary directory and run an agy plugin command.
+
+    Args:
+        names (list[str]): Plugin names to package and pass to agy.
+        action (str): Antigravity CLI subcommand such as install or validate.
+        *extra_args (str): Extra flags appended after the packaged bundle path.
+        env (dict[str, str]): Process environment for invoking agy.
+        binary (str, optional): Executable path or command name for the agy CLI.
+    """
     with tempfile.TemporaryDirectory(prefix="antigravity-") as directory:
         base = Path(directory)
         for name in dict.fromkeys(names):
             target = base / name
             package_plugin(ROOT / "plugins" / name, target)
-            subprocess.run(["agy", "plugin", action, str(target), *extra_args], env=env, check=True)
+            subprocess.run([binary, "plugin", action, str(target), *extra_args], env=env, check=True)
 
 
 def sync_antigravity(
@@ -291,14 +329,16 @@ def sync_antigravity(
     dry_run: bool = False,
     skip_plugins: bool = False,
     skip_settings: bool = False,
+    only_changed: bool = False,
 ) -> tuple[list[str], dict, dict]:
     """Sync Antigravity plugins and CLI settings from repo templates into home/.gemini.
 
     Args:
         home (Path): User home directory holding .gemini.
-        dry_run (bool): Return planned changes without installing or writing files.
-        skip_plugins (bool): Skip plugin installation and ~/.gemini/config/config.json merge.
-        skip_settings (bool): Skip ~/.gemini/antigravity-cli/settings.json merge.
+        dry_run (bool, optional): Return planned changes without installing or writing files.
+        skip_plugins (bool, optional): Skip plugin installation and ~/.gemini/config/config.json merge.
+        skip_settings (bool, optional): Skip ~/.gemini/antigravity-cli/settings.json merge.
+        only_changed (bool, optional): Reinstall only enabled plugins missing or at a different version.
 
     Returns:
         (tuple): Enabled plugin names, merged config dict, and merged settings dict.
@@ -310,20 +350,29 @@ def sync_antigravity(
     merged_settings: dict = {}
 
     if not skip_plugins:
-        config_template = json.loads(CONFIG_TEMPLATE.read_text())
+        config_template = json.loads(CONFIG_TEMPLATE.read_text(encoding="utf-8"))
         enabled = [name for name, entry in config_template.get("plugins", {}).items() if entry.get("enabled")]
-        if not dry_run:
-            _run_agy_batch(enabled, "install", env=agy_env(home))
+        env = agy_env(home)
+        targets = enabled
+        if only_changed:
+            current = {} if dry_run and shutil.which("agy") is None else installed_plugins(env)
+            targets = [
+                name
+                for name in enabled
+                if current.get(name, {}).get("version") != _read_json(ROOT / "plugins" / name / MANIFEST).get("version")
+            ]
+        if not dry_run and targets:
+            run_agy_batch(targets, "install", env=env)
         merged_config = merge_plugin_config(_read_json(config_path), config_template)
         if dry_run:
-            print(f"Would install {len(enabled)} plugins and update {config_path}")
+            print(f"Would install {len(targets)} plugins and update {config_path}")
         else:
             _write_json(config_path, merged_config)
 
     if not skip_settings:
         merged_settings = merge_settings(
             _read_json(settings_path),
-            json.loads(SETTINGS_TEMPLATE.read_text()),
+            json.loads(SETTINGS_TEMPLATE.read_text(encoding="utf-8")),
             home=home,
         )
         if dry_run:
@@ -345,15 +394,20 @@ def main() -> None:
     sync_parser.add_argument("--dry-run", action="store_true")
     sync_parser.add_argument("--skip-plugins", action="store_true")
     sync_parser.add_argument("--skip-settings", action="store_true")
+    sync_parser.add_argument("--only-changed", action="store_true")
     sync_parser.add_argument("--home", type=Path, default=Path.home())
     args = parser.parse_args()
     if args.action == "sync":
         sync_antigravity(
-            args.home, dry_run=args.dry_run, skip_plugins=args.skip_plugins, skip_settings=args.skip_settings
+            args.home,
+            dry_run=args.dry_run,
+            skip_plugins=args.skip_plugins,
+            skip_settings=args.skip_settings,
+            only_changed=args.only_changed,
         )
         return
     extra = () if args.action == "install" else ("--strict",)
-    _run_agy_batch(args.plugins, args.action, *extra, env=agy_env())
+    run_agy_batch(args.plugins, args.action, *extra, env=agy_env())
 
 
 if __name__ == "__main__":

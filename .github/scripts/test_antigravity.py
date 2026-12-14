@@ -23,6 +23,7 @@ from antigravity import (
     sync_antigravity,
 )
 from pathlib import Path
+from unittest.mock import patch
 
 
 class PackagingTests(unittest.TestCase):
@@ -199,6 +200,30 @@ class PackagingTests(unittest.TestCase):
             self.assertEqual(written["trustedWorkspaces"], ["/tmp/project"])
             self.assertEqual(written["agentMode"], "auto")
             self.assertIn(f"read_file({home / '.local/bin'})", written["permissions"]["allow"])
+
+    def test_sync_antigravity_only_changed_skips_current_plugins(self):
+        """Reinstall only enabled Antigravity plugins whose version differs or is missing."""
+        config = json.loads(CONFIG_TEMPLATE.read_text(encoding="utf-8"))
+        enabled = [name for name, entry in config["plugins"].items() if entry.get("enabled")]
+        current = {}
+        for name in enabled:
+            manifest = json.loads((ROOT / "plugins" / name / MANIFEST).read_text(encoding="utf-8"))
+            current[name] = {"name": name, "version": "0.0.1" if name == enabled[0] else manifest["version"]}
+        current.pop(enabled[-1])
+
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            with (
+                patch("antigravity.installed_plugins", return_value=current),
+                patch("antigravity.run_agy_batch") as batch,
+            ):
+                sync_antigravity(home, skip_settings=True, only_changed=True)
+                batch.assert_called_once()
+                self.assertEqual(batch.call_args.args[0], [enabled[0], enabled[-1]])
+
+            with patch("antigravity.shutil.which", return_value=None):
+                planned, _, _ = sync_antigravity(home, dry_run=True, skip_settings=True, only_changed=True)
+                self.assertEqual(planned, enabled)
 
 
 class HookTests(unittest.TestCase):
