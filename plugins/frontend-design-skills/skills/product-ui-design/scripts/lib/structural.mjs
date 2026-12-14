@@ -1,0 +1,1398 @@
+// Structural UI-slop checks over parsed HTML/JSX/Vue/Svelte/Astro element trees.
+
+import {
+  AVATAR_TRIGGER_SUFFIX_RE,
+  AVATAR_TRIGGER_TAG_RE,
+  BREAKPOINT_PREFIXES,
+  CARD_BLOCK_TAGS,
+  CHROME_TAGS,
+  CONTAINER_STEP_INDEX,
+  CONTAINER_VARIANT_RE,
+  INLINE_CONTROL_COMPONENTS,
+  INLINE_CONTROL_TAGS,
+  INTERACTIVE_PROP_RE,
+  KPI_EXPR_RE,
+  KPI_LITERAL_RE,
+  LABEL_BOX_CLASS_GROUPS,
+  LABEL_BOX_DISPLAY_RE,
+  LABEL_BOX_SR_RE,
+  LABEL_BOX_TOKEN_RE,
+  LABEL_BOX_WIDTH_RE,
+  LEGAL_EXPR_CONST_RE,
+  LEGAL_EXPR_PROP_RE,
+  LEGAL_I18N_KEY_RE,
+  LEGAL_ROUTE_RE,
+  LEGAL_SETTINGS_PROP_RE,
+  LEGAL_SETTINGS_ROUTE_RE,
+  LEGAL_TEXT_RE,
+  LOGOUT_EXPR_RE,
+  LOGOUT_ICON_NAME_RE,
+  LOGOUT_ICON_TAG_RE,
+  LOGOUT_LABEL_RE,
+  MEDIA_TAGS,
+  MENU_OR_POPOVER_BODY_TAG_RE,
+  MENU_OR_POPOVER_COMPOUND_RE,
+  MENU_OR_POPOVER_WRAPPER_RE,
+  NON_CHROME_BLOCK_TAGS,
+  NON_CHROME_COMPONENT_RE,
+  PILL_TAGS,
+  RULE_REMEDIES,
+  TW_TOKEN_RE,
+} from "./constants.mjs";
+import { parseLengthPx, splitTopLevel, stripVariantPrefix } from "./css.mjs";
+import {
+  extractAttrValues,
+  extractIconSymbols,
+  extractJsStringChunks,
+  extractTagClasses,
+  foldTurkish,
+  getNodeBaseSet,
+  getNodeInlineDecls,
+  getNodeTokens,
+  getSubtreeExprs,
+  getSubtreeText,
+  hasSubtreeTag,
+  isInteractiveElement,
+  parseMarkupElements,
+  unwrapFragments,
+} from "./dom.mjs";
+
+function isHeaderContainer(ancestors) {
+  for (const anc of ancestors) {
+    if (anc.tagLow === "footer" || anc.tagLow === "article" || anc.tagLow === "aside" || anc.tagLow === "dialog" || anc.tagLow === "table") {
+      return null;
+    }
+  }
+  for (let i = ancestors.length - 1; i >= 0; i--) {
+    if (ancestors[i].tagLow === "header") return "header";
+  }
+  for (let i = ancestors.length - 1; i >= 0; i--) {
+    const nav = ancestors[i];
+    if (nav.tagLow !== "nav") continue;
+    if (ancestors.some((a) => a.tagLow === "main" || a.tagLow === "section")) return null;
+    if (
+      ancestors.some((a) => /\b(?:footer|legal|settings|sidebar|aside|drawer|breadcrumb|toc|tabs?|copyright)\b/i.test(a.tagText)) ||
+      getNodeBaseSet(nav).has("border-t") ||
+      (nav.parent && getNodeBaseSet(nav.parent).has("border-t"))
+    ) {
+      return null;
+    }
+    const baseSet = getNodeBaseSet(nav);
+    const hasFixedTop = (baseSet.has("sticky") || baseSet.has("fixed")) && [...baseSet].some((b) => /^(?:top-0|inset-x-0)$/.test(b));
+    const hasBottomBorder = baseSet.has("border-b");
+    const hasTopBarHint = /(?:topbar|top-bar|navbar|nav-bar|header|primary[-_\s]+nav|main[-_\s]+nav)/i.test(nav.tagText);
+    const hasHomeLink = hasSubtreeTag(
+      nav,
+      (d) =>
+        (d.tagLow === "a" || d.tagName === "Link" || d.tagName === "NavLink") &&
+        extractAttrValues(d.tagText, ["href", "to"]).some((v) => v.kind === "quoted" && v.body === "/"),
+    );
+    return hasFixedTop || hasBottomBorder || hasTopBarHint || hasHomeLink ? "nav" : null;
+  }
+  return null;
+}
+
+function referencesLegal(node) {
+  const textCandidates = [getSubtreeText(node)];
+  const exprCandidates = [...getSubtreeExprs(node)];
+  for (const val of extractAttrValues(node.tagText, ["aria-label", "title"])) {
+    if (val.kind === "quoted") textCandidates.push(val.body);
+    else exprCandidates.push(val.body);
+  }
+  const foldedText = foldTurkish(textCandidates.join(" "));
+  if (foldedText && LEGAL_TEXT_RE.test(foldedText)) return true;
+
+  for (const val of extractAttrValues(node.tagText, ["href", "to"])) {
+    if (val.kind === "quoted") {
+      if (LEGAL_ROUTE_RE.test(val.body) && !LEGAL_SETTINGS_ROUTE_RE.test(val.body)) return true;
+    } else {
+      for (const chunk of extractJsStringChunks(val.body)) {
+        if (LEGAL_ROUTE_RE.test(chunk) && !LEGAL_SETTINGS_ROUTE_RE.test(chunk)) return true;
+      }
+      if ((LEGAL_EXPR_PROP_RE.test(val.body) || LEGAL_EXPR_CONST_RE.test(val.body)) && !LEGAL_SETTINGS_PROP_RE.test(val.body)) {
+        return true;
+      }
+    }
+  }
+
+  for (const expr of exprCandidates) {
+    for (const chunk of extractJsStringChunks(expr)) {
+      if (LEGAL_I18N_KEY_RE.test(chunk) && !LEGAL_SETTINGS_PROP_RE.test(chunk)) return true;
+    }
+  }
+  return false;
+}
+
+function checkHeaderLegalLink(node, ancestors, emit) {
+  const isAction =
+    node.tagLow === "a" ||
+    node.tagLow === "button" ||
+    node.tagName === "Link" ||
+    node.tagName === "NavLink" ||
+    node.tagName === "Button" ||
+    node.tagName === "RouterLink" ||
+    node.tagName === "NuxtLink";
+  if (!isAction) return;
+  const container = isHeaderContainer(ancestors);
+  if (!container) return;
+  if (referencesLegal(node)) {
+    emit(node.openOffset, "header-legal-link", "fix", `Privacy, terms, or legal link/control inside <${container}>.`, RULE_REMEDIES["header-legal-link"]);
+  }
+}
+
+function isTinyDotElement(node) {
+  if (node.children.length > 0 || node.ownTexts.length > 0 || node.ownExprs.length > 0) return false;
+  if (node.tagLow !== "span" && node.tagLow !== "div" && node.tagLow !== "i" && node.tagLow !== "b") return false;
+  const baseSet = getNodeBaseSet(node);
+  const inline = getNodeInlineDecls(node);
+  const hasCircleRadius =
+    baseSet.has("rounded-full") ||
+    inline.some((d) => d.prop === "border-radius" && (d.value.trim() === "50%" || (parseLengthPx(d.value) ?? 0) >= 999));
+  if (!hasCircleRadius) return false;
+  const tinyRe = /^(?:1|1\.5|2|2\.5|3|\[(?:[2-9]|1[0-2])px\])$/;
+  let tinyW = false;
+  let tinyH = false;
+  for (const b of baseSet) {
+    if (b.startsWith("size-") && tinyRe.test(b.slice(5))) {
+      tinyW = true;
+      tinyH = true;
+    } else if (b.startsWith("w-") && tinyRe.test(b.slice(2))) tinyW = true;
+    else if (b.startsWith("h-") && tinyRe.test(b.slice(2))) tinyH = true;
+  }
+  if (tinyW && tinyH) return true;
+  const wPx = parseLengthPx(inline.find((d) => d.prop === "width")?.value);
+  const hPx = parseLengthPx(inline.find((d) => d.prop === "height")?.value);
+  return wPx !== null && hPx !== null && wPx > 0 && wPx <= 12 && hPx > 0 && hPx <= 12;
+}
+
+function isAboveMainHeading(pillNode, allNodes) {
+  const startIdx = allNodes.indexOf(pillNode);
+  if (startIdx === -1) return false;
+  if (pillNode.parent) {
+    for (const t of pillNode.parent.ownTexts) {
+      if (t.offset >= pillNode.endOffset && t.offset - pillNode.endOffset <= 700) return false;
+    }
+  }
+  for (let idx = startIdx + 1; idx < allNodes.length; idx++) {
+    const next = allNodes[idx];
+    if (next.openOffset < pillNode.endOffset) continue;
+    if (next.openOffset - pillNode.endOffset > 700) return false;
+    if (next.tagLow === "h1" || next.tagLow === "h2") return true;
+    if (next.tagLow === "div" || next.tagLow === "") {
+      if (next.ownTexts.length > 0 || next.ownExprs.length > 0 || isSurfaceCard(next)) return false;
+      continue;
+    }
+    return false;
+  }
+  return false;
+}
+
+function isMonogramBox(node) {
+  const baseSet = getNodeBaseSet(node);
+  const isSquare =
+    [...baseSet].some((b) => /^size-(?:[6-9]|10|11|12)$/.test(b)) ||
+    ([...baseSet].some((b) => /^w-(?:[6-9]|10|11|12)$/.test(b)) && [...baseSet].some((b) => /^h-(?:[6-9]|10|11|12)$/.test(b)));
+  if (!isSquare) return false;
+  const text = getSubtreeText(node);
+  return text.length > 0 && text.length <= 3;
+}
+
+function hasIconOrMarkNode(node, iconSymbols) {
+  const isMark = (n) =>
+    n.tagLow === "svg" ||
+    n.tagLow === "img" ||
+    n.tagName === "Image" ||
+    iconSymbols.has(n.tagName) ||
+    /(?:Logo|Brand|Mark)$/i.test(n.tagName) ||
+    isMonogramBox(n);
+  return isMark(node) || hasSubtreeTag(node, isMark);
+}
+
+function hasLogoMarkDescendant(node, iconSymbols) {
+  return hasSubtreeTag(
+    node,
+    (d) =>
+      d.tagLow === "img" ||
+      d.tagName === "Image" ||
+      /(?:Logo|Brand|Mark)$/i.test(d.tagName) ||
+      ((d.tagLow === "svg" || iconSymbols.has(d.tagName)) &&
+        hasSubtreeTag(node, (t) => t !== d && (getNodeBaseSet(t).has("font-semibold") || getNodeBaseSet(t).has("font-bold") || /^h[1-3]$/.test(t.tagLow)))),
+  );
+}
+
+function isBrandLockupChunk(node, iconSymbols) {
+  if (node.tagLow === "img" || node.tagName === "Image" || /(?:Logo|Brand|Mark)$/i.test(node.tagName)) return true;
+  if (/\b(?:brand|logo)\b/i.test(node.tagText)) return true;
+  if (node.tagLow === "a" || node.tagName === "Link" || node.tagName === "NavLink") {
+    const isHome = extractAttrValues(node.tagText, ["href", "to"]).some((v) => v.kind === "quoted" && v.body === "/");
+    if (isHome) return true;
+    return hasLogoMarkDescendant(node, iconSymbols);
+  }
+  return hasLogoMarkDescendant(node, iconSymbols);
+}
+
+function isBesideBrandLockup(pillNode, ancestors, iconSymbols) {
+  const linkAnc = [...ancestors].reverse().find((a) => a.tagLow === "a" || a.tagName === "Link" || a.tagName === "NavLink");
+  if (linkAnc) {
+    const isHome = extractAttrValues(linkAnc.tagText, ["href", "to"]).some((v) => v.kind === "quoted" && v.body === "/");
+    if (!isHome && !/\b(?:brand|logo)\b/i.test(linkAnc.tagText) && !hasLogoMarkDescendant(linkAnc, iconSymbols)) return false;
+    return hasSubtreeTag(
+      linkAnc,
+      (d) => d !== pillNode && !pillNode.children.includes(d) && (isBrandLockupChunk(d, iconSymbols) || d.tagLow === "svg" || iconSymbols.has(d.tagName) || d.ownTexts.length > 0),
+    );
+  }
+  const parent = pillNode.parent;
+  if (!parent || parent.tagLow === "nav") return false;
+  const parentBase = getNodeBaseSet(parent);
+  if (parentBase.has("justify-between") || parentBase.has("justify-end") || parentBase.has("ml-auto")) return false;
+  const siblings = unwrapFragments(parent.children);
+  const idx = siblings.indexOf(pillNode);
+  if (idx === -1) return false;
+  const neighbors = [];
+  if (idx > 0) neighbors.push(siblings[idx - 1]);
+  if (idx + 1 < siblings.length) neighbors.push(siblings[idx + 1]);
+  for (let k = 0; k < idx; k++) {
+    const sib = siblings[k];
+    if (sib.tagLow === "nav" || getNodeBaseSet(sib).has("ml-auto")) return false;
+    if (sib.tagLow === "button" || sib.tagName === "Button") return false;
+  }
+  if (neighbors.some((sib) => isBrandLockupChunk(sib, iconSymbols))) return true;
+  const hasPrevMark = siblings.slice(0, idx).some((sib) => hasIconOrMarkNode(sib, iconSymbols));
+  const prevSib = idx > 0 ? siblings[idx - 1] : null;
+  const prevIsWordmark =
+    prevSib &&
+    (getNodeBaseSet(prevSib).has("font-semibold") ||
+      getNodeBaseSet(prevSib).has("font-bold") ||
+      getNodeBaseSet(prevSib).has("tracking-tight") ||
+      /^h[1-3]$/.test(prevSib.tagLow) ||
+      hasSubtreeTag(prevSib, (d) => getNodeBaseSet(d).has("font-semibold") || getNodeBaseSet(d).has("font-bold")));
+  return Boolean(hasPrevMark && prevIsWordmark);
+}
+
+function checkDecorativeBrandPill(node, ancestors, allNodes, iconSymbols, emit) {
+  if (!PILL_TAGS.has(node.tagLow)) return;
+  if (isInteractiveElement(node)) return;
+  if (hasSubtreeTag(node, (d) => isInteractiveElement(d) || /^(?:ChevronDown|ChevronsUpDown|CaretDown|ChevronUpDown|ExpandMore|KeyboardArrowDown)(?:Icon)?$/.test(d.tagName))) {
+    return;
+  }
+
+  const baseSet = getNodeBaseSet(node);
+  const inline = getNodeInlineDecls(node);
+  const hasExplicitNonPillRadius = [...baseSet].some((b) => /^rounded-(?:none|xs|sm|md|lg|xl|2xl|3xl)$/.test(b));
+  const hasRoundedFull =
+    baseSet.has("rounded-full") ||
+    inline.some((d) => d.prop === "border-radius" && (parseLengthPx(d.value) ?? 0) >= 999);
+  const isPillComponent = node.tagName === "Badge" || node.tagName === "Chip" || node.tagName === "Pill";
+  if (!hasRoundedFull && !(isPillComponent && !hasExplicitNonPillRadius)) return;
+
+  const text = getSubtreeText(node);
+  const exprs = getSubtreeExprs(node);
+  const labelOnly = text.replace(/[•\u2022]|&bull;|&#8226;/g, "").trim();
+  if (!labelOnly && exprs.length === 0) return;
+
+  const hasBullet = /[•\u2022]|&bull;|&#8226;/.test(text);
+  const hasDotChild = hasSubtreeTag(node, isTinyDotElement);
+  const inDisallowedEyebrowContainer = ancestors.some((a) =>
+    /^(?:footer|nav|table|ul|ol|aside|dialog|a|button)$/.test(a.tagLow) ||
+    /(?:Button|Link|Trigger)$/.test(a.tagName),
+  );
+
+  if (!inDisallowedEyebrowContainer && (hasDotChild || hasBullet) && isAboveMainHeading(node, allNodes)) {
+    emit(node.openOffset, "decorative-brand-pill", "review", "Static decorative dot eyebrow pill above heading.", RULE_REMEDIES["decorative-brand-pill"].eyebrow);
+    return;
+  }
+
+  const inHeader = ancestors.some((a) => a.tagLow === "header");
+  const blockedHeaderAncestor = ancestors.some((a) =>
+    /^(?:footer|article|aside|dialog|table|button)$/.test(a.tagLow) ||
+    /(?:Button|Trigger|Select|Dropdown|Menu|Popover|Combobox)$/.test(a.tagName) ||
+    /\b(?:onClick|onPress|aria-haspopup)\s*=|\brole\s*=\s*["']?button["']?/i.test(a.tagText),
+  );
+  if (!inHeader || blockedHeaderAncestor) return;
+
+  const hasTintedBg =
+    [...baseSet].some((b) => b.startsWith("bg-") && !/^bg-(?:transparent|none|white|black|background|surface|inherit|current)$/.test(b)) ||
+    inline.some((d) => (d.prop === "background" || d.prop === "background-color") && !/^(?:transparent|none)$/i.test(d.value.trim())) ||
+    (isPillComponent && /\b(?:color|variant)\s*=/.test(node.tagText));
+  if (!hasTintedBg) return;
+
+  if (/^(?:\d+\+?|(?:⌘|Ctrl|Alt|Shift|Meta|\^|\+|K|\/)+)$/i.test(labelOnly) && exprs.length === 0) return;
+  if (isBesideBrandLockup(node, ancestors, iconSymbols)) {
+    emit(node.openOffset, "decorative-brand-pill", "review", "Decorative rounded pill badge next to brand lockup in `<header>`.", RULE_REMEDIES["decorative-brand-pill"].lockup);
+  }
+}
+
+function isSurfaceCard(node) {
+  if (isInteractiveElement(node) || node.tagLow === "dl" || node.tagLow === "table") return false;
+  if (node.tagName === "Card" || node.tagName === "CardRoot") return true;
+  const baseSet = getNodeBaseSet(node);
+  const inline = getNodeInlineDecls(node);
+  const hasCardRadius =
+    [...baseSet].some((b) => /^rounded(?:-(?:xs|sm|md|lg|xl|2xl|3xl|\[[^\]]+\]))?$/.test(b)) ||
+    inline.some((d) => {
+      if (d.prop !== "border-radius") return false;
+      const px = parseLengthPx(d.value);
+      return px !== null && px > 0 && px < 999;
+    });
+  if (!hasCardRadius) return false;
+  const hasBorder = [...baseSet].some(
+    (b) => b === "border" || (/^border-/.test(b) && !/^border-(?:0|none|collapse|separate|spacing|x|y|t|r|b|l|s|e)(?:-|$)/.test(b)),
+  );
+  const hasBg = [...baseSet].some(
+    (b) => b.startsWith("bg-") && !/^bg-(?:transparent|none|clip-|no-repeat|cover|contain|center|fixed|local|scroll|origin-)/.test(b),
+  );
+  const hasShadow = [...baseSet].some((b) => /^shadow(?:-(?:2xs|xs|sm|md|lg|xl|2xl|inner|\[[^\]]+\]))?$/.test(b));
+  const hasRing = [...baseSet].some((b) => /^ring(?:-(?:1|2|inset|[a-z]+(?:-\d+)?(?:\/\d+)?))?$/.test(b));
+  const hasInlineSurface = inline.some((d) =>
+    /^(?:border|border-color|background|background-color|box-shadow)$/.test(d.prop) && !/^(?:none|0|transparent)$/i.test(d.value.trim()),
+  );
+  return hasBorder || hasBg || hasShadow || hasRing || hasInlineSurface;
+}
+
+function hasCardMediaAttr(tagText) {
+  if (/\b(?:icon|logo|image|media|avatar|startContent|leading|action|href|to|onClick|onPress)\s*=/i.test(tagText)) return true;
+  return /<(?:svg|img|Image|[A-Z]\w*Icon)\b/.test(tagText);
+}
+
+function isVisualOrIconNode(node, iconSymbols) {
+  if (
+    node.tagLow === "svg" ||
+    MEDIA_TAGS.has(node.tagLow) ||
+    node.tagLow === "iframe" ||
+    node.tagName === "Image" ||
+    node.tagName === "Picture" ||
+    node.tagName === "Video" ||
+    /(?:Icon|Logo|Mark|Avatar|Illustration|Graphic|Chart|Sparkline|Preview|Mockup|Screenshot|Thumbnail)$/.test(node.tagName) ||
+    /\.(?:icon|Icon|logo|Logo)$/.test(node.tagName) ||
+    iconSymbols.has(node.tagName)
+  ) {
+    return true;
+  }
+  if (node.selfClosing && (/^[A-Z]/.test(node.tagName) || node.tagName.includes("."))) {
+    const baseSet = getNodeBaseSet(node);
+    const hasIconSize =
+      [...baseSet].some((b) => /^size-(?:3|3\.5|4|5|6|7|8)$/.test(b)) ||
+      ([...baseSet].some((b) => /^w-(?:3|3\.5|4|5|6|7|8)$/.test(b)) && [...baseSet].some((b) => /^h-(?:3|3\.5|4|5|6|7|8)$/.test(b)));
+    if (hasIconSize || /\b(?:size|strokeWidth)\s*=/.test(node.tagText)) return true;
+  }
+  return node.ownExprs.some((e) => /(?:^|\.)(?:icon|Icon|logo|Logo|avatar|image|img)\b|\b(?:renderIcon|getIcon)\b/.test(e.expr));
+}
+
+function hasKpiReadout(node) {
+  if (/^h[1-6]$/.test(node.tagLow)) return false;
+  const ownText = node.ownTexts.map((t) => t.text).join(" ").trim();
+  if (ownText && KPI_LITERAL_RE.test(ownText)) return true;
+  const baseSet = getNodeBaseSet(node);
+  const hasNumericTypography =
+    baseSet.has("tabular-nums") ||
+    (baseSet.has("font-mono") && [...baseSet].some((b) => /^text-(?:xl|2xl|3xl|4xl|5xl)$/.test(b)));
+  if (hasNumericTypography && (/\d/.test(ownText) || node.ownExprs.length > 0)) return true;
+  return node.ownExprs.some((e) => KPI_EXPR_RE.test(e.expr));
+}
+
+function hasSubtreeTextOrExpr(node) {
+  if (node.ownTexts.some((t) => /[A-Za-z0-9\p{L}]/u.test(t.text)) || node.ownExprs.length > 0) return true;
+  return node.children.some(hasSubtreeTextOrExpr);
+}
+
+function countCardTextBlocks(node, state) {
+  if (/^(?:h[1-6]|p)$/.test(node.tagLow) || /(?:Title|Heading|Description|Subtitle)$/.test(node.tagName)) {
+    if (hasSubtreeTextOrExpr(node)) {
+      state.blocks++;
+      if (/^h[1-6]$/.test(node.tagLow) || /(?:Title|Heading)$/.test(node.tagName)) state.hasHeadingOrBodyRole = true;
+      if (node.tagLow === "p" || /(?:Description|Subtitle)$/.test(node.tagName)) state.hasHeadingOrBodyRole = true;
+    }
+    return;
+  }
+  if (node.ownTexts.some((t) => /[A-Za-z0-9\p{L}]/u.test(t.text)) || node.ownExprs.length > 0) {
+    state.blocks++;
+    const baseSet = getNodeBaseSet(node);
+    if (baseSet.has("font-semibold") || baseSet.has("font-bold") || baseSet.has("font-medium") || baseSet.has("text-lg") || baseSet.has("text-base")) {
+      state.hasHeadingOrBodyRole = true;
+    }
+  }
+  for (const ch of node.children) countCardTextBlocks(ch, state);
+}
+
+function isTextOnlyFeatureCard(card, iconSymbols) {
+  if (hasCardMediaAttr(card.tagText)) return false;
+  let disqualified = false;
+  const inspect = (n) => {
+    if (disqualified) return;
+    if (isInteractiveElement(n) || isVisualOrIconNode(n, iconSymbols) || hasKpiReadout(n)) {
+      disqualified = true;
+      return;
+    }
+    if (/^(?:table|thead|tbody|tr|td|th|dl|dt|dd|pre)$/.test(n.tagLow)) {
+      disqualified = true;
+      return;
+    }
+    for (const ch of n.children) inspect(ch);
+  };
+  inspect(card);
+  if (disqualified) return false;
+  const state = { blocks: 0, hasHeadingOrBodyRole: false };
+  countCardTextBlocks(card, state);
+  return state.blocks >= 2 && state.hasHeadingOrBodyRole;
+}
+
+function checkTextOnlyFeatureGrid(gridNode, iconSymbols, emit) {
+  if (gridNode.tagLow === "dl" || gridNode.tagLow === "table" || gridNode.tagLow === "thead" || gridNode.tagLow === "tbody") return;
+  const baseSet = getNodeBaseSet(gridNode);
+  const inline = getNodeInlineDecls(gridNode);
+  const isMultiColTw = [...baseSet].some((b) => /^grid-cols-(?:[2-6]|\[repeat\([2-6],)/.test(b));
+  const gridColsDecl = inline.find((d) => d.prop === "grid-template-columns")?.value ?? "";
+  const isMultiColInline =
+    /repeat\(\s*[2-6]\s*,/i.test(gridColsDecl) || splitTopLevel(gridColsDecl, /\s/).length >= 2;
+  if (!isMultiColTw && !isMultiColInline) return;
+
+  let textOnlyCount = 0;
+  let hasMapTemplate = false;
+  for (const child of unwrapFragments(gridNode.children)) {
+    if (!isSurfaceCard(child)) continue;
+    if (isTextOnlyFeatureCard(child, iconSymbols)) {
+      textOnlyCount++;
+      if (child.inMap) hasMapTemplate = true;
+    }
+  }
+  if (hasMapTemplate || textOnlyCount >= 2) {
+    emit(
+      gridNode.openOffset,
+      "text-only-feature-grid",
+      "review",
+      "Multi-column grid of text-only bordered/surface cards without icons, logos, KPIs, or interactive controls.",
+      RULE_REMEDIES["text-only-feature-grid"],
+    );
+  }
+}
+
+function isVisibleTextExpr(exprObj) {
+  const expr = exprObj.expr.trim();
+  if (!expr || /^(?:true|false|null|undefined)$/.test(expr)) return false;
+  if (/^(?:[A-Za-z_$][\w$]*\.)?(?:icon|Icon|logo|Logo|svg|img)$/i.test(expr)) return false;
+  return !/\b(?:renderIcon|getIcon)\b/.test(expr);
+}
+
+function hasSubtreeVisibleText(node) {
+  if (node.tagLow === "svg" || node.tagLow === "style" || node.tagLow === "script") return false;
+  if (getNodeBaseSet(node).has("sr-only")) return false;
+  if (node.ownTexts.some((t) => /[A-Za-z0-9\p{L}]/u.test(t.text))) return true;
+  if (node.ownExprs.some(isVisibleTextExpr)) return true;
+  return node.children.some(hasSubtreeVisibleText);
+}
+
+function isInlineIconName(tagName, iconSymbols) {
+  const low = tagName.toLowerCase();
+  return (
+    low === "svg" ||
+    low === "img" ||
+    tagName === "Image" ||
+    tagName === "Icon" ||
+    /(?:Icon|Logo|Mark)$/.test(tagName) ||
+    iconSymbols.has(tagName)
+  );
+}
+
+function hasInlineIconAttr(tagText, iconSymbols) {
+  for (const val of extractAttrValues(tagText, ["startContent", "endContent", "leadingIcon", "trailingIcon", "icon"])) {
+    if (val.kind !== "expr") continue;
+    for (const m of val.body.matchAll(/<([A-Za-z][A-Za-z0-9._:-]*)(?=[\s/>])/g)) {
+      if (isInlineIconName(m[1], iconSymbols)) return true;
+    }
+  }
+  return false;
+}
+
+function hasDirectInlineIcon(controlNode, iconSymbols) {
+  if (hasInlineIconAttr(controlNode.tagText, iconSymbols)) return true;
+  const walk = (n) => {
+    for (const ch of n.children) {
+      if (isInlineIconName(ch.tagName, iconSymbols)) return true;
+      if (ch.tagLow === "svg" || ch.tagLow === "style" || ch.tagLow === "script") continue;
+      if (getNodeBaseSet(ch).has("sr-only")) continue;
+      // Stop descending when an intermediate container owns its own visible text row.
+      if (hasSubtreeVisibleText(ch)) continue;
+      if (walk(ch)) return true;
+    }
+    return false;
+  };
+  return walk(controlNode);
+}
+
+function hasMultiLineCardStructure(controlNode) {
+  let textBlockDivs = 0;
+  let multiLine = false;
+  const walk = (n) => {
+    if (multiLine) return;
+    if (n !== controlNode && CARD_BLOCK_TAGS.has(n.tagLow)) {
+      multiLine = true;
+      return;
+    }
+    if (n !== controlNode && n.tagLow === "div") {
+      const nBase = getNodeBaseSet(n);
+      if ((nBase.has("flex-col") || nBase.has("flex-col-reverse")) && hasSubtreeVisibleText(n)) {
+        multiLine = true;
+        return;
+      }
+      const hasDirectDivText =
+        n.ownTexts.some((t) => /[A-Za-z0-9\p{L}]/u.test(t.text)) ||
+        n.ownExprs.some(isVisibleTextExpr) ||
+        n.children.some((ch) => ch.tagLow !== "div" && hasSubtreeVisibleText(ch));
+      if (hasDirectDivText) {
+        textBlockDivs++;
+        if (textBlockDivs >= 2) {
+          multiLine = true;
+          return;
+        }
+      }
+    }
+    for (const ch of n.children) walk(ch);
+  };
+  walk(controlNode);
+  return multiLine;
+}
+
+function isListRow(node) {
+  return node.tagLow === "li" || node.tagLow === "tr" || /\srole\s*=\s*["'](?:row|listitem)["']/i.test(node.tagText);
+}
+
+function hidesRowActions(node) {
+  if (isMenuOrPopoverBody(node) || /^(?:nav|menu|details|dialog)$/.test(node.tagLow)) return true;
+  if (isHiddenAttr(node.tagText)) return true;
+  const tokens = extractTagClasses(node.tagText, TW_TOKEN_RE, true);
+  return tokens.some((t) => ["hidden", "invisible", "opacity-0", "sr-only"].includes(t)) &&
+    !tokens.some((t) => /^(?:sm|md|lg|xl|2xl):(?:flex|inline-flex|block|inline|grid|visible|opacity-100)$/.test(t));
+}
+
+function checkRowActions(row, iconSymbols, emit) {
+  let buttons = 0;
+  let labeled = 0;
+  let namedIcons = 0;
+  let links = 0;
+  const visit = (node) => {
+    if (isListRow(node) || hidesRowActions(node)) return;
+    if (/\srole\s*=\s*["'](?:navigation|checkbox|switch|radio|tab)["']/i.test(node.tagText)) return;
+    if (isButtonControl(node) || node.tagName.endsWith("Button") || getNodeBaseSet(node).has("button")) {
+      buttons++;
+      if (hasVisibleButtonText(node)) labeled++;
+      else if (
+        (extractAttrValues(node.tagText, ["aria-label", "aria-labelledby"]).some((v) => v.kind === "expr" ? hasMeaningfulButtonExpr(v.body) : v.body.trim()) ||
+          hasSubtreeTag(node, (child) => (getNodeBaseSet(child).has("sr-only") || getNodeBaseSet(child).has("visually-hidden")) && hasVisibleButtonText(child))) &&
+        (node.tagName.endsWith("IconButton") || hasDirectInlineIcon(node, iconSymbols))
+      ) namedIcons++;
+    } else if (node.tagLow === "a" || node.tagName.endsWith("Link")) {
+      links++;
+    } else {
+      node.children.forEach(visit);
+    }
+  };
+  row.children.forEach(visit);
+  if (buttons <= 2 && buttons === namedIcons) return;
+  if (labeled >= 2 || buttons >= 3 || (buttons >= 2 && links >= 1)) {
+    emit(row.openOffset, "crowded-row-actions", "review",
+      "Several controls share a list row. Check whether each needs to be visible on every item.",
+      RULE_REMEDIES["crowded-row-actions"]);
+  }
+}
+
+function checkUnalignedFlexControl(node, iconSymbols, emit) {
+  if (!INLINE_CONTROL_TAGS.has(node.tagLow) && !INLINE_CONTROL_COMPONENTS.has(node.tagName)) return;
+  const baseSet = getNodeBaseSet(node);
+  if (!baseSet.has("flex") && !baseSet.has("inline-flex")) return;
+  if (
+    baseSet.has("flex-col") ||
+    baseSet.has("flex-col-reverse") ||
+    baseSet.has("items-center") ||
+    baseSet.has("place-items-center")
+  ) {
+    return;
+  }
+  const inline = getNodeInlineDecls(node);
+  if (inline.some((d) => d.prop === "flex-direction" && /^column(?:-reverse)?$/i.test(d.value))) return;
+  if (inline.some((d) => (d.prop === "align-items" || d.prop === "place-items") && /\bcenter\b/i.test(d.value))) {
+    return;
+  }
+  if (hasMultiLineCardStructure(node)) return;
+  if (!hasDirectInlineIcon(node, iconSymbols)) return;
+  if (!hasSubtreeVisibleText(node)) return;
+
+  emit(
+    node.openOffset,
+    "unaligned-inline-icon",
+    "review",
+    `Horizontal flex <${node.tagName}> pairs an icon with text without \`items-center\`.`,
+    RULE_REMEDIES["unaligned-inline-icon"],
+  );
+}
+
+function isChromeDisqualifiedNode(node, { allowFooter = false } = {}) {
+  if (!allowFooter && node.tagLow === "footer") return true;
+  return NON_CHROME_BLOCK_TAGS.has(node.tagLow) || NON_CHROME_COMPONENT_RE.test(node.tagName);
+}
+
+function isTriggerContainer(node) {
+  return AVATAR_TRIGGER_TAG_RE.test(node.tagName) || AVATAR_TRIGGER_SUFFIX_RE.test(node.tagName);
+}
+
+function isAvatarTriggerWrapper(node) {
+  if (!node.tagName) return false;
+  if (node.tagLow === "button" || node.tagLow === "a" || node.tagLow === "summary") return true;
+  if (isTriggerContainer(node)) return true;
+  return INTERACTIVE_PROP_RE.test(node.tagText);
+}
+
+function isMenuOrPopoverBody(node) {
+  if (/\brole\s*=\s*["']?(?:menu|listbox|dialog|menuitem)["']?/i.test(node.tagText)) return true;
+  return MENU_OR_POPOVER_BODY_TAG_RE.test(node.tagName) || MENU_OR_POPOVER_COMPOUND_RE.test(node.tagName);
+}
+
+function isMenuOrPopoverWrapper(node) {
+  return MENU_OR_POPOVER_WRAPPER_RE.test(node.tagName);
+}
+
+function isAvatarComponent(node) {
+  if (!node.tagName) return false;
+  if (node.tagLow === "avatar") return true;
+  if (/^\w*Avatar$/.test(node.tagName) || /^\w*Avatar\.Root$/.test(node.tagName)) return true;
+  return /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*-avatar$/.test(node.tagName);
+}
+
+function hasAvatarIndicatorNode(node) {
+  if (isAvatarComponent(node)) return true;
+  if (getNodeTokens(node).some((tok) => /(?:^|[-_])avatar(?:$|[-_])/i.test(stripVariantPrefix(tok)))) return true;
+  for (const val of extractAttrValues(node.tagText, ["class", "className"])) {
+    if (val.kind === "expr" && /\b(?:[a-z]+[-_]?)*avatar\b|\.\w*avatar\b/i.test(val.body)) return true;
+  }
+  return node.tagLow === "img" && /\bavatar/i.test(node.tagText);
+}
+
+function isButtonControl(node) {
+  if (node.tagLow === "button") return true;
+  if (/(?:^|\.)(?:Button|IconButton)$/.test(node.tagName) && !/^(?:Menu|Dropdown|DropdownMenu|Popover)\./.test(node.tagName)) {
+    return true;
+  }
+  if (/\brole\s*=\s*["']?button["']?/i.test(node.tagText)) return true;
+  if (node.tagLow === "a" || /^(?:Link|NavLink|RouterLink|NuxtLink)$/.test(node.tagName)) {
+    return extractAttrValues(node.tagText, ["href", "to"]).some((v) =>
+      v.kind === "quoted" ? /\/(?:log[-_]?out|sign[-_]?out)\b/i.test(v.body) : /\b(?:logout|signOut|logOut)\b/.test(v.body),
+    );
+  }
+  return false;
+}
+
+function isHiddenTextNode(node, classes = getNodeBaseSet(node)) {
+  if (node.tagLow === "svg" || node.tagLow === "title") return true;
+  if (/\baria-hidden\s*=\s*(?:["']true["']|\{\s*true\s*\}|(?![\w=-]))/i.test(node.tagText)) return true;
+  return classes.has("sr-only") || classes.has("visually-hidden");
+}
+
+function hasMeaningfulButtonExpr(expr) {
+  const trimmed = expr.trim();
+  if (!trimmed || /^(?:null|undefined|false|true|""|''|``)$/.test(trimmed)) return false;
+  const chunks = extractJsStringChunks(trimmed);
+  if (chunks.length > 0 && chunks.every((c) => !/[\p{L}\d]/u.test(c)) && /^(?:["'][^"']*["']|`[^`]*`)$/.test(trimmed)) {
+    return false;
+  }
+  return !/^(?:icon|Icon|logoutIcon)$/i.test(trimmed);
+}
+
+function hasVisibleButtonText(node, isHidden = isHiddenTextNode) {
+  if (node.selfClosing) {
+    return extractAttrValues(node.tagText, ["label", "text", "children"]).some((v) =>
+      v.kind === "quoted" ? /[\p{L}\d]/u.test(v.body) : hasMeaningfulButtonExpr(v.body),
+    );
+  }
+  const walk = (n) => {
+    if (n !== node && isHidden(n)) return false;
+    if (n.ownTexts.some((t) => /[\p{L}\d]/u.test(t.text))) return true;
+    if (n.ownExprs.some((e) => hasMeaningfulButtonExpr(e.expr))) return true;
+    return n.children.some(walk);
+  };
+  return walk(node);
+}
+
+function cascadeSingleVariant(variant) {
+  if (!variant) return [""];
+  const bpIndex = BREAKPOINT_PREFIXES.indexOf(variant);
+  if (bpIndex > 0) return BREAKPOINT_PREFIXES.slice(0, bpIndex + 1);
+  const cq = CONTAINER_VARIANT_RE.exec(variant);
+  if (cq) {
+    const step = CONTAINER_STEP_INDEX.get(cq[1]);
+    const suffix = cq[2] || "";
+    const out = [""];
+    for (const [name, idx] of CONTAINER_STEP_INDEX) {
+      if (idx <= step) out.push(`@${name}${suffix}:`);
+    }
+    return out;
+  }
+  return ["", variant];
+}
+
+function cascadeLabelBoxVariants(state) {
+  if (!state) return [""];
+  const out = [""];
+  const seen = new Set(out);
+  for (const part of state.split("|")) {
+    for (const layer of cascadeSingleVariant(part)) {
+      if (!seen.has(layer)) {
+        seen.add(layer);
+        out.push(layer);
+      }
+    }
+  }
+  return out;
+}
+
+function expandLabelBoxStates(variants) {
+  const viewports = [""];
+  const containers = new Map();
+  const others = [];
+  for (const variant of variants) {
+    if (!variant) continue;
+    if (BREAKPOINT_PREFIXES.includes(variant)) {
+      if (!viewports.includes(variant)) viewports.push(variant);
+      continue;
+    }
+    const cq = CONTAINER_VARIANT_RE.exec(variant);
+    if (cq) {
+      const name = cq[2] || "";
+      let group = containers.get(name);
+      if (!group) containers.set(name, group = [""]);
+      if (!group.includes(variant)) group.push(variant);
+      continue;
+    }
+    others.push(variant);
+  }
+  let states = viewports;
+  for (const group of containers.values()) {
+    const next = [];
+    for (const prefix of states) {
+      for (const part of group) {
+        next.push([prefix, part].filter(Boolean).join("|"));
+        if (next.length >= 64) break;
+      }
+      if (next.length >= 64) break;
+    }
+    states = next;
+  }
+  const result = [...new Set(states)];
+  for (const other of others) {
+    if (!result.includes(other)) result.push(other);
+  }
+  return result;
+}
+
+function labelBoxUtilityRank(base) {
+  if (base.startsWith("w-") || base.startsWith("px-")) return 1;
+  if (/^p[se]-/.test(base)) return 2;
+  if (/^p[lr]-/.test(base)) return 3;
+  return 0;
+}
+
+function labelBoxTokens(node) {
+  return node.labelBoxTokens ??= extractTagClasses(node.tagText, LABEL_BOX_TOKEN_RE).map((token) => {
+    const base = stripVariantPrefix(token);
+    return { base, variant: token.slice(0, token.length - base.length) };
+  });
+}
+
+function labelBoxVariants(nodes) {
+  return new Set(["", ...nodes.flatMap((node) => labelBoxTokens(node).map(({ variant }) => variant))]);
+}
+
+function labelBoxVisibilityVariants(node) {
+  if (node.labelBoxVisibilityVariants) return node.labelBoxVisibilityVariants;
+  const variants = new Set();
+  for (const child of node.children) {
+    for (const { base, variant } of labelBoxTokens(child)) {
+      if (variant && (LABEL_BOX_DISPLAY_RE.test(base) || LABEL_BOX_SR_RE.test(base))) variants.add(variant);
+    }
+    for (const variant of labelBoxVisibilityVariants(child)) variants.add(variant);
+  }
+  return node.labelBoxVisibilityVariants = variants;
+}
+
+function labelBoxClasses(node, variant) {
+  const cache = node.labelBoxClasses ??= new Map();
+  if (cache.has(variant)) return cache.get(variant);
+  const tokens = labelBoxTokens(node);
+  const active = new Map();
+  for (const layer of cascadeLabelBoxVariants(variant)) {
+    const layerTokens = tokens.filter(({ variant: prefix }) => prefix === layer)
+      .sort((a, b) => labelBoxUtilityRank(a.base) - labelBoxUtilityRank(b.base));
+    for (const { base } of layerTokens) {
+      const key = LABEL_BOX_CLASS_GROUPS.find((group) => group.test(base)) ?? base;
+      active.delete(key);
+      active.set(key, base);
+    }
+  }
+  const classes = new Set(active.values());
+  cache.set(variant, classes);
+  return classes;
+}
+
+function labelBoxLength(value) {
+  if (/^\d+(?:\.\d+)?$/.test(value)) return Number(value) * 4;
+  return value.startsWith("[") && value.endsWith("]") ? parseLengthPx(value.slice(1, -1)) : null;
+}
+
+function labelBoxControl(node, rail = false) {
+  const roles = rail ? ["tab"] : ["tab", "menuitem", "option"];
+  return /^(?:button|a)$/.test(node.tagLow) || node.tagName === "Link" ||
+    extractAttrValues(node.tagText, ["role"]).some((value) => roles.includes(value.body.trim().replace(/^['"]|['"]$/g, "")));
+}
+
+function labelBoxHidden(node, variant) {
+  const classes = labelBoxClasses(node, variant);
+  return isHiddenTextNode(node, classes) || classes.has("hidden");
+}
+
+function staticControlLabel(node, variant) {
+  if (labelBoxHidden(node, variant)) return "";
+  const literal = (expr) => /^(?:"([^"]*)"|'([^']*)'|`([^`$]*)`)$/.exec(expr.trim())?.slice(1).find((part) => part !== undefined);
+  const parts = node.selfClosing
+    ? extractAttrValues(node.tagText, ["label", "text", "children"]).map((value) => value.kind === "quoted" ? value.body : literal(value.body))
+    : [...node.ownTexts.map((part) => part.text), ...node.ownExprs.map((part) => literal(part.expr)),
+      ...node.children.map((child) => staticControlLabel(child, variant))];
+  return parts.some((part) => part === undefined) ? undefined : parts.join("").replace(/\s+/g, " ").trim();
+}
+
+function labelBoxPadding(classes, inline) {
+  const sides = [0, 0];
+  for (const token of classes) {
+    const match = /^(p|px|ps|pe|pl|pr)-(.+)$/.exec(token);
+    if (!match) continue;
+    const [, prefix, value] = match;
+    const px = labelBoxLength(value);
+    if (px === null) continue;
+    if (prefix !== "pe" && prefix !== "pr") sides[0] = px;
+    if (prefix !== "ps" && prefix !== "pl") sides[1] = px;
+  }
+  for (const { prop, value } of inline) {
+    const values = value.trim().split(/\s+/).map(parseLengthPx);
+    if (prop === "padding") {
+      sides[0] = values[3] ?? values[1] ?? values[0] ?? sides[0];
+      sides[1] = values[1] ?? values[0] ?? sides[1];
+    } else if (prop === "padding-inline") {
+      sides[0] = values[0] ?? sides[0];
+      sides[1] = values[1] ?? values[0] ?? sides[1];
+    } else if (prop === "padding-left" || prop === "padding-inline-start") {
+      sides[0] = values[0] ?? sides[0];
+    } else if (prop === "padding-right" || prop === "padding-inline-end") {
+      sides[1] = values[0] ?? sides[1];
+    }
+  }
+  return sides[0] + sides[1];
+}
+
+function hasLabelBoxWidth(classes, inline) {
+  return [...classes].some((token) => /^(?:(?:max-)?w|size)-(?!auto$|none$).+/.test(token)) ||
+    inline.some(({ prop, value }) => /^(?:max-)?width$/.test(prop) && !/^(?:auto|none)$/.test(value));
+}
+
+function hasLabelBoxTruncate(classes) {
+  return classes.has("truncate") || ["text-ellipsis", "overflow-hidden", "whitespace-nowrap"].every((token) => classes.has(token));
+}
+
+function truncateDescendants(node) {
+  if (node._truncDescendants) return node._truncDescendants;
+  const list = [];
+  for (const ch of node.children) {
+    if (labelBoxTokens(ch).some(({ base }) => base === "truncate" || base === "text-ellipsis")) list.push(ch);
+    list.push(...truncateDescendants(ch));
+  }
+  node._truncDescendants = list;
+  return list;
+}
+
+const ACTION_ROW_SKIP_TAGS = new Set(["nav", "header", "ul", "ol", "li", "tr", "a", "button"]);
+const ACTION_ROW_SKIP_ROLES = new Set(["tablist", "toolbar", "menubar"]);
+const ACTION_ROW_BUTTON_SKIP_ROLES = new Set(["checkbox", "switch", "radio", "tab", "menuitem"]);
+const ACTION_ROW_BLOCKED_DESCENDANT_TAGS = new Set([
+  "ul",
+  "ol",
+  "table",
+  "nav",
+  "header",
+  "footer",
+  "aside",
+  "main",
+  "article",
+  "section",
+  "form",
+  "dialog",
+]);
+
+function hasNodeRole(node, roleSet) {
+  return extractAttrValues(node.tagText, ["role"]).some((v) => {
+    const raw = v.kind === "quoted" ? v.body : extractJsStringChunks(v.body).join(" ");
+    return raw.trim().toLowerCase().split(/\s+/).some((r) => roleSet.has(r));
+  });
+}
+
+function isHiddenAttr(tagText) {
+  return /\shidden(?:\s*=\s*(?:["'][^"']*["']|\{\s*true\s*\}|hidden\b)|(?=\s+(?:[A-Za-z_:@]|$)|\s*\/?>))/i.test(tagText);
+}
+
+function isHiddenAtBase(node, { skipConditional = true, classes = null, inline = getNodeInlineDecls(node) } = {}) {
+  if (/\baria-hidden\s*=\s*(?:["']true["']|\{\s*true\s*\}|(?![\w=-]))/i.test(node.tagText)) return true;
+  if (isHiddenAttr(node.tagText)) return true;
+  if (
+    inline.some(
+      (d) =>
+        (d.prop === "display" && /^none$/i.test(d.value)) ||
+        (d.prop === "visibility" && /^hidden$/i.test(d.value)) ||
+        (d.prop === "opacity" && /^0(?:\.0+)?$/i.test(d.value)),
+    )
+  ) {
+    return true;
+  }
+  const active =
+    classes ??
+    (() => {
+      const map = new Map();
+      for (const tok of extractTagClasses(node.tagText, LABEL_BOX_TOKEN_RE, skipConditional)) {
+        const base = stripVariantPrefix(tok);
+        if (base.length !== tok.length) continue;
+        const key = LABEL_BOX_CLASS_GROUPS.find((group) => group.test(base)) ?? base;
+        map.delete(key);
+        map.set(key, base);
+      }
+      return new Set(map.values());
+    })();
+  return ["hidden", "invisible", "opacity-0", "sr-only", "visually-hidden"].some((cls) => active.has(cls));
+}
+
+function isInlineFlexColumn(inline) {
+  return inline.some(
+    (d) =>
+      (d.prop === "flex-direction" && /^column(?:-reverse)?$/i.test(d.value)) ||
+      (d.prop === "flex-flow" && /\bcolumn(?:-reverse)?\b/i.test(d.value)),
+  );
+}
+
+function isHorizontalFlexAtBase(baseClasses, inline) {
+  const inlineDisplay = inline.findLast((d) => d.prop === "display")?.value?.toLowerCase();
+  const hasInlineFlex = inlineDisplay === "flex" || inlineDisplay === "inline-flex";
+  const hasTwFlex = baseClasses.has("flex") || baseClasses.has("inline-flex");
+  if (!hasTwFlex && !hasInlineFlex) return false;
+  if (inlineDisplay && !hasInlineFlex) return false;
+  if (baseClasses.has("flex-col") || baseClasses.has("flex-col-reverse")) return false;
+  return !isInlineFlexColumn(inline);
+}
+
+function wrapsOrScrollsAtBase(baseClasses, inline) {
+  const inlineWrap = inline.findLast((d) => d.prop === "flex-wrap")?.value?.toLowerCase();
+  if (inlineWrap === "nowrap") return false;
+  if (inlineWrap === "wrap" || inlineWrap === "wrap-reverse") return true;
+  if (
+    inline.some(
+      (d) =>
+        (d.prop === "flex-flow" && /\bwrap(?:-reverse)?\b/i.test(d.value)) ||
+        ((d.prop === "overflow-x" || d.prop === "overflow") && /^(?:auto|scroll)$/i.test(d.value)),
+    )
+  ) {
+    return true;
+  }
+  return (
+    baseClasses.has("flex-wrap") ||
+    baseClasses.has("flex-wrap-reverse") ||
+    baseClasses.has("overflow-x-auto") ||
+    baseClasses.has("overflow-x-scroll") ||
+    baseClasses.has("overflow-auto") ||
+    baseClasses.has("overflow-scroll")
+  );
+}
+
+function isNonDialogMenuBody(node) {
+  return (
+    MENU_OR_POPOVER_BODY_TAG_RE.test(node.tagName) ||
+    MENU_OR_POPOVER_COMPOUND_RE.test(node.tagName) ||
+    /\brole\s*=\s*["']?(?:menu|listbox|menuitem)["']?/i.test(node.tagText)
+  );
+}
+
+function isSkippedActionRowContainer(node, ancestors) {
+  if (ACTION_ROW_SKIP_TAGS.has(node.tagLow)) return true;
+  if (isButtonControl(node) || node.tagName.endsWith("Button")) return true;
+  if (isListRow(node) || ancestors.some(isListRow)) return true;
+  if (isMenuOrPopoverBody(node) || hasNodeRole(node, ACTION_ROW_SKIP_ROLES)) return true;
+  if (ancestors.some((a) => hasNodeRole(a, ACTION_ROW_SKIP_ROLES) || isNonDialogMenuBody(a))) return true;
+  return false;
+}
+
+function isVisibleActionButton(node) {
+  if (!isButtonControl(node) && !node.tagName.endsWith("Button")) return false;
+  if (node.tagName.endsWith("IconButton") || hasExplicitIsIconOnly(node.tagText)) return false;
+  if (hasNodeRole(node, ACTION_ROW_BUTTON_SKIP_ROLES)) return false;
+  if (isHiddenAtBase(node)) return false;
+  return hasVisibleButtonText(node);
+}
+
+function shouldStopActionRowDescent(node) {
+  if (isHiddenAtBase(node)) return true;
+  if (ACTION_ROW_BLOCKED_DESCENDANT_TAGS.has(node.tagLow) || CARD_BLOCK_TAGS.has(node.tagLow) || isListRow(node)) return true;
+  if (isMenuOrPopoverBody(node) || hasNodeRole(node, ACTION_ROW_SKIP_ROLES)) return true;
+  if (isSurfaceCard(node) || hasSubtreeTag(node, (d) => CARD_BLOCK_TAGS.has(d.tagLow))) return true;
+  const classes = labelBoxClasses(node, "");
+  const inline = getNodeInlineDecls(node);
+  if (
+    classes.has("flex-col") ||
+    classes.has("flex-col-reverse") ||
+    classes.has("grid") ||
+    classes.has("inline-grid") ||
+    wrapsOrScrollsAtBase(classes, inline)
+  ) {
+    return true;
+  }
+  return isInlineFlexColumn(inline) || inline.some((d) => d.prop === "display" && /^(?:inline-)?grid$/i.test(d.value));
+}
+
+function hasChildOwnActionRow(node) {
+  const classes = labelBoxClasses(node, "");
+  const inline = getNodeInlineDecls(node);
+  return isHorizontalFlexAtBase(classes, inline) && !wrapsOrScrollsAtBase(classes, inline) && countActionRowButtons(node) >= 2;
+}
+
+function countActionRowButtons(container) {
+  if (container._actionRowButtonCount !== undefined) return container._actionRowButtonCount;
+  let count = 0;
+  const visit = (children, depth) => {
+    for (const ch of children) {
+      if (ch.tagName === "") {
+        visit(ch.children, depth);
+        continue;
+      }
+      if (isHiddenAtBase(ch)) continue;
+      if (isButtonControl(ch) || ch.tagName.endsWith("Button")) {
+        if (isVisibleActionButton(ch)) count++;
+        continue;
+      }
+      if (depth >= 3) continue;
+      if (isMenuOrPopoverWrapper(ch)) {
+        visit(collectTriggerChildren(ch), depth + 1);
+        continue;
+      }
+      if (shouldStopActionRowDescent(ch)) continue;
+      if (hasChildOwnActionRow(ch)) continue;
+      visit(ch.children, depth + 1);
+    }
+  };
+  visit(container.children, 1);
+  container._actionRowButtonCount = count;
+  return count;
+}
+
+function checkTightLabelBox(node, ancestors, emit) {
+  const report = (variant, problem) =>
+    emit(node.openOffset, "tight-label-box", "review", problem, RULE_REMEDIES["tight-label-box"][variant]);
+  const rail = CHROME_TAGS.has(node.tagLow);
+  const control = labelBoxControl(node);
+  const inline = getNodeInlineDecls(node);
+  if ((rail || control) && hasLabelBoxWidth(new Set(labelBoxTokens(node).map(({ base }) => base)), inline)) {
+    const variants = labelBoxVariants([node]);
+    for (const variant of labelBoxVisibilityVariants(node)) variants.add(variant);
+    for (const variant of expandLabelBoxStates(variants)) {
+      const classes = labelBoxClasses(node, variant);
+      const widths = [["width", LABEL_BOX_WIDTH_RE], ["max-width", /^max-w-/]].map(([prop, pattern]) => {
+        const decl = inline.findLast((item) => item.prop === prop);
+        if (decl) return parseLengthPx(decl.value);
+        const token = [...classes].find((value) => pattern.test(value));
+        return token ? labelBoxLength(token.replace(pattern, "")) : null;
+      });
+      const width = Math.min(...widths.filter((px) => px > 0));
+      if (!Number.isFinite(width) || labelBoxHidden(node, variant)) continue;
+      const narrow = width >= 32 && width <= 84;
+      const hidden = (child) => labelBoxHidden(child, variant);
+      if (rail && narrow) {
+        const hasLabel = (parent) => parent.children.some((child) => !hidden(child) &&
+          ((labelBoxControl(child, true) && !hasExplicitIsIconOnly(child.tagText) && hasVisibleButtonText(child, hidden)) || hasLabel(child)));
+        if (hasLabel(node)) return report("rail", `A ${width}px navigation rail contains visible control labels.`);
+      }
+      if (!control || hasExplicitIsIconOnly(node.tagText) || !hasVisibleButtonText(node, hidden)) continue;
+      const square = [...classes].some((token) => /^size-(?!auto$)/.test(token) || (/^w-(?!auto$)/.test(token) && classes.has("h-" + token.slice(2))));
+      const label = staticControlLabel(node, variant);
+      if (label && /^[\p{Lu}\d/+\-×✕?<>]{1,4}$/u.test(label) && /[\p{Lu}\d?×✕]/u.test(label)) continue;
+      if (square && hasSubtreeTag(node, hasAvatarIndicatorNode)) continue;
+      const available = width - labelBoxPadding(classes, inline);
+      if (narrow || (label && [...label].reduce((px, ch) => px + (/\s/u.test(ch) ? 4 : /\p{Script=Han}|\p{Script=Hangul}|\p{Script=Hiragana}|\p{Script=Katakana}/u.test(ch) ? 14 : /[ilI1.,'’]/u.test(ch) ? 4 : 7), 0) > available)) {
+        return report("control", `A visible control label may not fit the ${width}px width.`);
+      }
+    }
+  }
+
+  const baseClasses = labelBoxClasses(node, "");
+  if (
+    !isSkippedActionRowContainer(node, ancestors) &&
+    !isHiddenAtBase(node, { skipConditional: false, classes: baseClasses, inline }) &&
+    !ancestors.some((anc) => isHiddenAtBase(anc)) &&
+    isHorizontalFlexAtBase(baseClasses, inline) &&
+    !wrapsOrScrollsAtBase(baseClasses, inline) &&
+    countActionRowButtons(node) >= 2
+  ) {
+    return report("actionRow", "Horizontal flex row of labeled buttons has no wrap or mobile stack fallback.");
+  }
+
+  const parent = ancestors.at(-1);
+  if (!parent) return;
+  const variants = labelBoxVariants([node, parent]);
+  const growing = labelBoxTokens(node).some(({ base }) => ["flex-1", "grow", "flex-auto"].includes(base));
+  const truncNodes = growing ? truncateDescendants(node) : [];
+  if (truncNodes.length) {
+    for (const child of truncNodes) {
+      for (const variant of labelBoxVariants([child])) variants.add(variant);
+    }
+  }
+  for (const variant of expandLabelBoxStates(variants)) {
+    const classes = labelBoxClasses(node, variant);
+    const parentClasses = labelBoxClasses(parent, variant);
+    const column = parentClasses.has("flex-col") || parentClasses.has("flex-col-reverse");
+    if (hasLabelBoxWidth(classes, inline)) continue;
+    if (hasLabelBoxTruncate(classes) && column &&
+      ["items-center", "items-start", "items-end", "items-baseline"].some((token) => parentClasses.has(token)) &&
+      !classes.has("self-stretch")) {
+      return report("truncateCol", "A truncating label in a non-stretch flex column has no width bound.");
+    }
+    if ((parentClasses.has("flex") || parentClasses.has("inline-flex")) && !column &&
+      ["flex-1", "grow", "flex-auto"].some((token) => classes.has(token)) &&
+      !["min-w-0", "overflow-hidden", "overflow-x-hidden"].some((token) => classes.has(token)) &&
+      truncNodes.some((child) => hasLabelBoxTruncate(labelBoxClasses(child, variant)))) {
+      return report("truncateFlex", "A growing flex child can keep a nested truncating label from shrinking.");
+    }
+  }
+}
+
+function hasLogoutIconSignal(node) {
+  if (LOGOUT_ICON_TAG_RE.test(node.tagName)) return true;
+  for (const val of extractAttrValues(node.tagText, ["name", "icon", "id", "type"])) {
+    if (val.kind === "quoted" && LOGOUT_ICON_NAME_RE.test(val.body.trim())) return true;
+    if (val.kind === "expr" && extractJsStringChunks(val.body).some((c) => LOGOUT_ICON_NAME_RE.test(c.trim()))) return true;
+  }
+  return getNodeTokens(node).some((tok) =>
+    /(?:^|[-_])(?:log[-_]?out|sign[-_]?out|logout|signout)(?:$|[-_])/i.test(stripVariantPrefix(tok)),
+  );
+}
+
+function hasExplicitIsIconOnly(tagText) {
+  const m = /\bisIconOnly(?:\s*=\s*(?:\{([^}]*)\}|["']([^"']*)["']))?(?=[\s/>])/i.exec(tagText);
+  if (!m) return false;
+  const raw = (m[1] ?? m[2] ?? "").trim().toLowerCase();
+  return raw !== "false";
+}
+
+function isIconOnlyLogoutButton(btn) {
+  if (!isButtonControl(btn)) return false;
+  const iconOnlyProp = hasExplicitIsIconOnly(btn.tagText);
+  if (!iconOnlyProp && hasVisibleButtonText(btn)) return false;
+
+  const hasLabelMatch = extractAttrValues(btn.tagText, ["aria-label", "title", "tooltip", "data-tooltip"]).some((v) => {
+    if (v.kind === "quoted") return LOGOUT_LABEL_RE.test(foldTurkish(v.body));
+    return LOGOUT_EXPR_RE.test(v.body) || extractJsStringChunks(v.body).some((c) => LOGOUT_LABEL_RE.test(foldTurkish(c)));
+  });
+
+  const hasHiddenLogoutLabel = hasSubtreeTag(btn, (d) => {
+    if (d.tagLow !== "title" && !isHiddenTextNode(d)) return false;
+    const text = d.ownTexts.map((t) => t.text).join(" ").trim();
+    return Boolean(text && LOGOUT_LABEL_RE.test(foldTurkish(text)));
+  });
+
+  const hasLogoutIconInTag =
+    /<(?:LogOut|Logout|SignOut)\w*\b/i.test(btn.tagText) ||
+    extractAttrValues(btn.tagText, ["icon", "name"]).some((v) =>
+      v.kind === "quoted" ? LOGOUT_ICON_NAME_RE.test(v.body.trim()) : LOGOUT_ICON_TAG_RE.test(v.body),
+    );
+
+  const hasLogoutIconDescendant = hasSubtreeTag(btn, hasLogoutIconSignal);
+  if (hasLabelMatch || hasHiddenLogoutLabel || hasLogoutIconInTag || hasLogoutIconDescendant) return true;
+
+  const hasAnyIconChild =
+    iconOnlyProp ||
+    /\b(?:icon|startContent|endContent)\s*=/.test(btn.tagText) ||
+    hasSubtreeTag(btn, (d) => d.tagLow === "svg" || /(?:Icon|^i$)$/i.test(d.tagName));
+  if (!hasAnyIconChild) return false;
+
+  return extractAttrValues(btn.tagText, ["onClick", "onPress", "href", "to"]).some((v) =>
+    v.kind === "quoted" ? /\/(?:log[-_]?out|sign[-_]?out)\b/i.test(v.body) : LOGOUT_EXPR_RE.test(v.body),
+  );
+}
+
+function isInsideMenuBodyPath(node, ancestors) {
+  for (let i = 0; i < ancestors.length; i++) {
+    const anc = ancestors[i];
+    if (isMenuOrPopoverBody(anc)) return true;
+    if (isMenuOrPopoverWrapper(anc)) {
+      const next = ancestors[i + 1] ?? node;
+      if (!isTriggerContainer(next) && !isButtonControl(next) && next.tagLow !== "a") return true;
+    }
+  }
+  return false;
+}
+
+function collectTriggerChildren(menuWrapperNode, out = []) {
+  for (const ch of menuWrapperNode.children) {
+    if (ch.tagName === "") collectTriggerChildren(ch, out);
+    else if (isTriggerContainer(ch) || isButtonControl(ch) || ch.tagLow === "a") out.push(ch);
+  }
+  return out;
+}
+
+function walkChromeForAccountPatterns(chromeNode, emit) {
+  let hasAvatar = false;
+  const logoutButtons = [];
+
+  const visit = (node, ancestorsInChrome, inForm, inMenuOrPopover) => {
+    if (node !== chromeNode && isChromeDisqualifiedNode(node, { allowFooter: true })) return;
+    if (isMenuOrPopoverBody(node)) return;
+
+    const menuWrapper = isMenuOrPopoverWrapper(node);
+    const nextInForm = inForm || node.tagLow === "form";
+    const nextInMenu = inMenuOrPopover || menuWrapper;
+
+    if (node !== chromeNode && !nextInForm) {
+      if (hasAvatarIndicatorNode(node)) hasAvatar = true;
+      if (isAvatarComponent(node)) {
+        const hasInteractiveSelf =
+          INTERACTIVE_PROP_RE.test(node.tagText) ||
+          /\bas\s*=\s*(?:["'](?:button|a)["']|\{\s*(?:Link|NavLink|Button)\s*\})/i.test(node.tagText);
+        if (!hasInteractiveSelf && !ancestorsInChrome.some(isAvatarTriggerWrapper)) {
+          emit(
+            node.openOffset,
+            "detached-account-logout",
+            "review",
+            `Non-interactive <${node.tagName}> in <${chromeNode.tagLow}> does not open an account menu.`,
+            RULE_REMEDIES["detached-account-logout"].avatar,
+          );
+        }
+      }
+    }
+
+    if (node !== chromeNode && !nextInMenu && isIconOnlyLogoutButton(node)) {
+      logoutButtons.push(node);
+    }
+
+    ancestorsInChrome.push(node);
+    const nextChildren = menuWrapper ? collectTriggerChildren(node) : node.children;
+    for (const ch of nextChildren) {
+      visit(ch, ancestorsInChrome, nextInForm, nextInMenu);
+    }
+    ancestorsInChrome.pop();
+  };
+
+  visit(chromeNode, [], false, false);
+
+  if (hasAvatar && logoutButtons.length > 0) {
+    for (const btn of logoutButtons) {
+      emit(
+        btn.openOffset,
+        "detached-account-logout",
+        "review",
+        `Detached icon-only logout button paired with an avatar inside <${chromeNode.tagLow}>.`,
+        RULE_REMEDIES["detached-account-logout"].logout,
+      );
+    }
+  }
+}
+
+function countNewlinesInSpan(text, from, to) {
+  let count = 0;
+  for (let i = from; i < to; i++) {
+    if (text[i] === "\n") count++;
+  }
+  return count;
+}
+
+function subtreeHasAvatarOutsideMenu(container) {
+  const walk = (n) => {
+    if (isChromeDisqualifiedNode(n, { allowFooter: false }) || n.tagLow === "form" || isMenuOrPopoverBody(n)) return false;
+    if (n !== container && hasAvatarIndicatorNode(n)) return true;
+    const menuWrapper = isMenuOrPopoverWrapper(n);
+    const nextChildren = menuWrapper ? collectTriggerChildren(n) : n.children;
+    for (const ch of nextChildren) {
+      if (walk(ch)) return true;
+    }
+    return false;
+  };
+  return walk(container);
+}
+
+function subtreeHasLayoutRegion(container) {
+  return hasSubtreeTag(
+    container,
+    (d) => d.tagLow === "main" || d.tagLow === "body" || d.tagLow === "html" || isChromeDisqualifiedNode(d, { allowFooter: false }),
+  );
+}
+
+function checkDetachedAccountLogout(roots, masked, emit) {
+  const chromeRoots = [];
+  const collectChrome = (node, ancestors) => {
+    if (isChromeDisqualifiedNode(node, { allowFooter: false }) || node.tagLow === "form") return;
+    if (CHROME_TAGS.has(node.tagLow)) {
+      if (!isMenuOrPopoverBody(node) && !isInsideMenuBodyPath(node, ancestors)) {
+        chromeRoots.push(node);
+      }
+      return;
+    }
+    ancestors.push(node);
+    for (const ch of node.children) collectChrome(ch, ancestors);
+    ancestors.pop();
+  };
+  for (const root of roots) collectChrome(root, []);
+  for (const chromeNode of chromeRoots) walkChromeForAccountPatterns(chromeNode, emit);
+
+  // Tight parent container fallback outside <header>, <aside>, or <nav>.
+  const scanTightLogout = (node, ancestors) => {
+    if (CHROME_TAGS.has(node.tagLow) || isChromeDisqualifiedNode(node, { allowFooter: false })) return;
+    if (isMenuOrPopoverBody(node) || isMenuOrPopoverWrapper(node)) return;
+    if (isIconOnlyLogoutButton(node)) {
+      let hops = 0;
+      for (let i = ancestors.length - 1; i >= 0 && hops < 3; i--) {
+        const anc = ancestors[i];
+        if (!anc.tagName) continue;
+        if (anc.tagLow === "main" || anc.tagLow === "body" || anc.tagLow === "html") break;
+        if (isChromeDisqualifiedNode(anc, { allowFooter: false }) || isMenuOrPopoverBody(anc) || isMenuOrPopoverWrapper(anc)) break;
+        hops++;
+        if (anc.endOffset > anc.openOffset && countNewlinesInSpan(masked, anc.openOffset, anc.endOffset) > 25) break;
+        if (subtreeHasLayoutRegion(anc)) break;
+        if (subtreeHasAvatarOutsideMenu(anc)) {
+          emit(
+            node.openOffset,
+            "detached-account-logout",
+            "review",
+            "Detached icon-only logout button paired with an avatar.",
+            RULE_REMEDIES["detached-account-logout"].logout,
+          );
+          break;
+        }
+      }
+    }
+    ancestors.push(node);
+    for (const ch of node.children) scanTightLogout(ch, ancestors);
+    ancestors.pop();
+  };
+  for (const root of roots) scanTightLogout(root, []);
+}
+
+export function scanMarkupStructure(masked, ext, ruleFilter, emit) {
+  if (!masked.includes("<")) return;
+  const on = (rule) => !ruleFilter || ruleFilter.has(rule);
+  const { roots, allNodes } = parseMarkupElements(masked, ext);
+  if (allNodes.length === 0) return;
+  const iconSymbols = extractIconSymbols(masked);
+  const ancestors = [];
+  const walk = (node, hiddenAbove = false) => {
+    const hidden = hiddenAbove || (on("crowded-row-actions") && hidesRowActions(node));
+    if (on("header-legal-link")) checkHeaderLegalLink(node, ancestors, emit);
+    if (on("decorative-brand-pill")) checkDecorativeBrandPill(node, ancestors, allNodes, iconSymbols, emit);
+    if (on("text-only-feature-grid")) checkTextOnlyFeatureGrid(node, iconSymbols, emit);
+    if (on("crowded-row-actions") && isListRow(node) && !hidden && !isInsideMenuBodyPath(node, ancestors)) {
+      checkRowActions(node, iconSymbols, emit);
+    }
+    if (on("unaligned-inline-icon")) checkUnalignedFlexControl(node, iconSymbols, emit);
+    if (on("tight-label-box")) checkTightLabelBox(node, ancestors, emit);
+    ancestors.push(node);
+    for (const ch of node.children) walk(ch, hidden);
+    ancestors.pop();
+  };
+  for (const root of roots) walk(root);
+  if (on("detached-account-logout")) checkDetachedAccountLogout(roots, masked, emit);
+}

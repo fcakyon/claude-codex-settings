@@ -216,3 +216,6 @@ pyproject.toml
 
 # Audit script dependencies stay outside skill archives
 /plugins/seo-skills/skills/seo-audit/scripts/node_modules/
+
+# Product UI design auditor modules
+!/plugins/frontend-design-skills/skills/product-ui-design/scripts/lib/

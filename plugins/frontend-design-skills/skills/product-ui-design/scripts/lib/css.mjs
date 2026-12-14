@@ -1,0 +1,881 @@
+// CSS declaration, stylesheet block, inline style, and Tailwind utility checks.
+
+import {
+  ACCENT_SEGMENT_RE,
+  ACCENT_TOKEN_RE,
+  CSS_BLUR_RE,
+  CSS_EXTS,
+  CSS_INSET_SHADOW_RE,
+  CSS_OUTER_GLOW_RE,
+  JS_EXTS,
+  MEDIA_SELECTOR_RE,
+  MEDIA_TAGS,
+  NEUTRAL_COLOR_TOKENS,
+  NEUTRAL_ROLES,
+  RULE_REMEDIES,
+  STYLE_TAG_EXTS,
+  TW_BORDER_STYLES,
+  TW_BORDER_WIDTH_RE,
+} from "./constants.mjs";
+import {
+  isRegexStart,
+  maskSource,
+  replaceSliceKeepingNewlines,
+  scanTemplateLiteral,
+  skipQuoted,
+  skipRegexLiteral,
+} from "./mask.mjs";
+
+export function parseLengthPx(raw) {
+  if (!raw) return null;
+  const s = raw.trim().toLowerCase();
+  if (s === "0" || s === "none") return 0;
+  if (s === "thin") return 1;
+  if (s === "medium") return 3;
+  if (s === "thick") return 5;
+  const m = /^(-?\d*\.?\d+)(px|rem|em|pt)$/.exec(s);
+  if (!m) return null;
+  const n = Number(m[1]);
+  if (!Number.isFinite(n)) return null;
+  if (m[2] === "rem" || m[2] === "em") return n * 16;
+  if (m[2] === "pt") return n * 1.333;
+  return n;
+}
+
+function parseColorChannelSpread(hex) {
+  let r, g, b;
+  if (hex.length === 3 || hex.length === 4) {
+    r = parseInt(hex[0] + hex[0], 16);
+    g = parseInt(hex[1] + hex[1], 16);
+    b = parseInt(hex[2] + hex[2], 16);
+  } else if (hex.length === 6 || hex.length === 8) {
+    r = parseInt(hex.slice(0, 2), 16);
+    g = parseInt(hex.slice(2, 4), 16);
+    b = parseInt(hex.slice(4, 6), 16);
+  } else {
+    return null;
+  }
+  return Math.max(r, g, b) - Math.min(r, g, b);
+}
+
+export function isNeutralCssColor(raw) {
+  if (!raw) return true;
+  const s = raw.trim().toLowerCase();
+  if (!s || NEUTRAL_COLOR_TOKENS.has(s)) return true;
+  // A neutral role token stays neutral unless a later dash segment names an accent, so --border-accent and
+  // --color-bg-brand are accents while --color-bg-hovered and the --text-primary tier are not
+  const roleVar = /^var\(\s*--(?:color-)?([\w-]+)/.exec(s);
+  const [role, ...segments] = roleVar ? roleVar[1].split("-") : [];
+  if (NEUTRAL_ROLES.has(role)) return !segments.some((seg) => ACCENT_SEGMENT_RE.test(seg));
+  const wrappedVar = /^(?:hsla?|rgba?|oklch|oklab)\(\s*(var\([^)]*\))/.exec(s);
+  if (wrappedVar) return isNeutralCssColor(wrappedVar[1]);
+  const hsl = /^hsla?\(\s*[\d.]+(?:deg)?[,\s]+([\d.]+)%[,\s]+([\d.]+)%/.exec(s);
+  if (hsl) return (1 - Math.abs((2 * hsl[2]) / 100 - 1)) * (hsl[1] / 100) * 255 <= 18;
+  const oklch = /^oklch\(\s*[\d.]+%?\s+([\d.]+)/.exec(s);
+  if (oklch) return parseFloat(oklch[1]) <= 0.015;
+  if (s.startsWith("#")) {
+    const spread = parseColorChannelSpread(s.slice(1));
+    return spread !== null && spread <= 18;
+  }
+  const rgb = /^rgba?\(\s*(\d{1,3})[,\s]+(\d{1,3})[,\s]+(\d{1,3})/.exec(s);
+  if (rgb) {
+    return Math.max(+rgb[1], +rgb[2], +rgb[3]) - Math.min(+rgb[1], +rgb[2], +rgb[3]) <= 18;
+  }
+  const cm = /color-mix\((.*)\)/.exec(s);
+  return cm ? splitTopLevel(cm[1], /,/).slice(1).every((arg) => isNeutralCssColor(arg.replace(/^[\d.]+%\s+|\s+[\d.]+%$/g, ""))) : false;
+}
+
+export function splitTopLevel(val, sepRe) {
+  const parts = [];
+  let cur = "";
+  let depth = 0;
+  for (let i = 0; i < val.length; i++) {
+    const c = val[i];
+    if (c === "(") depth++;
+    else if (c === ")" && depth > 0) depth--;
+    if (depth === 0 && sepRe.test(c)) {
+      const token = cur.trim();
+      if (token) parts.push(token);
+      cur = "";
+    } else cur += c;
+  }
+  const tail = cur.trim();
+  if (tail) parts.push(tail);
+  return parts;
+}
+
+function parseBorderDecl(val) {
+  const s = val.trim();
+  if (/^(?:none|hidden|0(?:px|rem|em)?)$/i.test(s)) return { widthPx: 0, color: "" };
+  let widthPx = null;
+  let style = "";
+  const colorParts = [];
+  for (const part of splitTopLevel(s, /\s/)) {
+    const low = part.toLowerCase();
+    if (/^(?:solid|dashed|dotted|double|groove|ridge|inset|outset|none|hidden)$/.test(low)) {
+      style = low;
+      continue;
+    }
+    const px = parseLengthPx(part);
+    if (px !== null && widthPx === null) {
+      widthPx = px;
+      continue;
+    }
+    colorParts.push(part);
+  }
+  if (style === "none" || style === "hidden") return { widthPx: 0, color: "" };
+  const color = colorParts.join(" ").trim();
+  if (color.toLowerCase() === "transparent") return { widthPx: 0, color: "transparent" };
+  return { widthPx: widthPx ?? 1, color };
+}
+
+function extractEdgeBorder(last, phys, logical) {
+  const pick = (prop) => {
+    const a = last(prop);
+    const b = last(prop.replace(phys, logical));
+    if (!a) return b;
+    if (!b) return a;
+    return a.order >= b.order ? a : b;
+  };
+  const decl = pick(phys);
+  const wDecl = pick(`${phys}-width`);
+  const cDecl = pick(`${phys}-color`);
+  const parsed = decl ? parseBorderDecl(decl.value) : null;
+  let widthPx = parsed?.widthPx ?? 0;
+  let color = parsed?.color || "";
+  if (cDecl && (!decl || cDecl.order >= decl.order)) {
+    color = cDecl.value;
+    if (color.trim().toLowerCase() === "transparent") widthPx = 0;
+  }
+  if (wDecl && (!decl || wDecl.order >= decl.order)) {
+    const px = parseLengthPx(wDecl.value);
+    if (px !== null) widthPx = px;
+  }
+  let offset = decl?.offset ?? 0;
+  let maxOrder = decl ? decl.order : -1;
+  if (wDecl && wDecl.order > maxOrder) {
+    maxOrder = wDecl.order;
+    offset = wDecl.offset;
+  }
+  if (cDecl && cDecl.order > maxOrder) {
+    offset = cDecl.offset;
+  }
+  return { decl, wDecl, cDecl, widthPx, color, offset };
+}
+
+function hasNonZeroRadius(decls, leftOnly) {
+  const cornerRe = leftOnly
+    ? /^border-(?:top-left|bottom-left|start-start|end-start)-radius$/
+    : /^border-(?:top|bottom|start|end)-(?:left|right|start|end)-radius$/;
+  let hasShorthand = false;
+  const corners = new Map();
+  for (const d of decls) {
+    if (d.prop === "border-radius") {
+      const horiz = d.value.split("/")[0].trim();
+      if (!horiz || horiz === "0" || horiz === "0px" || horiz === "none") {
+        hasShorthand = false;
+        corners.clear();
+        continue;
+      }
+      const vals = horiz.split(/\s+/).map(parseLengthPx);
+      if (vals.some((v) => v === null)) hasShorthand = true;
+      else {
+        const check = !leftOnly ? vals : vals.length >= 4 ? [vals[0], vals[3]] : vals.slice(0, 2);
+        hasShorthand = check.some((v) => v > 0);
+      }
+    } else if (cornerRe.test(d.prop)) {
+      const px = parseLengthPx(d.value.split(/\s+/)[0]);
+      corners.set(d.prop, px === null || px > 0);
+    }
+  }
+  for (const active of corners.values()) {
+    if (active) return true;
+  }
+  return hasShorthand;
+}
+
+/** Parse CSS declarations from a block's direct text (ignoring nested `{...}`). */
+export function parseDeclarations(text, baseOffset) {
+  const decls = [];
+  let i = 0;
+  let start = 0;
+  let depth = 0;
+  const flush = (end) => {
+    const chunk = text.slice(start, end);
+    const colon = chunk.indexOf(":");
+    if (colon <= 0) return;
+    const prop = chunk.slice(0, colon).trim().toLowerCase();
+    const value = chunk.slice(colon + 1).replace(/\s*!important\s*$/i, "").trim();
+    if (/^[a-z-]+$/.test(prop) && value) {
+      decls.push({ prop, value, offset: baseOffset + start + Math.max(0, chunk.search(/\S/)) });
+    }
+  };
+  while (i < text.length) {
+    const c = text[i];
+    if (c === '"' || c === "'") {
+      i = skipQuoted(text, i, { stopOnNewline: true });
+      continue;
+    }
+    if (c === "{") depth++;
+    else if (c === "}") {
+      if (depth > 0) depth--;
+      start = i + 1;
+    } else if (depth === 0 && c === ";") {
+      flush(i);
+      start = i + 1;
+    }
+    i++;
+  }
+  if (start < text.length) flush(text.length);
+  return decls;
+}
+
+function resolveCssSelector(parentSel, childSel) {
+  if (!parentSel) return childSel;
+  if (childSel.includes("&")) return childSel.replace(/&/g, parentSel);
+  return `${parentSel} ${childSel}`;
+}
+
+/** Extract leaf/direct CSS rule blocks `{ selector, decls }` using balanced braces. */
+export function parseCssBlocks(cssText, baseOffset, { includeTopLevel = false } = {}) {
+  const blocks = [];
+  const stack = [];
+  const topDecls = [];
+  const topMediaBlocks = [];
+  let topLastPos = 0;
+  let headerStart = 0;
+
+  const flushSpan = (target, from, to) => {
+    const span = cssText.slice(from, to);
+    if (span.includes(":")) target.push(...parseDeclarations(span, baseOffset + from));
+  };
+
+  let i = 0;
+  while (i < cssText.length) {
+    const c = cssText[i];
+    if (c === '"' || c === "'") {
+      i = skipQuoted(cssText, i, { stopOnNewline: true });
+      continue;
+    }
+    if (c === ";") {
+      headerStart = i + 1;
+    } else if (c === "{") {
+      const parent = stack[stack.length - 1];
+      if (parent) flushSpan(parent.directDecls, parent.lastPos, i);
+      else if (includeTopLevel) flushSpan(topDecls, topLastPos, i);
+      const rawSelector = cssText.slice(headerStart, i).trim();
+      const parentSel = parent?.effectiveSelector ?? (includeTopLevel ? ":scope" : "");
+      const isAt = rawSelector.startsWith("@");
+      const isTransparentAt = isAt && /^@(?:media|supports|layer|container|scope|starting-style)\b/i.test(rawSelector);
+      const effectiveSelector = isAt ? (isTransparentAt ? parentSel : "") : resolveCssSelector(parent?.effectiveSelector ?? "", rawSelector);
+      stack.push({
+        isTransparentAt,
+        effectiveSelector,
+        lastPos: i + 1,
+        directDecls: [],
+        pendingMediaBlocks: [],
+      });
+      headerStart = i + 1;
+    } else if (c === "}" && stack.length > 0) {
+      const frame = stack.pop();
+      flushSpan(frame.directDecls, frame.lastPos, i);
+      if (frame.effectiveSelector) {
+        if (frame.isTransparentAt) {
+          const parent = stack[stack.length - 1];
+          const targetQueue = parent ? parent.pendingMediaBlocks : includeTopLevel ? topMediaBlocks : null;
+          if (targetQueue) {
+            if (frame.directDecls.length > 0) targetQueue.push({ selector: frame.effectiveSelector, decls: frame.directDecls });
+            for (const sub of frame.pendingMediaBlocks) {
+              targetQueue.push({ selector: sub.selector, decls: [...frame.directDecls, ...sub.decls] });
+            }
+          }
+        } else {
+          if (frame.directDecls.length > 0) blocks.push({ selector: frame.effectiveSelector, decls: frame.directDecls });
+          for (const child of frame.pendingMediaBlocks) {
+            blocks.push({ selector: child.selector, decls: [...frame.directDecls, ...child.decls] });
+          }
+        }
+      }
+      headerStart = i + 1;
+      if (stack.length > 0) stack[stack.length - 1].lastPos = i + 1;
+      else topLastPos = i + 1;
+    }
+    i++;
+  }
+
+  if (includeTopLevel) {
+    flushSpan(topDecls, topLastPos, cssText.length);
+    if (topDecls.length > 0) blocks.unshift({ selector: ":scope", decls: topDecls });
+    for (const child of topMediaBlocks) {
+      blocks.push({ selector: child.selector, decls: [...topDecls, ...child.decls] });
+    }
+  }
+
+  return blocks;
+}
+
+export function getCssSegments(masked, ext) {
+  if (CSS_EXTS.has(ext)) return [{ text: masked, offset: 0, includeTopLevel: false }];
+  const segments = [];
+  if (STYLE_TAG_EXTS.has(ext)) {
+    for (const m of masked.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
+      segments.push({ text: m[1], offset: m.index + m[0].indexOf(">") + 1, includeTopLevel: false });
+    }
+  }
+  if (JS_EXTS.has(ext) && masked.includes("`")) {
+    let i = 0;
+    while (i < masked.length) {
+      const c = masked[i];
+      if (c === '"' || c === "'") {
+        i = skipQuoted(masked, i, { stopOnNewline: true });
+        continue;
+      }
+      if (c === "/" && isRegexStart(masked, i)) {
+        i = skipRegexLiteral(masked, i);
+        continue;
+      }
+      if (c === "`") {
+        const chunks = [];
+        const end = scanTemplateLiteral(masked, i, {
+          onStatic: (s, e) => chunks.push(masked.slice(s, e)),
+          onInterp: (s, e) => chunks.push(replaceSliceKeepingNewlines(masked, s, e, "_")),
+        });
+        if (chunks.length > 0) {
+          const body = chunks.join("");
+          if (body.includes(":")) {
+            const prefix = masked.slice(Math.max(0, i - 64), i);
+            const isTaggedCss = /(?:styled(?:\.[A-Za-z0-9_$]+|\([^)]*\))|css|createGlobalStyle|injectGlobal)\s*$/.test(prefix);
+            if (isTaggedCss || body.includes("{")) {
+              const cleaned = body.includes("/*") ? maskSource(body, ".css") : body;
+              if (cleaned.includes(":") && (isTaggedCss || cleaned.includes("{"))) {
+                segments.push({ text: cleaned, offset: i + 1, includeTopLevel: isTaggedCss });
+              }
+            }
+          }
+        }
+        i = end;
+        continue;
+      }
+      i++;
+    }
+  }
+  return segments;
+}
+
+function parseBoxAlpha(colorText) {
+  const s = colorText.toLowerCase();
+  const hexAlpha = /#(?:[0-9a-f]{3}([0-9a-f])|[0-9a-f]{6}([0-9a-f]{2}))\b/.exec(s);
+  if (hexAlpha) return parseInt(hexAlpha[1]?.repeat(2) ?? hexAlpha[2], 16) / 255;
+  if (s.includes("#")) return 1;
+  const slashAlpha = /\/\s*(\d*\.?\d+)(%?)\s*\)/.exec(s);
+  if (slashAlpha) {
+    const num = parseFloat(slashAlpha[1]);
+    return slashAlpha[2] ? num / 100 : num;
+  }
+  const rgba = /rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*(0(?:\.\d+)?|1(?:\.0+)?)\s*\)/.exec(s);
+  if (rgba) return parseFloat(rgba[1]);
+  const mix = /color-mix\([^,]+,\s*[^,)]+\s+(\d+(?:\.\d+)?)%/.exec(s);
+  if (mix) return parseFloat(mix[1]) / 100;
+  return 1;
+}
+
+function extractBlurPx(decl) {
+  if (!decl) return null;
+  const bm = CSS_BLUR_RE.exec(decl.value);
+  return bm ? { raw: bm[1], px: parseLengthPx(bm[1]) ?? 0 } : null;
+}
+
+function evaluateLeftBorder({ offset, widthPx, isAccent, hasLeftRadius, isBlockquote, isNavRail, suppressThinColorBar, remedies }, emit) {
+  if (isNavRail) return false;
+  if (widthPx >= 2) {
+    if (isBlockquote && !isAccent && widthPx <= 3) return false;
+    if (hasLeftRadius) {
+      emit(offset, "rounded-accent-border", "fix", `Combines ${widthPx}px left border with rounded corners, creating a curved stripe.`, remedies.rounded);
+      return true;
+    }
+    const conf = isAccent || widthPx >= 3 ? "fix" : "review";
+    emit(
+      offset,
+      "left-accent-bar",
+      conf,
+      `${widthPx}px left border marks a vertical side accent.`,
+      conf === "fix" ? remedies.left : remedies.leftNeutral,
+    );
+    return true;
+  }
+  if (isAccent && !suppressThinColorBar && !isBlockquote) {
+    if (hasLeftRadius) {
+      emit(offset, "rounded-accent-border", "fix", "Combines rounded corners with a colored left border.", remedies.rounded);
+      return true;
+    }
+    emit(offset, "left-accent-bar", "fix", "Colored left border creates a vertical status stripe.", remedies.leftModifier ?? remedies.left);
+    return true;
+  }
+  return false;
+}
+
+export function checkDeclarations(decls, { selector = "", tagName = "", syntax = "css", fallbackOffset = 0 }, emit) {
+  const selLow = (selector || tagName).replace(/\s+/g, " ").trim().toLowerCase();
+  const byProp = new Map();
+  for (let idx = 0; idx < decls.length; idx++) {
+    byProp.set(decls[idx].prop, { ...decls[idx], order: idx });
+  }
+  const last = (prop) => byProp.get(prop);
+
+  const isCssRule = Boolean(selector);
+  const isBlockquote = isCssRule
+    ? /(?:^|[\s>+~])blockquote(?:\b|$)/i.test(selLow) && !/(?:alert|callout|card|banner|notice)/i.test(selLow)
+    : selLow === "blockquote";
+  const isNavRail = /(?:aria-current|aria-selected|\.toc\b|\bnav\b|\btab\b)/i.test(selLow);
+  const isTriangle = parseLengthPx(last("width")?.value) === 0 && parseLengthPx(last("height")?.value) === 0;
+
+  let cachedLeftRadius = null;
+  const getLeftRadius = () => (cachedLeftRadius ??= hasNonZeroRadius(decls, true));
+  const getAnyRadius = () => (getLeftRadius() ? true : hasNonZeroRadius(decls, false));
+
+  // 1. Left border / inline-start border + 4-value border-width shorthand
+  let left = extractEdgeBorder(last, "border-left", "border-inline-start");
+  const bwDecl = last("border-width");
+  if (!left.decl && !left.wDecl && bwDecl) {
+    const parts = bwDecl.value.split(/\s+/).map(parseLengthPx);
+    if (parts.length === 4 && parts.every((v) => v !== null) && parts[3] >= 2 && parts[3] > parts[0] && parts[3] > parts[1] && parts[3] > parts[2]) {
+      left = { ...left, widthPx: parts[3], offset: bwDecl.offset || fallbackOffset };
+    }
+  }
+
+  let emittedLeft = false;
+  if (!isTriangle && (left.widthPx >= 2 || left.cDecl || (left.widthPx >= 1 && !isNeutralCssColor(left.color)))) {
+    const hasLeftRadius = getLeftRadius();
+    emittedLeft = evaluateLeftBorder(
+      {
+        offset: left.offset || fallbackOffset,
+        widthPx: left.widthPx,
+        isAccent: !isNeutralCssColor(left.color),
+        hasLeftRadius,
+        isBlockquote,
+        isNavRail,
+        suppressThinColorBar: false,
+        remedies: {
+          rounded: syntax === "jsx-inline" ? RULE_REMEDIES["rounded-accent-border"].inline : RULE_REMEDIES["rounded-accent-border"].css,
+          left: RULE_REMEDIES["left-accent-bar"].css,
+          leftNeutral: RULE_REMEDIES["left-accent-bar"].cssNeutral,
+          leftModifier: RULE_REMEDIES["left-accent-bar"].cssModifier,
+        },
+      },
+      emit,
+    );
+  }
+
+  // 2. Top border >= 3px on rounded non-tab cards
+  if (!emittedLeft && !isTriangle && !/(?:tab|nav|tooltip|caret|arrow)/i.test(selLow)) {
+    const top = extractEdgeBorder(last, "border-top", "border-block-start");
+    if (top.widthPx >= 3 && !isNeutralCssColor(top.color) && getAnyRadius()) {
+      emit(
+        top.offset || fallbackOffset,
+        "rounded-accent-border",
+        "fix",
+        `Combines ${top.widthPx}px top accent border with border-radius.`,
+        syntax === "jsx-inline" ? RULE_REMEDIES["rounded-accent-border"].inline : RULE_REMEDIES["rounded-accent-border"].css,
+      );
+      emittedLeft = true;
+    }
+  }
+
+  // 3. CSS rule-only pseudo-element left vertical bar
+  if (isCssRule && !emittedLeft && /::?(?:before|after)\b/i.test(selLow)) {
+    const [insetTop, insetRight = insetTop, insetBot = insetTop, insetLeft = insetRight] = (last("inset")?.value ?? "").split(/\s+/);
+    const leftPos = parseLengthPx(last("left")?.value ?? last("inset-inline-start")?.value ?? (insetLeft || undefined));
+    const rightVal = (last("right")?.value ?? last("inset-inline-end")?.value ?? insetRight ?? "").toLowerCase();
+    const hasRight = Boolean(rightVal && rightVal !== "auto");
+    const wPx = parseLengthPx(last("width")?.value);
+    const hVal = last("height")?.value;
+    const hPx = parseLengthPx(hVal) ?? 0;
+    const topVal = last("top")?.value ?? insetTop;
+    const botVal = last("bottom")?.value ?? insetBot;
+    const insetBlock = last("inset-block")?.value;
+    const hasBg = Boolean(last("background") || last("background-color"));
+    const stretchesY =
+      (Boolean(topVal && topVal !== "auto") && Boolean(botVal && botVal !== "auto")) ||
+      Boolean(insetBlock && insetBlock !== "auto") ||
+      hVal === "100%" ||
+      (hPx >= 24 && wPx !== null && hPx > wPx * 4);
+    if (leftPos === 0 && !hasRight && wPx !== null && wPx >= 2 && wPx <= 8 && stretchesY && hasBg) {
+      emit(
+        (last("width") ?? decls[0]).offset || fallbackOffset,
+        "left-accent-bar",
+        "fix",
+        `Pseudo-element draws a ${wPx}px vertical bar on the left edge.`,
+        RULE_REMEDIES["left-accent-bar"].css,
+      );
+    }
+  }
+
+  // 4. box-shadow: inset left stripe AND neon-glow-shadow (use last box-shadow decl)
+  const boxShadowDecl = last("box-shadow");
+  if (boxShadowDecl && boxShadowDecl.value.toLowerCase() !== "none") {
+    let glowLayers = 0;
+    let strongGlow = false;
+    for (const layer of splitTopLevel(boxShadowDecl.value, /,/)) {
+      if (/^inset\b/i.test(layer)) {
+        const insetMatch = CSS_INSET_SHADOW_RE.exec(layer);
+        if (insetMatch) {
+          const xPx = parseLengthPx(insetMatch[1]) ?? 0;
+          const blurPx = insetMatch[2] ? parseLengthPx(insetMatch[2]) ?? 0 : 0;
+          if (xPx >= 2 && xPx <= 8 && blurPx <= 2 && !/transparent\s*$/i.test(layer)) {
+            emit(
+              boxShadowDecl.offset || fallbackOffset,
+              "left-accent-bar",
+              "fix",
+              `Inset horizontal box-shadow (${insetMatch[1]} 0) fakes a left accent stripe.`,
+              RULE_REMEDIES["left-accent-bar"].css,
+            );
+          }
+        }
+        continue;
+      }
+      const gm = CSS_OUTER_GLOW_RE.exec(layer);
+      if (!gm) continue;
+      const color = gm[2].trim();
+      if ((parseLengthPx(gm[1]) ?? 0) >= 20 && !isNeutralCssColor(color)) {
+        glowLayers++;
+        if (parseBoxAlpha(color) >= 0.25) strongGlow = true;
+      }
+    }
+    if (glowLayers >= 2 || strongGlow) {
+      emit(boxShadowDecl.offset || fallbackOffset, "neon-glow-shadow", "review", "Strong colored outer glow box-shadow.", RULE_REMEDIES["neon-glow-shadow"]);
+    }
+  }
+
+  // 5. linear-gradient left stripe
+  const bgDecl = last("background-image") ?? last("background");
+  if (bgDecl && /linear-gradient\(\s*(?:90deg|to\s+right)\s*,[^,]+?\s+(?:[2-8])px\s*,\s*transparent/i.test(bgDecl.value)) {
+    emit(bgDecl.offset || fallbackOffset, "left-accent-bar", "fix", "Gradient background paints a thin vertical stripe on the left edge.", RULE_REMEDIES["left-accent-bar"].css);
+  }
+
+  // 6. gradient-text
+  const clip = last("background-clip") ?? last("-webkit-background-clip");
+  if (clip && clip.value.toLowerCase() === "text") {
+    const bg = `${last("background")?.value ?? ""} ${last("background-image")?.value ?? ""}`;
+    if (/gradient\(/i.test(bg)) {
+      emit(clip.offset || fallbackOffset, "gradient-text", "review", "Uses background-clip: text with a gradient fill.", RULE_REMEDIES["gradient-text"]);
+    }
+  }
+
+  // 7. ambient-gradient-blob
+  const pos = last("position")?.value?.toLowerCase();
+  const filterDecl = last("filter");
+  const filterBlur = extractBlurPx(filterDecl);
+  if (
+    filterBlur?.px >= 48 &&
+    !selLow.split(",").every((sel) => MEDIA_SELECTOR_RE.test(sel)) &&
+    (pos === "absolute" ||
+      pos === "fixed" ||
+      last("pointer-events")?.value === "none" ||
+      ["background", "background-color", "background-image"].some((prop) => {
+        const v = last(prop)?.value ?? "";
+        return v && !/^(?:initial|unset)$|url\(/i.test(v) && !isNeutralCssColor(v);
+      }))
+  ) {
+    emit(filterDecl.offset || fallbackOffset, "ambient-gradient-blob", "review", `Large ${filterBlur.raw} blur filter creates an ambient decorative orb.`, RULE_REMEDIES["ambient-gradient-blob"]);
+  }
+
+  // 8. heavy-glass-panel
+  const bdFilter = last("backdrop-filter") ?? last("-webkit-backdrop-filter");
+  if (bdFilter && pos !== "sticky" && pos !== "fixed" && !/(?:header|nav|navbar|modal|dialog|overlay|scrim|backdrop|drawer)/i.test(selLow)) {
+    const bdBlur = extractBlurPx(bdFilter);
+    if (bdBlur && bdBlur.px >= 24) {
+      emit(bdFilter.offset || fallbackOffset, "heavy-glass-panel", "review", `Heavy ${bdBlur.raw} backdrop blur on a static surface.`, RULE_REMEDIES["heavy-glass-panel"]);
+    }
+  }
+
+  // 9. hover-scale-card (CSS rule-only)
+  if (isCssRule && /:hover\b/i.test(selLow) && !/(?:^|[\s>+~])(?:img|svg|button)\b|icon|avatar|logo|\.btn/i.test(selLow)) {
+    const tr = last("transform")?.value ?? "";
+    const sc = last("scale")?.value ?? "";
+    const sm = /scale(?:3d|x|y)?\(\s*(1\.\d+)/i.exec(tr) ?? /^(1\.\d+)/.exec(sc);
+    if (sm && parseFloat(sm[1]) >= 1.04) {
+      emit((last("transform") ?? last("scale")).offset || fallbackOffset, "hover-scale-card", "review", `Scales element (${sm[1]}) on hover.`, RULE_REMEDIES["hover-scale-card"]);
+    }
+  }
+
+  // 10. transition-all
+  const trans = last("transition");
+  const transProp = last("transition-property");
+  const effectiveTrans = transProp && (!trans || transProp.order > trans.order) ? transProp : trans;
+  if (effectiveTrans && /(?:^|,)\s*all\b/i.test(effectiveTrans.value) && !/^none$/i.test(effectiveTrans.value)) {
+    const propName = effectiveTrans === transProp ? "transition-property: all" : "transition: all";
+    emit(effectiveTrans.offset || fallbackOffset, "transition-all", "fix", `Uses \`${propName}\` instead of explicit properties.`, RULE_REMEDIES["transition-all"].css);
+  }
+}
+
+export function stripVariantPrefix(cls) {
+  let depth = 0;
+  let lastColon = -1;
+  for (let i = 0; i < cls.length; i++) {
+    const c = cls[i];
+    if (c === "[") depth++;
+    else if (c === "]" && depth > 0) depth--;
+    else if (c === ":" && depth === 0) lastColon = i;
+  }
+  return lastColon === -1 ? cls : cls.slice(lastColon + 1);
+}
+
+function isNeutralTwColor(color) {
+  const base = color.split("/")[0].toLowerCase();
+  if (NEUTRAL_COLOR_TOKENS.has(base) || NEUTRAL_COLOR_TOKENS.has(base.replace(/-\d+$/, ""))) return true;
+  if (base.startsWith("[") && base.endsWith("]")) return isNeutralCssColor(base.slice(1, -1).replace(/_/g, " "));
+  return false;
+}
+
+function isAccentTwColor(color) {
+  const base = color.split("/")[0].toLowerCase();
+  if (isNeutralTwColor(base)) return false;
+  return ACCENT_TOKEN_RE.test(base) || base.startsWith("[");
+}
+
+function parseTwOpacity(token) {
+  const m = /\/(\d+(?:\.\d+)?)$/.exec(token);
+  return m ? parseFloat(m[1]) / 100 : 1;
+}
+
+function isNarrowBarToken(b) {
+  return /^(?:w-0\.5|w-1|w-1\.5|w-\[[2-8]px\]|min-w-\[[2-8]px\])$/.test(b);
+}
+
+function isStretchBarToken(b) {
+  return /^(?:h-full|self-stretch|inset-y-[012])$/.test(b);
+}
+
+function isSolidBgToken(b) {
+  return b.startsWith("bg-") && b !== "bg-transparent";
+}
+
+function parseBorderWidthSuffix(suffix) {
+  const wm = TW_BORDER_WIDTH_RE.exec(suffix);
+  return wm ? parseFloat(wm[2] ?? wm[1]) : null;
+}
+
+export function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagText, emit) {
+  if (tokens.length === 0) return null;
+  const tagLow = (tagName ?? "").toLowerCase();
+  const baseSet = new Set();
+  const borderColors = [];
+  const pseudoSides = new Map();
+
+  let hasLeftRadius = false;
+  let hasAnyRadius = false;
+  let hasCardRadius = false;
+  let hasAllSideBorder = false;
+  let leftWidth = 0;
+  let leftBorderColor = "";
+  let topWidth = 0;
+  let topBorderColor = "";
+  let hasTinyWidth = false;
+  let hasTinyHeight = false;
+  let hasSizeToken = false;
+  let heavyBlurTw = false;
+  let hasBackdropBlur = false;
+  let hasFrostedWhiteBg = false;
+  let hasBlackAlphaBg = false;
+  let hasHugeBlur = false;
+  let insetTw = "";
+  let arbGlow = null;
+  let largeShadow = false;
+  let colorShadowToken = "";
+  let hoverScaleToken = "";
+  let barNarrow = false;
+  let barStretch = false;
+  let barBg = false;
+  let hasAnimateOrCursor = false;
+
+  for (const tok of tokens) {
+    if (tok.startsWith("before:") || tok.startsWith("after:")) {
+      const pseudo = tok.startsWith("before:") ? "before" : "after";
+      const sub = tok.slice(pseudo.length + 1);
+      if (!pseudoSides.has(pseudo)) pseudoSides.set(pseudo, { edge: false, narrow: false, stretch: false, bg: false });
+      const st = pseudoSides.get(pseudo);
+      if (sub === "left-0" || sub === "start-0") st.edge = true;
+      else if (isNarrowBarToken(sub)) st.narrow = true;
+      else if (sub === "top-0" || isStretchBarToken(sub)) st.stretch = true;
+      else if (isSolidBgToken(sub)) st.bg = true;
+      continue;
+    }
+
+    const b = stripVariantPrefix(tok);
+    baseSet.add(b);
+
+    const scaleMatch = /^scale-\[(1\.\d+)\]$/.exec(b);
+    if (/(?:^|:)hover:/.test(tok) && (b === "scale-105" || b === "scale-110" || (scaleMatch && parseFloat(scaleMatch[1]) >= 1.04))) {
+      hoverScaleToken = tok;
+    }
+
+    if (b === "rounded-none") {
+      hasLeftRadius = false;
+      hasAnyRadius = false;
+      hasCardRadius = false;
+    } else if (/^rounded-(?:l|s|tl|bl|ss|es)-none$/.test(b)) {
+      hasLeftRadius = false;
+    } else if (!b.endsWith("-none") && /^rounded(?:-(?:xs|sm|md|lg|xl|2xl|3xl|full|l|s|tl|bl|ss|es)(?:-[a-z0-9[\].]+)?|-\[[^\]]+\])?$/.test(b)) {
+      hasLeftRadius = true;
+      hasAnyRadius = true;
+    } else if (!b.endsWith("-none") && /^rounded(?:-[a-z0-9[\].-]+)?$/.test(b)) {
+      hasAnyRadius = true;
+    }
+    if (/^rounded-(?:md|lg|xl|2xl|3xl)$/.test(b)) hasCardRadius = true;
+
+    if (b === "border-l" || b === "border-s") {
+      leftWidth = Math.max(leftWidth, 1);
+    } else {
+      const edge = /^border-([lst])-(.+)$/.exec(b);
+      if (edge) {
+        const [, side, rest] = edge;
+        const px = parseBorderWidthSuffix(rest);
+        if (px !== null) {
+          if (side === "t") topWidth = Math.max(topWidth, px);
+          else leftWidth = Math.max(leftWidth, px);
+        } else if (!TW_BORDER_STYLES.has(rest)) {
+          if (side === "t") topBorderColor = rest;
+          else leftBorderColor = rest;
+        }
+      } else if (b.startsWith("border")) {
+        const bwSuffix = b.startsWith("border-") ? b.slice("border-".length) : "";
+        if (b === "border" || TW_BORDER_WIDTH_RE.test(bwSuffix) || /^\[[\d.]+(?:rem|em|pt)\]$|^\[length:/i.test(bwSuffix)) {
+          hasAllSideBorder = true;
+        } else if (
+          bwSuffix &&
+          !TW_BORDER_STYLES.has(bwSuffix) &&
+          !/^(?:x|y|t|r|b|l|s|e|spacing|collapse|separate)(?:-|$)/.test(bwSuffix)
+        ) {
+          borderColors.push(bwSuffix);
+        }
+      }
+    }
+
+    if (!insetTw && /^shadow-\[inset_([2-8])px_0(?:px)?_/i.test(b)) insetTw = b;
+    if (!arbGlow) {
+      const gm = /^shadow-\[0_0_(\d+)px_([^\]]+)\]/i.exec(b);
+      if (gm && parseInt(gm[1], 10) >= 20) arbGlow = { raw: b, color: gm[2].replace(/_/g, " ") };
+    }
+    if (/^shadow-(?:lg|xl|2xl)$/.test(b)) largeShadow = true;
+    else if (!colorShadowToken && /^shadow-[a-z]+(?:-\d+)?(?:\/\d+)?$/.test(b) && !/^shadow-(?:none|2xs|xs|sm|md|lg|xl|2xl|inner)$/.test(b)) {
+      colorShadowToken = b;
+    }
+
+    if (/^size-(?:1|1\.5|2|2\.5)$/.test(b)) {
+      hasTinyWidth = true;
+      hasTinyHeight = true;
+    }
+    if (/^w-(?:1|1\.5|2|2\.5)$/.test(b)) hasTinyWidth = true;
+    if (/^h-(?:1|1\.5|2|2\.5)$/.test(b)) hasTinyHeight = true;
+    if (b.startsWith("size-")) hasSizeToken = true;
+
+    const blurArb = /^blur-\[(\d+)px\]$/.exec(b);
+    if (b === "blur-3xl" || (blurArb && parseInt(blurArb[1], 10) >= 48)) hasHugeBlur = true;
+    if (b.startsWith("backdrop-blur") && b !== "backdrop-blur-none") {
+      hasBackdropBlur = true;
+      const bdArb = /^backdrop-blur-\[(\d+)px\]$/.exec(b);
+      if (/^backdrop-blur-(?:xl|2xl|3xl)$/.test(b) || (bdArb && parseInt(bdArb[1], 10) >= 24)) {
+        heavyBlurTw = true;
+      }
+    }
+    if (/^bg-white\/(?:5|10|15|\[0\.0\d+\])$/.test(b)) hasFrostedWhiteBg = true;
+    if (b.startsWith("bg-black/")) hasBlackAlphaBg = true;
+
+    if (isNarrowBarToken(b)) barNarrow = true;
+    if (isStretchBarToken(b)) barStretch = true;
+    if (isSolidBgToken(b)) barBg = true;
+    if (b.startsWith("animate-") || b.startsWith("cursor-")) hasAnimateOrCursor = true;
+  }
+
+  const fallbackColor = borderColors.find(isAccentTwColor) ?? borderColors[0] ?? "";
+  const effectiveLeftColor = leftBorderColor || fallbackColor;
+  const effectiveTopColor = topBorderColor || fallbackColor;
+  const isNavOrTab = /role=["']?(?:tab|tablist)|aria-current|aria-selected/i.test(fullTagText);
+
+  let emittedBorderStripe = false;
+  if (leftWidth > 0 || leftBorderColor) {
+    emittedBorderStripe = evaluateLeftBorder(
+      {
+        offset,
+        widthPx: leftWidth,
+        isAccent: isAccentTwColor(effectiveLeftColor),
+        hasLeftRadius,
+        isBlockquote: tagLow === "blockquote",
+        isNavRail: isNavOrTab,
+        suppressThinColorBar: hasAllSideBorder && !leftBorderColor,
+        remedies: {
+          rounded: RULE_REMEDIES["rounded-accent-border"].tw,
+          left: RULE_REMEDIES["left-accent-bar"].tw,
+          leftNeutral: RULE_REMEDIES["left-accent-bar"].twNeutral,
+        },
+      },
+      emit,
+    );
+  }
+
+  if (!emittedBorderStripe && hasAnyRadius && topWidth >= 3 && isAccentTwColor(effectiveTopColor) && !isNavOrTab) {
+    emit(offset, "rounded-accent-border", "fix", `Combines rounded corners with ${topWidth}px top accent border.`, RULE_REMEDIES["rounded-accent-border"].tw);
+    emittedBorderStripe = true;
+  }
+
+  for (const [pseudo, st] of pseudoSides) {
+    if (st.edge && st.narrow && st.stretch && st.bg) {
+      emit(offset, "left-accent-bar", "fix", `Pseudo-element \`${pseudo}:\` draws a vertical left stripe.`, RULE_REMEDIES["left-accent-bar"].tw);
+    }
+  }
+
+  if (insetTw) {
+    emit(offset, "left-accent-bar", "fix", `Inset shadow \`${insetTw}\` draws a left edge stripe.`, RULE_REMEDIES["left-accent-bar"].tw);
+  }
+
+  if (!emittedBorderStripe && isEmptyTag && (tagLow === "div" || tagLow === "span") && !hasAnimateOrCursor && barNarrow && barStretch && barBg && !/splitter|resize|divider|separator|cursor|caret/i.test(fullTagText)) {
+    emit(offset, "left-accent-bar", "fix", "Empty thin stretched element renders a decorative vertical bar.", RULE_REMEDIES["left-accent-bar"].tw);
+  }
+
+  if ((baseSet.has("animate-ping") || baseSet.has("animate-pulse")) && baseSet.has("rounded-full") && hasTinyWidth && hasTinyHeight) {
+    emit(offset, "pulsing-kicker-badge", "review", "Blinking or pulsing dot inside a badge or indicator.", RULE_REMEDIES["pulsing-kicker-badge"].dot);
+  }
+
+  if (baseSet.has("bg-clip-text") && baseSet.has("text-transparent")) {
+    emit(offset, "gradient-text", "review", "Gradient text fill (`bg-clip-text text-transparent`).", RULE_REMEDIES["gradient-text"]);
+  }
+
+  if (hasHugeBlur && !MEDIA_TAGS.has(tagLow) && (baseSet.has("rounded-full") || baseSet.has("pointer-events-none") || baseSet.has("absolute") || baseSet.has("fixed"))) {
+    emit(offset, "ambient-gradient-blob", "review", "Large blurred decorative background blob.", RULE_REMEDIES["ambient-gradient-blob"]);
+  }
+
+  const isChromeOrScrim = tagLow === "header" || tagLow === "nav" || baseSet.has("sticky") || baseSet.has("fixed") || baseSet.has("inset-0") || hasBlackAlphaBg;
+  if (!isChromeOrScrim && (heavyBlurTw || (hasCardRadius && hasBackdropBlur && hasFrostedWhiteBg))) {
+    emit(offset, "heavy-glass-panel", "review", "Heavy glassmorphic blur on a non-navigation card or panel.", RULE_REMEDIES["heavy-glass-panel"]);
+  }
+
+  if (arbGlow && !isNeutralCssColor(arbGlow.color) && parseBoxAlpha(arbGlow.color) >= 0.25) {
+    emit(offset, "neon-glow-shadow", "review", `Strong colored glow \`${arbGlow.raw}\`.`, RULE_REMEDIES["neon-glow-shadow"]);
+  } else if (largeShadow && colorShadowToken) {
+    const col = colorShadowToken.slice("shadow-".length);
+    if (isAccentTwColor(col) && parseTwOpacity(col) >= 0.25) {
+      emit(offset, "neon-glow-shadow", "review", `Large colored elevation glow \`${colorShadowToken}\`.`, RULE_REMEDIES["neon-glow-shadow"]);
+    }
+  }
+
+  if (hoverScaleToken && hasCardRadius && tagLow !== "img" && tagLow !== "svg" && tagLow !== "button" && !hasSizeToken && !/avatar|icon|logo/i.test(fullTagText)) {
+    emit(offset, "hover-scale-card", "review", `Card scales on hover (\`${hoverScaleToken}\`).`, RULE_REMEDIES["hover-scale-card"]);
+  }
+
+  if (baseSet.has("transition-all")) {
+    emit(offset, "transition-all", "fix", "Uses `transition-all` instead of explicit transition properties.", RULE_REMEDIES["transition-all"].tw);
+  }
+
+  return baseSet;
+}
+
+export function parseInlineStyleObject(text, baseOffset) {
+  const decls = [];
+  for (const m of text.matchAll(/\b([A-Za-z-]+)\s*:\s*(?:"([^"]*)"|'([^']*)'|(\d+(?:\.\d+)?))/g)) {
+    const rawProp = m[1];
+    const prop = rawProp.includes("-") ? rawProp.toLowerCase() : rawProp.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+    const value = (m[2] ?? m[3] ?? `${m[4]}px`).trim();
+    decls.push({ prop, value, offset: baseOffset + m.index });
+  }
+  return decls;
+}
