@@ -37,6 +37,8 @@ When text shifts across locales or screens, trace source value, translation, Uni
 
 When utility classes appear ignored, check cascade layers: Tailwind v4 utilities live inside `@layer utilities`, so unlayered element resets (`button { color: inherit }`) override them regardless of specificity. Keep resets in `@layer base`, leaving rules unlayered only for deliberate utility overrides (such as 44 px coarse-pointer targets).
 
+Check native `date`, `month`, and `time` inputs and `position: fixed` overlays in WebKit at `390 px` and `320 px` as well as Chromium, because iOS WebKit enforces wider intrinsic chrome on date controls. Avoid `contain: layout`, `paint`, `strict`, or `content` on ancestors that host fixed sheets or dialogs, and check that scrolled sheet controls actually receive pointer hits rather than sitting under a trapped backdrop.
+
 Headless Chrome clamps windows near 500 px minimum width, so test narrower viewports via emulation or a sized iframe.
 
 After editing and rebuilding, re-run the failing interaction and affected journeys. Promote repeatable checks into the tracked QA/e2e suite (`qa:setup` when available) and keep scratch scripts and evidence outside Git.

@@ -270,6 +270,7 @@ export function Landing() {
     "crowded-row-actions",
     "unaligned-inline-icon",
     "detached-account-logout",
+    "layout-containment-trap",
   ]);
   for (const rule of RULES) {
     assert.ok(result.findings.some((f) => f.rule === rule) || coveredElsewhere.has(rule));
@@ -1341,5 +1342,133 @@ test("tight-label-box flags unwrapped multi-button action rows while sparing wra
   assert.deepEqual(
     htmlHits.map((f) => f.line),
     [2],
+  );
+});
+
+test("tight-label-box flags multi-column base date/month/time grids while sparing responsive and 1-column grids", (t) => {
+  const marked = [
+    '<div className="grid grid-cols-2 gap-3"><input type="date" /><input type="date" /></div>',
+    '<div className="inline-grid grid-cols-3 gap-2"><input type="month" /><div><button>Save</button></div></div>',
+    '<div className="grid grid-cols-[1fr_1fr] gap-2"><Input type="time" /><input type="text" /></div>',
+    '<div className="grid gap-2" style={{ gridTemplateColumns: "1fr 1fr" }}><input type="datetime-local" /><input type="text" /></div>',
+    '<form className="grid grid-cols-2 gap-2"><div><label>Week<input type={x ? "week" : "text"} /></label></div><div><button>Go</button></div></form>',
+    '<div className="grid grid-cols-2 gap-2"><div><div><div><div><div><input type="date" /></div></div></div></div></div><div><button>Ok</button></div></div>',
+    '<div className="grid grid-cols-2 grid-cols-1 gap-2"><input type="date" /><input type="date" /></div>',
+    '<div className="grid grid-cols-2 gap-2"><div className="grid grid-cols-1"><input type="month" /></div><div><button>1</button></div></div>',
+    '<div aria-hidden="false" className="grid grid-cols-2 gap-2"><input type="date" /><input type="date" /></div>',
+    '<div className="grid gap-2" style={{ gridTemplateColumns: "repeat(1, 5rem 5rem)" }}><input type="date" /><button>1</button></div>',
+    '<div className="grid gap-2" style={{ gridTemplateColumns: "180px repeat(auto-fit, minmax(160px, 1fr))" }}><input type="date" /><button>1</button></div>',
+  ];
+  const clean = [
+    '<div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><input type="date" /><input type="date" /></div>',
+    '<div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2"><input type="month" /><button>1</button></div>',
+    '<div className="grid grid-cols-1 gap-2 @sm:grid-cols-2"><input type="time" /><button>Now</button></div>',
+    '<div className="grid grid-cols-2 grid-cols-[1fr] gap-2"><input type="date" /><input type="date" /></div>',
+    '<div className="grid gap-2" style={{ gridTemplateColumns: "[start] 1fr [end]" }}><input type="date" /></div>',
+    '<div className="grid grid-cols-2 gap-2"><div className="col-span-full"><input type="date" /></div><div><button>Go</button></div></div>',
+    '<div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" }}><input type="date" /><input type="date" /></div>',
+    '<div className="hidden sm:grid grid-cols-2 gap-2"><input type="date" /><input type="date" /></div>',
+    '<div className="sm:grid grid-cols-2 gap-2"><input type="date" /><input type="date" /></div>',
+    '<div className="grid invisible grid-cols-2 gap-2"><input type="date" /><input type="date" /></div>',
+    '<div className="grid grid-cols-2 gap-2"><input type="text" /><input type="email" /></div>',
+    '<section className="grid grid-cols-2"><div className="rounded-xl border p-4"><div className="grid grid-cols-1"><input type="date" /></div></div></section>',
+    '{/* ui-slop-ignore tight-label-box */}',
+    '<div className="grid grid-cols-2 gap-2"><input type="date" /><input type="date" /></div>',
+  ];
+  const { findings } = runAudit(
+    t,
+    {
+      "dates.tsx": [...marked, ...clean].join("\n"),
+      "dates.html": '<div class="grid" style="grid-template-columns: 1fr 1fr;"><input type="date"><input type="date"></div>',
+    },
+    { rules: ["tight-label-box"] },
+  );
+  const tsxHits = findings.filter((f) => path.basename(f.file) === "dates.tsx");
+  assert.deepEqual(
+    tsxHits.map((f) => f.line),
+    marked.map((_, i) => i + 1),
+  );
+  for (const finding of tsxHits) {
+    assert.equal(finding.confidence, "review");
+    assert.match(finding.problem, /native date, month, or time input/i);
+    assert.match(finding.suggestion, /grid-cols-1/);
+  }
+  const htmlHits = findings.filter((f) => path.basename(f.file) === "dates.html");
+  assert.deepEqual(
+    htmlHits.map((f) => f.line),
+    [1],
+  );
+});
+
+test("layout-containment-trap flags layout/paint containment across CSS, inline styles, and Tailwind while sparing safe values", (t) => {
+  const { findings } = runAudit(
+    t,
+    {
+      "contain.css": [
+        ".frame-a { contain: layout; }",
+        ".frame-b { contain: paint; }",
+        ".frame-c { contain: strict; }",
+        ".frame-d { contain: content; }",
+        ".frame-e { contain: layout style; }",
+        ".frame-imp { contain: layout !important; contain: none; }",
+        ".safe-none { contain: none; }",
+        ".safe-size { contain: size; }",
+        ".safe-inline { contain: inline-size; }",
+        ".safe-style { contain: style; }",
+        ".safe-reset { contain: layout; contain: none; }",
+        ".safe-imp-reset { contain: layout; contain: none !important; }",
+        ".safe-fit { object-fit: contain; overscroll-behavior: contain; }",
+        ".safe-var { contain: var(--layout-containment); }",
+        ".safe-var-fallback { contain: var(--paint-mode, none); }",
+        "/* ui-slop-ignore layout-containment-trap */",
+        ".ignored { contain: layout; }",
+      ].join("\n"),
+      "Contain.tsx": [
+        '<div className="contain-layout">A</div>',
+        '<div className="contain-paint">B</div>',
+        '<div className="contain-strict">C</div>',
+        '<div className="contain-content">D</div>',
+        '<div className="[contain:layout_style]">E</div>',
+        '<div className="md:contain-layout">F</div>',
+        '<div className="contain-none md:contain-layout">G</div>',
+        '<div className="md:contain-layout contain-none">H</div>',
+        '<div className="contain-layout contain-size">I</div>',
+        '<div className="contain-layout contain-style">J</div>',
+        '<div className="contain-none contain-layout!">K</div>',
+        '<div style={{ contain: "layout" }}>L</div>',
+        '<div className="contain-layout contain-none">Safe reset</div>',
+        '<div className="contain-none contain-layout">Safe order independent reset</div>',
+        '<div className="contain-layout [contain:none]">Safe arb reset</div>',
+        '<div className="contain-style contain-size">Safe style/size</div>',
+        '<div className="[contain:var(--layout)]">Safe var</div>',
+        '<img className="object-contain bg-contain overscroll-contain" alt="x" />',
+        "{/* ui-slop-ignore layout-containment-trap */}",
+        '<div className="contain-paint">Ignored</div>',
+      ].join("\n"),
+    },
+    { rules: ["layout-containment-trap"] },
+  );
+  assert.deepEqual(
+    findings.map((f) => `${path.basename(f.file)}:${f.line}:${f.confidence}`),
+    [
+      "contain.css:1:review",
+      "contain.css:2:review",
+      "contain.css:3:review",
+      "contain.css:4:review",
+      "contain.css:5:review",
+      "contain.css:6:review",
+      "Contain.tsx:1:review",
+      "Contain.tsx:2:review",
+      "Contain.tsx:3:review",
+      "Contain.tsx:4:review",
+      "Contain.tsx:5:review",
+      "Contain.tsx:6:review",
+      "Contain.tsx:7:review",
+      "Contain.tsx:8:review",
+      "Contain.tsx:9:review",
+      "Contain.tsx:10:review",
+      "Contain.tsx:11:review",
+      "Contain.tsx:12:review",
+    ],
   );
 });

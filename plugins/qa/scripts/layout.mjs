@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 const ALIGN_SELECTOR = 'button, a, [role="button"], [role="tab"], [role="menuitem"]';
-const CONTROL_FIT_SELECTOR = 'button, a, [role="button"], [role="tab"]';
+const CONTROL_FIT_SELECTOR = 'button, a, [role="button"], [role="tab"], input:not([type="hidden"]), select, textarea';
 const INTERACTIVE_TEXT_FIT_SELECTOR = 'button, a, [role="tab"], [role="menuitem"], [role="option"], [role="button"], summary';
 const DEFAULT_TEXT_FIT_SELECTOR = `${INTERACTIVE_TEXT_FIT_SELECTOR}, label, th, h1, h2, h3`;
 
@@ -30,6 +30,28 @@ async function evaluateLayout(page, mode, options) {
     const rectOf = el => {
       if (!rectCache.has(el)) rectCache.set(el, el.getBoundingClientRect());
       return rectCache.get(el);
+    };
+
+    const innerBoxCache = new WeakMap();
+    const innerBoxOf = el => {
+      if (!innerBoxCache.has(el)) {
+        const box = rectOf(el);
+        const st = styleOf(el);
+        innerBoxCache.set(el, {
+          left: box.left + (parseFloat(st.borderLeftWidth) || 0),
+          right: box.right - (parseFloat(st.borderRightWidth) || 0),
+          top: box.top + (parseFloat(st.borderTopWidth) || 0),
+          bottom: box.bottom - (parseFloat(st.borderBottomWidth) || 0),
+        });
+      }
+      return innerBoxCache.get(el);
+    };
+    const intersectRect = (a, b) => {
+      const left = Math.max(a.left, b.left);
+      const right = Math.min(a.right, b.right);
+      const top = Math.max(a.top, b.top);
+      const bottom = Math.min(a.bottom, b.bottom);
+      return right > left && bottom > top ? {left, right, top, bottom} : null;
     };
 
     const describeEl = el => {
@@ -159,10 +181,7 @@ async function evaluateLayout(page, mode, options) {
         const scrollableY = scrolls(style.overflowY);
         if (!target && !clipX && !clipY && !scrollableX && !scrollableY) return;
 
-        const left = box.left + parseFloat(style.borderLeftWidth);
-        const right = box.right - parseFloat(style.borderRightWidth);
-        const top = box.top + parseFloat(style.borderTopWidth);
-        const bottom = box.bottom - parseFloat(style.borderBottomWidth);
+        const {left, right, top, bottom} = innerBoxOf(element);
         let leftGap = Infinity;
         let rightGap = Infinity;
         let topGap = Infinity;
@@ -230,43 +249,158 @@ async function evaluateLayout(page, mode, options) {
     }
 
     if (mode === 'controlFit') {
-      const {root, selector, maxOverflowPx, maxOverlapPx, locale} = options;
+      const {root, selector, maxOverflowPx, maxOverlapPx, checkHitTarget = false, locale} = options;
       const context = {locale: locale || document.documentElement.lang || '', viewport: `${innerWidth}x${innerHeight}`};
       await waitForFonts(context);
 
+      const CONTAIN_TRAP_RE = /\b(?:layout|paint|strict|content)\b/i;
       const rootScopes = new Set(document.querySelectorAll(root));
       const scopeCache = new WeakMap();
+      const flatParentOf = node => {
+        if (node.assignedSlot) return node.assignedSlot;
+        const parent = node.parentNode;
+        if (!parent) return null;
+        if (parent.nodeType === 11) return parent.host || null;
+        return parent.nodeType === 1 ? parent : null;
+      };
       const inRootScope = el => {
         if (!el) return false;
-        if (!scopeCache.has(el)) scopeCache.set(el, rootScopes.has(el) || inRootScope(el.parentElement));
+        if (!scopeCache.has(el)) scopeCache.set(el, rootScopes.has(el) || inRootScope(flatParentOf(el)));
         return scopeCache.get(el);
       };
-      const controlLabel = el => (el.getAttribute('aria-label') || el.innerText || el.textContent || '')
-        .replace(/\s+/g, ' ').trim().slice(0, 80);
+      const textByIds = (el, attr) => {
+        const ids = (el.getAttribute(attr) || '').trim();
+        return ids ? ids.split(/\s+/).map(id => document.getElementById(id)?.textContent || '').join(' ') : '';
+      };
+      const controlLabel = el => {
+        let raw = el.getAttribute('aria-label') || textByIds(el, 'aria-labelledby');
+        if (!raw && (el.localName === 'input' || el.localName === 'select' || el.localName === 'textarea')) {
+          const labelsText = el.labels ? [...el.labels].map(label => label.textContent || '').join(' ') : '';
+          raw = labelsText || el.getAttribute('placeholder') || el.getAttribute('name') || el.getAttribute('type') || el.localName;
+        }
+        if (!raw) raw = el.innerText || el.textContent || el.getAttribute('title') || '';
+        return raw.replace(/\s+/g, ' ').trim().slice(0, 80);
+      };
+
+      const EMPTY_CLIP = {left: 0, right: 0, top: 0, bottom: 0};
+      const fixedAncCache = new WeakMap();
+      const PAINT_CONTAIN_RE = /\b(?:paint|strict|content)\b/i;
+      const isTopLayer = el => {
+        try {
+          return Boolean(el.matches?.(':modal'));
+        } catch {
+          return false;
+        }
+      };
+      const boxEffectsCache = new WeakMap();
+      const boxEffectsOf = el => {
+        if (!boxEffectsCache.has(el)) {
+          const st = styleOf(el);
+          const hasBox = st.display !== 'contents' && st.display !== 'inline';
+          const trapsFixed = hasBox && CONTAIN_TRAP_RE.test(st.contain);
+          const clipsPaint = hasBox && PAINT_CONTAIN_RE.test(st.contain);
+          const isFixedCB = hasBox && (
+            trapsFixed || st.transform !== 'none' ||
+            (st.translate && st.translate !== 'none') ||
+            (st.rotate && st.rotate !== 'none') ||
+            (st.scale && st.scale !== 'none') ||
+            st.perspective !== 'none' || st.filter !== 'none' ||
+            Boolean(st.backdropFilter && st.backdropFilter !== 'none')
+          );
+          boxEffectsCache.set(el, {st, hasBox, trapsFixed, clipsPaint, isFixedCB});
+        }
+        return boxEffectsCache.get(el);
+      };
+      const fixedCBCache = new WeakMap();
+      const absCBCache = new WeakMap();
+      const nearestCBFromAnc = (anc, forFixed) => {
+        if (!anc) return null;
+        const cache = forFixed ? fixedCBCache : absCBCache;
+        if (cache.has(anc)) return cache.get(anc);
+        const fx = boxEffectsOf(anc);
+        const modal = isTopLayer(anc);
+        const matches = forFixed
+          ? fx.isFixedCB
+          : modal || (fx.st.display !== 'contents' && (fx.st.position !== 'static' || fx.isFixedCB));
+        const res = matches ? anc : (modal ? null : nearestCBFromAnc(flatParentOf(anc), forFixed));
+        cache.set(anc, res);
+        return res;
+      };
+      const containingParentOf = el => {
+        if (isTopLayer(el)) return null;
+        const pos = styleOf(el).position;
+        if (pos !== 'fixed' && pos !== 'absolute') return flatParentOf(el);
+        const cb = nearestCBFromAnc(flatParentOf(el), pos === 'fixed');
+        return pos === 'absolute' ? (cb || document.documentElement) : cb;
+      };
+      const fixedAncOf = el => {
+        const parent = flatParentOf(el);
+        if (!parent || isTopLayer(parent)) return null;
+        if (!fixedAncCache.has(parent)) {
+          fixedAncCache.set(parent, styleOf(parent).position === 'fixed' ? parent : fixedAncOf(parent));
+        }
+        return fixedAncCache.get(parent);
+      };
+      const containAncCache = new WeakMap();
+      const containAncOf = el => {
+        const parent = flatParentOf(el);
+        if (!parent) return null;
+        if (!containAncCache.has(parent)) {
+          const trapped = boxEffectsOf(parent).trapsFixed;
+          containAncCache.set(parent, trapped ? parent : (isTopLayer(parent) ? null : containAncOf(parent)));
+        }
+        return containAncCache.get(parent);
+      };
+      const violations = [];
+      const checkedFixed = new Set();
+      const checkFixedInContain = fixedEl => {
+        if (isTopLayer(fixedEl) || checkedFixed.has(fixedEl)) return;
+        checkedFixed.add(fixedEl);
+        const trap = containAncOf(fixedEl);
+        if (trap) {
+          violations.push({
+            kind: 'fixed-in-contain',
+            target: describeEl(fixedEl),
+            container: describeEl(trap),
+            contain: styleOf(trap).contain,
+            px: 0,
+          });
+        }
+      };
 
       const controls = [];
+      const hitCandidates = [];
+      const isDisabledControl = el => {
+        try {
+          if (el.disabled || el.matches?.(':disabled')) return true;
+        } catch {}
+        return el.getAttribute('aria-disabled') === 'true';
+      };
       for (const control of collectTargets(root, selector)) {
         if (isElementHidden(control)) continue;
         const style = styleOf(control);
-        if (style.position === 'absolute' || style.position === 'fixed') continue;
         const rect = rectOf(control);
         if (rect.width <= 0 || rect.height <= 0) continue;
-        controls.push({el: control, style, rect, label: controlLabel(control)});
+        const fixedEl = style.position === 'fixed' ? control : fixedAncOf(control);
+        if (fixedEl) checkFixedInContain(fixedEl);
+        const label = controlLabel(control);
+        if (checkHitTarget && !isDisabledControl(control) && style.pointerEvents !== 'none') {
+          hitCandidates.push({el: control, style, rect, label});
+        }
+        if (style.position === 'absolute' || style.position === 'fixed') continue;
+        controls.push({el: control, style, rect, label});
       }
-
-      const violations = [];
 
       for (const {el, rect, label} of controls) {
         let clippedOnly = false;
-        for (let anc = el.parentElement; anc && inRootScope(anc); anc = anc.parentElement) {
+        for (let anc = flatParentOf(el); anc && inRootScope(anc); anc = flatParentOf(anc)) {
+          if (isTopLayer(anc)) break;
           const ancStyle = styleOf(anc);
           if (ancStyle.display !== 'contents' && ancStyle.display !== 'inline') {
             if (scrolls(ancStyle.overflowX)) break;
             const boxed = !clippedOnly && (!transparent(ancStyle.backgroundColor) || hasVisibleBorder(ancStyle));
             if (clips(ancStyle.overflowX) || boxed) {
-              const cRect = rectOf(anc);
-              const contentLeft = cRect.left + (parseFloat(ancStyle.borderLeftWidth) || 0);
-              const contentRight = cRect.right - (parseFloat(ancStyle.borderRightWidth) || 0);
+              const {left: contentLeft, right: contentRight} = innerBoxOf(anc);
               const overflowPx = Math.max(contentLeft - rect.left, rect.right - contentRight);
               if (overflowPx > maxOverflowPx) {
                 violations.push({
@@ -285,15 +419,45 @@ async function evaluateLayout(page, mode, options) {
         }
       }
 
-      const byParent = new Map();
-      for (const control of controls) {
-        const parent = control.el.parentElement;
-        if (!parent) continue;
-        let group = byParent.get(parent);
-        if (!group) byParent.set(parent, group = []);
-        group.push(control);
-      }
-
+      const layerCache = new WeakMap();
+      const layerOf = el => {
+        const parent = flatParentOf(el);
+        if (!parent || !inRootScope(parent)) return null;
+        if (!layerCache.has(parent)) {
+          const pos = styleOf(parent).position;
+          layerCache.set(parent, pos === 'fixed' || pos === 'absolute' ? parent : layerOf(parent));
+        }
+        return layerCache.get(parent);
+      };
+      const clipCache = new WeakMap();
+      const clipBoxOf = (el, stopAt, scopedOnly = true) => {
+        const parent = containingParentOf(el);
+        if (!parent || parent === document.documentElement) return null;
+        if (scopedOnly && !inRootScope(parent)) return null;
+        const key = scopedOnly ? (stopAt || document) : document.documentElement;
+        let cache = clipCache.get(key);
+        if (!cache) clipCache.set(key, cache = new WeakMap());
+        if (cache.has(parent)) return cache.get(parent);
+        const {st, hasBox, clipsPaint} = boxEffectsOf(parent);
+        const stopWalk = scopedOnly ? parent === stopAt : (st.position === 'fixed' && !containAncOf(parent));
+        let box = stopWalk ? null : clipBoxOf(parent, stopAt, scopedOnly);
+        if (hasBox) {
+          const clipX = clips(st.overflowX) || scrolls(st.overflowX) || clipsPaint;
+          const clipY = clips(st.overflowY) || scrolls(st.overflowY) || clipsPaint;
+          if (clipX || clipY) {
+            const inner = innerBoxOf(parent);
+            const cur = {
+              left: clipX ? inner.left : -Infinity,
+              right: clipX ? inner.right : Infinity,
+              top: clipY ? inner.top : -Infinity,
+              bottom: clipY ? inner.bottom : Infinity,
+            };
+            box = box ? (intersectRect(box, cur) || EMPTY_CLIP) : cur;
+          }
+        }
+        cache.set(parent, box);
+        return box;
+      };
       const boxRectsOf = ({el, style, rect}) => {
         if (style.display !== 'inline') return [rect];
         const lineRects = Array.from(el.getClientRects()).filter(r => r.width > 0 && r.height > 0);
@@ -301,40 +465,172 @@ async function evaluateLayout(page, mode, options) {
         const inlineOnly = ![...el.children].some(child => !styleOf(child).display.startsWith('inline'));
         return inlineOnly ? lineRects : [rect];
       };
+      const clipBoxes = (boxes, clipBox) => {
+        if (!clipBox) return boxes;
+        const clipped = [];
+        for (const r of boxes) {
+          const hit = intersectRect(r, clipBox);
+          if (hit) clipped.push(hit);
+        }
+        return clipped;
+      };
+      const outerBoundsOf = boxes => {
+        let left = Infinity;
+        let right = -Infinity;
+        let top = Infinity;
+        let bottom = -Infinity;
+        for (const b of boxes) {
+          if (b.left < left) left = b.left;
+          if (b.right > right) right = b.right;
+          if (b.top < top) top = b.top;
+          if (b.bottom > bottom) bottom = b.bottom;
+        }
+        return {left, right, top, bottom};
+      };
 
-      for (const group of byParent.values()) {
+      const byLayer = new Map();
+      for (const control of controls) {
+        const layer = layerOf(control.el);
+        const clipped = clipBoxes(boxRectsOf(control), clipBoxOf(control.el, layer, true));
+        if (!clipped.length) continue;
+        let group = byLayer.get(layer);
+        if (!group) byLayer.set(layer, group = []);
+        group.push({...control, boxes: clipped, bounds: outerBoundsOf(clipped)});
+      }
+
+      const MAX_OVERLAP_VIOLATIONS = 100;
+      let overlapCount = 0;
+      for (const group of byLayer.values()) {
         if (group.length < 2) continue;
-        const boxes = group.map(boxRectsOf);
+        let sumW = 0;
+        let sumH = 0;
+        let minLeft = Infinity;
+        let maxRight = -Infinity;
+        let minTop = Infinity;
+        let maxBottom = -Infinity;
+        for (const item of group) {
+          const {left, right, top, bottom} = item.bounds;
+          sumW += right - left;
+          sumH += bottom - top;
+          if (left < minLeft) minLeft = left;
+          if (right > maxRight) maxRight = right;
+          if (top < minTop) minTop = top;
+          if (bottom > maxBottom) maxBottom = bottom;
+        }
+        const sweepY = sumH / Math.max(maxBottom - minTop, 1) < sumW / Math.max(maxRight - minLeft, 1);
+        group.sort((a, b) => sweepY
+          ? a.bounds.top - b.bounds.top || a.bounds.left - b.bounds.left
+          : a.bounds.left - b.bounds.left || a.bounds.top - b.bounds.top);
         for (let i = 0; i < group.length; i++) {
+          const first = group[i];
           for (let j = i + 1; j < group.length; j++) {
+            const second = group[j];
+            if (sweepY) {
+              if (second.bounds.top >= first.bounds.bottom - maxOverlapPx) break;
+              if (Math.min(first.bounds.right, second.bounds.right) - Math.max(first.bounds.left, second.bounds.left) <= maxOverlapPx) continue;
+            } else {
+              if (second.bounds.left >= first.bounds.right - maxOverlapPx) break;
+              if (Math.min(first.bounds.bottom, second.bounds.bottom) - Math.max(first.bounds.top, second.bounds.top) <= maxOverlapPx) continue;
+            }
+            if (first.el.contains(second.el) || second.el.contains(first.el)) continue;
+            const capped = overlapCount >= MAX_OVERLAP_VIOLATIONS;
             let best = null;
-            for (const a of boxes[i]) {
-              for (const b of boxes[j]) {
+            pair: for (const a of first.boxes) {
+              for (const b of second.boxes) {
                 const ox = Math.min(a.right, b.right) - Math.max(a.left, b.left);
                 const oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
                 if (ox > maxOverlapPx && oy > maxOverlapPx) {
+                  if (capped) {
+                    best = true;
+                    break pair;
+                  }
                   const px = Math.min(ox, oy);
                   if (!best || px >= best.px) best = {ox, oy, px};
                 }
               }
             }
             if (best) {
-              violations.push({
-                kind: 'sibling-overlap',
-                target: describeEl(group[i].el),
-                other: describeEl(group[j].el),
-                label: group[i].label,
-                otherLabel: group[j].label,
-                overlapX: round1(best.ox),
-                overlapY: round1(best.oy),
-                px: round1(best.px),
-              });
+              overlapCount++;
+              if (!capped) {
+                violations.push({
+                  kind: first.el.parentElement === second.el.parentElement ? 'sibling-overlap' : 'control-overlap',
+                  target: describeEl(first.el),
+                  other: describeEl(second.el),
+                  label: first.label,
+                  otherLabel: second.label,
+                  overlapX: round1(best.ox),
+                  overlapY: round1(best.oy),
+                  px: round1(best.px),
+                });
+              }
             }
           }
         }
       }
 
-      return {...context, checked: controls.length, violations};
+      let hitChecked = 0;
+      if (checkHitTarget) {
+        const viewport = {left: 0, right: innerWidth, top: 0, bottom: innerHeight};
+        const hitAt = (x, y) => {
+          let hit = document.elementFromPoint(x, y);
+          if (!hit?.shadowRoot) return hit;
+          const seen = new Set();
+          while (hit?.shadowRoot && !seen.has(hit)) {
+            seen.add(hit);
+            const inner = hit.shadowRoot.elementFromPoint(x, y);
+            if (!inner || inner === hit) break;
+            hit = inner;
+          }
+          return hit;
+        };
+        const isComposedDescendant = (ancestor, node) => {
+          for (let cur = node; cur; cur = flatParentOf(cur)) {
+            if (cur === ancestor) return true;
+          }
+          return false;
+        };
+        const closestLabelComposed = node => {
+          for (let cur = node; cur; cur = flatParentOf(cur)) {
+            if (cur.localName === 'label') return cur;
+          }
+          return null;
+        };
+        for (const candidate of hitCandidates) {
+          const clipped = clipBoxes(boxRectsOf(candidate), clipBoxOf(candidate.el, null, false));
+          let visible = null;
+          for (const box of clipped) {
+            const v = intersectRect(box, viewport);
+            if (v && v.right - v.left >= 2 && v.bottom - v.top >= 2) {
+              visible = v;
+              break;
+            }
+          }
+          if (!visible) continue;
+          const cx = (visible.left + visible.right) / 2;
+          const cy = (visible.top + visible.bottom) / 2;
+          hitChecked++;
+          const hit = hitAt(cx, cy);
+          const directHit = Boolean(hit && isComposedDescendant(candidate.el, hit));
+          const labelHit = !directHit ? closestLabelComposed(hit) : null;
+          if (!directHit && (!labelHit || labelHit.control !== candidate.el)) {
+            violations.push({
+              kind: 'occluded',
+              target: describeEl(candidate.el),
+              blocker: hit ? describeEl(hit) : 'none',
+              label: candidate.label,
+              px: 0,
+            });
+          }
+        }
+      }
+
+      return {
+        ...context,
+        checked: controls.length,
+        ...(checkHitTarget ? {hitChecked} : {}),
+        ...(overlapCount > MAX_OVERLAP_VIOLATIONS ? {omittedOverlaps: overlapCount - MAX_OVERLAP_VIOLATIONS} : {}),
+        violations,
+      };
     }
 
     const {root, selector, maxDeltaPx} = options;
@@ -611,16 +907,27 @@ export async function assertTextFit(page, options = {}, check = assert) {
 export async function assertControlFit(page, options = {}, check = assert) {
   const {
     root = 'body', selector = CONTROL_FIT_SELECTOR, extraSelector = '', ignoreSelector = '',
-    maxOverflowPx = 1, maxOverlapPx = 1, locale = '',
+    maxOverflowPx = 1, maxOverlapPx = 1, checkHitTarget = false, locale = '',
   } = options ?? {};
   const result = await evaluateLayout(page, 'controlFit', {
     root, selector: [selector, extraSelector].filter(Boolean).join(', '), ignoreSelector,
-    maxOverflowPx, maxOverlapPx, locale,
+    maxOverflowPx, maxOverlapPx, checkHitTarget, locale,
   });
-  const details = result.violations.map(v => v.kind === 'sibling-overlap'
-    ? `${v.kind} ${v.target} "${v.label}" overlaps ${v.other} "${v.otherLabel}" (${v.overlapX}x${v.overlapY}px)`
-    : `${v.kind} ${v.target} "${v.label}" inside ${v.container} (${v.px}px)`);
-  const summary = details.slice(0, 5).join(' | ') + (details.length > 5 ? ` (+${details.length - 5} more)` : '');
+  const formatViolation = v => {
+    if (v.kind === 'sibling-overlap' || v.kind === 'control-overlap') {
+      return `${v.kind} ${v.target} "${v.label}" overlaps ${v.other} "${v.otherLabel}" (${v.overlapX}x${v.overlapY}px)`;
+    }
+    if (v.kind === 'fixed-in-contain') {
+      return `${v.kind} ${v.target} inside ${v.container} (contain: ${v.contain})`;
+    }
+    if (v.kind === 'occluded') {
+      return `${v.kind} ${v.target} "${v.label}" blocked by ${v.blocker}`;
+    }
+    return `${v.kind} ${v.target} "${v.label}" inside ${v.container} (${v.px}px)`;
+  };
+  const totalViolations = result.violations.length + (result.omittedOverlaps ?? 0);
+  const details = result.violations.slice(0, 5).map(formatViolation);
+  const summary = details.join(' | ') + (totalViolations > 5 ? ` (+${totalViolations - 5} more)` : '');
   check.equal(
     result.violations.length,
     0,
@@ -668,6 +975,7 @@ export async function assertLocaleFit(page, options = {}, check = assert) {
           ignoreSelector: fitOptions.ignoreSelector,
           ...(fitOptions.maxOverflowPx !== undefined && {maxOverflowPx: fitOptions.maxOverflowPx}),
           ...(fitOptions.maxOverlapPx !== undefined && {maxOverlapPx: fitOptions.maxOverlapPx}),
+          ...(fitOptions.checkHitTarget !== undefined && {checkHitTarget: fitOptions.checkHitTarget}),
           locale,
         }, collect) : null;
         results.push({locale, viewport: textFit.viewport, overflow: overflowing, textFit, inlineAlignment, controlFit});
