@@ -31,20 +31,10 @@ COPY_IGNORE = shutil.ignore_patterns("*.zip", "__pycache__", "node_modules")
 
 
 def agy_env(home: Path | None = None) -> dict[str, str]:
-    """Return environment variables with ACP overrides cleared and optional HOME override.
-
-    Args:
-        home (Path | None, optional): Target home directory override for isolated runs.
-
-    Returns:
-        (dict[str, str]): Process environment variables for running agy.
-    """
+    """Return environment variables with ACP overrides cleared and optional HOME override."""
     env = {k: v for k, v in os.environ.items() if k not in ("GEMINI_HOME", "AGY_ACP_FORCE_FILE_STORAGE")}
     if home is not None:
-        resolved = str(home.expanduser())
-        env["HOME"] = resolved
-        if os.name == "nt":
-            env["USERPROFILE"] = resolved
+        env["HOME"] = str(home)
     return env
 
 
@@ -137,7 +127,7 @@ def convert_hooks(plugin: Path) -> dict:
     Returns:
         (dict): Native hooks.json contents, empty when no hook targets a converted tool.
     """
-    events, source = {}, read_json(plugin / "hooks/hooks.json").get("hooks", {})
+    events, source = {}, _read_json(plugin / "hooks/hooks.json").get("hooks", {})
     for event in ("PreToolUse", "PostToolUse"):
         for entry in source.get(event, []):
             # Claude Code treats a missing, empty or "*" matcher as every tool
@@ -155,13 +145,12 @@ def convert_hooks(plugin: Path) -> dict:
     return {plugin.name: events} if events else {}
 
 
-def package_plugin(plugin: Path, target: Path, *, hook_adapter: Path = HOOK_ADAPTER) -> None:
+def package_plugin(plugin: Path, target: Path) -> None:
     """Copy skills, MCP servers and converted hooks into a native Antigravity plugin.
 
     Args:
         plugin (Path): Source plugin directory.
         target (Path): Empty destination directory.
-        hook_adapter (Path, optional): Hook adapter script to bundle when hooks exist.
     """
     target.mkdir()
     shutil.copyfile(plugin / MANIFEST, target / "plugin.json")
@@ -199,48 +188,19 @@ def package_plugin(plugin: Path, target: Path, *, hook_adapter: Path = HOOK_ADAP
         shutil.copyfile(plugin / ".mcp.json", target / "mcp_config.json")
     if hooks := convert_hooks(plugin):
         shutil.copytree(plugin / "hooks/scripts", target / "hooks/scripts", ignore=COPY_IGNORE)
-        shutil.copy2(hook_adapter, target / "hooks/antigravity_hook.py")
-        write_json(target / "hooks.json", hooks)
+        shutil.copy2(HOOK_ADAPTER, target / "hooks/antigravity_hook.py")
+        _write_json(target / "hooks.json", hooks)
 
 
-def read_json(path: Path) -> dict:
-    """Read a UTF-8 JSON object file, returning an empty dict when missing.
-
-    Args:
-        path (Path): Path to the JSON file.
-
-    Returns:
-        (dict): Parsed JSON object, or an empty dict if the file does not exist.
-    """
+def _read_json(path: Path) -> dict:
+    """Read a JSON object file, returning an empty dict when missing."""
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
-def write_json(path: Path, data: dict) -> None:
-    """Write a JSON object atomically with 2-space indentation and a trailing newline.
-
-    Args:
-        path (Path): Destination JSON file path.
-        data (dict): JSON-serializable object to write.
-    """
-    target = path.resolve() if path.is_symlink() else path
-    target.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps(data, indent=2) + "\n"
-    fd_file = tempfile.NamedTemporaryFile(
-        mode="w",
-        encoding="utf-8",
-        dir=target.parent,
-        prefix=f".{target.name}.",
-        suffix=".tmp",
-        delete=False,
-    )
-    tmp_path = Path(fd_file.name)
-    try:
-        with fd_file:
-            fd_file.write(payload)
-        os.replace(tmp_path, target)
-    except BaseException:
-        tmp_path.unlink(missing_ok=True)
-        raise
+def _write_json(path: Path, data: dict) -> None:
+    """Write a JSON object with 2-space indentation and a trailing newline."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
 def _dedup_merge(existing: list, extra: list) -> list:
@@ -321,7 +281,7 @@ def installed_plugins(env: dict[str, str] | None = None) -> dict[str, dict]:
     """Return installed Antigravity plugins keyed by plugin name.
 
     Args:
-        env (dict[str, str] | None, optional): Process environment for invoking `agy`.
+        env (dict[str, str] | None, optional): Process environment for invoking agy.
 
     Returns:
         (dict[str, dict]): Installed plugin entries keyed by plugin name.
@@ -335,6 +295,8 @@ def installed_plugins(env: dict[str, str] | None = None) -> dict[str, dict]:
         encoding="utf-8",
     )
     entries = json.loads(result.stdout) if result.stdout.strip() else []
+    if not isinstance(entries, list):
+        raise ValueError("unexpected agy plugin list output")
     return {entry["name"]: entry for entry in entries if isinstance(entry, dict) and "name" in entry}
 
 
@@ -343,70 +305,23 @@ def run_agy_batch(
     action: str,
     *extra_args: str,
     env: dict[str, str],
-    source_root: Path = ROOT,
     binary: str = "agy",
-    capture_output: bool = False,
 ) -> None:
     """Package each plugin into a shared temporary directory and run an agy plugin command.
 
     Args:
-        names (list[str]): Plugin names to package from source_root.
+        names (list[str]): Plugin names to package and pass to agy.
         action (str): Antigravity CLI subcommand such as install or validate.
         *extra_args (str): Extra flags appended after the packaged bundle path.
-        env (dict[str, str]): Process environment for invoking the agy CLI.
-        source_root (Path, optional): Repository root holding plugins and hook adapter.
-        binary (str, optional): Antigravity executable name or path.
-        capture_output (bool, optional): Suppress agy CLI output during batch calls when True.
+        env (dict[str, str]): Process environment for invoking agy.
+        binary (str, optional): Executable path or command name for the agy CLI.
     """
-    hook_adapter = source_root / ".github/scripts/antigravity_hook.py"
     with tempfile.TemporaryDirectory(prefix="antigravity-") as directory:
         base = Path(directory)
         for name in dict.fromkeys(names):
             target = base / name
-            package_plugin(source_root / "plugins" / name, target, hook_adapter=hook_adapter)
-            subprocess.run(
-                [binary, "plugin", action, str(target), *extra_args],
-                env=env,
-                check=True,
-                capture_output=capture_output,
-            )
-
-
-def merge_home_files(
-    home: Path,
-    *,
-    config_template: dict | None = None,
-    settings_template: dict | None = None,
-    dry_run: bool = False,
-) -> tuple[dict, dict]:
-    """Merge Antigravity plugin config and CLI settings templates into home/.gemini.
-
-    Args:
-        home (Path): Target user home directory holding .gemini.
-        config_template (dict | None, optional): Plugin config template to merge when provided.
-        settings_template (dict | None, optional): CLI settings template to merge when provided.
-        dry_run (bool, optional): Compute merged configs without writing files when True.
-
-    Returns:
-        (tuple): Merged config dict and merged settings dict.
-    """
-    resolved_home = home.expanduser()
-    merged_config: dict = {}
-    merged_settings: dict = {}
-
-    if config_template is not None:
-        config_path = resolved_home / ".gemini/config/config.json"
-        merged_config = merge_plugin_config(read_json(config_path), config_template)
-        if not dry_run:
-            write_json(config_path, merged_config)
-
-    if settings_template is not None:
-        settings_path = resolved_home / ".gemini/antigravity-cli/settings.json"
-        merged_settings = merge_settings(read_json(settings_path), settings_template, home=resolved_home)
-        if not dry_run:
-            write_json(settings_path, merged_settings)
-
-    return merged_config, merged_settings
+            package_plugin(ROOT / "plugins" / name, target)
+            subprocess.run([binary, "plugin", action, str(target), *extra_args], env=env, check=True)
 
 
 def sync_antigravity(
@@ -428,37 +343,42 @@ def sync_antigravity(
     Returns:
         (tuple): Enabled plugin names, merged config dict, and merged settings dict.
     """
-    resolved_home = home.expanduser()
+    config_path = home / ".gemini/config/config.json"
+    settings_path = home / ".gemini/antigravity-cli/settings.json"
     enabled: list[str] = []
-    targets: list[str] = []
-    config_template = read_json(CONFIG_TEMPLATE) if not skip_plugins else None
-    settings_template = read_json(SETTINGS_TEMPLATE) if not skip_settings else None
+    merged_config: dict = {}
+    merged_settings: dict = {}
 
-    if config_template is not None:
+    if not skip_plugins:
+        config_template = json.loads(CONFIG_TEMPLATE.read_text(encoding="utf-8"))
         enabled = [name for name, entry in config_template.get("plugins", {}).items() if entry.get("enabled")]
-        env = agy_env(resolved_home)
+        env = agy_env(home)
         targets = enabled
         if only_changed:
-            current = installed_plugins(env)
+            current = {} if dry_run and shutil.which("agy") is None else installed_plugins(env)
             targets = [
                 name
                 for name in enabled
-                if current.get(name, {}).get("version") != read_json(ROOT / "plugins" / name / MANIFEST).get("version")
+                if current.get(name, {}).get("version") != _read_json(ROOT / "plugins" / name / MANIFEST).get("version")
             ]
         if not dry_run and targets:
             run_agy_batch(targets, "install", env=env)
+        merged_config = merge_plugin_config(_read_json(config_path), config_template)
+        if dry_run:
+            print(f"Would install {len(targets)} plugins and update {config_path}")
+        else:
+            _write_json(config_path, merged_config)
 
-    merged_config, merged_settings = merge_home_files(
-        resolved_home,
-        config_template=config_template,
-        settings_template=settings_template,
-        dry_run=dry_run,
-    )
-    if dry_run:
-        if not skip_plugins:
-            print(f"Would install {len(targets)} plugins and update {resolved_home / '.gemini/config/config.json'}")
-        if not skip_settings:
-            print(f"Would update {resolved_home / '.gemini/antigravity-cli/settings.json'}")
+    if not skip_settings:
+        merged_settings = merge_settings(
+            _read_json(settings_path),
+            json.loads(SETTINGS_TEMPLATE.read_text(encoding="utf-8")),
+            home=home,
+        )
+        if dry_run:
+            print(f"Would update {settings_path}")
+        else:
+            _write_json(settings_path, merged_settings)
 
     return enabled, merged_config, merged_settings
 

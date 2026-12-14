@@ -21,7 +21,6 @@ from antigravity import (
     merge_settings,
     package_plugin,
     sync_antigravity,
-    write_json,
 )
 from pathlib import Path
 from unittest.mock import patch
@@ -204,11 +203,11 @@ class PackagingTests(unittest.TestCase):
 
     def test_sync_antigravity_only_changed_skips_current_plugins(self):
         """Reinstall only enabled Antigravity plugins whose version differs or is missing."""
-        config = json.loads(CONFIG_TEMPLATE.read_text())
+        config = json.loads(CONFIG_TEMPLATE.read_text(encoding="utf-8"))
         enabled = [name for name, entry in config["plugins"].items() if entry.get("enabled")]
         current = {}
         for name in enabled:
-            manifest = json.loads((ROOT / "plugins" / name / MANIFEST).read_text())
+            manifest = json.loads((ROOT / "plugins" / name / MANIFEST).read_text(encoding="utf-8"))
             current[name] = {"name": name, "version": "0.0.1" if name == enabled[0] else manifest["version"]}
         current.pop(enabled[-1])
 
@@ -222,63 +221,9 @@ class PackagingTests(unittest.TestCase):
                 batch.assert_called_once()
                 self.assertEqual(batch.call_args.args[0], [enabled[0], enabled[-1]])
 
-    def test_package_plugin_utf8_under_c_locale_and_atomic_write_json(self):
-        """Package UTF-8 skills under non-UTF-8 C locale and replace JSON files atomically."""
-        import sys
-
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            plugin = root / "src"
-            (plugin / ".antigravity-plugin").mkdir(parents=True)
-            (plugin / ".claude-plugin").mkdir()
-            (plugin / "skills/utf8-skill").mkdir(parents=True)
-            meta = {"name": "utf8-plugin", "version": "1.0.0"}
-            (plugin / ".antigravity-plugin/plugin.json").write_text(json.dumps(meta), encoding="utf-8")
-            (plugin / ".claude-plugin/plugin.json").write_text(json.dumps(meta), encoding="utf-8")
-            long_body = ("Quote \u201chello\u201d \u2192 T\u00fcrk\u00e7e \u011f\u015f.\n" * 900).strip()
-            (plugin / "skills/utf8-skill/SKILL.md").write_text(
-                f"---\nname: utf8-skill\ndescription: test\n---\n\n{long_body}\n",
-                encoding="utf-8",
-            )
-            bundle = root / "bundle"
-            script = "\n".join(
-                [
-                    "import sys",
-                    "from pathlib import Path",
-                    "sys.path.insert(0, sys.argv[1])",
-                    "from antigravity import package_plugin",
-                    "package_plugin(Path(sys.argv[2]), Path(sys.argv[3]))",
-                ]
-            )
-            c_env = {
-                **os.environ,
-                "LC_ALL": "C",
-                "LANG": "C",
-                "PYTHONCOERCECLOCALE": "0",
-                "PYTHONUTF8": "0",
-            }
-            subprocess.run(
-                [sys.executable, "-c", script, str(ROOT / ".github/scripts"), str(plugin), str(bundle)],
-                env=c_env,
-                check=True,
-                capture_output=True,
-            )
-            self.assertTrue((bundle / "skills/utf8-skill/INSTRUCTIONS.md").is_file())
-            self.assertIn(
-                "\u201chello\u201d", (bundle / "skills/utf8-skill/INSTRUCTIONS.md").read_text(encoding="utf-8")
-            )
-
-            target_json = root / "nested/state.json"
-            write_json(target_json, {"ok": True, "count": 1})
-            write_json(target_json, {"ok": True, "count": 2})
-            self.assertEqual(json.loads(target_json.read_text(encoding="utf-8")), {"ok": True, "count": 2})
-
-            link_json = root / "state-link.json"
-            link_json.symlink_to(target_json)
-            write_json(link_json, {"ok": True, "count": 3})
-            self.assertTrue(link_json.is_symlink())
-            self.assertEqual(json.loads(target_json.read_text(encoding="utf-8")), {"ok": True, "count": 3})
-            self.assertEqual([p.name for p in target_json.parent.iterdir()], ["state.json"])
+            with patch("antigravity.shutil.which", return_value=None):
+                planned, _, _ = sync_antigravity(home, dry_run=True, skip_settings=True, only_changed=True)
+                self.assertEqual(planned, enabled)
 
 
 class HookTests(unittest.TestCase):

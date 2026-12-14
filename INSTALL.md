@@ -128,20 +128,13 @@ Codex and Cursor also accept the portable [Agent Plugins format](https://agent-p
 
 ### Keep Plugins Updated
 
-Update all installed Claude Code, Codex CLI, and Antigravity plugins from `origin/main` and verify versions match:
+Update all installed `claude-settings` plugins across Claude Code, Codex CLI, Cursor, and Antigravity CLI after pulling:
 
 ```bash
 uv run .github/scripts/sync_plugins.py
 ```
 
-The script skips any CLI tool that is not installed on the machine, skips unconfigured marketplaces unless `--setup` is passed, ignores external non-local entries in the marketplace catalog, and exits non-zero if any installed plugin still lags behind `origin/main`. Useful options:
-
-- `--verify`: fetch `origin/main` without modifying local branches, then report installed version drift without updating tools (combine with `--no-fetch` to verify offline against the local tracking ref)
-- `--tools claude codex antigravity`: limit sync or verification to selected tools
-- `--setup`: initialize missing profile directories or register `fcakyon/claude-codex-settings` when a marketplace is not configured
-- `--sync-preset`: install Antigravity's curated preset and merge its config and settings templates
-- `--local`: read manifests and bundles from the working tree instead of `origin/main`
-- `--if-changed --state-file ~/.cache/claude-codex-settings/plugin-sync.json`: skip remote marketplace refreshes when the remote `main` SHA has not changed and local verification passes
+The script skips missing CLIs, skips unconfigured Claude Code and Codex CLI marketplaces, skips Antigravity when no repo plugins are installed, ignores external non-local entries in the Claude marketplace catalog, and supports `--tools <claude|codex|cursor|antigravity>` and `--dry-run`.
 
 ### Required Tools
 
