@@ -275,7 +275,7 @@
       "name": "seo-skills",
       "source": "./plugins/seo-skills",
       "description": "Audit SEO, AEO, scalable pages, schema, and site architecture.",
-      "version": "1.9.0",
+      "version": "1.9.1",
       "license": "MIT"
     },
     {

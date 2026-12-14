@@ -86,10 +86,11 @@ export const toPreviewUrl = (value, pageOrigin, previewOrigin, base) => {
     ? new URL(`${parsed.pathname}${parsed.search}${parsed.hash}`, pageOrigin)
     : parsed;
 };
-export const parseSiteTargetArgs = (argv, { allowJson = false } = {}) => {
+export const parseSiteTargetArgs = (argv, { allowJson = false, allowExpectNoindex = false } = {}) => {
   try {
     const options = { "site-origin": { type: "string" } };
     if (allowJson) options.json = { type: "boolean", default: false };
+    if (allowExpectNoindex) options["expect-noindex"] = { type: "boolean", default: false };
     const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options });
     const siteOrigin = values["site-origin"] ?? null;
     if (positionals.length !== 1 || !ABSOLUTE_URL.test(positionals[0] ?? "") || !URL.canParse(positionals[0])) {
@@ -98,7 +99,12 @@ export const parseSiteTargetArgs = (argv, { allowJson = false } = {}) => {
     if (siteOrigin !== null && (!ABSOLUTE_URL.test(siteOrigin) || !URL.canParse(siteOrigin))) {
       return null;
     }
-    return { ...(allowJson ? { json: values.json } : {}), siteOrigin, target: positionals[0] };
+    return {
+      ...(allowJson ? { json: values.json } : {}),
+      ...(allowExpectNoindex ? { expectNoindex: values["expect-noindex"] } : {}),
+      siteOrigin,
+      target: positionals[0],
+    };
   } catch {
     return null;
   }
@@ -504,6 +510,7 @@ const fetchPage = async (userAgent, target) => {
 };
 
 const inspect = async ([agent, userAgent], target, options = {}) => {
+  const expectNoindex = Boolean(options.expectNoindex);
   const errors = [];
   const warnings = [];
   let redirects, ok, status, headers, url, html, ttfbMs, setCookieNames;
@@ -612,13 +619,14 @@ const inspect = async ([agent, userAgent], target, options = {}) => {
     warnings.push(`The URL takes ${redirects.length} redirects. Collapse redirect chains to a single hop.`);
   }
   if (!title) warnings.push("The server HTML has no <title> text. Check rendered metadata separately.");
-  if (!description) warnings.push("The page has no meta description.");
+  if (!description && !expectNoindex) warnings.push("The page has no meta description.");
 
   const canonicalUrl = URL.parse(canonical, cleanPageUrl);
   const localCanonical = canonicalUrl ? toPreviewUrl(canonicalUrl, cleanPageUrl.origin, previewOrigin) : null;
   const self = localCanonical?.href.split("#")[0] === page;
-  if (!canonicalTag) warnings.push("The page has no canonical link.");
-  else if (!canonicalUrl) errors.push(`The canonical is not a valid URL: "${canonical}".`);
+  if (!canonicalTag) {
+    if (!expectNoindex) warnings.push("The page has no canonical link.");
+  } else if (!canonicalUrl) errors.push(`The canonical is not a valid URL: "${canonical}".`);
   else {
     flagLocalhost("canonical", canonical);
     if (!ABSOLUTE_URL.test(canonical)) {
@@ -640,19 +648,21 @@ const inspect = async ([agent, userAgent], target, options = {}) => {
     rules,
   };
   const isNoindex = hasNoindexRules(rules);
-  if (!isNoindex && !robots.maxImagePreviewLarge) {
+  if (!isNoindex && !expectNoindex && !robots.maxImagePreviewLarge) {
     warnings.push(
       "No robots rule sets max-image-preview:large, which Google recommends for Discover."
     );
   }
-  if (isNoindex) warnings.push("A robots rule says noindex.");
+  if (isNoindex && !expectNoindex) warnings.push("A robots rule says noindex.");
+  if (expectNoindex && !isNoindex) errors.push("Expected noindex, but no robots rule says noindex.");
   if (!isNoindex && setCookieNames.length) warnings.push(describeSetCookies(setCookieNames));
   if (ttfbMs > SLOW_TTFB_MS) warnings.push(describeSlowTtfb(ttfbMs));
 
   const openGraph = { image: content("og:image", "og:image:url"), url: content("og:url") };
   for (const [label, value] of Object.entries(openGraph)) {
-    if (!value) warnings.push(`The page has no og:${label}.`);
-    else {
+    if (!value) {
+      if (!expectNoindex) warnings.push(`The page has no og:${label}.`);
+    } else {
       flagLocalhost(`og:${label}`, value);
       if (!ABSOLUTE_URL.test(value))
         errors.push(`og:${label} must be an absolute URL: "${value}".`);
@@ -684,11 +694,13 @@ const inspect = async ([agent, userAgent], target, options = {}) => {
         `${label} has no version hash, so social caches keep the old card. Inherit the hashed URL from parent metadata or the opengraph-image file convention.`
       );
   }
-  for (const key of ["og:title", "og:description"]) {
-    if (!content(key)) warnings.push(`The page has no ${key}, which WhatsApp needs for a preview.`);
-  }
-  if (!twitter.card) {
-    warnings.push("The page has no twitter:card, so X shows at most a small summary card.");
+  if (!expectNoindex) {
+    for (const key of ["og:title", "og:description"]) {
+      if (!content(key)) warnings.push(`The page has no ${key}, which WhatsApp needs for a preview.`);
+    }
+    if (!twitter.card) {
+      warnings.push("The page has no twitter:card, so X shows at most a small summary card.");
+    }
   }
 
   const h1 = [...doc.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1\s*>/gi)].map(([, text]) =>
@@ -701,10 +713,12 @@ const inspect = async ([agent, userAgent], target, options = {}) => {
   );
   const titleWords = mainWords(title);
   const shared = h1.length ? [...mainWords(h1[0])].filter((word) => titleWords.has(word)) : [];
-  if (!h1.length) warnings.push("The server HTML has no <h1>.");
-  else if (!h1[0]) warnings.push("The first <h1> has no text.");
-  else if (title && !shared.length) {
-    warnings.push("The title and the first <h1> share no main words.");
+  if (!expectNoindex) {
+    if (!h1.length) warnings.push("The server HTML has no <h1>.");
+    else if (!h1[0]) warnings.push("The first <h1> has no text.");
+    else if (title && !shared.length) {
+      warnings.push("The title and the first <h1> share no main words.");
+    }
   }
 
   const nodes = [];
@@ -809,7 +823,7 @@ const inspect = async ([agent, userAgent], target, options = {}) => {
         width: Number(content("og:image:width")) || null,
       },
       shareImages,
-      snippets: isNoindex ? {} : {
+      snippets: isNoindex || expectNoindex ? {} : {
         title,
         description,
         "og:description": content("og:description"),
@@ -1147,7 +1161,7 @@ const checkRedirectChain = (label, chain, expectedPage, warnings) => {
 };
 
 // Site checks run once with the browser user agent, against the page the browser reached.
-const checkSite = async ({ site, url }) => {
+const checkSite = async ({ site, url }, { expectNoindex = false } = {}) => {
   const page = new URL(url);
   const previewOrigin = site.previewOrigin ?? null;
   const resolvePreviewUrl = (href, base) => {
@@ -1241,40 +1255,50 @@ const checkSite = async ({ site, url }) => {
   const share = shares.find((image) => image.label === "og:image" && image.size);
   warnings.push(...snippetLengthWarnings(site.snippets));
   const meta = site.shareImageMeta;
-  if (site.shareImages.length && (!meta.width || !meta.height))
-    warnings.push("og:image has no og:image:width and og:image:height, so Meta and Discord download it before rendering.");
-  else if (share && (meta.width !== share.size.width || meta.height !== share.size.height))
-    warnings.push(
-      `og:image:width and og:image:height say ${meta.width}x${meta.height}, but the file is ${share.size.width}x${share.size.height}.`
-    );
-  if (site.shareImages.length && !meta.alt)
-    warnings.push("og:image has no og:image:alt, which the Open Graph protocol asks for.");
+  if (site.shareImages.length) {
+    if (!meta.width || !meta.height) {
+      if (!expectNoindex) {
+        warnings.push("og:image has no og:image:width and og:image:height, so Meta and Discord download it before rendering.");
+      }
+    } else if (share && (meta.width !== share.size.width || meta.height !== share.size.height)) {
+      warnings.push(
+        `og:image:width and og:image:height say ${meta.width}x${meta.height}, but the file is ${share.size.width}x${share.size.height}.`
+      );
+    }
+    if (!expectNoindex && !meta.alt)
+      warnings.push("og:image has no og:image:alt, which the Open Graph protocol asks for.");
+  }
 
   const validIcons = icons.filter((icon) => !broken(`The ${icon.rel} link`, icon));
   const faviconLinks = validIcons.filter((icon) => !icon.rel.includes("apple-touch-icon"));
   const faviconRaster = faviconLinks.filter((icon) => icon.size);
   const largestFavicon = Math.max(0, ...faviconRaster.map(side));
-  if (!site.icons.some((icon) => !icon.rel.includes("apple-touch-icon")))
-    warnings.push("The page links no favicon icon, so Google has no favicon to show beside the result.");
-  else if (!faviconRaster.length && faviconLinks.some((icon) => icon.svg))
-    warnings.push("Every linked icon is SVG, which Google Search doesn't list as a favicon format. Add a PNG or ICO.");
-  else if (faviconRaster.length && largestFavicon <= 48)
-    warnings.push(`The largest raster favicon is ${largestFavicon}px. Google recommends a favicon larger than 48x48.`);
+  if (!expectNoindex) {
+    if (!site.icons.some((icon) => !icon.rel.includes("apple-touch-icon")))
+      warnings.push("The page links no favicon icon, so Google has no favicon to show beside the result.");
+    else if (!faviconRaster.length && faviconLinks.some((icon) => icon.svg))
+      warnings.push("Every linked icon is SVG, which Google Search doesn't list as a favicon format. Add a PNG or ICO.");
+    else if (faviconRaster.length && largestFavicon <= 48)
+      warnings.push(`The largest raster favicon is ${largestFavicon}px. Google recommends a favicon larger than 48x48.`);
+  }
 
   // iOS picks the largest apple-touch-icon it is offered, and looks for /apple-touch-icon.png when none is linked.
   const touch = touchLinked
     ? validIcons.filter((icon) => icon.rel.includes("apple-touch-icon") && icon.size).sort((a, b) => side(b) - side(a))[0]
     : rootTouchIcon;
-  if (!touchLinked && (rootTouchIcon.problem || rootTouchIcon.unchecked))
-    warnings.push(`No apple-touch-icon link, and ${rootTouchIcon.url}, which iOS looks for instead, ${rootTouchIcon.problem ?? "could not be checked"}.`);
-  else if (touch?.size && (touch.size.width !== touch.size.height || side(touch) < 108))
-    warnings.push(
-      `The apple-touch-icon is ${touch.size.width}x${touch.size.height}. Apple asks for a square icon of at least 108px for Messages previews.`
-    );
+  if (!expectNoindex) {
+    if (!touchLinked && (rootTouchIcon.problem || rootTouchIcon.unchecked))
+      warnings.push(`No apple-touch-icon link, and ${rootTouchIcon.url}, which iOS looks for instead, ${rootTouchIcon.problem ?? "could not be checked"}.`);
+    else if (touch?.size && (touch.size.width !== touch.size.height || side(touch) < 108))
+      warnings.push(
+        `The apple-touch-icon is ${touch.size.width}x${touch.size.height}. Apple asks for a square icon of at least 108px for Messages previews.`
+      );
+  }
 
   if (site.organization) {
-    if (!logo) warnings.push("The Organization JSON-LD has no logo for Google to show.");
-    else if (broken("The Organization logo", logo));
+    if (!logo) {
+      if (!expectNoindex) warnings.push("The Organization JSON-LD has no logo for Google to show.");
+    } else if (broken("The Organization logo", logo));
     else if (!GOOGLE_IMAGE_FORMATS.test(logo.type))
       warnings.push(`The Organization logo is ${logo.type}, which Google Images doesn't support.`);
     else if (logo.svg && lightOnly(logo.svg))
@@ -1283,9 +1307,9 @@ const checkSite = async ({ site, url }) => {
       );
     else if (logo.size && side(logo) < 112)
       warnings.push(`The Organization logo is ${logo.size.width}x${logo.size.height}. Google needs at least 112x112.`);
-    if (!site.organization.url)
+    if (!expectNoindex && !site.organization.url)
       warnings.push("The Organization JSON-LD has no url, which Google uses to identify the organization.");
-    if (!site.organization.sameAs.length)
+    if (!expectNoindex && !site.organization.sameAs.length)
       warnings.push("The Organization JSON-LD has no sameAs, so Google can't tie the brand to its official profiles.");
   }
 
@@ -1302,7 +1326,7 @@ const checkSite = async ({ site, url }) => {
     warnings.push(`The head ends ${Math.round(site.bytes.head / KB)} KB into the HTML. WhatsApp reads preview tags only in the first 300 KB.`);
   if (site.bytes.html > KB * KB)
     warnings.push(`The HTML is ${(site.bytes.html / KB / KB).toFixed(1)} MB. Apple Messages previews stop reading at 1 MB.`);
-  if (unknown.status >= 200 && unknown.status < 300)
+  if (!expectNoindex && unknown.status >= 200 && unknown.status < 300)
     warnings.push(`An unknown URL returns ${unknown.status}, a possible soft 404. Check that unknown paths return 404 or 410.`);
   if (unknown.canonical) {
     const unknownCanonical = URL.parse(unknown.canonical, unknown.url);
@@ -1323,7 +1347,7 @@ const checkSite = async ({ site, url }) => {
       `An unknown URL (HTTP ${unknown.status}) declares robots "index" without "noindex", which leaks indexable metadata onto error or fallback pages.`
     );
   }
-  checkRedirectChain(twin, twinHop, page, warnings);
+  if (!expectNoindex) checkRedirectChain(twin, twinHop, page, warnings);
   checkRedirectChain(httpUrl?.href, httpHop, page, warnings);
   if (site.bytes.html >= KB && !COMPRESSED_ENCODING.test(site.htmlEncoding)) {
     warnings.push(
@@ -1403,21 +1427,21 @@ export async function checkHead(target, options = {}) {
   const pending = Object.entries(AGENTS).map((agent) => inspect(agent, target, options));
   const [inspected, site] = await Promise.all([
     Promise.all(pending),
-    pending[0].then((browser) => (browser.site ? checkSite(browser) : null)),
+    pending[0].then((browser) => (browser.site ? checkSite(browser, options) : null)),
   ]);
   const reports = inspected.map(({ site, ...report }) => report);
   return { agents: reports, site, url: target, valid: ![...reports, site].some((report) => report?.errors.length) };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolvePath(process.argv[1])) {
-  const parsedArgs = parseSiteTargetArgs(process.argv.slice(2), { allowJson: true });
+  const parsedArgs = parseSiteTargetArgs(process.argv.slice(2), { allowJson: true, allowExpectNoindex: true });
   if (!parsedArgs) {
-    console.error("Usage: node scripts/check_head.mjs <url> [--site-origin <origin>] [--json]");
+    console.error("Usage: node scripts/check_head.mjs <url> [--expect-noindex] [--site-origin <origin>] [--json]");
     process.exit(2);
   }
-  const { json, siteOrigin, target } = parsedArgs;
+  const { expectNoindex, json, siteOrigin, target } = parsedArgs;
 
-  const result = await checkHead(target, { siteOrigin });
+  const result = await checkHead(target, { expectNoindex, siteOrigin });
   const { agents: reports, site } = result;
   const failing = [...reports, site].filter((report) => report?.errors.length).map(({ agent }) => agent);
   if (json) console.log(JSON.stringify(result, null, 2));

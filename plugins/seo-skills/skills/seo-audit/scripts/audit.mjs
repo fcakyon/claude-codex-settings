@@ -57,7 +57,7 @@ function pageOf(html, url, headers) {
   const nodes = []
   const visit = (node) => {
     if (node.tagName) nodes.push({ tag: node.tagName, inHead: node.parentNode?.tagName === 'head', attrs: Object.fromEntries(node.attrs.map(({ name, value }) => [name, value])), text: node.childNodes })
-    if (!['template', 'noscript'].includes(node.tagName)) for (const child of node.childNodes ?? []) visit(child)
+    if (!['template', 'noscript', 'svg'].includes(node.tagName)) for (const child of node.childNodes ?? []) visit(child)
   }
   visit(parse(html))
   const texts = (tag) => nodes.filter((n) => n.tag === tag).map((n) => compact(n.text.map(textOf).join(' ')))
@@ -233,7 +233,7 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
   const findings = []
   const add = (rule, status, url, evidence, source) => findings.push({ rule, status, url, evidence, ...(source ? { source: SOURCES[source] } : {}) })
   const root = await readUrl(target)
-  if (root.redirects.length) {
+  if (root.redirects.length > 1 || (root.redirects.length === 1 && !expectNoindex)) {
     add(root.redirects.length > 1 ? 'page.redirect-chain' : 'page.redirect', root.redirects.length > 1 ? 'fail' : 'review', target, root.redirects, 'canonical')
     const tempRootRedirects = root.redirects.filter((hop) => hop.status === 302 || hop.status === 307)
     if (tempRootRedirects.length) {
@@ -256,7 +256,7 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
     if (!requests.has(url)) requests.set(url, readUrl(url, origin, respectRobots ? (next) => robots.isAllowed(next, 'Googlebot') !== false : undefined))
     return requests.get(url)
   }
-  const headTask = checkHead(root.url, { siteOrigin: previewOrigin })
+  const headTask = checkHead(root.url, { siteOrigin: previewOrigin, expectNoindex })
   let llmsTask = null
   const robotsUrl = `${origin}/robots.txt`
   const robotsResponse = await read(robotsUrl)
@@ -299,8 +299,9 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
     if (!queue.has(parsed.href)) queue.set(parsed.href, new Set())
     queue.get(parsed.href).add(source)
   }
-  const maps = new Set((robots ? robots.getSitemaps() : []).map(toLocalUrl))
-  if (!maps.size) maps.add(`${origin}/sitemap.xml`)
+  const declaredMaps = new Set((robots ? robots.getSitemaps() : []).map(toLocalUrl))
+  const hasDeclaredSitemap = declaredMaps.size > 0
+  const maps = hasDeclaredSitemap ? declaredMaps : new Set([`${origin}/sitemap.xml`])
   const parsedMaps = new Set()
   const seenSitemapLocs = new Set()
   const recordCapped = () => ({ count: 0, examples: new Set() })
@@ -322,7 +323,9 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
       continue
     }
     if (res.status !== 200) {
-      add('sitemap.fetch', 'review', url, `HTTP ${res.status}. A sitemap is optional, but a declared one should resolve.`, 'sitemap')
+      if (!(expectNoindex && !hasDeclaredSitemap && res.status === 404)) {
+        add('sitemap.fetch', 'review', url, `HTTP ${res.status}. A sitemap is optional, but a declared one should resolve.`, 'sitemap')
+      }
       continue
     }
     let entries, index = false
@@ -391,8 +394,23 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
   const visited = new Set()
   const checkedGeneratedImages = new Set()
   const generatedImageProbes = []
-  while ([...queue.keys()].some((u) => !visited.has(u)) && visited.size < maxPages) {
-    const batch = [...queue.keys()].filter((u) => !visited.has(u)).slice(0, Math.min(4, maxPages - visited.size))
+  const nextBatch = (limit) => {
+    const preferred = []
+    const others = []
+    for (const [url, sources] of queue) {
+      if (visited.has(url)) continue
+      if (sources.has('hreflang')) {
+        preferred.push(url)
+        if (preferred.length === limit) return preferred
+      } else if (others.length < limit) {
+        others.push(url)
+      }
+    }
+    return preferred.concat(others).slice(0, limit)
+  }
+  while (visited.size < maxPages) {
+    const batch = nextBatch(Math.min(4, maxPages - visited.size))
+    if (!batch.length) break
     for (const url of batch) visited.add(url)
     const responses = await Promise.all(batch.map(async (url) => {
       if (url !== root.url && (!robots || robots.isAllowed(url, 'Googlebot') === false)) return { url, unchecked: robots ? 'Disallowed for Googlebot by robots.txt.' : 'Crawl policy is unavailable.' }
@@ -563,14 +581,37 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
   const pending = [...queue.keys()].filter((url) => !visited.has(url))
   if (pending.length) add('crawl.limit', 'unchecked', root.url, { visited: visited.size, pending: pending.length, maxPages })
   const head = await headTask
-  for (const report of [...head.agents, head.site].filter(Boolean)) {
-    for (const message of report.errors) add('head.error', report.agent !== 'site' && (!report.status || [401, 403, 429].includes(report.status)) ? 'unchecked' : 'fail', root.url, { agent: report.agent, message })
-    for (const message of report.warnings) add('head.warning', 'review', root.url, { agent: report.agent, message })
+  const groupedHead = new Map()
+  for (const report of head.agents) {
+    const errorStatus = !report.status || [401, 403, 429].includes(report.status) ? 'unchecked' : 'fail'
+    for (const [rule, status, messages] of [
+      ['head.error', errorStatus, report.errors],
+      ['head.warning', 'review', report.warnings],
+    ]) {
+      for (const message of messages) {
+        const key = `${rule}\0${status}\0${message}`
+        let entry = groupedHead.get(key)
+        if (!entry) {
+          entry = { rule, status, message, agents: [] }
+          groupedHead.set(key, entry)
+        }
+        if (!entry.agents.includes(report.agent)) entry.agents.push(report.agent)
+      }
+    }
+  }
+  for (const { rule, status, message, agents } of groupedHead.values()) {
+    add(rule, status, root.url, { agent: agents.join(', '), agents, message })
+  }
+  if (head.site) {
+    for (const message of head.site.errors) add('head.error', 'fail', root.url, { agent: 'site', message })
+    for (const message of head.site.warnings) add('head.warning', 'review', root.url, { agent: 'site', message })
   }
   findings.sort((a, b) => a.url.localeCompare(b.url) || a.rule.localeCompare(b.rule) || JSON.stringify(a.evidence).localeCompare(JSON.stringify(b.evidence)))
-  return { url: root.url, ...(previewOrigin ? { previewOriginMap: { from: previewOrigin, to: origin } } : {}), rulesCheckedOn: '2026-11-20', valid: !findings.some((f) => f.status === 'fail'), findings,
+  const summary = { pass: 0, review: 0, unchecked: 0, fail: 0 }
+  for (const finding of findings) if (Object.hasOwn(summary, finding.status)) summary[finding.status]++
+  return { url: root.url, ...(previewOrigin ? { previewOriginMap: { from: previewOrigin, to: origin } } : {}), rulesCheckedOn: '2026-11-20', valid: summary.fail === 0, summary, findings,
     coverage: { visited: visited.size, discovered: queue.size, parsedPages: pages.size, sitemaps: parsedMaps.size, maxPages, maxSitemaps: MAX_SITEMAPS,
-      crawlComplete: !findings.some((f) => f.status === 'unchecked'), mode: 'server HTML, no JavaScript rendering',
+      crawlComplete: summary.unchecked === 0, mode: 'server HTML, no JavaScript rendering',
       unchecked: ['Rendered content and layout', 'Core Web Vitals', 'Actual Google indexing and canonical selection', 'Content quality and search intent', 'Share-card composition', 'Rich-result eligibility and structured-data truthfulness', 'Whether lastmod matches an actual content change'] },
     pages: [...pages.values()].map(({ anchors, jsonLd, ...page }) => page), head }
 }
