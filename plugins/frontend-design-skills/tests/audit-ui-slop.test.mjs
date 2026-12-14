@@ -998,6 +998,7 @@ test("crowded-row-actions checks visible rows without guessing conditional visib
       `<div data-role="row">${actions}</div>`,
       '<li><button data-role="checkbox">Edit</button><button>Delete</button></li>',
       `<li><span>{task.title}</span><div className={cn("flex gap-1 opacity-0 group-hover:opacity-100")}>${actions}</div></li>`,
+      `<li><span>{task.title}</span><div className={cn("flex gap-1 opacity-0 group-hover:opacity-100 [&_svg]:size-4 [&>button]:h-8")}>${actions}</div></li>`,
     ].join("\n"),
   }, { rules: ["crowded-row-actions"] });
   assert.deepEqual(findings.map((f) => f.line), [5, 6, 7, 9]);
@@ -1167,6 +1168,13 @@ test("neutral tokens, zero chroma colors and translucent hex glows stay off acce
       ".g { border-left: 1px solid oklch(0.7 0.15 250); }",
       ".h { box-shadow: 0 0 24px #3b82f633; }",
       ".i { box-shadow: 0 0 24px #3b82f6cc; }",
+      ".j { border-top: 3px solid var(--color-border-accent); border-radius: 8px; }",
+      ".k { border-top: 3px solid var(--color-bg-brand); border-radius: 8px; }",
+      ".l { border-top: 3px solid var(--color-text-primary); border-radius: 8px; }",
+      ".m { border-top: 3px solid var(--color-gray-200); border-radius: 8px; }",
+      ".n { border-top: 3px solid var(--color-bg-hovered); border-radius: 8px; }",
+      ".o { border-top: 3px solid var(--bg-hovered); border-radius: 8px; }",
+      ".p { border-top: 3px solid var(--border-accent); border-radius: 8px; }",
     ].join("\n"),
     "Glow.tsx": [
       '<div className="rounded-xl shadow-[0_0_24px_#3b82f633]">Soft</div>',
@@ -1180,6 +1188,9 @@ test("neutral tokens, zero chroma colors and translucent hex glows stay off acce
     "tokens.css:5:left-accent-bar:review",
     "tokens.css:7:left-accent-bar:fix",
     "tokens.css:9:neon-glow-shadow:review",
+    "tokens.css:10:rounded-accent-border:fix",
+    "tokens.css:11:rounded-accent-border:fix",
+    "tokens.css:16:rounded-accent-border:fix",
   ]);
 });
 
@@ -1192,6 +1203,7 @@ test("JS strings are read as class lists only when most words look like utilitie
       'export const card = "relative flex border rounded transition-all";',
       'export const custom = "card-root transition-all";',
       'export const toggle = `rounded-xl ${active ? "bg-primary text-white" : "bg-muted"} transition-all`;',
+      'export const lint = "lint transition-all";',
     ].join("\n"),
   });
   assert.deepEqual(findings.map((f) => [f.line, f.rule]), [[4, "transition-all"], [5, "transition-all"], [6, "transition-all"]]);
@@ -1233,4 +1245,29 @@ test("folders named analysis or output are audited and indented Sass is not coun
   });
   assert.equal(files, 2);
   assert.deepEqual(findings.map((f) => `${path.basename(f.file)}:${f.rule}`), ["a.css:transition-all", "b.css:transition-all"]);
+});
+
+test("ambient-gradient-blob flags colored blur orbs positioned elsewhere and spares media and plain blurs", (t) => {
+  const { findings } = runAudit(t, {
+    "blob.css": [
+      ".orb { filter: blur(90px); width: 500px; height: 500px; background: #a855f7; }",
+      ".orb2 { filter: blur(90px); background: #a855f7; z-index: -1; }",
+      '.hero::before { content: ""; filter: blur(90px); background: radial-gradient(#a855f7, transparent); inset: 0; }',
+      ".glow { pointer-events: none; filter: blur(90px); }",
+      ".cover { filter: blur(60px); }",
+      ".photo img { filter: blur(90px); background: #ccc; }",
+      "video { filter: blur(90px); background: #000; }",
+      ".hero-backdrop { position: absolute; filter: blur(90px); background: #a855f7; }",
+      ".hero-art { filter: blur(90px); background-image: url(a.jpg); }",
+    ].join("\n"),
+  });
+  assert.deepEqual(findings.map((f) => [f.line, f.rule]), [1, 2, 3, 4, 8].map((line) => [line, "ambient-gradient-blob"]));
+});
+
+test("pb_data folders hold runtime data and are never audited", (t) => {
+  const { files } = runAudit(t, {
+    "apps/server/pb_data/storage/a.css": ".x { transition: all 1s; }",
+    "src/b.css": ".y { transition: all 1s; }",
+  });
+  assert.equal(files, 1);
 });

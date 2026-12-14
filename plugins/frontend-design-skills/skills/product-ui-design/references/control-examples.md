@@ -361,7 +361,8 @@ const status = reading === "error" ? "error" : "ok";
 const badge = !connected && <Badge>Connect</Badge>;
 
 // Good: connected stays undefined while checking
-const status = reading === "error" ? "error" : Number.isFinite(Number(reading)) ? "ok" : "unknown";
+const status =
+  reading === "error" ? "error" : typeof reading === "number" && Number.isFinite(reading) ? "ok" : "unknown";
 const badge = connected === false && <Badge>Connect</Badge>;
 ```
 
@@ -418,7 +419,7 @@ Open a preview card only on bare triggers such as mentions, chips, names and cit
 ```tsx
 // Bad: a rich row that already shows its summary, opens at once, holds an action
 <Tooltip delay={0}>
-  <ItemRow item={item} />
+  <Tooltip.Trigger><ItemRow item={item} /></Tooltip.Trigger>
   <Tooltip.Content>
     <Summary item={item} />
     <Button>Open</Button>
@@ -427,7 +428,7 @@ Open a preview card only on bare triggers such as mentions, chips, names and cit
 
 // Good: a bare mention, a short rest before opening, nothing to press inside
 <Tooltip delay={400} closeDelay={150}>
-  <Focusable><span className="mention">{person.name}</span></Focusable>
+  <Tooltip.Trigger><span className="mention">{person.name}</span></Tooltip.Trigger>
   <Tooltip.Content className="hover-card max-w-[min(300px,calc(100vw-2rem))]">
     <PreviewBody target={person} />
   </Tooltip.Content>
@@ -625,13 +626,13 @@ Reserve padding for an overlaid copy button and let long commands wrap, so text 
 
 ## Bad vs good: row actions
 
-Scan ten rows with the pointer outside the list. Can you tell which items need work? Then move to one row. Only that row should reveal its shortcut.
+Scan ten rows with the pointer outside the list. Can you tell which items need work? Then move to one row. Keep **More** visible on every row. Show the one frequent shortcut at rest on touch, and on hover or keyboard focus on hover-capable devices. A row never shows more than two icons at once.
 
-| Avoid                                                               | Prefer                                                                                                                                             |
-| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Every row has **Open**, **Edit**, **Share** and **Delete** buttons. | Keep **Overdue** visible as status. Show at most two icons, the frequent action and **More**. Delete and other occasional commands go in **More**. |
-| A row of unlabeled icons replaces the row of buttons.               | Keep a familiar icon only when its meaning is clear, and give it an item-specific accessible name. Use a labeled menu for the rest.                |
-| An external-link arrow on a page inside the app.                    | No icon on in-app links. Keep the arrow for links that open another site or app.                                                                   |
+| Avoid                                                               | Prefer                                                                                                                              |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Every row has **Open**, **Edit**, **Share** and **Delete** buttons. | Keep **Overdue** visible as status. Delete and other occasional commands go in **More**.                                            |
+| A row of unlabeled icons replaces the row of buttons.               | Keep a familiar icon only when its meaning is clear, and give it an item-specific accessible name. Use a labeled menu for the rest. |
+| An external-link arrow on a page inside the app.                    | No icon on in-app links. Keep the arrow for links that open another site or app.                                                    |
 
 Use matching monochrome strokes, modest spacing and no permanent fills. Provide tooltips on hover and focus and generous targets around small glyphs. Reserve danger color for a destructive interaction.
 
@@ -657,7 +658,7 @@ Navigation is an anchor and an action is a button, so new tab and copy link keep
 </a>
 ```
 
-Reserve the shortcut's space and hide it only where hover exists. Touch browsers keep `:hover` after a tap, so a plain hover reveal sticks open or flickers on phones. **More** stays visible everywhere. When script reacts to the same condition, give `matchMedia` the same query as the CSS.
+Reserve the shortcut's space and hide it only where hover exists. Touch browsers keep `:hover` after a tap, so a plain hover reveal sticks open or flickers on phones. When script reacts to the same condition, give `matchMedia` the same query as the CSS.
 
 ```css
 /* Bad: hidden on touch until a tap, which then leaves :hover stuck */
@@ -845,7 +846,10 @@ Use typed fields for values with a known type, such as an email or a date, so th
 </Dropdown>
 
 // Good: typed fields edited in place, one notes input that saves with Undo
-<TextField type="email" label="Email" defaultValue={record.email} onChange={saveEmail} />
+<TextField type="email" defaultValue={record.email} onChange={saveEmail}>
+  <Label>Email</Label>
+  <Input />
+</TextField>
 <form className="input-shell" onSubmit={saveNoteWithUndo}>
   <TextArea aria-label={`Note on ${record.name}`} placeholder="Add a note" className="input-field" />
 </form>

@@ -49,6 +49,7 @@ const SKIP_DIRS = new Set([
   "dist-demo",
   "node_modules",
   "out",
+  "pb_data",
   "playwright-report",
   "Pods",
   "target",
@@ -109,8 +110,11 @@ const NEUTRAL_COLOR_TOKENS = new Set([
 const ACCENT_TOKEN_RE =
   /(?:primary|accent|brand|note|info|warn|warning|danger|error|destructive|success|emerald|green|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|red|coral|orange|amber|yellow|lime|aqua)/i;
 
-const NEUTRAL_CSS_VAR_RE =
-  /^var\(\s*--(?:color-)?(?:border(?:-[\w-]+)?|separator|divider|line(?:-\d+)?|hairline(?:-[\w-]+)?|muted|subtle|fg|foreground|ink(?:-\d+)?|text(?:-[\w-]+)?|surface(?:-[\w-]+)?|bg(?:-[\w-]+)?|gray(?:-\d+)?|grey(?:-\d+)?|zinc(?:-\d+)?|slate(?:-\d+)?|neutral(?:-\d+)?|stone(?:-\d+)?)\b/i;
+// "primary" after a neutral role names a tier (--text-primary), not the brand color
+const ACCENT_SEGMENT_RE = new RegExp(`^(?!primary$)${ACCENT_TOKEN_RE.source}$`, "i");
+const NEUTRAL_ROLES = new Set(
+  "border bg fg text surface line hairline ink separator divider foreground muted subtle gray grey zinc slate neutral stone".split(" "),
+);
 
 const DECORATIVE_EMOJI = "🚀✨⚡🔥💡🎯🤖🎨💎🌟⭐🎉🔮🧠";
 const EMOJI_RE = new RegExp(`[${DECORATIVE_EMOJI}🛡🔒📊📈✅❌⚠📌⚙🛠📦]`, "u");
@@ -738,10 +742,13 @@ function isNeutralCssColor(raw) {
   if (!raw) return true;
   const s = raw.trim().toLowerCase();
   if (!s || NEUTRAL_COLOR_TOKENS.has(s)) return true;
-  if (NEUTRAL_CSS_VAR_RE.test(s)) return true;
+  // A neutral role token stays neutral unless a later dash segment names an accent, so --border-accent and
+  // --color-bg-brand are accents while --color-bg-hovered and the --text-primary tier are not
+  const roleVar = /^var\(\s*--(?:color-)?([\w-]+)/.exec(s);
+  const [role, ...segments] = roleVar ? roleVar[1].split("-") : [];
+  if (NEUTRAL_ROLES.has(role)) return !segments.some((seg) => ACCENT_SEGMENT_RE.test(seg));
   const wrappedVar = /^(?:hsla?|rgba?|oklch|oklab)\(\s*(var\([^)]*\))/.exec(s);
   if (wrappedVar) return isNeutralCssColor(wrappedVar[1]);
-  if (ACCENT_TOKEN_RE.test(s)) return false;
   const hsl = /^hsla?\(\s*[\d.]+(?:deg)?[,\s]+([\d.]+)%[,\s]+([\d.]+)%/.exec(s);
   if (hsl) return (1 - Math.abs((2 * hsl[2]) / 100 - 1)) * (hsl[1] / 100) * 255 <= 18;
   const oklch = /^oklch\(\s*[\d.]+%?\s+([\d.]+)/.exec(s);
@@ -755,8 +762,7 @@ function isNeutralCssColor(raw) {
     return Math.max(+rgb[1], +rgb[2], +rgb[3]) - Math.min(+rgb[1], +rgb[2], +rgb[3]) <= 18;
   }
   const cm = /color-mix\([^,]+,\s*([^,)]+)/.exec(s);
-  if (cm && NEUTRAL_CSS_VAR_RE.test(cm[1].trim())) return true;
-  return false;
+  return cm ? isNeutralCssColor(cm[1].trim()) : false;
 }
 
 function splitTopLevel(val, sepRe) {
@@ -1239,7 +1245,17 @@ function checkDeclarations(decls, { selector = "", tagName = "", syntax = "css",
   const pos = last("position")?.value?.toLowerCase();
   const filterDecl = last("filter");
   const filterBlur = extractBlurPx(filterDecl);
-  if (filterBlur && filterBlur.px >= 48 && (pos === "absolute" || pos === "fixed" || last("pointer-events")?.value === "none")) {
+  if (
+    filterBlur?.px >= 48 &&
+    !/(?:^|[\s>+~,(])(?:img|video|picture|canvas)(?![\w-])/.test(selLow) &&
+    (pos === "absolute" ||
+      pos === "fixed" ||
+      last("pointer-events")?.value === "none" ||
+      ["background", "background-color", "background-image"].some((prop) => {
+        const v = last(prop)?.value ?? "";
+        return v && !/^(?:none|transparent|inherit|initial|unset)$|url\(/i.test(v);
+      }))
+  ) {
     emit(filterDecl.offset || fallbackOffset, "ambient-gradient-blob", "review", `Large ${filterBlur.raw} blur filter creates an ambient decorative orb.`, RULE_REMEDIES["ambient-gradient-blob"]);
   }
 
@@ -1639,7 +1655,7 @@ function extractTagClasses(tagText, tokenPattern = TW_TOKEN_RE, skipConditional 
   const chunks = [];
   for (const m of tagText.matchAll(/(?<![\w-])(?:class|className)\s*=\s*/g)) {
     const val = readAttrValue(tagText, m.index + m[0].length);
-    if (!val || (skipConditional && val.kind !== "quoted" && /[?&|]/.test(val.body))) continue;
+    if (!val || (skipConditional && val.kind !== "quoted" && /\?|&&|\|\|/.test(val.body))) continue;
     if (val.kind === "quoted") chunks.push(val.body);
     else chunks.push(...extractJsStringChunks(val.body));
   }
@@ -1742,8 +1758,10 @@ function scanMarkupTags(masked, ext, navLinks, emit) {
       const chunks = m[3] !== undefined ? extractJsStringChunks(`\`${raw}\``) : [raw];
       const tokens = tokenizeClassLiterals(chunks);
       if (tokens.length < 2) continue;
-      const utilities = tokens.filter((tok) => /[-[]|:./.test(tok) || BARE_UTILITY_RE.test(tok)).length;
-      if (utilities * 2 > chunks.join(" ").split(/\s+/).filter(Boolean).length) analyzeClassTokens(tokens, m.index, "", false, raw, emit);
+      const isUtility = (tok) => /[-[]|:./.test(tok) || BARE_UTILITY_RE.test(tok);
+      const utilities = tokens.filter(isUtility).length;
+      const words = chunks.join(" ").split(/\s+/).filter(Boolean).length;
+      if (utilities * 2 > words) analyzeClassTokens(tokens, m.index, "", false, raw, emit);
     }
   }
 }

@@ -8,7 +8,7 @@ text = skill_md.read_text(encoding="utf-8")
 parts = text.split("---\n", 2)
 if len(parts) == 3:
     fm = """name: extract-design-md
-description: This skill should be used when the user asks to "extract DESIGN.md", "pull design tokens from code", or "reverse-engineer a design system" from frontend source files or a live URL.
+description: This skill should be used when the user asks to "extract DESIGN.md", "pull design tokens from code", "audit styling", or "reverse-engineer a design system" from frontend source files or a live URL.
 license: Apache-2.0
 allowed-tools:
   - "stitch*:*"
