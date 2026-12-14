@@ -57,7 +57,6 @@ class PackagingTests(unittest.TestCase):
         settings = json.loads(raw_settings)
         self.assertEqual(settings["agentMode"], "auto")
         self.assertIs(settings["enableTerminalSandbox"], False)
-        self.assertNotIn("toolPermission", settings)
         self.assertIn("allow", settings["permissions"])
         self.assertIn("read_url(*)", settings["permissions"]["allow"])
         self.assertIn("read_file(~/.local/bin)", settings["permissions"]["allow"])
@@ -128,7 +127,6 @@ class PackagingTests(unittest.TestCase):
             {
                 "trustedWorkspaces": ["/tmp/work"],
                 "model": "custom-model",
-                "toolPermission": "proceed-in-sandbox",
                 "permissions": {
                     "allow": [
                         "command(custom)",
@@ -157,7 +155,6 @@ class PackagingTests(unittest.TestCase):
         )
         self.assertEqual(merged_settings["trustedWorkspaces"], ["/tmp/work"])
         self.assertEqual(merged_settings["model"], "custom-model")
-        self.assertNotIn("toolPermission", merged_settings)
         self.assertEqual(merged_settings["agentMode"], "auto")
         self.assertEqual(
             merged_settings["permissions"]["allow"],

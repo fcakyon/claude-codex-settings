@@ -25,7 +25,6 @@ SCHEMA = "https://antigravity.google/schemas/v1/plugin.json"
 CONFIG_TEMPLATE = ROOT / ".gemini/config/config.json"
 SETTINGS_TEMPLATE = ROOT / ".gemini/antigravity-cli/settings.json"
 LOCAL_SETTINGS_KEYS = ("trustedWorkspaces", "model", "modelProvider", "gcp", "customModelsConfig")
-DEPRECATED_SETTINGS_KEYS = ("toolPermission",)
 HOOK_ADAPTER = ROOT / ".github/scripts/antigravity_hook.py"
 COPY_IGNORE = shutil.ignore_patterns("*.zip", "__pycache__", "node_modules")
 
@@ -251,9 +250,6 @@ def merge_settings(existing: dict, template: dict, *, home: Path | None = None) 
     """
     resolved_home = (home if home is not None else Path.home()).expanduser()
     merged = {**existing}
-    for deprecated_key in DEPRECATED_SETTINGS_KEYS:
-        if deprecated_key not in template:
-            merged.pop(deprecated_key, None)
     for key, value in template.items():
         if key in LOCAL_SETTINGS_KEYS and key in existing:
             continue
