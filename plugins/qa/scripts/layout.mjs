@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 
 const ALIGN_SELECTOR = 'button, a, [role="button"], [role="tab"], [role="menuitem"]';
+const CONTROL_FIT_SELECTOR = 'button, a, [role="button"], [role="tab"]';
 const INTERACTIVE_TEXT_FIT_SELECTOR = 'button, a, [role="tab"], [role="menuitem"], [role="option"], [role="button"], summary';
 const DEFAULT_TEXT_FIT_SELECTOR = `${INTERACTIVE_TEXT_FIT_SELECTOR}, label, th, h1, h2, h3`;
 
@@ -69,34 +70,49 @@ async function evaluateLayout(page, mode, options) {
       return targets;
     };
 
+    const clips = value => value === 'hidden' || value === 'clip';
+    const scrolls = value => value === 'auto' || value === 'scroll';
+    const transparent = color =>
+      !color ||
+      color === 'transparent' ||
+      /^rgba?\(.*?,\s*0(?:\.0+)?\)$/.test(color) ||
+      /\/\s*0(?:\.0+)?\s*\)$/.test(color);
+    const visibleShadow = shadow => shadow !== 'none' &&
+      shadow.replace(/(?:rgba?|color)\([^)]*\)/g, color => transparent(color) ? '' : color)
+        .split(/,(?![^()]*\))/).some(part => /(?:rgba?|color)\(/.test(part));
+    const hasHorizontalBorder = style =>
+      (parseFloat(style.borderLeftWidth) >= 1 && !transparent(style.borderLeftColor)) ||
+      (parseFloat(style.borderRightWidth) >= 1 && !transparent(style.borderRightColor));
+    const hasVisibleBorder = style =>
+      hasHorizontalBorder(style) ||
+      (parseFloat(style.borderTopWidth) >= 1 && !transparent(style.borderTopColor)) ||
+      (parseFloat(style.borderBottomWidth) >= 1 && !transparent(style.borderBottomColor));
+
+    const waitForFonts = async context => {
+      void document.documentElement.offsetWidth;
+      if (document.fonts?.status !== 'loading') return;
+      let timeout;
+      try {
+        await Promise.race([
+          document.fonts.ready,
+          new Promise((_, reject) => {
+            timeout = setTimeout(() => reject(new Error(
+              `Fonts did not load within 3000ms at ${location.href} [${context.locale || 'default'} ${context.viewport}]`,
+            )), 3000);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timeout);
+      }
+    };
+
     if (mode === 'textFit') {
       const {
         root, selector, allowEllipsisSelector, minEdgePx, maxOverflowPx, checkVertical,
         checkEllipsis, locale, interactiveSelector,
       } = options;
       const context = {locale: locale || document.documentElement.lang || '', viewport: `${innerWidth}x${innerHeight}`};
-      void document.documentElement.offsetWidth;
-      if (document.fonts?.status === 'loading') {
-        let timeout;
-        try {
-          await Promise.race([
-            document.fonts.ready,
-            new Promise((_, reject) => {
-              timeout = setTimeout(() => reject(new Error(
-                `Fonts did not load within 3000ms at ${location.href} [${context.locale || 'default'} ${context.viewport}]`,
-              )), 3000);
-            }),
-          ]);
-        } finally {
-          clearTimeout(timeout);
-        }
-      }
-      const clips = value => value === 'hidden' || value === 'clip';
-      const scrolls = value => value === 'auto' || value === 'scroll';
-      const transparent = color => color === 'transparent' || /^rgba\(.*?, 0\)$/.test(color);
-      const visibleShadow = shadow => shadow !== 'none' &&
-        shadow.replace(/(?:rgba?|color)\([^)]*\)/g, color => transparent(color) ? '' : color)
-          .split(/,(?![^()]*\))/).some(part => /(?:rgba?|color)\(/.test(part));
+      await waitForFonts(context);
 
       const range = document.createRange();
       const targets = collectTargets(root, selector);
@@ -185,8 +201,7 @@ async function evaluateLayout(page, mode, options) {
           }
           const parentBackground = element.parentElement && styleOf(element.parentElement).backgroundColor;
           const boxed = (!transparent(style.backgroundColor) && style.backgroundColor !== parentBackground) ||
-            (parseFloat(style.borderLeftWidth) >= 1 && !transparent(style.borderLeftColor)) ||
-            (parseFloat(style.borderRightWidth) >= 1 && !transparent(style.borderRightColor)) ||
+            hasHorizontalBorder(style) ||
             visibleShadow(style.boxShadow);
           if (element.matches(interactiveSelector) && boxed && !scrollableX && !allowedEllipsis &&
             extrudedX <= maxOverflowPx && edgeGap < minEdgePx) report('crowded-edge', minEdgePx - edgeGap);
@@ -212,6 +227,114 @@ async function evaluateLayout(page, mode, options) {
       };
       if (paths.size) visit(document.documentElement);
       return {...context, checked, violations};
+    }
+
+    if (mode === 'controlFit') {
+      const {root, selector, maxOverflowPx, maxOverlapPx, locale} = options;
+      const context = {locale: locale || document.documentElement.lang || '', viewport: `${innerWidth}x${innerHeight}`};
+      await waitForFonts(context);
+
+      const rootScopes = new Set(document.querySelectorAll(root));
+      const scopeCache = new WeakMap();
+      const inRootScope = el => {
+        if (!el) return false;
+        if (!scopeCache.has(el)) scopeCache.set(el, rootScopes.has(el) || inRootScope(el.parentElement));
+        return scopeCache.get(el);
+      };
+      const controlLabel = el => (el.getAttribute('aria-label') || el.innerText || el.textContent || '')
+        .replace(/\s+/g, ' ').trim().slice(0, 80);
+
+      const controls = [];
+      for (const control of collectTargets(root, selector)) {
+        if (isElementHidden(control)) continue;
+        const style = styleOf(control);
+        if (style.position === 'absolute' || style.position === 'fixed') continue;
+        const rect = rectOf(control);
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        controls.push({el: control, style, rect, label: controlLabel(control)});
+      }
+
+      const violations = [];
+
+      for (const {el, rect, label} of controls) {
+        let clippedOnly = false;
+        for (let anc = el.parentElement; anc && inRootScope(anc); anc = anc.parentElement) {
+          const ancStyle = styleOf(anc);
+          if (ancStyle.display !== 'contents' && ancStyle.display !== 'inline') {
+            if (scrolls(ancStyle.overflowX)) break;
+            const boxed = !clippedOnly && (!transparent(ancStyle.backgroundColor) || hasVisibleBorder(ancStyle));
+            if (clips(ancStyle.overflowX) || boxed) {
+              const cRect = rectOf(anc);
+              const contentLeft = cRect.left + (parseFloat(ancStyle.borderLeftWidth) || 0);
+              const contentRight = cRect.right - (parseFloat(ancStyle.borderRightWidth) || 0);
+              const overflowPx = Math.max(contentLeft - rect.left, rect.right - contentRight);
+              if (overflowPx > maxOverflowPx) {
+                violations.push({
+                  kind: 'container-overflow',
+                  target: describeEl(el),
+                  container: describeEl(anc),
+                  label,
+                  px: round1(overflowPx),
+                });
+                break;
+              }
+            }
+          }
+          if (ancStyle.position === 'fixed') break;
+          if (ancStyle.position === 'absolute') clippedOnly = true;
+        }
+      }
+
+      const byParent = new Map();
+      for (const control of controls) {
+        const parent = control.el.parentElement;
+        if (!parent) continue;
+        let group = byParent.get(parent);
+        if (!group) byParent.set(parent, group = []);
+        group.push(control);
+      }
+
+      const boxRectsOf = ({el, style, rect}) => {
+        if (style.display !== 'inline') return [rect];
+        const lineRects = Array.from(el.getClientRects()).filter(r => r.width > 0 && r.height > 0);
+        if (lineRects.length <= 1) return [rect];
+        const inlineOnly = ![...el.children].some(child => !styleOf(child).display.startsWith('inline'));
+        return inlineOnly ? lineRects : [rect];
+      };
+
+      for (const group of byParent.values()) {
+        if (group.length < 2) continue;
+        const boxes = group.map(boxRectsOf);
+        for (let i = 0; i < group.length; i++) {
+          for (let j = i + 1; j < group.length; j++) {
+            let best = null;
+            for (const a of boxes[i]) {
+              for (const b of boxes[j]) {
+                const ox = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+                const oy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+                if (ox > maxOverlapPx && oy > maxOverlapPx) {
+                  const px = Math.min(ox, oy);
+                  if (!best || px >= best.px) best = {ox, oy, px};
+                }
+              }
+            }
+            if (best) {
+              violations.push({
+                kind: 'sibling-overlap',
+                target: describeEl(group[i].el),
+                other: describeEl(group[j].el),
+                label: group[i].label,
+                otherLabel: group[j].label,
+                overlapX: round1(best.ox),
+                overlapY: round1(best.oy),
+                px: round1(best.px),
+              });
+            }
+          }
+        }
+      }
+
+      return {...context, checked: controls.length, violations};
     }
 
     const {root, selector, maxDeltaPx} = options;
@@ -481,8 +604,36 @@ export async function assertTextFit(page, options = {}, check = assert) {
   return result;
 }
 
+/**
+ * Verify that visible non-positioned interactive controls stay within enclosing containers
+ * and do not overlap sibling interactive controls.
+ */
+export async function assertControlFit(page, options = {}, check = assert) {
+  const {
+    root = 'body', selector = CONTROL_FIT_SELECTOR, extraSelector = '', ignoreSelector = '',
+    maxOverflowPx = 1, maxOverlapPx = 1, locale = '',
+  } = options ?? {};
+  const result = await evaluateLayout(page, 'controlFit', {
+    root, selector: [selector, extraSelector].filter(Boolean).join(', '), ignoreSelector,
+    maxOverflowPx, maxOverlapPx, locale,
+  });
+  const details = result.violations.map(v => v.kind === 'sibling-overlap'
+    ? `${v.kind} ${v.target} "${v.label}" overlaps ${v.other} "${v.otherLabel}" (${v.overlapX}x${v.overlapY}px)`
+    : `${v.kind} ${v.target} "${v.label}" inside ${v.container} (${v.px}px)`);
+  const summary = details.slice(0, 5).join(' | ') + (details.length > 5 ? ` (+${details.length - 5} more)` : '');
+  check.equal(
+    result.violations.length,
+    0,
+    `Control fit failed [${result.locale || 'default'} ${result.viewport}] ${summary}`,
+  );
+  return result;
+}
+
 export async function assertLocaleFit(page, options = {}, check = assert) {
-  const {locales = [], switchLocale, viewports = null, checkOverflow = true, checkInlineAlignment = false, ...fitOptions} = options;
+  const {
+    locales = [], switchLocale, viewports = null, checkOverflow = true,
+    checkInlineAlignment = false, checkControlFit = false, ...fitOptions
+  } = options;
   assert.ok(Array.isArray(locales) && locales.length, 'Provide at least one locale');
   assert.equal(typeof switchLocale, 'function', 'Provide a switchLocale function');
   const originalViewport = page.viewportSize();
@@ -512,7 +663,14 @@ export async function assertLocaleFit(page, options = {}, check = assert) {
         const inlineAlignment = checkInlineAlignment ? await assertInlineAlignment(page, {
           root: fitOptions.root, selector: fitOptions.selector, ignoreSelector: fitOptions.ignoreSelector,
         }, collect) : null;
-        results.push({locale, viewport: textFit.viewport, overflow: overflowing, textFit, inlineAlignment});
+        const controlFit = checkControlFit ? await assertControlFit(page, {
+          root: fitOptions.root,
+          ignoreSelector: fitOptions.ignoreSelector,
+          ...(fitOptions.maxOverflowPx !== undefined && {maxOverflowPx: fitOptions.maxOverflowPx}),
+          ...(fitOptions.maxOverlapPx !== undefined && {maxOverlapPx: fitOptions.maxOverlapPx}),
+          locale,
+        }, collect) : null;
+        results.push({locale, viewport: textFit.viewport, overflow: overflowing, textFit, inlineAlignment, controlFit});
         if (messages.length) failures.push(`[${locale} ${textFit.viewport}] ${messages.join(' | ')}`);
       }
     }
