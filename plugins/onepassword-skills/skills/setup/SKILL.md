@@ -100,7 +100,17 @@ launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/com.example.op-service
 }
 ```
 
-3. On Linux, run `t3 service restart`. On macOS Desktop, load the `LaunchAgent` and restart T3 Code Desktop once so GUI processes inherit `OP_SERVICE_ACCOUNT_TOKEN` and `T3CODE_FEATURE_FLAGS`.
+3. Apply the service and desktop reload steps in [Rotate a Service Account token](#rotate-a-service-account-token) so running processes inherit `OP_SERVICE_ACCOUNT_TOKEN` and `T3CODE_FEATURE_FLAGS`.
+
+## Rotate a Service Account token
+
+Updating `~/.config/op/service-account.env` and `~/.t3/service.env` only changes files on disk. Running services keep the deleted token in memory and fail with `403 Forbidden (Service Account Deleted)` until reloaded:
+
+- **Linux and macOS background service (`t3`)**: run `t3 service restart` so the service reloads `~/.t3/service.env` directly without passing the token in process arguments.
+- **macOS Desktop**: reload the `LaunchAgent` using the `bootout` and `bootstrap` commands above to update `gui/$(id -u)`, confirm `launchctl token: MATCH` with the GUI check below, and then restart T3 Code Desktop so GUI processes pick up the new token.
+- **macOS SSH (`user/<uid>`)**: if an older SSH session previously populated `user/$(id -u)` via `launchctl setenv`, clear that stale value from an SSH session with `launchctl unsetenv OP_SERVICE_ACCOUNT_TOKEN` (`zsh` and SSH shells already read `~/.config/op/service-account.env` from `~/.zshenv`, so no command-line token argument is needed).
+
+Revoke the old Service Account only after the verification checks below pass.
 
 ## Verify cleanly
 
@@ -117,11 +127,31 @@ env -i PATH="$PATH" HOME="$HOME" bash -lc 'op vault list'
 )
 ```
 
-On macOS, confirm GUI environment inheritance too:
+When using T3 Code, also test a secret-provider read through the restarted server to confirm `~/.t3/service.env` is active.
+
+On macOS, avoid byte-length checks (`wc -c`) because old and rotated tokens share the same length. Run this from a local GUI terminal to confirm `gui/$(id -u)` matches `~/.config/op/service-account.env` (exits `0` only on `MATCH`):
 
 ```bash
-launchctl getenv OP_SERVICE_ACCOUNT_TOKEN | wc -c
-launchctl getenv T3CODE_FEATURE_FLAGS
+(
+  unset OP_SERVICE_ACCOUNT_TOKEN
+  . ~/.config/op/service-account.env || exit 1
+  : "${OP_SERVICE_ACCOUNT_TOKEN:?missing OP_SERVICE_ACCOUNT_TOKEN in service-account.env}"
+  launchctl getenv T3CODE_FEATURE_FLAGS
+  tok=$(launchctl getenv OP_SERVICE_ACCOUNT_TOKEN) || exit 1
+  if [ -z "$tok" ]
+  then
+    printf 'launchctl token: MISSING\n'
+    exit 1
+  elif [ "$tok" = "$OP_SERVICE_ACCOUNT_TOKEN" ]
+  then
+    printf 'launchctl token: MATCH\n'
+  else
+    printf 'launchctl token: MISMATCH\n'
+    exit 1
+  fi
+)
 ```
+
+Over SSH (`user/$(id -u)`), confirm no stale token lingers without printing it: `(tok=$(launchctl getenv OP_SERVICE_ACCOUNT_TOKEN) && test -z "$tok")` (exits `0` only when `launchctl` succeeds and returns no token, otherwise clear a stale value with `launchctl unsetenv OP_SERVICE_ACCOUNT_TOKEN`).
 
 Next: use [`onepassword`](../onepassword/SKILL.md) (or [onepassword on GitHub](https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/onepassword-skills/skills/onepassword) in a single-skill ZIP install) to fill browser logins, migrate `.env` keys, and launch apps cleanly. References: [1Password Service Accounts](https://developer.1password.com/docs/service-accounts/), [T3 Code 1Password guide](https://github.com/pingdotgg/t3code/blob/main/docs/user/secrets-1password-service-account.md).

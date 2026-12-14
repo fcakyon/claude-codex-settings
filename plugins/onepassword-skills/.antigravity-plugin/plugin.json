@@ -1,7 +1,7 @@
 {
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "onepassword-skills",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Manage logins, 2FA, and API keys across coding machines with 1Password.",
   "author": {
     "name": "Fatih C. Akyon"
