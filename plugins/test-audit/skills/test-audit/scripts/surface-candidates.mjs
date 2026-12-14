@@ -32,7 +32,12 @@ const JS_FUNCTION = /^[ \t]*(?:export\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z
 const GO_FUNCTION = /^func\s+(\([^)]*\)\s*)?([A-Za-z_]\w*)\s*(?:\[[^\]]*\])?\([^)]*\)[^{\n]*\{/gm;
 const PY_FUNCTION = /^([ \t]*)(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/gm;
 const CALL = /([A-Za-z_$][\w$]*)\s*\(/g;
-const GUARD = /\bt\.(?:Skip\w*|skip)\s*\(|\b(?:test|it|describe)\.(?:skip|todo)\b|\b(?:skip|todo)\s*:|\bpytest\.(?:skip|mark\.skip\w*)\b|@unittest\.skip\w*|\bprocess\.env\b|\bos\.Getenv\b|\bos\.environ\b/g;
+const SKIP_GUARD_TEST = /\bt\.(?:Skip\w*|skip)\s*\(|\b(?:test|it|describe)\.(?:skip(?:If)?|todo)\b|\b(?:skip|todo)\s*:|\bskipIf\s*[:(]|\bpytest\.(?:skip|mark\.skip\w*)\b|@unittest\.skip\w*/;
+const SKIP_GUARD = new RegExp(SKIP_GUARD_TEST.source, "g");
+const ENV_REF_TEST = /\b(?:process\.env|os\.Getenv|os\.environ)\b/;
+const ENV_REF = new RegExp(ENV_REF_TEST.source, "g");
+const GATE_ACTION = /\b(?:return|skip(?:If|if|Unless)?|Blocked)\b|\bt\.Skip\w*|\bpytest\.skip\b/;
+const SKIP_CALL_WITH_ENV = /\b(?:(?:test|it|describe)\.(?:skip(?:If)?)|t\.(?:Skip\w*|skip)|pytest\.(?:skip|mark\.skip\w*)|unittest\.skip\w*|skipIf)\s*\(/g;
 const READS_TEXT = /\b(?:readFileSync|readFile|ReadFile)\s*\(|(?<![\w$.])open\s*\(/;
 const STRING_CHECK = /\.includes\s*\(|\.match\s*\(|\bstrings\.Contains\w*\s*\(|\bregexp\.\w+/;
 const MOCK = /\b(?:vi|jest)\.fn\b|\bhttptest\b|\bnock\b|\bmsw\b|mock|stub/gi;
@@ -149,7 +154,8 @@ function readText(abs) {
 /** Return the index of the bracket that closes the one at `open`, skipping strings and comments, or -1. */
 function closingIndex(text, open) {
   if (open < 0) return -1;
-  const closer = text[open] === "(" ? ")" : "}";
+  const closer = { "(": ")", "{": "}", "[": "]" }[text[open]];
+  if (!closer) return -1;
   let depth = 0;
   for (let i = open; i < text.length; i += 1) {
     const ch = text[i];
@@ -342,11 +348,162 @@ function unescapeSimpleLiteral(raw) {
   return raw.replace(/\\(['"`\\])/g, "$1");
 }
 
+function maskStrings(text, family) {
+  let out = "";
+  let from = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch !== '"' && ch !== "'" && ch !== "`") continue;
+    if (family === "py" && ch !== "`" && text.startsWith(ch.repeat(3), i)) {
+      const end = text.indexOf(ch.repeat(3), i + 3);
+      if (end === -1) continue;
+      out += text.slice(from, i + 3) + text.slice(i + 3, end).replace(/[^\n]/g, " ") + text.slice(end, end + 3);
+      from = end + 3;
+      i = end + 2;
+      continue;
+    }
+    const end = stringEnd(text, i);
+    if (end === -1) continue;
+    out += text.slice(from, i + 1) + text.slice(i + 1, end).replace(/[^\n]/g, " ") + text[end];
+    from = end + 1;
+    i = end;
+  }
+  return out + text.slice(from);
+}
+
+function scanBalancedUntil(text, from, stops, stopOnUnmatched = false) {
+  let depth = 0;
+  for (let i = from; i < text.length; i += 1) {
+    const ch = text[i];
+    if (depth === 0 && stops.has(ch)) return i;
+    if (ch === "(" || ch === "[" || ch === "{") depth += 1;
+    else if (ch === ")" || ch === "]" || ch === "}") {
+      if (depth === 0) return stopOnUnmatched ? i : -1;
+      depth -= 1;
+    }
+  }
+  return stopOnUnmatched ? text.length : -1;
+}
+
+function readJsBranch(text, from) {
+  let pos = from;
+  while (pos < text.length && /\s/.test(text[pos])) pos += 1;
+  if (text[pos] === "{") {
+    const close = closingIndex(text, pos);
+    const end = close === -1 ? text.length : close;
+    return { body: text.slice(pos + 1, end), next: close === -1 ? text.length : close + 1 };
+  }
+  const end = scanBalancedUntil(text, pos, new Set([";", "\n"]), true);
+  return { body: text.slice(pos, end), next: text[end] === ";" ? end + 1 : end };
+}
+
+function readPyBranch(text, from, indent) {
+  const nl = text.indexOf("\n", from);
+  const lineEnd = nl === -1 ? text.length : nl;
+  const inline = text.slice(from, lineEnd);
+  if (inline.trim()) return { body: inline, nextLine: lineEnd + 1 };
+  if (nl === -1) return { body: "", nextLine: text.length };
+  let pos = nl + 1;
+  while (pos < text.length) {
+    const nextNl = text.indexOf("\n", pos);
+    const end = nextNl === -1 ? text.length : nextNl;
+    const line = text.slice(pos, end);
+    if (line.trim() && line.match(/^[ \t]*/)[0].length <= indent) break;
+    pos = nextNl === -1 ? text.length : nextNl + 1;
+  }
+  return { body: text.slice(nl + 1, pos), nextLine: pos };
+}
+
+function envGuardsIn(code, masked, family) {
+  if (!ENV_REF_TEST.test(code)) return [];
+  const found = [];
+  const addIfGated = (cond, body, elseBody = "") => {
+    const envs = cond.match(ENV_REF);
+    if (envs && (GATE_ACTION.test(body) || (elseBody && GATE_ACTION.test(elseBody)))) found.push(...envs);
+  };
+  for (const match of masked.matchAll(SKIP_CALL_WITH_ENV)) {
+    const open = match.index + match[0].length - 1;
+    const end = closingIndex(masked, open);
+    const stop = end === -1 ? masked.length : end;
+    const isPyMark = /^(?:pytest\.mark\.skip|unittest\.skip)/.test(match[0]);
+    const raw = (isPyMark ? code : masked).slice(open + 1, stop);
+    const head = isPyMark ? raw : raw.split(/=>|\bfunction\b|\{/)[0];
+    const envs = head.match(ENV_REF);
+    if (envs) found.push(...envs);
+  }
+  if (family === "js") {
+    for (const match of masked.matchAll(/\b(?:skip|skipIf)\s*:\s*/g)) {
+      const start = match.index + match[0].length;
+      const stop = scanBalancedUntil(masked, start, new Set([",", ";", "\n"]), true);
+      const envs = masked.slice(start, stop).match(ENV_REF);
+      if (envs) found.push(...envs);
+    }
+    for (const match of masked.matchAll(/\bif\s*\(/g)) {
+      if (match.index > 0 && masked[match.index - 1] === ".") continue;
+      const open = match.index + match[0].length - 1;
+      const close = closingIndex(masked, open);
+      if (close === -1) continue;
+      const consequent = readJsBranch(masked, close + 1);
+      const after = consequent.next + (masked.slice(consequent.next).match(/^\s*/)?.[0].length ?? 0);
+      const elseBody = /^else\b(?!\s+if\b)/.test(masked.slice(after)) ? readJsBranch(masked, after + 4).body : "";
+      addIfGated(masked.slice(open + 1, close), consequent.body, elseBody);
+    }
+  } else if (family === "go") {
+    for (const match of masked.matchAll(/\bif\b/g)) {
+      if (match.index > 0 && masked[match.index - 1] === ".") continue;
+      const brace = scanBalancedUntil(masked, match.index + 2, new Set(["{"]));
+      if (brace === -1) continue;
+      const close = closingIndex(masked, brace);
+      const body = masked.slice(brace + 1, close === -1 ? masked.length : close);
+      let elseBody = "";
+      if (close !== -1) {
+        const elseMatch = masked.slice(close + 1).match(/^[ \t]*else\b(?![ \t]+if\b)[ \t]*\{/);
+        if (elseMatch) {
+          const elseOpen = close + 1 + elseMatch[0].length - 1;
+          const elseClose = closingIndex(masked, elseOpen);
+          elseBody = masked.slice(elseOpen + 1, elseClose === -1 ? masked.length : elseClose);
+        }
+      }
+      addIfGated(masked.slice(match.index + 2, brace), body, elseBody);
+    }
+  } else {
+    for (const match of masked.matchAll(/^([ \t]*)(?:el)?if\b/gm)) {
+      const indent = match[1];
+      const condStart = match.index + match[0].length;
+      const colon = scanBalancedUntil(masked, condStart, new Set([":"]));
+      if (colon === -1) continue;
+      const { body, nextLine } = readPyBranch(masked, colon + 1, indent.length);
+      let elseBody = "";
+      if (nextLine < masked.length) {
+        const elseLine = masked.slice(nextLine).match(new RegExp(`^${indent}else[ \\t]*:`));
+        if (elseLine) elseBody = readPyBranch(masked, nextLine + elseLine[0].length, indent.length).body;
+      }
+      addIfGated(masked.slice(condStart, colon), body, elseBody);
+    }
+  }
+  return found;
+}
+
+function hasNarrowViewport(calls) {
+  if (/\b(?:emulateTouch|assertLocaleFit)\s*\(/.test(calls)) return true;
+  for (const match of calls.matchAll(/\b(?:setViewportSize\s*\(|viewports?\s*[:=]\s*[[{])/g)) {
+    const open = match.index + match[0].length - 1;
+    const end = closingIndex(calls, open);
+    const span = calls.slice(open, end === -1 ? calls.length : end + 1);
+    for (const [, width] of span.matchAll(/\bwidth\s*:\s*(\d+)\b/g)) {
+      const px = Number(width);
+      if (px > 0 && px <= 500) return true;
+    }
+  }
+  return false;
+}
+
 // Keep evidence within one literal journey. Helpers and generated cases still need manual review.
 function browserProofGaps(suiteFile, code) {
   let line = 1;
   let scanned = 0;
   const gaps = [];
+  let checkedMobileOverflow = hasNarrowViewport(code.replace(STRING_LITERAL, ""));
   for (const match of code.matchAll(CASE_ID)) {
     const start = code.lastIndexOf("{", match.index);
     const end = closingIndex(code, start);
@@ -362,6 +519,10 @@ function browserProofGaps(suiteFile, code) {
     const unchecked = input && !/\.(?:assert|waitForFunction)\b|\bexpect\s*\(/.test(calls);
     if (scroll && ((!input && scripted) || unchecked) && !/\.assertScrollReachable\s*\(/.test(calls)) {
       add("Check real scroll input and reachable controls");
+    }
+    if (!checkedMobileOverflow && /\.overflow\s*\(/.test(calls)) {
+      checkedMobileOverflow = true;
+      add("Check overflow at a mobile viewport too");
     }
     const oauth = /oauth|callback/i.test(id) || /\bsurface\s*:\s*['"]oauth['"]/i.test(body);
     if (oauth && /\.waitForURL\s*\(/.test(calls) &&
@@ -571,7 +732,15 @@ export function surfaceCandidates(root, opts = {}) {
       while (scanned < head) if (file.text[scanned++] === "\n") line += 1;
       const span = file.text.slice(start, end + 1);
       const block = { testFile: file.rel, name, line, assertionCount: assertionCount(span, helpers[file.family]) };
-      const blockGuards = unique(span.match(GUARD)?.map((guard) => guard.replace(/[\s(:]+$/, "")) ?? []);
+      let blockGuards = [];
+      if (SKIP_GUARD_TEST.test(span) || ENV_REF_TEST.test(span)) {
+        const code = stripComments(span, file.family);
+        const masked = maskStrings(code, file.family);
+        blockGuards = unique([
+          ...(masked.match(SKIP_GUARD)?.map((guard) => guard.replace(/[\s(:]+$/, "")) ?? []),
+          ...envGuardsIn(code, masked, file.family),
+        ]);
+      }
       if (blockGuards.length) envGatedOrSkippedTests.push({ ...block, guards: blockGuards });
       else if (block.assertionCount === 0) assertionFreeTests.push(block);
     }
