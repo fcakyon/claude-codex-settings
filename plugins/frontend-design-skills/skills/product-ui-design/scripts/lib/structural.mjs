@@ -1005,7 +1005,11 @@ function wrapsOrScrollsAtBase(baseClasses, inline) {
 }
 
 function isNonDialogMenuBody(node) {
-  return isMenuOrPopoverBody(node) && !/\brole\s*=\s*["']?dialog["']?/i.test(node.tagText) && !/Dialog$/.test(node.tagName);
+  return (
+    MENU_OR_POPOVER_BODY_TAG_RE.test(node.tagName) ||
+    MENU_OR_POPOVER_COMPOUND_RE.test(node.tagName) ||
+    /\brole\s*=\s*["']?(?:menu|listbox|menuitem)["']?/i.test(node.tagText)
+  );
 }
 
 function isSkippedActionRowContainer(node, ancestors) {
@@ -1027,7 +1031,7 @@ function isVisibleActionButton(node) {
 
 function shouldStopActionRowDescent(node) {
   if (isHiddenAtBase(node)) return true;
-  if (ACTION_ROW_BLOCKED_DESCENDANT_TAGS.has(node.tagLow) || isListRow(node)) return true;
+  if (ACTION_ROW_BLOCKED_DESCENDANT_TAGS.has(node.tagLow) || CARD_BLOCK_TAGS.has(node.tagLow) || isListRow(node)) return true;
   if (isMenuOrPopoverBody(node) || hasNodeRole(node, ACTION_ROW_SKIP_ROLES)) return true;
   if (isSurfaceCard(node) || hasSubtreeTag(node, (d) => CARD_BLOCK_TAGS.has(d.tagLow))) return true;
   const classes = labelBoxClasses(node, "");

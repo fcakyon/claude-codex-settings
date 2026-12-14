@@ -1311,6 +1311,8 @@ test("tight-label-box flags unwrapped multi-button action rows while sparing wra
     '<div role="toolbar" className="flex gap-2"><button type="button">Bold</button><button type="button">Italic</button></div>',
     '<div role="menubar" className="flex gap-2"><button type="button">File</button><button type="button">Edit</button></div>',
     '<Popover.Content className="flex gap-2"><Button>Apply</Button><Button>Reset</Button></Popover.Content>',
+    '<Popover.Dialog><div className="flex gap-2"><Button>Apply</Button><Button>Reset</Button></div></Popover.Dialog>',
+    '<div className="flex gap-2"><p><Button>First</Button></p><p><Button>Second</Button></p></div>',
     '<div className="flex gap-2"><Dropdown><Dropdown.Trigger><Button>Actions</Button></Dropdown.Trigger><Dropdown.Popover><Button>Edit</Button><Button>Delete</Button></Dropdown.Popover></Dropdown></div>',
     '<div className="flex gap-4"><div className="rounded-xl border p-4"><Button>Plan A</Button></div><div className="rounded-xl border p-4"><Button>Plan B</Button></div></div>',
     '<div className="flex items-center justify-between gap-4"><div><h3>Title</h3></div><div className="flex flex-wrap gap-2"><Button>Save</Button><Button>Cancel</Button></div></div>',
