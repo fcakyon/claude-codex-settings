@@ -205,9 +205,11 @@ export function parseDeclarations(text, baseOffset) {
     const colon = chunk.indexOf(":");
     if (colon <= 0) return;
     const prop = chunk.slice(0, colon).trim().toLowerCase();
-    const value = chunk.slice(colon + 1).replace(/\s*!important\s*$/i, "").trim();
+    const rawVal = chunk.slice(colon + 1);
+    const important = /\s*!important\s*$/i.test(rawVal);
+    const value = rawVal.replace(/\s*!important\s*$/i, "").trim();
     if (/^[a-z-]+$/.test(prop) && value) {
-      decls.push({ prop, value, offset: baseOffset + start + Math.max(0, chunk.search(/\S/)) });
+      decls.push({ prop, value, important, offset: baseOffset + start + Math.max(0, chunk.search(/\S/)) });
     }
   };
   while (i < text.length) {
@@ -414,11 +416,25 @@ function evaluateLeftBorder({ offset, widthPx, isAccent, hasLeftRadius, isBlockq
   return false;
 }
 
+const CONTAIN_TRAP_KEYWORDS = new Set(["layout", "paint", "strict", "content"]);
+const CONTAIN_SAFE_KEYWORDS = new Set(["none", "size", "inline-size", "style"]);
+
+function classifyContainValue(value) {
+  const cleaned = value.replace(/\s*!important\s*$/i, "").trim();
+  if (!cleaned) return "other";
+  const tokens = splitTopLevel(cleaned, /\s/);
+  if (tokens.some((tok) => CONTAIN_TRAP_KEYWORDS.has(tok.toLowerCase()))) return "trap";
+  if (tokens.every((tok) => CONTAIN_SAFE_KEYWORDS.has(tok.toLowerCase()))) return "safe";
+  return "other";
+}
+
 export function checkDeclarations(decls, { selector = "", tagName = "", syntax = "css", fallbackOffset = 0 }, emit) {
   const selLow = (selector || tagName).replace(/\s+/g, " ").trim().toLowerCase();
   const byProp = new Map();
   for (let idx = 0; idx < decls.length; idx++) {
-    byProp.set(decls[idx].prop, { ...decls[idx], order: idx });
+    const decl = decls[idx];
+    const prev = byProp.get(decl.prop);
+    if (!prev || decl.important || !prev.important) byProp.set(decl.prop, { ...decl, order: idx });
   }
   const last = (prop) => byProp.get(prop);
 
@@ -606,6 +622,12 @@ export function checkDeclarations(decls, { selector = "", tagName = "", syntax =
     const propName = effectiveTrans === transProp ? "transition-property: all" : "transition: all";
     emit(effectiveTrans.offset || fallbackOffset, "transition-all", "fix", `Uses \`${propName}\` instead of explicit properties.`, RULE_REMEDIES["transition-all"].css);
   }
+
+  // 11. layout-containment-trap
+  const containDecl = last("contain");
+  if (containDecl && classifyContainValue(containDecl.value) === "trap") {
+    emit(containDecl.offset || fallbackOffset, "layout-containment-trap", "review", `\`contain: ${containDecl.value}\` traps \`position: fixed\` overlays inside this container.`, RULE_REMEDIES["layout-containment-trap"].css);
+  }
 }
 
 export function stripVariantPrefix(cls) {
@@ -687,6 +709,10 @@ export function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagT
   let barStretch = false;
   let barBg = false;
   let hasAnimateOrCursor = false;
+  let hasBaseContainNone = false;
+  let baseContainToken = "";
+  let impContainToken = "";
+  let variantContainToken = "";
 
   for (const tok of tokens) {
     if (tok.startsWith("before:") || tok.startsWith("after:")) {
@@ -785,6 +811,23 @@ export function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagT
     if (isStretchBarToken(b)) barStretch = true;
     if (isSolidBgToken(b)) barBg = true;
     if (b.startsWith("animate-") || b.startsWith("cursor-")) hasAnimateOrCursor = true;
+    const isImp = b.startsWith("!") || b.endsWith("!");
+    const bare = isImp ? b.slice(b.startsWith("!") ? 1 : 0, b.endsWith("!") ? -1 : undefined) : b;
+    let containVal = "";
+    const isArbContain = /^\[contain:[^\]]+\]$/i.test(bare);
+    if (bare.startsWith("contain-")) containVal = bare.slice("contain-".length);
+    else if (isArbContain) containVal = bare.slice("[contain:".length, -1).replace(/_/g, " ");
+    if (containVal) {
+      const cls = classifyContainValue(containVal);
+      if (cls === "trap") {
+        if (tok !== b) variantContainToken = tok;
+        else if (isImp) impContainToken = tok;
+        else baseContainToken = tok;
+      } else if (tok === b && (bare === "contain-none" || (isArbContain && cls === "safe"))) {
+        hasBaseContainNone = true;
+        if (isImp) impContainToken = "";
+      }
+    }
   }
 
   const fallbackColor = borderColors.find(isAccentTwColor) ?? borderColors[0] ?? "";
@@ -864,6 +907,11 @@ export function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagT
 
   if (baseSet.has("transition-all")) {
     emit(offset, "transition-all", "fix", "Uses `transition-all` instead of explicit transition properties.", RULE_REMEDIES["transition-all"].tw);
+  }
+
+  const containTok = impContainToken || (hasBaseContainNone ? "" : baseContainToken) || variantContainToken;
+  if (containTok) {
+    emit(offset, "layout-containment-trap", "review", `Class \`${containTok}\` traps \`position: fixed\` overlays inside this element.`, RULE_REMEDIES["layout-containment-trap"].tw);
   }
 
   return baseSet;

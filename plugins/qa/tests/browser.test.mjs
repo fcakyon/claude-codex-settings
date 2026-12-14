@@ -6,6 +6,8 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {command, openBrowser} from '../scripts/runtime.mjs';
 
+const noThrow = {equal() {}};
+
 test('fresh extension runs preserve login state without delivering startup telemetry', {skip: !process.env.QA_BROWSER_EXECUTABLE}, async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'qa-browser-contract-'));
   let hits = 0;
@@ -640,7 +642,6 @@ test('assertTextFit detects clipping, ellipsis, extrusion, and tight edges in tr
     </main>
     <div id="custom" style="width:40px;white-space:nowrap">A custom label</div>
     </html>`);
-  const noThrow = {equal() {}};
   const result = await assertTextFit(page, {root: '#rail'}, noThrow);
   assert.equal(result.locale, 'tr');
   assert.equal(result.viewport, '1365x900');
@@ -1020,6 +1021,161 @@ test('assertControlFit catches container overflow and sibling overlap while pass
   assert.equal(report.results[0].assertions, 2);
   assert.equal(report.results[1].status, 'fail');
   assert.match(report.results[1].reason, /Control fit failed.*container-overflow/);
+
+  await t.test('checks form inputs, cross-parent overlaps, sticky/trapped fixed containment, and hit targets', async () => {
+    await page.setViewportSize({width: 390, height: 420});
+    await page.setContent(`
+      <style>
+        body { margin: 8px; font: 14px/20px sans-serif; }
+        .card { width: 140px; border: 1px solid #cbd5e1; padding: 8px; }
+        .grid2 { display: grid; grid-template-columns: 110px 1fr; gap: 8px; width: 220px; }
+      </style>
+      <div id="bad-forms">
+        <div class="card">
+          <label for="start-date">Start date</label>
+          <input id="start-date" type="date" value="2026-12-14" style="width:180px;box-sizing:border-box">
+        </div>
+        <div class="grid2" style="margin-top:8px">
+          <div><input id="month-pick" type="month" value="2027-02" style="width:150px;box-sizing:border-box"></div>
+          <div style="display:flex;gap:4px"><button id="dur-1">1</button><button id="dur-2">2</button></div>
+        </div>
+        <div style="display:flex;margin-top:8px">
+          <div style="position:sticky;top:0"><button id="sticky-a" style="width:90px">Sticky</button></div>
+          <div><button id="flow-b" style="margin-left:-16px;width:90px">Next</button></div>
+        </div>
+        <div style="display:contents;overflow:hidden">
+          <button id="contents-a" style="width:90px;height:30px">Alpha</button>
+          <button id="contents-b" style="width:90px;height:30px;margin-left:-16px">Beta</button>
+        </div>
+        <div style="display:contents;contain:layout">
+          <button id="contents-fixed" style="position:fixed;bottom:4px;left:4px;pointer-events:none">Safe fixed</button>
+        </div>
+        <span id="inline-contain" style="contain:layout">
+          <button id="inline-fixed" style="position:fixed;bottom:24px;left:4px;pointer-events:none">Safe inline fixed</button>
+        </span>
+        <div id="contain-paint" style="contain:paint;width:100px;height:40px;margin-top:4px">
+          <button id="paint-clipped" style="width:220px;height:36px;text-align:left">Paint clipped</button>
+        </div>
+        <div id="contain-host" style="contain:layout;margin-top:8px;height:40px">
+          <div id="trapped-sheet" role="dialog" style="position:fixed;inset:0">
+            <p>Private patient note: tc 12345678901</p>
+            <button id="sheet-close" style="position:absolute;top:4px;right:4px">Close</button>
+          </div>
+          <dialog id="modal-dialog"><button id="modal-save" style="width:300px">Save modal</button></dialog>
+        </div>
+      </div>
+      <div id="occluded-wrap" style="position:relative;margin-top:16px;width:200px;height:48px">
+        <button id="covered-btn" style="width:140px;height:36px">Blocked action</button>
+        <div id="blocker" style="position:absolute;inset:0;background:rgba(0,0,0,0.2)"></div>
+      </div>
+      <div id="escaped-wrap" style="position:relative;margin-top:8px;width:160px;height:40px">
+        <div style="overflow:hidden;width:20px;height:40px">
+          <button id="abs-escaped" style="position:absolute;top:0;left:40px;width:100px;height:32px">Abs escaped</button>
+        </div>
+        <div id="escaped-abs-blocker" style="position:absolute;inset:0;background:rgba(0,0,0,0.1)"></div>
+      </div>
+      <div id="outer-clip" style="overflow:hidden;width:100px;margin-top:8px">
+        <div id="inner-scope">
+          <button id="clipped-hit" style="width:220px;height:36px;text-align:left">Partly visible</button>
+        </div>
+      </div>
+      <div id="shadow-and-disabled" style="margin-top:8px;position:relative">
+        <div id="shadow-host" role="button" tabindex="0"></div>
+        <fieldset disabled style="border:0;padding:0;margin:4px 0 0;position:relative">
+          <button id="fieldset-btn">Disabled btn</button>
+          <div style="position:absolute;inset:0"></div>
+        </fieldset>
+      </div>
+      <div id="clean-forms" style="margin-top:16px">
+        <div style="display:grid;grid-template-columns:1fr;gap:8px;width:220px">
+          <label style="display:flex;align-items:center;gap:6px"><input id="agree-box" type="checkbox"> Agree</label>
+          <input id="clean-date" type="date" value="2026-12-14" style="width:100%;box-sizing:border-box">
+          <button id="clean-submit">Submit</button>
+        </div>
+        <div style="height:600px"></div>
+        <button id="below-fold">Below fold</button>
+      </div>
+    `);
+    await page.evaluate(() => {
+      const host = document.querySelector('#shadow-host');
+      const rootShadow = host.attachShadow({mode: 'open'});
+      const span = document.createElement('span');
+      span.textContent = 'Shadow action';
+      rootShadow.appendChild(span);
+    });
+
+    const formsResult = await assertControlFit(page, {root: '#bad-forms', checkHitTarget: true}, noThrow);
+    assert.ok(formsResult.violations.some(v => v.kind === 'container-overflow' && v.target === 'input#start-date' && v.label === 'Start date'), JSON.stringify(formsResult.violations));
+    assert.ok(formsResult.violations.some(v => v.kind === 'control-overlap' && v.target === 'input#month-pick' && v.other === 'button#dur-1'), JSON.stringify(formsResult.violations));
+    assert.ok(formsResult.violations.some(v => v.kind === 'control-overlap' && v.target === 'button#sticky-a' && v.other === 'button#flow-b'), JSON.stringify(formsResult.violations));
+    assert.ok(formsResult.violations.some(v => v.kind === 'sibling-overlap' && v.target === 'button#contents-a' && v.other === 'button#contents-b'), JSON.stringify(formsResult.violations));
+    assert.ok(!formsResult.violations.some(v => v.kind === 'fixed-in-contain' && v.target === 'button#contents-fixed'), JSON.stringify(formsResult.violations));
+    assert.ok(!formsResult.violations.some(v => v.kind === 'fixed-in-contain' && v.target === 'button#inline-fixed'), JSON.stringify(formsResult.violations));
+    assert.ok(!formsResult.violations.some(v => v.kind === 'occluded' && v.target === 'button#paint-clipped'), JSON.stringify(formsResult.violations));
+    const trapped = formsResult.violations.find(v => v.kind === 'fixed-in-contain' && v.target === 'div#trapped-sheet' && v.container === 'div#contain-host');
+    assert.ok(trapped, JSON.stringify(formsResult.violations));
+    assert.equal(trapped.label, undefined);
+    await assert.rejects(assertControlFit(page, {root: '#trapped-sheet', checkHitTarget: true}), /fixed-in-contain/);
+    assert.ok(!JSON.stringify(formsResult.violations).includes('12345678901'));
+    assert.ok(formsResult.hitChecked >= 6);
+
+    await page.evaluate(() => document.querySelector('#modal-dialog').showModal());
+    const modalResult = await assertControlFit(page, {root: '#contain-host dialog#modal-dialog', checkHitTarget: true});
+    assert.equal(modalResult.hitChecked, 1);
+    assert.equal(modalResult.violations.length, 0);
+    await page.evaluate(() => document.querySelector('#modal-dialog').close());
+
+    const occludedResult = await assertControlFit(page, {root: '#occluded-wrap', checkHitTarget: true}, noThrow);
+    assert.equal(occludedResult.hitChecked, 1);
+    assert.ok(occludedResult.violations.some(v => v.kind === 'occluded' && v.target === 'button#covered-btn' && v.blocker === 'div#blocker'), JSON.stringify(occludedResult.violations));
+
+    const escapedResult = await assertControlFit(page, {root: '#escaped-wrap', checkHitTarget: true}, noThrow);
+    assert.equal(escapedResult.hitChecked, 1);
+    assert.equal(escapedResult.violations.filter(v => v.kind === 'occluded').length, 1, JSON.stringify(escapedResult.violations));
+
+    const outerClipHit = await assertControlFit(page, {root: '#inner-scope', checkHitTarget: true});
+    assert.equal(outerClipHit.hitChecked, 1);
+
+    const shadowAndFieldset = await assertControlFit(page, {root: '#shadow-and-disabled', checkHitTarget: true});
+    assert.equal(shadowAndFieldset.hitChecked, 1);
+
+    await page.evaluate(() => document.querySelector('#clean-forms').scrollIntoView(true));
+    const cleanResult = await assertControlFit(page, {root: '#clean-forms', checkHitTarget: true});
+    assert.equal(cleanResult.violations.length, 0);
+    assert.equal(cleanResult.hitChecked, 3);
+  });
+
+  await t.test('detects occluded fixed button escaping static overflow clipping', async () => {
+    await page.setViewportSize({width: 390, height: 420});
+    await page.setContent(`<!doctype html><html><body style="margin:12px">
+      <div id="fixed-wrap" style="overflow:hidden;width:120px;height:40px">
+        <button id="fixed-escaped" style="position:fixed;top:16px;left:16px;width:120px;height:32px">Fixed escaped</button>
+      </div>
+      <div id="fixed-blocker" style="position:fixed;inset:0;background:rgba(0,0,0,0.1)"></div>
+    </body></html>`);
+    const fixedEscaped = await assertControlFit(page, {root: '#fixed-wrap', checkHitTarget: true}, noThrow);
+    assert.equal(fixedEscaped.hitChecked, 1);
+    assert.ok(fixedEscaped.violations.some(v => v.kind === 'occluded' && v.target === 'button#fixed-escaped'), JSON.stringify(fixedEscaped.violations));
+  });
+
+  await t.test('catches native 320px month overflow/overlap without forced input width', async () => {
+    await page.setViewportSize({width: 320, height: 420});
+    await page.setContent(`<!doctype html><html><body style="margin:12px">
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:12px;border:1px solid #ccc">
+        <div style="min-width:0;border:1px solid #ddd;padding:6px"><input id="native-month" type="month" value="2027-02" style="font-size:16px"></div>
+        <div style="min-width:0;display:flex;gap:4px"><button id="m1">1</button><button id="m2">2</button></div>
+      </div>
+    </body></html>`);
+    const native320 = await assertControlFit(page, {checkHitTarget: true}, noThrow);
+    assert.ok(native320.violations.some(v => v.kind === 'container-overflow' || v.kind === 'control-overlap'), JSON.stringify(native320.violations));
+  });
+
+  await t.test('catches containment traps placed on documentElement', async () => {
+    await page.setViewportSize({width: 390, height: 420});
+    await page.setContent('<!doctype html><html style="contain:layout;width:200px"><body style="margin:0"><button id="root-trapped" style="position:fixed;right:0;top:0">Fixed</button></body></html>');
+    const htmlTrap = await assertControlFit(page, {}, noThrow);
+    assert.ok(htmlTrap.violations.some(v => v.kind === 'fixed-in-contain' && v.container === 'html'), JSON.stringify(htmlTrap.violations));
+  });
 });
 
 test('failures capture scrubbed failedRequests, pendingRequests, and open-page scrollY and viewport across closed pages', {skip: !process.env.QA_BROWSER_EXECUTABLE}, async t => {

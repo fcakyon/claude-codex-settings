@@ -18,6 +18,7 @@ export const RULES = [
   "tight-label-box",
   "unaligned-inline-icon",
   "detached-account-logout",
+  "layout-containment-trap",
 ];
 
 export const RULE_SET = new Set(RULES);
@@ -234,6 +235,7 @@ export const LABEL_BOX_CLASS_GROUPS = [
   /^items-(?:center|start|end|baseline|stretch)$/,
   /^overflow-(?![xy]-)/,
   /^overflow-x-/,
+  /^col-span-/,
 ];
 
 export const RULE_REMEDIES = {
@@ -367,6 +369,20 @@ export const RULE_REMEDIES = {
     actionRow: {
       suggestion: "Add `flex-wrap` (or stack on narrow screens with `flex-col sm:flex-row`) so localized button labels wrap inside cards on mobile viewports (375-390px).",
       example: '<div className="flex flex-wrap gap-2"><Button>Edit</Button><Button>Delete</Button></div>',
+    },
+    dateGrid: {
+      suggestion: "Start narrow date, month, and time grids at 1 column (`grid-cols-1 sm:grid-cols-2`) with `min-w-0` so native iOS controls fit without overflowing or overlapping adjacent columns.",
+      example: '<div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><label className="min-w-0">Start<input type="month" className="w-full min-w-0" /></label></div>',
+    },
+  },
+  "layout-containment-trap": {
+    css: {
+      suggestion: "Needs human context: `contain` values layout, paint, strict, and content trap `position: fixed` overlays inside that element. Drop containment on overlay ancestors or use `contain: style`.",
+      example: ".demo-frame { overflow-x: clip }",
+    },
+    tw: {
+      suggestion: "Needs human context: `contain-layout`, `contain-paint`, `contain-strict`, and `contain-content` trap `position: fixed` overlays inside the container. Remove the containment utility on overlay ancestors.",
+      example: '<div className="overflow-x-clip">',
     },
   },
   "crowded-row-actions": {

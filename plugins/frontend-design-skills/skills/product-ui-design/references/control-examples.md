@@ -1049,3 +1049,26 @@ export const config = { matcher: ["/", "/privacy", "/terms", "/en", "/en/privacy
 // Good: only the root picks a language
 export const config = { matcher: ["/"] };
 ```
+
+## Bad vs good: mobile date grids and overlay containment
+
+Native `date`, `month`, and `time` inputs enforce wider intrinsic widths in iOS Safari than desktop browsers. Start date/time form grids at `grid-cols-1` on phones and add `min-w-0` so inputs never overflow bordered cards or overlap neighboring columns. Never place `contain: layout`, `paint`, `strict`, or `content` (`contain-layout`, `contain-content`) on an ancestor that renders `position: fixed` sheets or dialogs, because layout containment traps fixed positioning inside that box and misaligns pointer hit targets.
+
+```tsx
+// Bad: 2 columns at 390px and layout containment around a fixed modal/sheet
+<section style={{ contain: "layout paint" }}>
+  <div className="grid grid-cols-2 gap-3">
+    <input type="month" />
+    <div className="flex gap-2"><Button>1</Button><Button>2</Button></div>
+  </div>
+  <div className="fixed inset-0" role="dialog">...</div>
+</section>
+
+// Good: 1 column on narrow phones, shrinkable grid items, and overflow-x-clip without containment
+<section className="overflow-x-clip">
+  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+    <input type="month" className="w-full min-w-0" />
+    <div className="flex flex-wrap gap-2"><Button>1</Button><Button>2</Button></div>
+  </div>
+</section>
+```

@@ -440,10 +440,12 @@ function checkTextOnlyFeatureGrid(gridNode, iconSymbols, emit) {
   if (gridNode.tagLow === "dl" || gridNode.tagLow === "table" || gridNode.tagLow === "thead" || gridNode.tagLow === "tbody") return;
   const baseSet = getNodeBaseSet(gridNode);
   const inline = getNodeInlineDecls(gridNode);
-  const isMultiColTw = [...baseSet].some((b) => /^grid-cols-(?:[2-6]|\[repeat\([2-6],)/.test(b));
-  const gridColsDecl = inline.find((d) => d.prop === "grid-template-columns")?.value ?? "";
-  const isMultiColInline =
-    /repeat\(\s*[2-6]\s*,/i.test(gridColsDecl) || splitTopLevel(gridColsDecl, /\s/).length >= 2;
+  const isMultiColTw = [...baseSet].some((b) => {
+    const cols = parseTwGridColsCount(b);
+    return cols >= 2 && cols <= 6;
+  });
+  const gridColsDecl = !isMultiColTw ? (inline.find((d) => d.prop === "grid-template-columns")?.value ?? "") : "";
+  const isMultiColInline = Boolean(gridColsDecl && countGridTemplateTracks(gridColsDecl) >= 2);
   if (!isMultiColTw && !isMultiColInline) return;
 
   let textOnlyCount = 0;
@@ -680,9 +682,13 @@ function isButtonControl(node) {
   return false;
 }
 
+function isAriaHiddenAttr(tagText) {
+  return /\baria-hidden(?:\s*=\s*(?:["']true["']|\{\s*true\s*\})|(?=\s+(?:[A-Za-z_:@]|$)|\s*\/?>))/i.test(tagText);
+}
+
 function isHiddenTextNode(node, classes = getNodeBaseSet(node)) {
   if (node.tagLow === "svg" || node.tagLow === "title") return true;
-  if (/\baria-hidden\s*=\s*(?:["']true["']|\{\s*true\s*\}|(?![\w=-]))/i.test(node.tagText)) return true;
+  if (isAriaHiddenAttr(node.tagText)) return true;
   return classes.has("sr-only") || classes.has("visually-hidden");
 }
 
@@ -934,10 +940,14 @@ function isHiddenAttr(tagText) {
   return /\shidden(?:\s*=\s*(?:["'][^"']*["']|\{\s*true\s*\}|hidden\b)|(?=\s+(?:[A-Za-z_:@]|$)|\s*\/?>))/i.test(tagText);
 }
 
-function isHiddenAtBase(node, { skipConditional = true, classes = null, inline = getNodeInlineDecls(node) } = {}) {
-  if (/\baria-hidden\s*=\s*(?:["']true["']|\{\s*true\s*\}|(?![\w=-]))/i.test(node.tagText)) return true;
-  if (isHiddenAttr(node.tagText)) return true;
+function isHiddenAtBase(node, { skipConditional = true, classes = null, inline = null } = {}) {
+  const cacheable = skipConditional && classes === null && inline === null;
+  if (cacheable && node._hiddenAtBase !== undefined) return node._hiddenAtBase;
+  inline ??= getNodeInlineDecls(node);
+  let result = false;
   if (
+    isAriaHiddenAttr(node.tagText) ||
+    isHiddenAttr(node.tagText) ||
     inline.some(
       (d) =>
         (d.prop === "display" && /^none$/i.test(d.value)) ||
@@ -945,22 +955,25 @@ function isHiddenAtBase(node, { skipConditional = true, classes = null, inline =
         (d.prop === "opacity" && /^0(?:\.0+)?$/i.test(d.value)),
     )
   ) {
-    return true;
+    result = true;
+  } else {
+    const active =
+      classes ??
+      (() => {
+        const map = new Map();
+        for (const tok of extractTagClasses(node.tagText, LABEL_BOX_TOKEN_RE, skipConditional)) {
+          const base = stripVariantPrefix(tok);
+          if (base.length !== tok.length) continue;
+          const key = LABEL_BOX_CLASS_GROUPS.find((group) => group.test(base)) ?? base;
+          map.delete(key);
+          map.set(key, base);
+        }
+        return new Set(map.values());
+      })();
+    result = ["hidden", "invisible", "opacity-0", "sr-only", "visually-hidden"].some((cls) => active.has(cls));
   }
-  const active =
-    classes ??
-    (() => {
-      const map = new Map();
-      for (const tok of extractTagClasses(node.tagText, LABEL_BOX_TOKEN_RE, skipConditional)) {
-        const base = stripVariantPrefix(tok);
-        if (base.length !== tok.length) continue;
-        const key = LABEL_BOX_CLASS_GROUPS.find((group) => group.test(base)) ?? base;
-        map.delete(key);
-        map.set(key, base);
-      }
-      return new Set(map.values());
-    })();
-  return ["hidden", "invisible", "opacity-0", "sr-only", "visually-hidden"].some((cls) => active.has(cls));
+  if (cacheable) node._hiddenAtBase = result;
+  return result;
 }
 
 function isInlineFlexColumn(inline) {
@@ -1083,7 +1096,98 @@ function countActionRowButtons(container) {
   return count;
 }
 
-function checkTightLabelBox(node, ancestors, emit) {
+const DATE_INPUT_TYPES = new Set(["date", "month", "time", "datetime-local", "week"]);
+
+function countGridTemplateTracks(value) {
+  const cleaned = value.trim();
+  if (!cleaned || /^(?:none|subgrid)$/i.test(cleaned)) return 0;
+  const tracks = splitTopLevel(cleaned.replace(/\[[^\]]*\]/g, " "), /\s/);
+  if (tracks.length === 1 && /^repeat\(\s*auto-(?:fit|fill)\s*,/i.test(tracks[0])) return 0;
+  let count = 0;
+  for (const track of tracks) {
+    const rep = /^repeat\(\s*(\d+)\s*,([\s\S]+)\)$/i.exec(track);
+    count += rep ? parseInt(rep[1], 10) * Math.max(1, countGridTemplateTracks(rep[2])) : 1;
+  }
+  return count;
+}
+
+function isBaseGridDisplay(classes, inline) {
+  const inlineDisplay = inline.findLast((d) => d.prop === "display")?.value?.toLowerCase();
+  const hasInlineGrid = inlineDisplay === "grid" || inlineDisplay === "inline-grid";
+  const hasTwGrid = classes.has("grid") || classes.has("inline-grid");
+  if (!hasTwGrid && !hasInlineGrid) return false;
+  return !inlineDisplay || hasInlineGrid;
+}
+
+function parseTwGridColsCount(token) {
+  if (!token.startsWith("grid-cols-") || token === "grid-cols-1" || token === "grid-cols-none" || token === "grid-cols-subgrid") return 0;
+  const fixed = /^grid-cols-(\d+)$/.exec(token);
+  if (fixed) return parseInt(fixed[1], 10);
+  const arb = /^grid-cols-\[(.+)\]$/.exec(token);
+  return arb ? countGridTemplateTracks(arb[1].replace(/_/g, " ")) : 0;
+}
+
+function baseGridColumnCount(node, baseClasses = labelBoxClasses(node, ""), inline = getNodeInlineDecls(node)) {
+  if (node._baseGridCols !== undefined) return node._baseGridCols;
+  let cols = 0;
+  if (isBaseGridDisplay(baseClasses, inline)) {
+    const inlineCols = inline.findLast((d) => d.prop === "grid-template-columns")?.value;
+    if (inlineCols !== undefined) {
+      const count = countGridTemplateTracks(inlineCols);
+      cols = count >= 2 ? count : 0;
+    } else {
+      let lastArb = null;
+      let maxFixed = 0;
+      for (const token of baseClasses) {
+        if (/^grid-cols-\[/.test(token)) lastArb = token;
+        else maxFixed = Math.max(maxFixed, parseTwGridColsCount(token));
+      }
+      const count = lastArb !== null ? parseTwGridColsCount(lastArb) : maxFixed;
+      cols = count >= 2 ? count : 0;
+    }
+  }
+  node._baseGridCols = cols;
+  return cols;
+}
+
+function isFullSpanGridItem(item, cols) {
+  const inline = getNodeInlineDecls(item);
+  const colDecl = inline.findLast((d) => d.prop === "grid-column")?.value;
+  if (colDecl !== undefined) {
+    if (/\b1\s*\/\s*-1\b/.test(colDecl)) return true;
+    const spanMatch = /\bspan\s+(\d+)\b/i.exec(colDecl);
+    return Boolean(spanMatch && parseInt(spanMatch[1], 10) >= cols);
+  }
+  const classes = labelBoxClasses(item, "");
+  if (classes.has("col-span-full")) return true;
+  const spanTok = [...classes].find((tok) => tok.startsWith("col-span-"));
+  const m = spanTok && /^col-span-(\d+)$/.exec(spanTok);
+  return Boolean(m && parseInt(m[1], 10) >= cols);
+}
+
+function isDateLikeInput(node) {
+  if (node.tagLow !== "input" && !node.tagName.endsWith("Input")) return false;
+  return extractAttrValues(node.tagText, ["type"]).some((v) => {
+    const chunks = v.kind === "quoted" ? [v.body] : extractJsStringChunks(v.body);
+    return chunks.some((chunk) => DATE_INPUT_TYPES.has(chunk.trim().toLowerCase()));
+  });
+}
+
+function hasDateLikeInput(container, cols) {
+  const visit = (node) => {
+    if (isHiddenAtBase(node)) return false;
+    if (isDateLikeInput(node)) return true;
+    if (CARD_BLOCK_TAGS.has(node.tagLow) || isSurfaceCard(node) || isListRow(node)) return false;
+    if (baseGridColumnCount(node) >= 2) return false;
+    return unwrapFragments(node.children).some(visit);
+  };
+  return unwrapFragments(container.children).some((item) => {
+    if (isHiddenAtBase(item) || isFullSpanGridItem(item, cols)) return false;
+    return visit(item);
+  });
+}
+
+function checkTightLabelBox(node, ancestors, emit, hiddenBaseAbove = false) {
   const report = (variant, problem) =>
     emit(node.openOffset, "tight-label-box", "review", problem, RULE_REMEDIES["tight-label-box"][variant]);
   const rail = CHROME_TAGS.has(node.tagLow);
@@ -1122,15 +1226,20 @@ function checkTightLabelBox(node, ancestors, emit) {
   }
 
   const baseClasses = labelBoxClasses(node, "");
+  const hiddenAtBase = hiddenBaseAbove || isHiddenAtBase(node, { skipConditional: false, classes: baseClasses, inline });
   if (
+    !hiddenAtBase &&
     !isSkippedActionRowContainer(node, ancestors) &&
-    !isHiddenAtBase(node, { skipConditional: false, classes: baseClasses, inline }) &&
-    !ancestors.some((anc) => isHiddenAtBase(anc)) &&
     isHorizontalFlexAtBase(baseClasses, inline) &&
     !wrapsOrScrollsAtBase(baseClasses, inline) &&
     countActionRowButtons(node) >= 2
   ) {
     return report("actionRow", "Horizontal flex row of labeled buttons has no wrap or mobile stack fallback.");
+  }
+
+  const baseGridCols = hiddenAtBase ? 0 : baseGridColumnCount(node, baseClasses, inline);
+  if (baseGridCols >= 2 && hasDateLikeInput(node, baseGridCols)) {
+    return report("dateGrid", "Multi-column grid at mobile base width contains a native date, month, or time input that can overflow or overlap on iOS Safari.");
   }
 
   const parent = ancestors.at(-1);
@@ -1379,8 +1488,9 @@ export function scanMarkupStructure(masked, ext, ruleFilter, emit) {
   if (allNodes.length === 0) return;
   const iconSymbols = extractIconSymbols(masked);
   const ancestors = [];
-  const walk = (node, hiddenAbove = false) => {
+  const walk = (node, hiddenAbove = false, hiddenBaseAbove = false) => {
     const hidden = hiddenAbove || (on("crowded-row-actions") && hidesRowActions(node));
+    const hiddenBase = hiddenBaseAbove || isHiddenAtBase(node);
     if (on("header-legal-link")) checkHeaderLegalLink(node, ancestors, emit);
     if (on("decorative-brand-pill")) checkDecorativeBrandPill(node, ancestors, allNodes, iconSymbols, emit);
     if (on("text-only-feature-grid")) checkTextOnlyFeatureGrid(node, iconSymbols, emit);
@@ -1388,9 +1498,9 @@ export function scanMarkupStructure(masked, ext, ruleFilter, emit) {
       checkRowActions(node, iconSymbols, emit);
     }
     if (on("unaligned-inline-icon")) checkUnalignedFlexControl(node, iconSymbols, emit);
-    if (on("tight-label-box")) checkTightLabelBox(node, ancestors, emit);
+    if (on("tight-label-box")) checkTightLabelBox(node, ancestors, emit, hiddenBaseAbove);
     ancestors.push(node);
-    for (const ch of node.children) walk(ch, hidden);
+    for (const ch of node.children) walk(ch, hidden, hiddenBase);
     ancestors.pop();
   };
   for (const root of roots) walk(root);
