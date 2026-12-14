@@ -28,6 +28,10 @@ const MAX_TOOL_RESULT_CHARS = 100_000;
 const MAX_PAYLOAD_PROBES = 6;
 const MIN_DESCRIPTION_WORDS = 8;
 const MAX_INSTRUCTIONS_PARAGRAPH_CHARS = 512;
+const OPAQUE_ID_PROP_RE = /^(?:id|ids|uid|uids|uuid|guid|urn|key|token|cursor|hash|digest|etag|revision|version)$/i;
+const OPAQUE_ID_SUFFIX_RE = /[_-](?:id|ids|uid|uids|uuid|guid|urn|key|token|cursor|hash|digest|etag|revision|version)$/i;
+const OPAQUE_ID_CAMEL_SUFFIX_RE =
+  /[a-z0-9](?:ID|IDs|Id|Ids|UID|UIDs|Uid|Uids|UUID|Uuid|GUID|Guid|Urn|URN|Key|Token|Cursor|Hash|Digest|Etag|ETag|Revision|Version)$/;
 const DATA_TOOL_WORDS = new Set(["list", "search", "read", "get", "find", "ask"]);
 const VALID_JSON_SCHEMA_TYPES = new Set(["string", "number", "integer", "boolean", "array", "object"]);
 const UNPORTABLE_SCHEMA_KEYWORDS = [
@@ -316,9 +320,27 @@ function stripComments(text, ext) {
   );
 }
 
-function skipGoLiteral(code, start) {
+function skipTemplateLiteral(code, start) {
+  for (let i = start + 1; i < code.length; i += 1) {
+    const ch = code[i];
+    if (ch === "\\") {
+      i += 1;
+      continue;
+    }
+    if (ch === "`") return i;
+    if (ch === "$" && code[i + 1] === "{") {
+      const end = scanBalanced(code, i + 1, "{", "}", ".js");
+      if (end < 0) return code.length - 1;
+      i = end;
+    }
+  }
+  return code.length - 1;
+}
+
+function skipGoLiteral(code, start, ext = ".go") {
   const quote = code[start];
   if (quote === "`") {
+    if (ext !== ".go") return skipTemplateLiteral(code, start);
     const end = code.indexOf("`", start + 1);
     return end >= 0 ? end : code.length - 1;
   }
@@ -332,12 +354,12 @@ function skipGoLiteral(code, start) {
   return code.length - 1;
 }
 
-function scanBalanced(code, openIdx, openChar, closeChar) {
+function scanBalanced(code, openIdx, openChar, closeChar, ext = ".go") {
   let depth = 0;
   for (let i = openIdx; i < code.length; i += 1) {
     const ch = code[i];
     if (ch === '"' || ch === "'" || ch === "`") {
-      i = skipGoLiteral(code, i);
+      i = skipGoLiteral(code, i, ext);
       continue;
     }
     if (ch === openChar) depth += 1;
@@ -379,8 +401,113 @@ function hasUnconditionalPublicSetCacheable(code) {
 }
 
 const SOURCE_PREFILTER_RE =
-  /(?:\borigin\b|NewStreamableHTTPHandler|WebStandardStreamableHTTPServerTransport|StreamableHTTPServerTransport|NewSSEHandler|SSEServerTransport|ui\/resourceUri|127\.0\.0\.1|oauth-authorization-server|openid-configuration|server-card|ai-catalog\.json|SetCacheable)/i;
+  /(?:\borigin\b|NewStreamableHTTPHandler|WebStandardStreamableHTTPServerTransport|StreamableHTTPServerTransport|NewSSEHandler|SSEServerTransport|ui\/resourceUri|127\.0\.0\.1|oauth-authorization-server|openid-configuration|server-card|ai-catalog\.json|SetCacheable|requestedSchema)/i;
 const NEXT_CONSENT_FILE_RE = /[/\\](?:next\.config\.[cm]?[jt]s|page\.[jt]sx)$/;
+
+const GENERIC_CONFIRM_DESC_VALUE_RE =
+  /^["'`]\s*(?:confirm(?:\s+action)?\??|are\s+you\s+sure\??|proceed\??|approve(?:\s+action)?\??)\s*["'`]$/i;
+const STATIC_TITLE_EXPR_RE = /\b(?:spec|tool)\.[Tt]itle\b/;
+const CONFIRM_FIELD_NAME_RE = /^(?:confirm|confirmed|approve)$/i;
+
+function findEnclosingObjectBounds(code, targetIdx, ext) {
+  const stack = [];
+  for (let i = 0; i < targetIdx; i += 1) {
+    const ch = code[i];
+    if (ch === '"' || ch === "'" || ch === "`") {
+      i = skipGoLiteral(code, i, ext);
+      continue;
+    }
+    if (ch === "{") stack.push(i);
+    else if (ch === "}" && stack.length > 0) stack.pop();
+  }
+  if (stack.length === 0) return null;
+  const start = stack[stack.length - 1];
+  const end = scanBalanced(code, start, "{", "}", ext);
+  return end >= 0 ? { start, end } : null;
+}
+
+function extractPropValues(block, propKeyRe, ext) {
+  const flags = propKeyRe.flags.includes("g") ? propKeyRe.flags : `${propKeyRe.flags}g`;
+  const re = new RegExp(propKeyRe.source, flags);
+  const values = [];
+  while (re.exec(block) !== null) {
+    let i = re.lastIndex;
+    while (i < block.length && /\s/.test(block[i])) i += 1;
+    const valStart = i;
+    let brace = 0;
+    let paren = 0;
+    let bracket = 0;
+    for (; i < block.length; i += 1) {
+      const ch = block[i];
+      if (ch === '"' || ch === "'" || ch === "`") {
+        i = skipGoLiteral(block, i, ext);
+        continue;
+      }
+      if (ch === "{") brace += 1;
+      else if (ch === "}") {
+        if (brace === 0 && paren === 0 && bracket === 0) break;
+        brace -= 1;
+      } else if (ch === "(") paren += 1;
+      else if (ch === ")" && paren > 0) paren -= 1;
+      else if (ch === "[") bracket += 1;
+      else if (ch === "]" && bracket > 0) bracket -= 1;
+      else if (ch === "," && brace === 0 && paren === 0 && bracket === 0) break;
+    }
+    values.push(block.slice(valStart, i).trim());
+  }
+  return values;
+}
+
+function isConfirmationFieldGenericOrStatic(propName, propBlock, messageUsesStaticTitle, ext) {
+  const isConfirmField =
+    CONFIRM_FIELD_NAME_RE.test(propName) || /["'`]?type["'`]?\s*:\s*["'`]boolean["'`]/.test(propBlock);
+  if (!isConfirmField) return false;
+  const descValues = extractPropValues(propBlock, /["'`]?description["'`]?\s*:/, ext);
+  if (descValues.length === 0) {
+    return messageUsesStaticTitle;
+  }
+  return descValues.some((val) => GENERIC_CONFIRM_DESC_VALUE_RE.test(val) || STATIC_TITLE_EXPR_RE.test(val));
+}
+
+function hasGenericFormElicitationConfirm(code, ext = ".go") {
+  if (!/\b[Rr]equestedSchema\b/.test(code) || !/["'`]form["'`]/.test(code)) return false;
+
+  const schemaRe = /\b[Rr]equestedSchema["'`]?\s*:\s*(?:map\[[^\]]+\](?:any|interface\s*\{\s*\})\s*)?\{/g;
+  while (schemaRe.exec(code) !== null) {
+    const openIdx = schemaRe.lastIndex - 1;
+    const closeIdx = scanBalanced(code, openIdx, "{", "}", ext);
+    if (closeIdx < 0) continue;
+    const outer = findEnclosingObjectBounds(code, openIdx, ext);
+    if (!outer) continue;
+    const outerWithoutSchema = `${code.slice(outer.start, openIdx)}${code.slice(closeIdx + 1, outer.end + 1)}`;
+    if (!/["'`]?[Mm]ode["'`]?\s*:\s*["'`]form["'`]/.test(outerWithoutSchema)) continue;
+
+    const messageUsesStaticTitle = extractPropValues(outerWithoutSchema, /\b[Mm]essage["'`]?\s*:/, ext).some((val) =>
+      STATIC_TITLE_EXPR_RE.test(val),
+    );
+    const schemaBlock = code.slice(openIdx, closeIdx + 1);
+    const propsMatch = /["'`]?properties["'`]?\s*:\s*(?:map\[[^\]]+\](?:any|interface\s*\{\s*\})\s*)?\{/.exec(schemaBlock);
+    if (!propsMatch) continue;
+    const propsOpen = propsMatch.index + propsMatch[0].length - 1;
+    const propsClose = scanBalanced(schemaBlock, propsOpen, "{", "}", ext);
+    if (propsClose < 0) continue;
+
+    const propsInner = schemaBlock.slice(propsOpen + 1, propsClose);
+    const entryRe = /["'`]?([A-Za-z0-9_-]+)["'`]?\s*:\s*(?:map\[[^\]]+\](?:any|interface\s*\{\s*\})\s*)?\{/g;
+    let entry;
+    while ((entry = entryRe.exec(propsInner)) !== null) {
+      const propOpen = entryRe.lastIndex - 1;
+      const propClose = scanBalanced(propsInner, propOpen, "{", "}", ext);
+      if (propClose < 0) break;
+      const propBlock = propsInner.slice(propOpen, propClose + 1);
+      if (isConfirmationFieldGenericOrStatic(entry[1], propBlock, messageUsesStaticTitle, ext)) {
+        return true;
+      }
+      entryRe.lastIndex = propClose + 1;
+    }
+  }
+  return false;
+}
 
 function checkNextConsentReferrers(findings, pages, configs) {
   for (const [root, { rel, code }] of configs) {
@@ -426,6 +553,7 @@ function checkServerSourcePatterns(findings, absRepo, sourceFiles, staticWellKno
   let hasServerCard = staticWellKnownFiles.some((f) => /(?:^|\/)server-card(?:\.json)?$/i.test(f));
   let hasAiCatalog = staticWellKnownFiles.some((f) => /(?:^|\/)\.well-known\/ai-catalog\.json$/i.test(f));
   const unconditionalPublicCacheFiles = [];
+  const genericConfirmElicitationFiles = [];
   const nextConsentPages = new Map();
   const nextConfigs = new Map();
 
@@ -499,6 +627,9 @@ function checkServerSourcePatterns(findings, absRepo, sourceFiles, staticWellKno
     }
     if (ext === ".go" && /\bSetCacheable\b/.test(code) && hasUnconditionalPublicSetCacheable(code)) {
       unconditionalPublicCacheFiles.push(rel);
+    }
+    if (hasGenericFormElicitationConfirm(code, ext)) {
+      genericConfirmElicitationFiles.push(rel);
     }
   }
 
@@ -634,6 +765,20 @@ function checkServerSourcePatterns(findings, absRepo, sourceFiles, staticWellKno
         'Unconditional "public" SetCacheable callback',
         `${unconditionalPublicCacheFiles.join(", ")} sets CacheScope to "public" in SetCacheable without request-type branching or "private" scope.`,
         `Switch on req type in SetCacheable in ${unconditionalPublicCacheFiles.join(", ")} and set CacheScope = "private" / TTLMs = 0 for user-specific responses.`,
+      ),
+    );
+  }
+
+  if (genericConfirmElicitationFiles.length > 0) {
+    findings.push(
+      makeFinding(
+        "repo-elicitation-confirm-context",
+        "repo",
+        "WARN",
+        "medium",
+        "Form elicitation confirmation lacks resolved record details",
+        `${genericConfirmElicitationFiles.join(", ")} uses a static tool title or generic label in a form elicitation confirmation schema instead of describing the resolved target record.`,
+        `Resolve the authoritative target record server-side before eliciting confirmation in ${genericConfirmElicitationFiles.join(", ")} and include the specific item summary in both the elicitation message and the confirm field description (failing fast on missing or unauthorized IDs).`,
       ),
     );
   }
@@ -1648,6 +1793,33 @@ function listTools(label, tools, formatItem = (t) => String(t.name)) {
   return `${label}: ${shown}${tools.length > 5 ? ` (+${tools.length - 5} more)` : ""}`;
 }
 
+function isOpaqueIdProp(name, schema) {
+  const key = String(name || "").trim();
+  if (OPAQUE_ID_PROP_RE.test(key) || OPAQUE_ID_SUFFIX_RE.test(key) || OPAQUE_ID_CAMEL_SUFFIX_RE.test(key)) {
+    return true;
+  }
+  return schema?.format === "uuid" || (schema?.type === "array" && schema?.items?.format === "uuid");
+}
+
+function isHumanReadableContextProp(name, schema) {
+  if (!isPlainObject(schema) || isOpaqueIdProp(name, schema)) return false;
+  const target = schema.type === "array" ? schema.items : schema;
+  return isPlainObject(target) && target.type === "string" && !Array.isArray(target.enum);
+}
+
+function hasOpaqueOnlyConfirmInputs(tool) {
+  if (tool.annotations?.readOnlyHint === true) return false;
+  if (tool.annotations?.destructiveHint !== true && tool.annotations?.openWorldHint !== true) return false;
+  const props = tool.inputSchema?.properties;
+  if (!isPlainObject(props)) return false;
+  let hasIdParam = false;
+  for (const [name, schema] of Object.entries(props)) {
+    if (isHumanReadableContextProp(name, schema)) return false;
+    if (!hasIdParam && isOpaqueIdProp(name, schema)) hasIdParam = true;
+  }
+  return hasIdParam;
+}
+
 function checkToolSurface(tools, instructions) {
   const bytes = Buffer.byteLength(JSON.stringify(tools));
   const noAnnotations = tools.filter((t) => !isPlainObject(t.annotations));
@@ -1665,6 +1837,7 @@ function checkToolSurface(tools, instructions) {
     const props = Object.keys(t.inputSchema?.properties ?? {});
     return props.length >= 4 && props.every((p) => [].concat(t.inputSchema.required ?? []).includes(p));
   });
+  const opaqueConfirmTools = tools.filter(hasOpaqueOnlyConfirmInputs);
 
   const nonPortableSchemas = [];
   for (const tool of tools) {
@@ -1726,6 +1899,16 @@ function checkToolSurface(tools, instructions) {
       "Write tool required fields",
       [listTools("every property is required on", fieldWipe)],
       { severity: "medium", action: "Mark only truly required fields as required and treat absent keys as unchanged in write handlers so clients cannot wipe fields with empty strings." },
+    ),
+    toolFinding(
+      "live-tools-confirmation-context",
+      "Confirmation context on destructive and open-world tools",
+      [listTools("opaque ID-only arguments (no human-readable target label)", opaqueConfirmTools)],
+      {
+        severity: "medium",
+        action:
+          "Add an optional human-readable context parameter (such as title, name, or summary) alongside opaque IDs so client approval prompts show what is affected, instruct the model to name the target in chat before calling, and resolve the authoritative stored record server-side into both message and requestedSchema field descriptions during MCP form elicitation.",
+      },
     ),
   ];
 }

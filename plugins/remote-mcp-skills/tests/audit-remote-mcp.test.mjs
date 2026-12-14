@@ -979,6 +979,7 @@ test("--token live mode passes a compliant tool surface, follows nextCursor, and
   const findings = toolFindings(await auditLiveEndpoint({ url: `${baseUrl}/mcp`, token: TOKEN }));
   assert.deepEqual(Object.keys(findings).sort(), [
     "live-tools-annotations",
+    "live-tools-confirmation-context",
     "live-tools-error-contract",
     "live-tools-list",
     "live-tools-metadata",
@@ -1358,6 +1359,247 @@ test("--token live mode warns when more than two tools carry a view, reads SSE r
   const malformed = toolFindings(await auditLiveEndpoint({ url: baseUrl, token: "bad\ntoken-SECRET" }));
   assert.equal(malformed["live-tools-list"].status, "FAIL");
   assert.ok(!malformed["live-tools-list"].detail.includes("token-SECRET"));
+});
+
+test("--token live mode flags destructive and open-world tools whose inputs are opaque IDs only", async (t) => {
+  const mixedTools = [
+    {
+      name: "acme_read_item",
+      title: "Read item",
+      description: "Read a single workspace item by opaque identifier without modifying state.",
+      annotations: ANNOTATIONS,
+      inputSchema: { type: "object", properties: { item_id: { type: "string" } }, required: ["item_id"] },
+    },
+    {
+      name: "acme_touch_state",
+      title: "Touch state",
+      description: "Toggle an internal state marker on a closed-world workspace record.",
+      annotations: { title: "Touch state", readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      inputSchema: { type: "object", properties: { item_id: { type: "string" } }, required: ["item_id"] },
+    },
+    {
+      name: "acme_flush_cache",
+      title: "Flush cache",
+      description: "Clear the workspace cache when stale items are reported by users.",
+      annotations: { title: "Flush cache", readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+      inputSchema: { type: "object", properties: {} },
+    },
+    {
+      name: "acme_delete_todo",
+      title: "Remove todo",
+      description: "Remove a todo from the workspace while passing its human-readable text.",
+      annotations: { title: "Remove todo", readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+      inputSchema: {
+        type: "object",
+        properties: { task_id: { type: "string" }, task_text: { type: "string" } },
+        required: ["task_id"],
+      },
+    },
+    {
+      name: "acme_schedule_invite",
+      title: "Schedule meeting",
+      description: "Send external calendar invitations to the supplied guest email addresses.",
+      annotations: { title: "Schedule meeting", readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      inputSchema: {
+        type: "object",
+        properties: {
+          account_id: { type: "string" },
+          participant_emails: { type: "array", items: { type: "string" } },
+        },
+        required: ["account_id", "participant_emails"],
+      },
+    },
+    {
+      name: "acme_opaque_delete",
+      title: "Remove record",
+      description: "Archive or restore a record using only its internal ID and flag.",
+      annotations: { title: "Remove record", readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+      inputSchema: {
+        type: "object",
+        properties: { entity_id: { type: "string" }, restore: { type: "boolean" } },
+        required: ["entity_id"],
+      },
+    },
+    {
+      name: "acme_opaque_rsvp",
+      title: "Reply to invitation",
+      description: "Reply to an external invitation using only internal IDs and a status enum.",
+      annotations: { title: "Reply to invitation", readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+      inputSchema: {
+        type: "object",
+        properties: {
+          account_id: { type: "string" },
+          event_id: { type: "string" },
+          response: { type: "string", enum: ["accepted", "declined"] },
+        },
+        required: ["response"],
+      },
+    },
+    {
+      name: "acme_uuid_delete",
+      title: "Delete webhook",
+      description: "Delete a webhook registration identified only by UUID.",
+      annotations: { title: "Delete webhook", readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+      inputSchema: {
+        type: "object",
+        properties: {
+          target: { type: "string", format: "uuid" },
+          doc_urn: { type: "string" },
+          item_version: { type: "string" },
+          itemETag: { type: "string" },
+        },
+        required: ["target"],
+      },
+    },
+    {
+      name: "acme_hyphen_delete",
+      title: "Delete doc",
+      description: "Delete a document identified only by hyphenated ID.",
+      annotations: { title: "Delete doc", readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+      inputSchema: {
+        type: "object",
+        properties: { "doc-id": { type: "string" } },
+        required: ["doc-id"],
+      },
+    },
+  ];
+
+  const { baseUrl } = await startFakeMcp(t, { tools: mixedTools, pageSize: 20 });
+  const flagged = toolFindings(await auditLiveEndpoint({ url: baseUrl, token: TOKEN }))["live-tools-confirmation-context"];
+  assert.equal(flagged.status, "WARN");
+  assert.equal(flagged.severity, "medium");
+  assert.match(flagged.detail, /acme_opaque_delete/);
+  assert.match(flagged.detail, /acme_opaque_rsvp/);
+  assert.match(flagged.detail, /acme_uuid_delete/);
+  assert.match(flagged.detail, /acme_hyphen_delete/);
+  assert.doesNotMatch(flagged.detail, /acme_read_item|acme_touch_state|acme_flush_cache|acme_delete_todo|acme_schedule_invite/);
+
+  const clean = mixedTools.slice(0, 5);
+  const cleanSrv = await startFakeMcp(t, { tools: clean, pageSize: 20 });
+  const cleanFinding = toolFindings(await auditLiveEndpoint({ url: cleanSrv.baseUrl, token: TOKEN }))["live-tools-confirmation-context"];
+  assert.equal(cleanFinding.status, "PASS");
+});
+
+test("--repo flags generic form elicitation confirmations and passes resolved record descriptions", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-audit-elicit-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  fs.mkdirSync(path.join(dir, "go"), { recursive: true });
+  fs.mkdirSync(path.join(dir, "ts"), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, "go/elicitation.go"),
+    [
+      "package mcpbridge",
+      "func confirmRequest(spec ToolSpec) *ElicitParams {",
+      "  return &ElicitParams{",
+      '    Mode: "form",',
+      '    Message: fmt.Sprintf("%s in Alim?", spec.Title),',
+      "    RequestedSchema: map[string]any{",
+      '      "type": "object",',
+      '      "properties": map[string]any{',
+      '        "confirm": map[string]any{"type": "boolean", "title": "Confirm", "description": spec.Title},',
+      "      },",
+      "    },",
+      "  }",
+      "}",
+    ].join("\n"),
+  );
+  fs.writeFileSync(
+    path.join(dir, "ts/elicitation.ts"),
+    [
+      "export function confirmPrompt(tool: { title: string }) {",
+      "  return {",
+      '    method: "elicitation/create",',
+      '    mode: "form",',
+      "    message: `${tool.title}?`,",
+      "    requestedSchema: {",
+      '      type: "object",',
+      "      properties: {",
+      '        confirm: { type: "boolean", title: "Confirm", description: "Confirm" },',
+      "      },",
+      "    },",
+      "  };",
+      "}",
+    ].join("\n"),
+  );
+
+  const warned = auditRepoConfig({ repoDir: dir }).find((f) => f.id === "repo-elicitation-confirm-context");
+  assert.equal(warned?.status, "WARN");
+  assert.equal(warned?.severity, "medium");
+  assert.match(warned.detail, /go\/elicitation\.go/);
+  assert.match(warned.detail, /ts\/elicitation\.ts/);
+
+  fs.writeFileSync(
+    path.join(dir, "go/elicitation.go"),
+    [
+      "package mcpbridge",
+      "func confirmRequest(heading, actionLabel string) *ElicitParams {",
+      "  return &ElicitParams{",
+      '    Mode: "form",',
+      "    Message: heading,",
+      "    RequestedSchema: map[string]any{",
+      '      "type": "object",',
+      '      "properties": map[string]any{',
+      '        "confirm": map[string]any{"type": "boolean", "title": "Confirm", "description": actionLabel},',
+      "      },",
+      "    },",
+      "  }",
+      "}",
+    ].join("\n"),
+  );
+  fs.writeFileSync(
+    path.join(dir, "ts/elicitation.ts"),
+    [
+      "export function confirmTextPrompt(targetName: string) {",
+      "  return {",
+      '    method: "elicitation/create",',
+      '    mode: "form",',
+      "    message: `Type DELETE to remove ${targetName}.`,",
+      "    requestedSchema: {",
+      '      type: "object",',
+      "      properties: {",
+      '        confirm: { type: "string", description: `Confirm removing ${targetName}` },',
+      "      },",
+      "    },",
+      "  };",
+      "}",
+      "// Unrelated adjacent function must not taint a compliant prompt right below it.",
+      "function unrelatedPrompt(tool: { title: string }) {",
+      "  return { message: `${tool.title}?` };",
+      "}",
+      "export function confirmWithRichMessage(itemLabel: string, tool: { title: string }) {",
+      "  return {",
+      '    mode: "form",',
+      "    message: `Delete ${itemLabel}?`,",
+      "    heading: tool.title,",
+      "    requestedSchema: {",
+      '      type: "object",',
+      '      properties: { confirm: { type: "boolean", title: "Confirm" } },',
+      "    },",
+      "  };",
+      "}",
+    ].join("\n"),
+  );
+
+  const clean = auditRepoConfig({ repoDir: dir }).find((f) => f.id === "repo-elicitation-confirm-context");
+  assert.equal(clean, undefined);
+
+  // Verify edge cases caught: post-schema static message, sibling description masking,
+  // formatted static title description, non-boolean generic confirm, and escaped backticks in TS.
+  for (const snippet of [
+    `export function postMessage(tool: { title: string }) { return { mode: "form", requestedSchema: { type: "object", properties: { confirm: { type: "boolean", title: "Confirm" } } }, message: \`\${tool.title}?\` }; }`,
+    `export function siblingMasked(tool: { title: string }) { return { mode: "form", message: \`\${tool.title}?\`, requestedSchema: { type: "object", properties: { reason: { type: "string", description: "Audit note" }, confirm: { type: "boolean", title: "Confirm" } } } }; }`,
+    `export function interpolatedTitle(tool: { title: string }) { return { mode: "form", message: "Proceed?", requestedSchema: { type: "object", properties: { confirm: { type: "boolean", description: \`\${tool.title}?\` } } } }; }`,
+    `export function nonBoolConfirm() { return { mode: "form", message: "Delete?", requestedSchema: { type: "object", properties: { confirm: { type: "string", enum: ["yes", "no"], description: "Confirm" } } } }; }`,
+    `export function escapedBacktick(s: string) { return { mode: "form", message: "Delete?", requestedSchema: { type: "object", properties: { note: { type: "string", description: \`Use \\\`code\\\` for \${s}\` }, confirm: { type: "boolean", description: "Confirm" } } } }; }`,
+  ]) {
+    const edgeDir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-audit-elicit-edge-"));
+    t.after(() => fs.rmSync(edgeDir, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(edgeDir, "ts"), { recursive: true });
+    fs.writeFileSync(path.join(edgeDir, "ts/prompt.ts"), snippet);
+    const edgeWarn = auditRepoConfig({ repoDir: edgeDir }).find((f) => f.id === "repo-elicitation-confirm-context");
+    assert.equal(edgeWarn?.status, "WARN", `expected WARN for snippet: ${snippet}`);
+  }
 });
 
 test("CLI --token-env feeds the report and actions without ever printing the token", async (t) => {
