@@ -24,6 +24,8 @@ claude-settings/
     sync-<vendor>-skills.sh              # per-vendor skill sync
     sync-versions.sh                     # version alignment
     release.sh                           # GitHub release creation
+    sync_plugins.py                      # cross-tool plugin sync and verify
+    test_sync_plugins.py                 # cross-tool plugin sync tests
     validate_plugins.py                  # CI plugin validation
   plugins/
     <name>/

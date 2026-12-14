@@ -126,6 +126,23 @@ The installer builds native Antigravity bundles from the shared skills and MCP s
 
 Codex and Cursor also accept the portable [Agent Plugins format](https://agent-plugins.org/). Their marketplace files and existing hook and agent settings differ, so this repo shares source content and generates tool-specific metadata instead of treating the APIs as identical.
 
+### Keep Plugins Updated
+
+Update all installed Claude Code, Codex CLI, and Antigravity plugins from `origin/main` and verify versions match:
+
+```bash
+uv run .github/scripts/sync_plugins.py
+```
+
+The script skips any CLI tool that is not installed on the machine, skips unconfigured marketplaces unless `--setup` is passed, ignores external non-local entries in the marketplace catalog, and exits non-zero if any installed plugin still lags behind `origin/main`. Useful options:
+
+- `--verify`: fetch `origin/main` without modifying local branches, then report installed version drift without updating tools (combine with `--no-fetch` to verify offline against the local tracking ref)
+- `--tools claude codex antigravity`: limit sync or verification to selected tools
+- `--setup`: initialize missing profile directories or register `fcakyon/claude-codex-settings` when a marketplace is not configured
+- `--sync-preset`: install Antigravity's curated preset and merge its config and settings templates
+- `--local`: read manifests and bundles from the working tree instead of `origin/main`
+- `--if-changed --state-file ~/.cache/claude-codex-settings/plugin-sync.json`: skip remote marketplace refreshes when the remote `main` SHA has not changed and local verification passes
+
 ### Required Tools
 
 #### jq (JSON processor - required for hooks)
