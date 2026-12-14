@@ -1,9 +1,3 @@
----
-name: asc-notarization
-description: This skill should be used when the user asks to "notarize a Mac app with asc", "submit a notarization via asc CLI", or staple an Apple notarization ticket after an Xcode export.
-license: MIT
----
-
 # macOS Notarization
 
 Use this skill when you need to notarize a macOS app for distribution outside the App Store.

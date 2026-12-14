@@ -1,16 +1,10 @@
----
-name: asc-xcode-build
-description: This skill should be used when the user asks to "archive an iOS app", "export an IPA", "bump the build number", or build an IPA or PKG for App Store Connect, TestFlight or registered-device testing.
-license: MIT
----
-
 # Xcode build and export
 
 Use this skill when you need to build an app from source and prepare it for App Store Connect. Prefer `asc xcode archive` and `asc xcode export` over raw `xcodebuild` recipes when they fit the project.
 
 ## Preconditions
 
-For a prepared xtool package on Linux, use [portable iOS builds](references/portable-ios.md)
+For a prepared xtool package on Linux, use [portable iOS builds](xcode-build/portable-ios.md)
 instead of the Xcode commands below. That workflow has a narrower project and signing contract.
 
 - Xcode and command line tools are installed.
@@ -209,7 +203,7 @@ xcodebuild -showBuildSettings -scheme "App"
 
 - Add `--xcodebuild-flag=-allowProvisioningUpdates` to `asc xcode export`.
 - Verify the Apple ID is logged into Xcode.
-- Verify profiles with the `asc-signing-setup` skill.
+- Verify profiles with [signing-setup.md](signing-setup.md).
 
 ### CFBundleVersion too low
 
@@ -229,4 +223,4 @@ macOS requires ICNS icons with all required sizes. Fix the asset catalog, rebuil
 - The default generated export method remains `app-store-connect`; request `--method release-testing` explicitly for registered-device installs.
 - Use `--overwrite` only when replacing existing local artifacts intentionally.
 - Use `--wait` on upload/publish paths when the next step depends on processed builds.
-- For submission readiness, use `asc-submission-health`.
+- For submission readiness, use [submission-health.md](submission-health.md).

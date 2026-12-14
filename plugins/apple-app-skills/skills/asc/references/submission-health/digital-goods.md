@@ -2,7 +2,7 @@
 
 Read this reference only when IAP or subscription validation fails, Apple requires a first-review attachment, or a versioned product must join an existing review submission.
 
-When work starts from an existing review draft, preserve its `SUBMISSION_ID` in the handoff to `asc-release-flow`. The release flow must inspect and reuse that draft rather than create another submission.
+When work starts from an existing review draft, preserve its `SUBMISSION_ID` in the handoff to [release-flow.md](../release-flow.md). The release flow must inspect and reuse that draft rather than create another submission.
 
 ## Contents
 
@@ -138,7 +138,7 @@ asc subscriptions versions images delete --id "SUBSCRIPTION_IMAGE_ID" --confirm
 asc subscriptions versions images upload --version-id "SUBSCRIPTION_VERSION_ID" --file "./promotional.png"
 ```
 
-Inspect the completed version and return its ID to `asc-release-flow`:
+Inspect the completed version and return its ID to [release-flow.md](../release-flow.md):
 
 ```bash
 asc subscriptions versions view --id "SUBSCRIPTION_VERSION_ID" --output table
@@ -147,7 +147,7 @@ asc subscriptions versions images primary --version-id "SUBSCRIPTION_VERSION_ID"
 asc subscriptions versions images list --version-id "SUBSCRIPTION_VERSION_ID" --paginate --output table
 ```
 
-Do not add the version to a review submission from this skill. Hand `SUBSCRIPTION_VERSION_ID` to the multi-item workflow in `asc-release-flow`.
+Do not add the version to a review submission from this skill. Hand `SUBSCRIPTION_VERSION_ID` to the multi-item workflow in [release-flow.md](../release-flow.md).
 
 ## Prepare a subscription-group version
 
@@ -183,14 +183,14 @@ asc subscriptions groups versions localizations update --id "GROUP_LOC_ID" --nam
 
 Run create only when the locale is absent; run update only when the single resolved locale differs.
 
-Inspect the group version and return its ID to `asc-release-flow`:
+Inspect the group version and return its ID to [release-flow.md](../release-flow.md):
 
 ```bash
 asc subscriptions groups versions view --version-id "GROUP_VERSION_ID" --output table
 asc subscriptions groups versions localizations list --version-id "GROUP_VERSION_ID" --paginate --output table
 ```
 
-Do not add the version to a review submission from this skill. Hand `GROUP_VERSION_ID` to the multi-item workflow in `asc-release-flow`.
+Do not add the version to a review submission from this skill. Hand `GROUP_VERSION_ID` to the multi-item workflow in [release-flow.md](../release-flow.md).
 
 ## Prepare an IAP version
 
@@ -253,7 +253,7 @@ asc iap versions images delete --image-id "IAP_IMAGE_ID" --confirm
 asc iap versions images create --version-id "IAP_VERSION_ID" --file "./review.png"
 ```
 
-Inspect the version and return its ID to `asc-release-flow`:
+Inspect the version and return its ID to [release-flow.md](../release-flow.md):
 
 ```bash
 asc iap versions view --version-id "IAP_VERSION_ID" --output table
@@ -262,7 +262,7 @@ asc iap versions image --version-id "IAP_VERSION_ID" --output table
 asc iap versions images list --version-id "IAP_VERSION_ID" --paginate --output table
 ```
 
-Do not add the version to a review submission from this skill. Hand `IAP_VERSION_ID` to the multi-item workflow in `asc-release-flow`.
+Do not add the version to a review submission from this skill. Hand `IAP_VERSION_ID` to the multi-item workflow in [release-flow.md](../release-flow.md).
 
 ## Handle first-version IAP attachment
 

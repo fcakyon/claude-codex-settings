@@ -1,9 +1,3 @@
----
-name: asc-build-lifecycle
-description: This skill should be used when the user asks to "check build processing", "find the latest build", "clean up old builds", or manage App Store Connect build retention with asc.
-license: MIT
----
-
 # asc build lifecycle
 
 Use this skill to manage build state, processing, and retention.

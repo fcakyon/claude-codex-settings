@@ -1,5 +1,5 @@
 #!/bin/bash
-# Sync the App Store Connect CLI skills and the MobileBuildMCP CLI skill from their latest upstream commits.
+# Sync the merged App Store Connect CLI skill and MobileBuildMCP CLI skill from upstream commits.
 # Usage: sync-apple-app-skills.sh [asc-skills-ref] [mobilebuildmcp-ref]
 set -euo pipefail
 source "$(dirname "$0")/_helpers.sh"
@@ -7,8 +7,6 @@ source "$(dirname "$0")/_helpers.sh"
 PLUGIN=plugins/apple-app-skills
 ASC_REPO=rorkai/app-store-connect-cli-skills
 BUILD_REPO=getsentry/MobileBuildMCP
-ASC_SKILLS=(asc-cli-usage asc-id-resolver asc-signing-setup asc-xcode-build asc-build-lifecycle asc-notarization asc-release-flow asc-testflight-orchestration asc-submission-health)
-
 TARGET="$(mktemp -d)"
 trap 'rm -rf "$TARGET"' EXIT
 
@@ -22,25 +20,42 @@ ASC_SHA="$(gh api "repos/$ASC_REPO/commits/${1:-main}" -q .sha)"
 BUILD_SHA="$(gh api "repos/$BUILD_REPO/commits/${2:-main}" -q .sha)"
 ASC_SRC="$(fetch "$ASC_REPO" "$ASC_SHA")"
 BUILD_SRC="$(fetch "$BUILD_REPO" "$BUILD_SHA")"
+ASC_OUT="$TARGET/asc"
 
-# Rewrite descriptions to the marketplace trigger style and apply local fixes. Every edit must match exactly once.
-python3 - "$ASC_SRC/skills" "$BUILD_SRC/skills" <<'PY'
+# Merge the asc-* skills into one router skill plus references/ and patch mobilebuildmcp-cli.
+python3 - "$ASC_SRC" "$BUILD_SRC/skills" "$ASC_OUT" <<'PY'
 import re
+import shutil
 import sys
 from pathlib import Path
 
-DESCRIPTIONS = {
-    "asc-cli-usage": 'This skill should be used when the user asks to "use asc", "run an asc command", "configure asc authentication", or look up asc flags, output formats and pagination for App Store Connect.',
-    "asc-id-resolver": 'This skill should be used when the user asks to "find an App Store Connect app ID", "resolve a build ID", or map app, build, version, group or tester names to the IDs asc commands need.',
-    "asc-signing-setup": 'This skill should be used when the user asks to "set up code signing with asc", "create a provisioning profile", "rotate signing certificates", or register bundle IDs and capabilities for an Apple app.',
-    "asc-xcode-build": 'This skill should be used when the user asks to "archive an iOS app", "export an IPA", "bump the build number", or build an IPA or PKG for App Store Connect, TestFlight or registered-device testing.',
-    "asc-build-lifecycle": 'This skill should be used when the user asks to "check build processing", "find the latest build", "clean up old builds", or manage App Store Connect build retention with asc.',
-    "asc-notarization": 'This skill should be used when the user asks to "notarize a Mac app with asc", "submit a notarization via asc CLI", or staple an Apple notarization ticket after an Xcode export.',
-    "asc-release-flow": 'This skill should be used when the user asks to "release to the App Store", "submit an app for review", or stage a version, upload a build and publish an App Store release with asc.',
-    "asc-testflight-orchestration": 'This skill should be used when the user asks to "distribute a TestFlight build", "add TestFlight testers", or manage beta groups and What to Test notes with asc.',
-    "asc-submission-health": 'This skill should be used when the user asks to "check App Store submission readiness", "fix a failed App Store submission", or diagnose a stuck review, cancel a submission or decide on a retry with asc.',
-    "mobilebuildmcp-cli": 'This skill should be used when the user asks to "build an iOS app", "run iOS tests", "debug a simulator app", "automate simulator UI", or use the MobileBuildMCP CLI for iOS, macOS, watchOS, tvOS or visionOS work.',
-}
+ASC_SLUGS = (
+    ("cli-usage", "CLI usage and auth", "Discover commands and schemas, pick native verbs, configure auth or Apple Ads, set timeouts"),
+    ("id-resolver", "ID resolver", "Resolve app, build, version, IAP, subscription, TestFlight and submission IDs"),
+    ("signing-setup", "Signing setup", "Register bundle IDs, enable capabilities, manage certificates, profiles and `asc signing sync`"),
+    ("xcode-build", "Xcode build and export", "Manage version/build numbers, run `asc xcode build`/`archive`/`export`, `.pkg` and portable iOS builds"),
+    ("build-lifecycle", "Build lifecycle", "Track build processing, pick next build numbers, inspect TestFlight state and expire builds"),
+    ("notarization", "Notarization (Developer ID)", "Archive and export Mac apps with Developer ID, notarize `.zip`/`.dmg`/`.pkg` and staple"),
+    ("release-flow", "App Store release flow", "Stage metadata, attach builds, run readiness validation, submit and handle multi-item releases"),
+    ("testflight-orchestration", "TestFlight orchestration", "Export TestFlight config, manage groups and testers, distribute builds and update test notes"),
+    ("submission-health", "Submission health", "Diagnose blocked versions, repair readiness, prepare digital goods, monitor or cancel reviews"),
+)
+SLUG_NAMES = {slug for slug, _, _ in ASC_SLUGS}
+SLUG_ALT = "|".join(sorted(SLUG_NAMES))
+CROSS_LINK_RE = re.compile(rf"`asc-({SLUG_ALT})`")
+LEFTOVER_RE = re.compile(rf"asc-(?:{SLUG_ALT})\b")
+
+MOBILE_DESC = (
+    'This skill should be used when the user asks to "build an iOS app", "run iOS tests", '
+    '"debug a simulator app", "automate simulator UI", or use the MobileBuildMCP CLI for iOS, '
+    'macOS, watchOS, tvOS or visionOS work.'
+)
+ASC_DESC = (
+    'This skill should be used when the user asks to "use asc", "run an asc command", '
+    '"configure asc authentication", "find an App Store Connect app ID", "set up code signing with asc", '
+    '"archive an iOS app", "notarize a Mac app with asc", "distribute a TestFlight build", '
+    '"release to the App Store", or check App Store submission readiness with asc.'
+)
 
 INTRO = "Use this skill when you need to notarize a macOS app for distribution outside the App Store.\n"
 EDITS = {
@@ -80,7 +95,14 @@ signing, private publication, resumability, and live verification, use the
 `asc-ad-hoc-distribution` skill instead of assembling those stages manually.
 """,
             "`--team-id`.\n",
-        )
+        ),
+        (
+            "Verify profiles with the `asc-signing-setup` skill.",
+            "Verify profiles with [signing-setup.md](signing-setup.md).",
+        ),
+    ],
+    "asc-testflight-orchestration/SKILL.md": [
+        ("use the ID resolver skill when needed", "use [id-resolver.md](id-resolver.md) when needed")
     ],
     "asc-signing-setup/SKILL.md": [
         (
@@ -117,28 +139,99 @@ def replace_once(text, old, new, where):
     return text.replace(old, new)
 
 
-asc_root, build_root = map(Path, sys.argv[1:3])
-for rel in {*EDITS, *(f"{skill}/SKILL.md" for skill in DESCRIPTIONS)}:
-    skill = rel.split("/")[0]
-    path = (build_root if skill == "mobilebuildmcp-cli" else asc_root) / rel
-    text = path.read_text()
+def apply_edits(root, rel):
+    """Read root/rel and apply any matching EDITS."""
+    text = (root / rel).read_text()
     for old, new in EDITS.get(rel, []):
         text = replace_once(text, old, new, rel)
-    if rel == f"{skill}/SKILL.md":
-        _, header, body = text.split("---\n", 2)
-        header, count = re.subn(r"^description: .*$", lambda _: f"description: {DESCRIPTIONS[skill]}", header, flags=re.M)
-        if count != 1:
-            sys.exit(f"ERROR: {skill} frontmatter expected one description line, found {count}")
-        text = f"---\n{header}---\n{body}"
-    path.write_text(text)
+    return text
+
+
+def rewrite_cross_links(text, depth_prefix, where):
+    """Rewrite cross-skill asc-* mentions to reference file links and reject leftovers.
+
+    Args:
+        text (str): Markdown text to update.
+        depth_prefix (str): Relative prefix back to references/.
+        where (str): File label used in the error message.
+
+    Returns:
+        (str): Updated markdown text.
+    """
+    text = CROSS_LINK_RE.sub(rf"[\1.md]({depth_prefix}\1.md)", text)
+    if leftover := LEFTOVER_RE.findall(text):
+        sys.exit(f"ERROR: leftover asc-* reference in {where}: {leftover}")
+    return text
+
+
+asc_repo, build_root, asc_out = map(Path, sys.argv[1:4])
+asc_root = asc_repo / "skills"
+
+# Update mobilebuildmcp-cli in place inside build_root.
+mb_rel = "mobilebuildmcp-cli/SKILL.md"
+mb_text = apply_edits(build_root, mb_rel)
+_, header, body = mb_text.split("---\n", 2)
+header, count = re.subn(r"^description: .*$", lambda _: f"description: {MOBILE_DESC}", header, flags=re.M)
+if count != 1:
+    sys.exit(f"ERROR: mobilebuildmcp-cli frontmatter expected one description line, found {count}")
+(build_root / mb_rel).write_text(f"---\n{header}---\n{body}")
+
+# Build merged plugins/apple-app-skills/skills/asc staging folder.
+refs_out = asc_out / "references"
+refs_out.mkdir(parents=True, exist_ok=True)
+shutil.copy2(asc_repo / "LICENSE", asc_out / "LICENSE")
+
+router_rows = []
+for slug, title, summary in ASC_SLUGS:
+    skill_dir = f"asc-{slug}"
+    raw_skill = apply_edits(asc_root, f"{skill_dir}/SKILL.md")
+    if raw_skill.startswith("---\n"):
+        _, _, body = raw_skill.split("---\n", 2)
+    else:
+        body = raw_skill
+    body = body.lstrip("\n").replace("[references/", f"[{slug}/").replace("](references/", f"]({slug}/")
+    body = rewrite_cross_links(body, "", f"{skill_dir}/SKILL.md")
+    (refs_out / f"{slug}.md").write_text(body)
+
+    upstream_refs = asc_root / skill_dir / "references"
+    if upstream_refs.is_dir():
+        dest_sub = refs_out / slug
+        dest_sub.mkdir(parents=True, exist_ok=True)
+        for ref_file in sorted(upstream_refs.rglob("*")):
+            if not ref_file.is_file():
+                continue
+            rel_sub = ref_file.relative_to(asc_root)
+            depth_prefix = "../" * len(ref_file.relative_to(upstream_refs).parts)
+            ref_text = apply_edits(asc_root, str(rel_sub))
+            ref_text = rewrite_cross_links(ref_text, depth_prefix, str(rel_sub))
+            target_file = dest_sub / ref_file.relative_to(upstream_refs)
+            target_file.parent.mkdir(parents=True, exist_ok=True)
+            target_file.write_text(ref_text)
+
+    router_rows.append(f"| {title} | {summary} | [references/{slug}.md](references/{slug}.md) |")
+
+router_skill = (
+    "---\n"
+    "name: asc\n"
+    f"description: {ASC_DESC}\n"
+    "license: MIT\n"
+    "---\n\n"
+    "# App Store Connect CLI (`asc`)\n\n"
+    "Use this router to pick the matching `asc` workflow guide and read only that file under `references/`.\n\n"
+    "For direct-download Mac releases (DMG packaging, Sparkle appcasts or project release scripts), use `swift-skills:macos-release`.\n\n"
+    "| Workflow | Use when | Guide |\n"
+    "| --- | --- | --- |\n"
+    + "\n".join(router_rows)
+    + "\n"
+)
+(asc_out / "SKILL.md").write_text(router_skill)
 PY
 
-for skill in "${ASC_SKILLS[@]}" mobilebuildmcp-cli; do
-  src="$ASC_SRC"
-  [[ "$skill" == mobilebuildmcp-cli ]] && src="$BUILD_SRC"
-  cp "$src/LICENSE" "$src/skills/$skill/LICENSE"
-  sync_skill "$src/skills/$skill" "$PLUGIN/skills/$skill" MIT
-done
+rm -rf "$REPO_ROOT/$PLUGIN"/skills/asc-*
+sync_skill "$ASC_OUT" "$PLUGIN/skills/asc" MIT
+
+cp "$BUILD_SRC/LICENSE" "$BUILD_SRC/skills/mobilebuildmcp-cli/LICENSE"
+sync_skill "$BUILD_SRC/skills/mobilebuildmcp-cli" "$PLUGIN/skills/mobilebuildmcp-cli" MIT
 
 printf '{\n  "%s": "%s",\n  "%s": "%s"\n}\n' "$BUILD_REPO" "$BUILD_SHA" "$ASC_REPO" "$ASC_SHA" >"$REPO_ROOT/$PLUGIN/upstream.json"
 echo "Done syncing apple-app-skills at $ASC_REPO@$ASC_SHA and $BUILD_REPO@$BUILD_SHA."

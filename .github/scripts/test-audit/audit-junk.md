@@ -5,3 +5,4 @@
 - Sign-in tests that accept the final URL alone when a direct return is required. Inspect the first destination to catch an intermediate login screen.
 - Journeys that check only whether a control appears and miss the result, such as a download's saved filename or the page sign-in returns to.
 - Exclusion tests and contributor-doc "must never" rules that do not name the precondition blocking them.
+- Host-state-coupled test harnesses that assume a third-party desktop app or daemon is running on the test host, or bind ports or paths disallowed by the repository's CI sandbox wrapper.

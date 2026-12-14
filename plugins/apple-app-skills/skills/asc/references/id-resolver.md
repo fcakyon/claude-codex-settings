@@ -1,9 +1,3 @@
----
-name: asc-id-resolver
-description: This skill should be used when the user asks to "find an App Store Connect app ID", "resolve a build ID", or map app, build, version, group or tester names to the IDs asc commands need.
-license: MIT
----
-
 # asc id resolver
 
 Use this skill to map names to IDs needed by other commands.

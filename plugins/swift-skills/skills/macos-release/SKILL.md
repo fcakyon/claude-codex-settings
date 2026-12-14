@@ -5,7 +5,7 @@ description: This skill should be used when the user asks to "sign a Mac app", "
 
 # macOS release
 
-Use the project's release script on its supported Mac runner. Direct downloads use Developer ID and the Apple notary service. App Store, TestFlight and `asc` CLI notarization have their own release paths in the `apple-app-skills` plugin (`asc-notarization`, `asc-release-flow`, `asc-testflight-orchestration`, `asc-submission-health`).
+Use the project's release script on its supported Mac runner. Direct downloads use Developer ID and the Apple notary service. App Store, TestFlight and `asc` CLI notarization have their own release paths in the `apple-app-skills` plugin (`asc`, covering notarization, release flow, TestFlight and submission health).
 
 ## Before building
 

@@ -27,7 +27,8 @@ Use the browser tools available and permitted in the current environment. When u
 ## Actions and recovery
 
 - Within the authorized side-effect boundaries, click each affected button, link, menu item, toggle, and submit control. Verify its destination or persisted result. For new-tab links, inspect the new tab and redirects rather than judging the unchanged opener.
-- Exercise applicable loading, empty, success, failure, and retry states. Check that busy controls prevent duplicate submissions, retries recover, and success follows confirmation. Deliberately failing a request should not leave the page stuck loading.
+- Exercise loading, empty, success, failure, and retry states. Check that busy controls prevent duplicate submissions, retries recover, and success follows confirmation. Partial or multi-source fetch failures must keep healthy sources visible, settle failed requests with explicit retry instead of looping on render, and avoid advancing pagination cursors past failed ranges.
+- Check live relative countdowns, refresh boundaries, and bidirectional date or range navigation so open views stay current without unrelated user activity.
 - For search/filter changes, exercise initial state, a single character, a matching query, no results and clear/reset. Check matching items, result count and recovery, plus the intended behavior of surrounding artwork and controls. Define what should persist from the product contract rather than assuming every page keeps its hero.
 - For forms/preferences, test validation, save failure/retry, cancel and Escape, reopening, reload persistence, and preservation of unrelated values. Cover defaults and deselect-all where supported.
 - When a callback must land directly on the requested page, check its first redirect including the query and fragment. Then verify the signed-in page after reload. A final URL alone can hide a login flash.
@@ -56,7 +57,7 @@ Use the browser tools available and permitted in the current environment. When u
 Apply these checks only to affected extension behavior.
 
 - Load the production build in a supported browser. Exercise the popup, background/service worker, content script, messaging, storage, and host permissions involved. A localhost component preview does not validate extension APIs or browser permissions.
-- Check popup close/reopen, extension reload, service-worker restart, and account-change messages where relevant. Verify listeners, timers, and injected UI do not duplicate.
+- Check popup close/reopen, extension reload, service-worker restart, account-change isolation, and scheduled background alarms when optional companion apps or external services are offline. Verify listeners, timers, and injected UI do not duplicate.
 - For player UI, test in-site title navigation, video-element replacement, fullscreen entry/exit, dismissal and intended reopening, dialog pause/resume, and saved filters across titles/accounts. Verify playback effects in the actual player when accessible.
 - Inspect the release archive for the intended version, localized metadata, root manifest, referenced assets, and production origins. Exclude QA fixtures, credentials, nested archives, development loaders, and localhost references.
 

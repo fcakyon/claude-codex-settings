@@ -5,26 +5,23 @@ description: This skill should be used when the user asks to "write a test", "re
 
 # Test Audit
 
-- Authoring gates every new/changed test.
 - Audits: remove low-value proof in coherent owner batches; never chase deletion counts.
 - Whole-subsystem campaign: read [references/campaign.md](references/campaign.md) first.
 
 ## Authoring gate
 
-Before adding test, answer:
+Before adding or changing a test, answer:
 
 1. Protected observable behavior, invariant, or independent contract?
 2. Credible regression that makes it fail?
-3. Why existing proof misses it? Each contract: one primary owner at strongest
-   boundary. Another layer needs distinct transport/lifecycle risk. Extend
-   tables/shared fixtures; consolidate repeated setup.
+3. Can the existing suite catch this defect? If a helper still passes with the
+   caller broken, test through the caller. Extend rather than duplicate.
 4. Export, flag, wrapper, injection hook with no production caller needed?
    Move proof to real boundary instead.
 
 - Use the repository testing guide for boundary and cost decisions.
 - Regressions must fail pre-fix for intended reason, pass after repair; report
   unavailable baseline proof.
-- One owner regression covers bug; never replay at every crossed layer.
 - Behavior-preserving refactors should not break test.
 
 ## Junk patterns
@@ -67,7 +64,7 @@ Before adding test, answer:
 - Start discovery with [candidate surfacing](references/surfacing.md), then apply its audit lessons.
 - Before audit edit: read [candidate evidence and workflow](references/audit.md#candidate-evidence);
   inspect full owners/callers/history; record remaining proof before deletion.
-- Delete obsolete production seams with tests; never optimize for deletion counts.
+- Delete obsolete production seams with their tests.
 - Follow the repository testing guide; preserve active test checkouts;
   run owner and sibling tests plus required checks, then review the full diff.
 - Report causes, retained contracts, proof/cost, production versus test LOC,
