@@ -10,7 +10,7 @@ Allowed top-level keys across front matter and interleaved ` ```yaml ` code bloc
 - `name`: string (required)
 - `description`: string (optional)
 - `omitted`: array of intentionally omitted sections (optional)
-- `colors`: map of color strings and nested theme maps (`light`, `dark`) — keep `primary` at top level (`colors.primary`) for published `@google/design.md` CLI compatibility
+- `colors`: map of color strings and nested theme maps (`light`, `dark`). Keep `primary` at top level (`colors.primary`) for published `@google/design.md` CLI compatibility
 - `typography`: map of typography styles (`fontFamily`, `fontSize`, `fontWeight`, `lineHeight`, `letterSpacing`, `fontFeature`, `fontVariation`)
 - `spacing`: map of Dimension (`px`, `em`, `rem`) or unitless numbers
 - `rounded`: map of Dimension (`px`, `em`, `rem`)
@@ -40,7 +40,7 @@ Duplicate canonical sections are an error. Subsections (`###`) inside a canonica
 | --- | --- | --- |
 | `broken-ref` | error | Rejects unresolved `{path.to.token}` references or unknown sub-tokens |
 | `missing-primary` | warning | Requires `colors.primary` whenever colors are defined |
-| `contrast-ratio` | warning | Flags component `(backgroundColor, textColor)` pairs below WCAG AA `4.5:1` |
+| `contrast-ratio` | warning | Flags component `(backgroundColor, textColor)` pairs below WCAG AA `4.5:1`. The bundled auditor reads hex, `rgb()`, `hsl()` and `oklch()` values and skips translucent backgrounds |
 | `orphaned-tokens` | warning | Flags custom/nested color tokens not referenced by `components:` |
 | `missing-sections` | info | Notes absent `spacing` or `rounded` sections when other tokens exist |
 | `missing-typography` | warning | Requires `typography` when colors are defined |
@@ -48,4 +48,5 @@ Duplicate canonical sections are an error. Subsections (`###`) inside a canonica
 | `unknown-key` | warning | Detects misspelled top-level YAML schema keys |
 | `token-like-ignored` | warning | Flags unknown top-level keys holding token-like values |
 | `omitted-rules` | info | Validates `omitted` configuration entries |
+| `dark-overlay-flat` | warning | Bundled auditor only. Flags an opaque `colors.dark.overlay` within `1.05:1` of an opaque `colors.dark.surface`, since popovers and toasts then vanish into cards |
 | `token-summary` | info | Reports token counts per category |

@@ -149,24 +149,59 @@ function flattenMap(obj, prefix = "", out = new Map()) {
   return out;
 }
 
-function parseHexColor(val) {
+const srgbByte = (linear) => {
+  const v = Math.min(1, Math.max(0, linear));
+  return 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
+};
+
+function hueDegrees(raw) {
+  const v = parseFloat(raw);
+  if (raw.endsWith("turn")) return v * 360;
+  if (raw.endsWith("grad")) return v * 0.9;
+  if (raw.endsWith("rad")) return (v * 180) / Math.PI;
+  return raw === "none" ? 0 : v;
+}
+
+/** Parse a hex, rgb(), hsl() or oklch() color into sRGB channels (0-255) and alpha (0-1). */
+function parseColor(val) {
   if (typeof val !== "string") return null;
-  const s = val.trim();
-  const m3 = s.match(/^#([0-9a-f]{3})$/i);
-  if (m3) {
-    const [r, g, b] = m3[1].split("").map((c) => parseInt(c + c, 16));
-    return [r, g, b];
+  const s = val.trim().toLowerCase();
+  const hex = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(s);
+  if (hex) {
+    const h = hex[1].length <= 4 ? [...hex[1]].map((c) => c + c).join("") : hex[1];
+    return { rgb: [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)), alpha: h.length === 8 ? parseInt(h.slice(6), 16) / 255 : 1 };
   }
-  const m6 = s.match(/^#([0-9a-f]{6})$/i);
-  if (m6) {
-    const hex = m6[1];
-    return [
-      parseInt(hex.slice(0, 2), 16),
-      parseInt(hex.slice(2, 4), 16),
-      parseInt(hex.slice(4, 6), 16),
-    ];
+  const fn = /^(rgba?|hsla?|oklch)\(([^()]*)\)$/.exec(s);
+  const parts = fn?.[2].split(/[\s,/]+/).filter(Boolean) ?? [];
+  if (parts.length < 3 || parts.length > 4) return null;
+  // Percentages scale to `full`, and CSS `none` reads as zero.
+  const num = (raw, full) => (raw === "none" ? 0 : raw.endsWith("%") ? (parseFloat(raw) / 100) * full : parseFloat(raw));
+  const alpha = parts[3] === undefined ? 1 : num(parts[3], 1);
+  let rgb;
+  if (fn[1].startsWith("rgb")) {
+    rgb = parts.slice(0, 3).map((raw) => num(raw, 255));
+  } else if (fn[1].startsWith("hsl")) {
+    const [sat, light] = [parseFloat(parts[1]) / 100, parseFloat(parts[2]) / 100];
+    const hue12 = (((hueDegrees(parts[0]) / 30) % 12) + 12) % 12;
+    const a = sat * Math.min(light, 1 - light);
+    rgb = [0, 8, 4].map((n) => {
+      const k = (n + hue12) % 12;
+      return 255 * (light - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)));
+    });
+  } else {
+    const [L, C, h] = [num(parts[0], 1), num(parts[1], 0.4), (hueDegrees(parts[2]) * Math.PI) / 180];
+    const [a, b] = [C * Math.cos(h), C * Math.sin(h)];
+    const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+    const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+    const k = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+    rgb = [
+      4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * k,
+      -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * k,
+      -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * k,
+    ].map(srgbByte);
   }
-  return null;
+  if ([...rgb, alpha].some((v) => !Number.isFinite(v))) return null;
+  return { rgb: rgb.map((v) => Math.min(255, Math.max(0, v))), alpha: Math.min(1, Math.max(0, alpha)) };
 }
 
 function relativeLuminance([r, g, b]) {
@@ -359,6 +394,18 @@ export function lintDesignMarkdown(markdown) {
     });
   }
 
+  // A dark overlay that matches the dark surface lets popovers and toasts vanish into cards.
+  const darkOverlay = parseColor(colorMap.get("dark.overlay"));
+  const darkSurface = parseColor(colorMap.get("dark.surface"));
+  if (darkOverlay?.alpha === 1 && darkSurface?.alpha === 1 && contrastRatio(darkOverlay.rgb, darkSurface.rgb) < 1.05) {
+    findings.push({
+      severity: "warning",
+      rule: "dark-overlay-flat",
+      path: "colors.dark.overlay",
+      message: `colors.dark.overlay (${colorMap.get("dark.overlay")}) sits flat on colors.dark.surface (${colorMap.get("dark.surface")}). Lift dark.overlay one step above dark.surface so popovers and toasts separate from cards.`,
+    });
+  }
+
   const referencedPaths = new Set();
   const components = topKeys.components && typeof topKeys.components === "object" ? topKeys.components : {};
 
@@ -399,10 +446,11 @@ export function lintDesignMarkdown(markdown) {
         resolveValue(v, `components.${compName}.${k}`);
       }
     }
-    const bgRgb = parseHexColor(bgVal);
-    const fgRgb = parseHexColor(fgVal);
-    if (bgRgb && fgRgb) {
-      const ratio = contrastRatio(fgRgb, bgRgb);
+    const bg = parseColor(bgVal);
+    const fg = parseColor(fgVal);
+    // A translucent background depends on what sits behind it, so only an opaque one gets a ratio.
+    if (bg?.alpha === 1 && fg) {
+      const ratio = contrastRatio(fg.rgb.map((v, i) => v * fg.alpha + bg.rgb[i] * (1 - fg.alpha)), bg.rgb);
       if (ratio < 4.5) {
         findings.push({
           severity: "warning",

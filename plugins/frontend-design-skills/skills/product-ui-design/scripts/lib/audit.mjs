@@ -24,6 +24,7 @@ import {
 import {
   analyzeClassTokens,
   checkDeclarations,
+  checkFixedDescendantTraps,
   getCssSegments,
   isNeutralCssColor,
   parseCssBlocks,
@@ -285,9 +286,9 @@ function checkFile(file, src, ruleFilter, findings) {
   };
 
   for (const segment of getCssSegments(masked, ext)) {
-    for (const block of parseCssBlocks(segment.text, segment.offset, { includeTopLevel: segment.includeTopLevel })) {
-      checkDeclarations(block.decls, { selector: block.selector }, emit);
-    }
+    const blocks = parseCssBlocks(segment.text, segment.offset, { includeTopLevel: segment.includeTopLevel });
+    for (const block of blocks) checkDeclarations(block.decls, { selector: block.selector }, emit);
+    if (!ruleFilter || ruleFilter.has("layout-containment-trap")) checkFixedDescendantTraps(blocks, emit);
   }
 
   if (MARKUP_EXTS.has(ext)) {

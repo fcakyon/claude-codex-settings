@@ -31,7 +31,7 @@ Combine **YAML design tokens** (top front matter and/or interleaved ` ```yaml ` 
    - `## Shapes` (`rounded:` YAML block)
    - `## Motion & Micro-interaction` (alias: `## Motion & Micro-interactions`, Markdown timing table so published CLI linting stays zero-warning)
    - `## Voice & Content Strategy`
-   - `## Components` (`components:` YAML block + prose subsections)
+   - `## Components` (`components:` YAML block + `###` subsections)
    - `## Do's and Don'ts`
 
 Read [the schema and linter reference](references/spec-reference.md) for allowed sub-tokens, unit rules, and WCAG AA contrast details.
@@ -64,7 +64,14 @@ Target `errors: 0` and `warnings: 0`.
 ## Critical Authoring Rules
 
 - Define light-default `primary` directly under `colors:` (`colors.primary`), with dark tokens nested under `colors.dark:` and explicitly referenced (`{colors.dark.*}`) inside `components:` so neither `missing-primary` nor `orphaned-tokens` warns.
-- Keep EVERY `components.<name>` entry limited to the 8 recognized properties (`backgroundColor`, `textColor`, `typography`, `rounded`, `padding`, `size`, `height`, `width`). Describe borders or shadows in prose rather than putting `borderColor` in YAML.
-- Check every `(backgroundColor, textColor)` pair in `components:` for WCAG AA `>= 4.5:1` contrast (use soft accent tints with accessible text tokens for text chips or pills). Document any compact non-text icon, checkbox tick, or accent glyph exception (at `>= 3:1`) in component text rather than inside a YAML `(backgroundColor, textColor)` pair so zero-warning audits stay clean.
+- Keep EVERY `components.<name>` entry limited to the 8 recognized properties (`backgroundColor`, `textColor`, `typography`, `rounded`, `padding`, `size`, `height`, `width`). Describe borders or shadows in section text rather than putting `borderColor` in YAML.
+- Check every `(backgroundColor, textColor)` pair in `components:` for WCAG AA `>= 4.5:1` contrast, written as hex, `rgb()`, `hsl()` or `oklch()` (use soft accent tints with accessible text tokens for text chips or pills). Document any compact non-text icon, checkbox tick, or accent glyph exception (at `>= 3:1`) in component text rather than inside a YAML `(backgroundColor, textColor)` pair so zero-warning audits stay clean.
+- Name `typography:` tokens by role, not by view: one title token shared by peer views and a compact token for titles inside toolbars, so no view picks its own heading size. Declare discrete role-named type and radius ladders in whole pixels, such as `12, 13, 14, 16, 18, 20` and `4, 8, 12, 999`, and never fractional sizes like `12.5px`.
+- Override every framework neutral. When the app runs on HeroUI, shadcn, Tailwind or another kit, add one web token map table to `## Colors` that sets each neutral the kit ships in light and dark: `--background`, `--surface`, `--surface-secondary`, `--surface-tertiary`, `--default`, `--selected`, `--overlay`, `--border`, `--separator`, `--field-border`, `--muted` and `--foreground`. Overriding only `--background` leaves the kit's cool grays (zinc at hue `286`) on every other surface. Keep `dark.overlay` one visible step above `dark.surface`, which the auditor checks as `dark-overlay-flat`.
+- State each structural rule once, inside its canonical `##` section, so no two sections contradict each other:
+  - **Elevation:** a four-step table in `## Elevation & Depth`, `elev-0` flat, `elev-1` raised pane, `elev-2` popover or menu and `elev-3` toast.
+  - **Selection:** selected rows, tabs and dock items take a neutral `selected` fill, and a selected list row may add a `2px` leading accent bar. `accent-soft` tints only text highlights, mentions and entity chips, never a selected row, tab or toast.
+  - **Tab grammar:** one control per purpose across every level, such as ghost tabs for top-level spaces, underline tabs for collections and a segmented track for view modes and record sections.
+  - **Toast:** `12px` corners, a lifted `overlay` or inverted ink fill, placed bottom right clear of docked panels on desktop and centered above the dock on phones.
 - Bind comparison charts and Open Graph social preview images to the documented brand palette tokens (`colors.primary` / `{colors.brand.*}`) with linear proportion scales and official stack SVGs, keeping `DESIGN.md` free of arbitrary off-brand accent hexes.
 - Wire `DESIGN.md` from the repository's `AGENTS.md` / `CLAUDE.md` so UI agents read it before modifying components, docs, stores, or social preview cards (`og-image.png`).

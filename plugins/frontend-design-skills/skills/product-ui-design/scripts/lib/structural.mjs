@@ -891,9 +891,10 @@ function labelBoxPadding(classes, inline) {
   return sides[0] + sides[1];
 }
 
-function hasLabelBoxWidth(classes, inline) {
-  return [...classes].some((token) => /^(?:(?:max-)?w|size)-(?!auto$|none$).+/.test(token)) ||
-    inline.some(({ prop, value }) => /^(?:max-)?width$/.test(prop) && !/^(?:auto|none)$/.test(value));
+function hasLabelBoxWidth(classes, inline, { minWidth = false } = {}) {
+  const bound = minWidth ? "(?:max-|min-)?" : "(?:max-)?";
+  return [...classes].some((token) => new RegExp(`^(?:${bound}w|size)-(?!auto$|none$).+`).test(token)) ||
+    inline.some(({ prop, value }) => new RegExp(`^${bound}width$`).test(prop) && !/^(?:auto|none)$/.test(value));
 }
 
 function hasLabelBoxTruncate(classes) {
@@ -1064,12 +1065,12 @@ function shouldStopActionRowDescent(node) {
 function hasChildOwnActionRow(node) {
   const classes = labelBoxClasses(node, "");
   const inline = getNodeInlineDecls(node);
-  return isHorizontalFlexAtBase(classes, inline) && !wrapsOrScrollsAtBase(classes, inline) && countActionRowButtons(node) >= 2;
+  return isHorizontalFlexAtBase(classes, inline) && !wrapsOrScrollsAtBase(classes, inline) && actionRowButtons(node).length >= 2;
 }
 
-function countActionRowButtons(container) {
-  if (container._actionRowButtonCount !== undefined) return container._actionRowButtonCount;
-  let count = 0;
+function actionRowButtons(container) {
+  if (container._actionRowButtons !== undefined) return container._actionRowButtons;
+  const buttons = [];
   const visit = (children, depth) => {
     for (const ch of children) {
       if (ch.tagName === "") {
@@ -1078,7 +1079,7 @@ function countActionRowButtons(container) {
       }
       if (isHiddenAtBase(ch)) continue;
       if (isButtonControl(ch) || ch.tagName.endsWith("Button")) {
-        if (isVisibleActionButton(ch)) count++;
+        if (isVisibleActionButton(ch)) buttons.push(ch);
         continue;
       }
       if (depth >= 3) continue;
@@ -1092,8 +1093,8 @@ function countActionRowButtons(container) {
     }
   };
   visit(container.children, 1);
-  container._actionRowButtonCount = count;
-  return count;
+  container._actionRowButtons = buttons;
+  return buttons;
 }
 
 const DATE_INPUT_TYPES = new Set(["date", "month", "time", "datetime-local", "week"]);
@@ -1187,6 +1188,17 @@ function hasDateLikeInput(container, cols) {
   });
 }
 
+// Two literal labels of up to 16 characters together, such as Cancel and Save, fit a 320px row when nothing
+// else shares the row and neither button sets its own width. Translated or dynamic labels can grow, so they keep the finding.
+function isShortStaticPair(row, buttons) {
+  const sharesRow = row.ownTexts.length > 0 || row.ownExprs.length > 0 || row.children.some((child) => !buttons.includes(child));
+  const setsWidth = (button) =>
+    hasLabelBoxWidth(new Set(labelBoxTokens(button).map(({ base }) => base)), getNodeInlineDecls(button), { minWidth: true });
+  if (buttons.length !== 2 || sharesRow || buttons.some(setsWidth)) return false;
+  const [first, second] = buttons.map((button) => staticControlLabel(button, ""));
+  return Boolean(first && second) && first.length + second.length <= 16;
+}
+
 function checkTightLabelBox(node, ancestors, emit, hiddenBaseAbove = false) {
   const report = (variant, problem) =>
     emit(node.openOffset, "tight-label-box", "review", problem, RULE_REMEDIES["tight-label-box"][variant]);
@@ -1232,7 +1244,8 @@ function checkTightLabelBox(node, ancestors, emit, hiddenBaseAbove = false) {
     !isSkippedActionRowContainer(node, ancestors) &&
     isHorizontalFlexAtBase(baseClasses, inline) &&
     !wrapsOrScrollsAtBase(baseClasses, inline) &&
-    countActionRowButtons(node) >= 2
+    actionRowButtons(node).length >= 2 &&
+    !isShortStaticPair(node, actionRowButtons(node))
   ) {
     return report("actionRow", "Horizontal flex row of labeled buttons has no wrap or mobile stack fallback.");
   }

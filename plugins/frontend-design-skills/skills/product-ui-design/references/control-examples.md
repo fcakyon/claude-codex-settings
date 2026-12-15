@@ -42,7 +42,7 @@ Render `3 + 3` slots backed by one native `one-time-code` input, say where the c
 
 ## Bad vs good: alerts, callouts, and status blocks
 
-A thick single-side border on a rounded box bends into a crescent. Use a uniform `1px` tinted border with a quiet fill, or a hairline top divider for a standalone note.
+A thick single-side border on a rounded box bends into a crescent. Use a uniform `1px` tinted border with a quiet fill, or a hairline top divider for a standalone note. A `2px` leading bar on the selected row of a list is a selection cue, not a callout, see [selection and split panes](#bad-vs-good-selection-and-split-panes).
 
 ```tsx
 // Bad: a flat left bar, and a rounded card with a thick left stripe
@@ -435,19 +435,25 @@ Open a preview card only on bare triggers such as mentions, chips, names and cit
 </Tooltip>
 ```
 
-In dark themes shadows barely read and overlay tokens often match the page. Lift the card one surface step above the page and row fills, add a hairline, and check it over each fill it can cover.
+In dark themes shadows barely read, and a kit's dark `--overlay` often equals `--surface`, so every popover, menu and toast vanishes into the cards under it. Fix the token once rather than patching each card: set dark `--overlay` one step above `--surface` and the row fills, add a hairline, and check it over each fill it can cover. The `design-md` auditor flags the flat pair as `dark-overlay-flat`.
 
 ```css
-/* Bad: the dark overlay equals the surface, so the card blends into the page */
-.dark .hover-card {
-  background: var(--overlay);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.2);
+/* Bad: the dark overlay equals the surface, and one card patches around it */
+.dark {
+  --surface: oklch(0.2 0.004 85);
+  --overlay: oklch(0.2 0.004 85);
 }
+.dark .hover-card { background: var(--surface-tertiary); }
 
-/* Good: one step above the surface and row fills */
-.dark .hover-card {
-  background: var(--surface-tertiary);
-  border: 1px solid var(--border-secondary);
+/* Good: the overlay token itself lifts, so every popover and toast inherits it */
+.dark {
+  --surface: oklch(0.2 0.004 85);
+  --overlay: oklch(0.255 0.007 77);
+}
+.hover-card {
+  background: var(--overlay);
+  border: 1px solid var(--border);
+  box-shadow: var(--elev-2);
 }
 ```
 
@@ -461,7 +467,17 @@ Do not repeat the active tab as a visible `H1`. Put live context such as the dat
 
 // Good: live context in the heading
 const rangeLabel = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }).formatRange(start, end)
-<h1 className="min-w-0 truncate text-xl font-semibold sm:text-2xl">{rangeLabel}</h1>
+<h1 className="min-w-0 truncate text-base font-semibold tabular-nums sm:text-lg">{rangeLabel}</h1>
+```
+
+Size type by its role in the layout, not by the view it sits in. A title inside a toolbar stays at `16px` to `18px` semibold beside `32px` controls such as `Today` and `Day | Week | Month`, never a `24px` page title. Calendar day numbers stay at `14px` to `15px` semibold with `tabular-nums` inside a `24px` to `26px` today circle, in scale with `12px` weekdays and `13px` events and the same in Week, Month and the mini calendar. Peer views share one title size, such as `20px` on phones and `22px` on desktop at weight `600`, instead of `20px`, `24px` and `30px` titles that change per view.
+
+```tsx
+// Bad: an 18px day number in a 32px solid circle towers over 12px weekdays and 13px events
+<span className="grid size-8 place-items-center rounded-full bg-foreground text-lg font-bold text-background">{day}</span>
+
+// Good
+<span className="grid size-6 place-items-center rounded-full bg-foreground text-sm font-semibold tabular-nums text-background">{day}</span>
 ```
 
 A reusable panel inside a page that already gives the heading and surface drops its own card and visible title, and keeps the title for screen readers.
@@ -526,9 +542,102 @@ const sort = params.get("sort") === "recent" ? "recent" : "popular"
 </button>
 ```
 
+## Bad vs good: desktop detail headers
+
+Count the rows between the top bar and the first line of content, with the side panel open at the narrowest desktop width.
+
+| Avoid                                                                                         | Prefer                                                                                                                                           |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Five or six chrome rows: back link, actions, title, source chip, account picker, session nav. | Title and actions on one row, one metadata line for source, time and account, and one session picker.                                            |
+| `< Meetings` above a detail while the meeting list stays visible beside it.                   | Hide the back link in the same media query that shows the list pane. Keep it on phones, where the list is gone.                                  |
+| A header sized by viewport width, so opening a side panel squeezes a control to `Re…`.        | Size header controls from the detail pane's own width with a container query, and fold secondary labels into icons before any control truncates. |
+| A narrow list rail that clips its search placeholder to `ect, accour`.                        | Bound pane widths with `clamp()`, keep the reading pane at `560px` or wider, and put search inside the list column.                              |
+| A small detail card floating in empty space beside the list.                                  | Let the detail fill its column as a [flush pane](#bad-vs-good-selection-and-split-panes) so the split view adds reading room.                     |
+
+```css
+/* Bad: a viewport breakpoint ignores the open side panel */
+@media (min-width: 1280px) { .detail-actions .label { display: inline; } }
+
+/* Good */
+@media (min-width: 1024px) {
+  .split { display: grid; grid-template-columns: clamp(240px, 22vw, 320px) minmax(560px, 1fr) auto; }
+  .back-link { display: none; }
+}
+.detail-pane { container-type: inline-size; }
+@container (min-width: 640px) { .detail-actions .label { display: inline; } }
+```
+
+## Bad vs good: selection and split panes
+
+An `accent-soft` fill mixed at 10 to 15 percent reads salmon on a light surface and muddy brown on a dark one, and once it marks selection it spreads to every selected list row, nav tab, dock tab and freshly captured row. Give selection a neutral `--selected` fill and keep the accent to a `2px` leading bar on rows marked `aria-current="true"` or `aria-selected="true"`. On `--selected`, shift metadata to `--secondary-foreground` and render links in `--foreground` wherever the link color falls under `4.5:1`.
+
+On desktop, set the list column on `--background` and the open item on `--surface` as flush panes that fill the viewport height, divided by one `1px` `--border` hairline. Never float a bordered list card beside a bordered detail card, and never nest a card inside a card. Each pane keeps one optical left axis for its first glyph, field edge, checkbox and avatar, so row hover and selected fills bleed outward with a negative `margin-inline` and matching `padding-inline` instead of pushing content in.
+
+```css
+/* Bad: an accent wash on every selected row, and two floating cards with a gutter */
+.row[aria-current="true"] { background: var(--accent-soft); }
+.split { gap: 12px; padding: 12px; }
+.list, .detail { border: 1px solid var(--border); border-radius: 12px; }
+
+/* Good: a neutral fill with a 2px leading bar, and flush panes split by one hairline */
+.row[aria-current="true"] {
+  background-color: var(--selected);
+  background-image: linear-gradient(var(--accent), var(--accent));
+  background-size: 2px calc(100% - 16px);
+  background-position: 0 50%;
+  background-repeat: no-repeat;
+}
+.row[aria-current="true"] .meta { color: var(--secondary-foreground); }
+.row[aria-current="true"] a { color: var(--foreground); }
+.split { display: grid; grid-template-columns: clamp(280px, 30%, 380px) 1fr; height: 100%; }
+.list { padding-inline: 16px; background: var(--background); border-inline-end: 1px solid var(--border); }
+.list .row { margin-inline: -8px; padding-inline: 8px; }
+.detail { background: var(--surface); }
+```
+
+## Bad vs good: chips and calendar grids
+
+Give every chip one grammar: a `28px` `999px` pill on `--default` with no border, `32px` under a coarse pointer. An edit or remove action is a `24px` round button inside the pill at its trailing end with no divider line. It shows on hover or focus for fine pointers and always on touch.
+
+```tsx
+// Bad: a split pill with a divider between the value and its pencil
+<span className="inline-flex items-center rounded-lg border border-border">
+  <a href={`mailto:${email}`} className="px-2">{email}</a>
+  <button className="border-l border-border px-1.5" aria-label="Edit email"><PencilIcon aria-hidden="true" /></button>
+</span>
+
+// Good: one pill with its action inside
+<span className="group inline-flex h-7 items-center gap-1 rounded-full bg-default ps-2.5 pe-0.5 pointer-coarse:h-8">
+  <a href={`mailto:${email}`}>{email}</a>
+  <button
+    className="grid size-6 place-items-center rounded-full opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
+    aria-label="Edit email"
+  >
+    <PencilIcon aria-hidden="true" />
+  </button>
+</span>
+```
+
+| Avoid                                                                              | Prefer                                                                                                                               |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| A title row with the calendar chooser, then a second row of Today, steps and views. | One toolbar row: Today, the steps and the range title on the left, a Day, Week and Month segmented track, calendars, Sync and Create on the right. |
+| A week grid that always opens at 07:30 while the first meeting starts at 06:35.    | Scroll to one hour before the earlier of the first event in view and the current time, or to `08:00` when the range is empty.         |
+| Today marked by a filled circle, a tinted column and a ring on the selected cell.  | The filled circle alone. The selected Month cell takes `--selected`.                                                                 |
+| An orange **Join** on every joinable event.                                       | Orange **Join** only on the next joinable event, and a secondary **Join** with the call mark on the rest.                           |
+
+```ts
+// Bad: a fixed scroll hides early meetings
+grid.scrollTop = 7.5 * HOUR_PX
+
+// Good: anchor on the first event in view, or on now when today is in range
+const anchors = [...visibleEvents.map(startMinute), ...(rangeHasToday ? [nowMinute] : [])]
+const minute = anchors.length ? Math.max(0, Math.min(...anchors) - 60) : 8 * 60
+grid.scrollTop = (minute / 60) * HOUR_PX
+```
+
 ## Bad vs good: compact count triggers
 
-Keep a short visible noun beside the count, since a bare number explained only by a hover tooltip fails on touch. Pair the accent fill with its foreground token and keep the focus ring.
+Keep a short visible noun beside the count, or put the count in a row that already names it, since a bare number explained only by a hover tooltip fails on touch. A universal icon such as `+`, search or close can stay icon-only with an accessible name. Pair the accent fill with its foreground token and keep the focus ring.
 
 ```tsx
 // Bad: a bare number with dark ink on a saturated fill
@@ -622,6 +731,66 @@ Reserve padding for an overlaid copy button and let long commands wrap, so text 
 <pre className="pe-14">
   <code className="wrap-anywhere whitespace-pre-wrap">{command}</code>
 </pre>
+```
+
+## Bad vs good: notes editors
+
+Notes are one document that saves as people type, not a write box above a stack of saved cards. Give the editor one frame, never a bordered input inside a bordered card, and keep its text at `1rem` with a line height near `1.5`.
+
+```tsx
+// Bad: a bordered field inside a bordered card, then a second card of saved notes
+<div className="rounded-xl border p-4"><textarea className="rounded-lg border text-sm" /></div>
+<div className="rounded-xl border p-4">{saved.map(renderNote)}</div>
+
+// Good: one autosaving document with a quiet save state
+<textarea
+  aria-label="Meeting notes"
+  value={doc}
+  onChange={(e) => { setDoc(e.target.value); saveSoon(e.target.value) }}
+  className="input-shell min-h-40 w-full p-4 text-base leading-normal"
+/>
+<p role="status" className="text-xs text-muted">{saveState}</p>
+```
+
+When a non-modal panel such as a live transcript floats over the page, measure its height and reserve that space at the end of the scroller, so the last line and the caret stay above it. Move the caret into view with `scrollIntoView({ block: "nearest" })`, the smallest scroll that works.
+
+```ts
+// Bad: a fixed guess that breaks as soon as the panel grows
+main.style.paddingBottom = "120px"
+
+// Good: follow the live panel height
+new ResizeObserver(([entry]) => {
+  const clearance = `${entry.borderBoxSize[0].blockSize + 12}px`
+  main.style.paddingBottom = clearance
+  main.style.scrollPaddingBottom = clearance
+}).observe(panel)
+```
+
+## Bad vs good: streaming tool activity
+
+Show work the moment a question is sent. Each tool call is a borderless row with a verb and its target, a spinner while it runs and a quiet checkmark when it returns. Once answer text starts, fold the rows into one `Checked 2 sources` disclosure above the answer.
+
+```tsx
+// Bad: a blank spinner, then every step as a bordered card above the answer
+{!answer && <Spinner />}
+{steps.map((s) => <div key={s.id} className="rounded-lg border p-3">{s.name}</div>)}
+
+// Good
+const step = (s) => (
+  <li key={s.id} className="flex items-center gap-2 text-sm">
+    <span className="font-medium">{s.label}</span>
+    <span className="min-w-0 truncate text-muted">{s.target}</span>
+    {s.done ? <CheckIcon aria-label="Done" /> : <Spinner aria-label="Running" />}
+  </li>
+)
+{answer ? (
+  <details>
+    <summary className="text-sm text-muted">Checked {steps.length} {steps.length === 1 ? "source" : "sources"}</summary>
+    <ul>{steps.map(step)}</ul>
+  </details>
+) : (
+  <ul aria-live="polite">{steps.map(step)}</ul>
+)}
 ```
 
 ## Bad vs good: row actions
@@ -747,18 +916,9 @@ After a single choice such as an RSVP, show only the chosen answer with a quiet 
 </div>
 ```
 
-Place each hidden option beside the answer with your own offsets. Keyboard focus and a tap state reveal them, and a mouse pick keeps them shut until the pointer leaves, so reshuffled options never land under the cursor. While a pick is sent, keep the others hidden instead of dimming them, since a dim rule can outrank the hide rule by specificity.
+Place each hidden option beside the answer with your own offsets. Keyboard focus and a tap state reveal them, and a mouse pick keeps them shut until the pointer leaves, so reshuffled options never land under the cursor. While a pick is sent, keep the others hidden rather than dimmed.
 
 ```css
-/* Bad: the dim (0,3,0) beats the hide rule (0,2,0), so hidden options show at 60% while busy */
-.choice[aria-disabled]:not([aria-pressed="true"]) {
-  opacity: 0.6;
-}
-.answered > [aria-pressed="false"] {
-  opacity: 0;
-}
-
-/* Good: hidden options leave the flow and reveal as an overlay, never while a pick is sent */
 .answered {
   position: relative;
 }
@@ -828,31 +988,49 @@ Draw every person through one avatar component with a fixed size scale. Beside a
 </button>
 ```
 
-## Bad vs good: adding to a record
+## Bad vs good: saved link rows
 
-Use typed fields for values with a known type, such as an email or a date, so they validate without guessing. Keep one free-form notes input that saves with Undo. Never infer links or guests from typed names in a field whose effects leave the app, such as an invitation description. Act there only on an explicit pick.
+A saved link leads with the provider icon and a readable title in the foreground color, wrapped to two lines. Use the resolved page title, or a clean offline name such as `Google Doc`, `owner/repo#12` or `example.com/brief`, with one quiet metadata line below. A truncated raw URL in accent color reads as an error and cuts off the part that tells links apart. The icon aligns to the first line on purpose (`items-start`), so mark the row `ui-slop-ignore unaligned-inline-icon` when the auditor flags it.
 
 ```tsx
-// Bad: a menu of typed items, each opening its own multi-field modal
-<Dropdown>
-  <Button variant="secondary">Add detail</Button>
-  <Dropdown.Popover>
-    <Dropdown.Menu onAction={(key) => openFieldModal(String(key))}>
-      <Dropdown.Item id="role">Add role</Dropdown.Item>
-      <Dropdown.Item id="email">Add email</Dropdown.Item>
-      <Dropdown.Item id="note">Add note</Dropdown.Item>
-    </Dropdown.Menu>
-  </Dropdown.Popover>
-</Dropdown>
+// Bad: a truncated accent URL over a passive status line
+<a href={link.url} className="truncate text-accent">{link.url}</a>
+<p className="text-xs text-muted">Added by you, link saved, content not read</p>
 
-// Good: typed fields edited in place, one notes input that saves with Undo
-<TextField type="email" defaultValue={record.email} onChange={saveEmail}>
-  <Label>Email</Label>
-  <Input />
-</TextField>
-<form className="input-shell" onSubmit={saveNoteWithUndo}>
-  <TextArea aria-label={`Note on ${record.name}`} placeholder="Add a note" className="input-field" />
+// Good
+<a href={link.url} className="flex min-w-0 items-start gap-3">
+  <ProviderIcon url={link.url} className="size-5 shrink-0" aria-hidden="true" />
+  <span className="min-w-0">
+    <span className="line-clamp-2 wrap-anywhere text-foreground">{link.title ?? offlineName(link.url)}</span>
+    <span className="block truncate text-xs text-muted">{new URL(link.url).hostname}</span>
+  </span>
+</a>
+```
+
+## Bad vs good: adding to a record
+
+Give a record one capture field that infers what people type, such as a role, company, location, email, link, todo or note, and saves with Undo. Show only the attributes that hold a value, and make each one [editable in place](#bad-vs-good-in-place-editing) on click, double-click or tap, with a focusable trigger for the keyboard. Hide empty attributes instead of showing `+ Role`, `+ Company` and `Add a brief` buttons. Keep notes and todos together in the record's main view instead of a second entry box on each tab. When a save fails, show the error beside the field with the text kept.
+
+Infer links and attributes from typed names only in private capture fields. Never infer links or guests in a field whose effects leave the app, such as an invitation description. Act there only on an explicit pick.
+
+```tsx
+// Bad: empty attribute buttons, a brief prompt and an entry box on every tab
+<Button variant="ghost">+ Role</Button> <Button variant="ghost">+ Company</Button> <Button variant="ghost">Add a brief</Button>
+<Tabs>
+  <Tabs.Panel id="overview"><Input placeholder="Add a note, role, email or link, or type a todo" /></Tabs.Panel>
+  <Tabs.Panel id="todos"><Input placeholder="Add a todo" /></Tabs.Panel>
+</Tabs>
+
+// Good: one capture field, filled attributes edited in place, notes and todos in one list
+<form className="input-shell" onSubmit={(event) => captureWithUndo(event, record)}>
+  <TextArea aria-label={`Add to ${record.name}`} placeholder="Add a note, todo or detail" className="input-field" />
 </form>
+<dl>
+  {filledAttributes(record).map((attr) => (
+    <InlineField key={attr.key} label={attr.label} value={attr.value} onSave={(value) => saveAttribute(record.id, attr.key, value)} />
+  ))}
+</dl>
+<ul>{record.items.map((item) => <RecordItem key={item.id} item={item} />)}</ul>
 ```
 
 ## Bad vs good: reversible deletion
@@ -882,9 +1060,67 @@ const deleteWithUndo = async (record: RecordItem) => {
 
 Hide the item rather than disabling it for records that can never be deleted, since no action on the page can make it available.
 
+## Bad vs good: single toast slot and editor states
+
+Give each page or workspace one toast slot. A new message replaces the current one, and its **Undo** runs the inverse of the exact change it reports, captured when that change saved. When an async follow-up such as enrichment finishes after the save, merge its result into the saved record instead of overwriting facts already saved. On `320 px` and `390 px` phones, wrap each sentence of the toast in an `inline-block` span so a line never splits a number from its noun, and pad the scroll container by the visible toast height plus its gap so the last row scrolls clear.
+
+```tsx
+// Bad: Undo restores whatever is current when pressed
+<Button variant="secondary" onPress={() => restore(currentRecord)}>Undo</Button>
+
+// Good: one slot, and Undo carries the inverse of the change it reports
+type Toast = { sentences: string[]; tone: "status" | "alert"; undo?: () => Promise<void> }
+const saved = await saveDetails(record.id, draft)
+showToast({ sentences: [`Added ${saved.ids.length} todos.`, `Saved to ${record.name}.`], tone: "status", undo: () => removeDetails(saved.ids) })
+
+<div role={toast.tone} className="toast">
+  {toast.sentences.map((sentence) => <span key={sentence} className="inline-block">{sentence}</span>)}
+  {toast.undo ? <Button variant="ghost" onPress={toast.undo}>Undo</Button> : null}
+</div>
+```
+
+```css
+:root { --toast-height: 44px; }
+.toast {
+  position: fixed;
+  right: var(--toast-right, 24px);
+  bottom: 24px;
+  min-height: var(--toast-height);
+  border-radius: 12px;
+  background: var(--toast-bg);
+  color: var(--toast-fg);
+  box-shadow: var(--elev-3);
+}
+body:has(.toast) .page-scroller { padding-bottom: calc(var(--toast-height) + 48px); }
+@media (max-width: 639px) {
+  .toast { right: auto; left: 50%; translate: -50% 0; bottom: calc(var(--dock-clearance) + 12px); }
+}
+```
+
+Set `--toast-right` past a docked side panel so the toast lands over the pane that changed. Give the light toast inverted ink and the dark toast the lifted `--overlay` with a hairline.
+
+A capture field that reads typed text, shows what it found and then saves passes through several phases. Overlapping booleans and timers let a late read overwrite a newer draft or leave a spinner up after a failure. Hold one phase at a time in a reducer and drop results from stale requests.
+
+```ts
+// Bad: flags that can both be true, and a timer nobody cancels
+const [isReading, setIsReading] = useState(false)
+const [isSaving, setIsSaving] = useState(false)
+setTimeout(() => setIsReading(false), 800)
+
+// Good: one phase at a time, and the reducer ignores a read whose request id is stale
+type EditorState =
+  | { phase: "idle" }
+  | { phase: "reading"; requestId: number; text: string }
+  | { phase: "ready" | "saving"; text: string; parsed: Capture }
+  | { phase: "failed"; text: string; message: string }
+
+case "parsed":
+  return state.phase === "reading" && state.requestId === event.requestId ? { phase: "ready", text: state.text, parsed: event.parsed } : state
+```
+
 ## Bad vs good: placing a new item
 
-When a saved item belongs further down a sorted list, show it first with a brief tint, hold it about 300 ms, then slide every moved row into place with transforms only. Place rows at once under reduced motion, keep the item when a refreshed first page omits it, and offer Open in the save toast.
+When a saved item belongs further down a sorted list, show it first with a brief neutral `--selected` fill and leading bar, never an `accent-soft` flash, hold it about 300 ms, then slide every moved row into place with transforms only. Place rows at once under reduced motion, keep the item when a refreshed first page omits it, and offer Open in the save toast.
 
 ```tsx
 // Bad: the new row may sort off screen or past the refreshed first page
@@ -988,33 +1224,43 @@ A side panel docks beside the page on desktop, where the page reflows and never 
 }
 ```
 
+## Bad vs good: floating docks and concentric corners
+
+A phone dock is one floating capsule with an icon over a short label per destination. Nested corners stay concentric: the outer radius equals the inner radius plus the gap and border between them, so a `20px` capsule with a `4px` inset and `1px` border holds a `15px` active indicator. `border-radius: 999px` clamps to half the height, which turns a 44-60 px wide indicator into a pinched oval. Keep `999px` for a detached circular icon button, such as Ask beside the dock.
+
+```css
+/* Bad: a pill inside a pill, and a blurred header that owns the fixed dock */
+header { backdrop-filter: blur(16px); }
+header .dock { position: fixed; bottom: 12px; border-radius: 999px; }
+.dock [aria-current="page"] { border-radius: 999px; }
+
+/* Good: concentric corners, with the blur on the dock itself */
+.dock {
+  position: fixed;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  backdrop-filter: blur(16px);
+}
+.dock [aria-current="page"] { border-radius: 15px; }
+.ask-button { border-radius: 999px; }
+```
+
+`backdrop-filter`, `transform` and `filter` make an element the containing block for its `position: fixed` descendants, so a dock inside a blurred `<header>` scrolls and clips with it. Render the dock as a sibling of the header, or blur a `::before` layer instead. Check the dock at `320 px` as well as `390 px`, where neighbors such as `Meetings` and `Calendar` must still read as separate labels.
+
 ## Bad vs good: label target controls
 
-The square and its text must both toggle. In compound checkboxes, put the visual control inside the label part.
+The square and its text must both toggle. In a compound checkbox, a control rendered as a sibling of the label part ignores clicks on the square, so nest it inside the label part. Keep descriptions and field errors outside it so they do not toggle the box.
 
 ```tsx
-// Bad: the control is a sibling outside the label, so clicking the square does nothing
-<Checkbox isSelected={done} onChange={setDone}>
-  <Checkbox.Control className="checkbox__control">
-    <Checkbox.Indicator />
-  </Checkbox.Control>
-  <Checkbox.Content>
-    <Label>{task.title}</Label>
-  </Checkbox.Content>
-</Checkbox>
-
-// Good: the control sits inside the label target, so the square and the text both toggle
 <Checkbox isSelected={done} onChange={setDone}>
   <Checkbox.Content className="flex min-h-11 items-center gap-2.5">
-    <Checkbox.Control className="checkbox__control">
-      <Checkbox.Indicator />
-    </Checkbox.Control>
+    <Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>
     <Label>{task.title}</Label>
   </Checkbox.Content>
 </Checkbox>
 ```
-
-Keep descriptions and field errors outside the label part so they do not toggle the box.
 
 ## Bad vs good: narrow rails and translated labels
 
@@ -1040,16 +1286,6 @@ A Settings menu label reads `Settings`, `Einstellungen` or `Ayarlar`. A fixed 76
 
 Let a labeled rail grow with its content. If the design calls for an icon-only rail at a breakpoint, hide the visual labels for as long as the rail stays narrow and retain accessible names. Widen the rail when the labels reappear.
 
-A URL that names its language serves that language and never redirects. Negotiate from headers or a saved choice only at the root.
-
-```ts
-// Bad: every page, including /en/privacy, redirects to the preferred language
-export const config = { matcher: ["/", "/privacy", "/terms", "/en", "/en/privacy", "/en/terms"] };
-
-// Good: only the root picks a language
-export const config = { matcher: ["/"] };
-```
-
 ## Bad vs good: mobile date grids and overlay containment
 
 Native `date`, `month`, and `time` inputs enforce wider intrinsic widths in iOS Safari than desktop browsers. Start date/time form grids at `grid-cols-1` on phones and add `min-w-0` so inputs never overflow bordered cards or overlap neighboring columns. Never place `contain: layout`, `paint`, `strict`, or `content` (`contain-layout`, `contain-content`) on an ancestor that renders `position: fixed` sheets or dialogs, because layout containment traps fixed positioning inside that box and misaligns pointer hit targets.
@@ -1072,3 +1308,10 @@ Native `date`, `month`, and `time` inputs enforce wider intrinsic widths in iOS 
   </div>
 </section>
 ```
+
+## Bad vs good: direct pickers
+
+| Avoid                                                     | Prefer                                                                                                                           |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| A list of window titles to choose what to capture.        | Highlight the window under the pointer and capture on click, with Escape to cancel and the list kept as a keyboard fallback.     |
+| A text field that expects a language code such as `tr-TR`. | A searchable popover with recent and preferred languages pinned first, each shown by name, and `Auto` as the default.            |

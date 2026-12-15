@@ -13,9 +13,10 @@ const lineDrops = [
   /^- Highlight load-bearing lines:.*\n/gm,
   /^- Curly quotes.*\n/gm,
   /^- Non-breaking spaces in.*\n/gm,
-  /^- Straight quotes.*\n/gm,
+  /^- For image generation default:.*\n/gm,
   /^content\/docs\/sandbox\.mdx:1 - missing meta\.contentType\n/gm,
-  /^### Review\n[\s\S]*?(?=\n#{2,3} |(?![\s\S]))/m,
+  // Review and AI workflow cover team process, not copy, and the anti-pattern list repeats the rules above it.
+  ...['Review', 'AI workflow', 'Anti-patterns \\(flag these\\)'].map((title) => new RegExp(`^### ${title}\\n[\\s\\S]*?(?=\\n#{2,3} |(?![\\s\\S]))`, 'm')),
 ]
 const replacements = [
   [/^description:.*$/m, 'description: This skill should be used when the user asks to "review writing", "check documentation style", "audit interface copy", "review landing page copy", or "apply writing guidelines".'],
@@ -25,8 +26,6 @@ const replacements = [
   [/only for deliberate Vercel actions/, 'only for deliberate organization actions'],
   [/Caveats when self-hosting on Cloudflare/, 'Caveats when running behind a reverse proxy'],
   [/^- Never em dashes.*$/m, '- Never em dashes (`—`), semicolons in text, or dashes (`-`) as punctuation. Use colons, commas, periods, or rephrase'],
-  [/^- Em dashes \(`—`\) or dashes \(`-`\) used as punctuation$/m, '- Em dashes (`—`), semicolons in text, or dashes (`-`) used as punctuation'],
-  [/^- Use plan-mode in your editor \(Cursor, Claude\) before letting the model write$/m, '- Use plan mode in your editor before letting the model write'],
   [/^- \*\*Findability\*\*:.*$/m, '- **Findability**: UI links to docs from any surface that exposes the feature'],
   [/use the ACME demo account/, 'use representative demo data'],
   [/\(TypeScript first; `<Steps\/>` for multi-step flows\)/, '(inline runnable snippets where applicable)'],
@@ -35,9 +34,28 @@ const replacements = [
   [/^- AI Gateway model catalog:.*$/m, '- Link to the canonical model catalog for the selected provider when examples name models.'],
   [/sample repo in `vercel\/examples` for multi-step tutorials/, 'a sample repository for multi-step tutorials'],
   [/"Vercel Sandbox"/, '"Cloud Sandbox"'],
+  [/^(- TypeScript is the default.*)$(?!\n- Format dates)/m, '$1\n- Format dates and numbers with `Intl.DateTimeFormat` and `Intl.NumberFormat`, never hardcoded formats'],
+  [/^### Models in examples\n\n- Always use the latest model strings:.*$/m, '### Models in examples\n\n- Check the provider\'s live model catalog before naming a model, and replace retired strings such as `anthropic/claude-sonnet-4`'],
+  [/; use `anthropic\/claude-opus-4-7`/, ', name the current model from the provider catalog'],
+  [/one-paragraph TL;DR/, 'one-paragraph summary'],
+  [/concise but comprehensive/, 'concise but complete'],
+  [/\bprose\b/g, 'text'],
 ]
 let text = replacements.reduce((t, [pattern, value]) => t.replace(pattern, value), readFileSync(source, 'utf8'))
 text = lineDrops.reduce((t, pattern) => t.replace(pattern, ''), text)
+// The rules forbid semicolons in text. Checklist items become comma lists and other clauses end. Code spans and
+// fenced code keep theirs, but the fenced `text` block of sample review output is text and gets rewritten too.
+const dropSemicolons = (part) =>
+  part
+    .replace(/^- \*\*[^*\n]+\*\*:.*$/gm, (line) => line.replace(/(`[^`\n]*`)|; /g, (match, code) => code ?? ', '))
+    .replace(/(`[^`\n]*`)|; (\S)/g, (match, code, next) => code ?? (/\p{L}/u.test(next) ? `. ${next.toUpperCase()}` : `, ${next}`))
+text = text
+  .split(/(^```.*\n[\s\S]*?^```$)/m)
+  .map((part) => {
+    const isCode = part.startsWith('```') && !part.startsWith('```text\n')
+    return isCode ? part : dropSemicolons(part)
+  })
+  .join('')
 text = text.replace(/\n{3,}/g, '\n\n')
 const [, frontmatter] = text.split('---', 2)
 if (frontmatter === undefined) throw new Error(`writing-guidelines: frontmatter not found, update ${import.meta.filename}`)

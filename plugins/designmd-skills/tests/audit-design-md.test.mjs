@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import test from "node:test";
 import { lintDesignMarkdown, auditRepository } from "../skills/design-md/scripts/audit-design-md.mjs";
 
@@ -138,4 +139,48 @@ test("missing DESIGN.md in non-existent dir fails cleanly", () => {
   const res = auditRepository("/tmp/does-not-exist-designmd-check");
   assert.equal(res.ok, false);
   assert.equal(res.findings[0].rule, "missing-design-md");
+});
+
+test("contrast checks read rgb, hsl and oklch colors and skip translucent backgrounds", () => {
+  const pairs = (rows) =>
+    VALID.replace(
+      /components:\n[\s\S]*?```/,
+      `components:\n${rows.map(([bg, fg], i) => `  pair-${i}:\n    backgroundColor: "${bg}"\n    textColor: "${fg}"\n`).join("")}\`\`\``,
+    );
+  const flagged = (rows) =>
+    lintDesignMarkdown(pairs(rows))
+      .findings.filter((f) => f.rule === "contrast-ratio")
+      .map((f) => f.path);
+  assert.deepEqual(
+    flagged([
+      ["rgb(255 255 255)", "rgb(17, 24, 39)"],
+      ["hsl(220 40% 98%)", "hsl(222deg 47% 11%)"],
+      ["oklch(0.98 0 0)", "oklch(25% 0.05 250)"],
+      ["oklch(0.98 0 0)", "oklch(70% 0.1 250)"],
+      ["hsl(0 0% 100%)", "hsl(0, 0%, 60%)"],
+      ["#ffffff", "rgba(0, 0, 0, 0.4)"],
+      ["rgb(0 0 0 / 50%)", "#ffffff"],
+      ["hsl(-120 100% 50%)", "#000000"],
+    ]),
+    ["components.pair-3", "components.pair-4", "components.pair-5", "components.pair-7"],
+  );
+});
+
+test("bundled extract-design-md example passes with zero errors and zero warnings", () => {
+  const example = fs.readFileSync(new URL("../skills/extract-design-md/examples/DESIGN.md", import.meta.url), "utf8");
+  const res = lintDesignMarkdown(example);
+  assert.equal(res.summary.errors, 0, JSON.stringify(res.findings));
+  assert.equal(res.summary.warnings, 0, JSON.stringify(res.findings));
+  assert.match(example, /^---\nversion: alpha\n/);
+});
+
+test("dark-overlay-flat warns when dark.overlay matches dark.surface and passes a lifted overlay", () => {
+  const withDark = (overlay) =>
+    VALID.replace('    on-primary: "#0b0e12"\n', `    on-primary: "#0b0e12"\n    surface: "#171614"\n    overlay: "${overlay}"\n`);
+  const flat = (overlay) => lintDesignMarkdown(withDark(overlay)).findings.filter((f) => f.rule === "dark-overlay-flat");
+  assert.deepEqual(
+    flat("#171614").map((f) => [f.severity, f.path]),
+    [["warning", "colors.dark.overlay"]],
+  );
+  assert.deepEqual(flat("#25221f"), []);
 });
