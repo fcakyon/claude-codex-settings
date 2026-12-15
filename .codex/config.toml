@@ -154,6 +154,9 @@ enabled = true
 [plugins."heroui-skills@claude-settings"]
 enabled = true
 
+[plugins."react-skills@claude-settings"]
+enabled = true
+
 [plugins."swift-skills@claude-settings"]
 enabled = true
 

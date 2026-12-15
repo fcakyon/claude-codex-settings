@@ -284,6 +284,7 @@
   },
   "enabledPlugins": {
     "heroui-skills@claude-settings": true,
+    "react-skills@claude-settings": true,
     "swift-skills@claude-settings": true,
     "apple-app-skills@claude-settings": true,
     "typescript-skills@claude-settings": true,

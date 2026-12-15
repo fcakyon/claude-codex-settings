@@ -54,6 +54,9 @@
     "qa": {
       "enabled": true
     },
+    "react-skills": {
+      "enabled": true
+    },
     "remote-mcp-skills": {
       "enabled": true
     },
