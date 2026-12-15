@@ -651,7 +651,7 @@ export function checkFixedDescendantTraps(blocks, emit) {
     if (!trap) continue;
     // A pseudo-element such as `header::before` can blur without becoming the containing block.
     const ancestors = selectorList(block.selector).filter((sel) => !sel.includes("::"));
-    const nested = fixedSelectors.find((sel) => ancestors.some((anc) => sel.startsWith(anc) && /^(?:\s+|\s*>\s*)[^\s>]/.test(sel.slice(anc.length))));
+    const nested = fixedSelectors.find((sel) => ancestors.some((anc) => sel.startsWith(anc) && /^(?:\s+|\s*>\s*)[^\s>+~]/.test(sel.slice(anc.length))));
     if (nested) {
       emit(trap.offset, "layout-containment-trap", "review", `\`${trap.prop}\` on \`${block.selector}\` makes it the containing block for the fixed \`${nested}\`, so it scrolls and clips with that ancestor.`, RULE_REMEDIES["layout-containment-trap"].ancestor);
     }

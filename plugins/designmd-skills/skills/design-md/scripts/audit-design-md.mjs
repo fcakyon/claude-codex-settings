@@ -181,10 +181,11 @@ function parseColor(val) {
   if (fn[1].startsWith("rgb")) {
     rgb = parts.slice(0, 3).map((raw) => num(raw, 255));
   } else if (fn[1].startsWith("hsl")) {
-    const [h, sat, light] = [hueDegrees(parts[0]), parseFloat(parts[1]) / 100, parseFloat(parts[2]) / 100];
+    const [sat, light] = [parseFloat(parts[1]) / 100, parseFloat(parts[2]) / 100];
+    const hue12 = (((hueDegrees(parts[0]) / 30) % 12) + 12) % 12;
     const a = sat * Math.min(light, 1 - light);
     rgb = [0, 8, 4].map((n) => {
-      const k = (n + h / 30) % 12;
+      const k = (n + hue12) % 12;
       return 255 * (light - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)));
     });
   } else {

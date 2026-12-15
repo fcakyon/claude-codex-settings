@@ -43,9 +43,19 @@ const replacements = [
 ]
 let text = replacements.reduce((t, [pattern, value]) => t.replace(pattern, value), readFileSync(source, 'utf8'))
 text = lineDrops.reduce((t, pattern) => t.replace(pattern, ''), text)
-// The rules forbid semicolons in text. Checklist items become comma lists, other clauses end, and code spans keep theirs.
-text = text.replace(/^- \*\*[^*\n]+\*\*:.*$/gm, (line) => line.replace(/; /g, ', '))
-text = text.replace(/(`[^`\n]*`)|; (\S)/g, (match, code, next) => code ?? (/\p{L}/u.test(next) ? `. ${next.toUpperCase()}` : `, ${next}`))
+// The rules forbid semicolons in text. Checklist items become comma lists and other clauses end. Code spans and
+// fenced code keep theirs, but the fenced `text` block of sample review output is text and gets rewritten too.
+const dropSemicolons = (part) =>
+  part
+    .replace(/^- \*\*[^*\n]+\*\*:.*$/gm, (line) => line.replace(/(`[^`\n]*`)|; /g, (match, code) => code ?? ', '))
+    .replace(/(`[^`\n]*`)|; (\S)/g, (match, code, next) => code ?? (/\p{L}/u.test(next) ? `. ${next.toUpperCase()}` : `, ${next}`))
+text = text
+  .split(/(^```.*\n[\s\S]*?^```$)/m)
+  .map((part) => {
+    const isCode = part.startsWith('```') && !part.startsWith('```text\n')
+    return isCode ? part : dropSemicolons(part)
+  })
+  .join('')
 text = text.replace(/\n{3,}/g, '\n\n')
 const [, frontmatter] = text.split('---', 2)
 if (frontmatter === undefined) throw new Error(`writing-guidelines: frontmatter not found, update ${import.meta.filename}`)

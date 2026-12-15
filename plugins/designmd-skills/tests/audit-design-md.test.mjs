@@ -160,8 +160,9 @@ test("contrast checks read rgb, hsl and oklch colors and skip translucent backgr
       ["hsl(0 0% 100%)", "hsl(0, 0%, 60%)"],
       ["#ffffff", "rgba(0, 0, 0, 0.4)"],
       ["rgb(0 0 0 / 50%)", "#ffffff"],
+      ["hsl(-120 100% 50%)", "#000000"],
     ]),
-    ["components.pair-3", "components.pair-4", "components.pair-5"],
+    ["components.pair-3", "components.pair-4", "components.pair-5", "components.pair-7"],
   );
 });
 

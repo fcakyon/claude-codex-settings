@@ -31,7 +31,7 @@ files, without building or rendering the app.
 ## Prerequisites
 
 - Source-code mode: access to the frontend project's source directory
-- Source-code mode: no build or runtime dependencies needed: this skill
+- Source-code mode: no build or runtime dependencies needed, since this skill
   reads source files only
 - Live-URL mode only: Node.js with `puppeteer` available (check:
   `node -e "import('puppeteer')"`. If the check fails, use the temporary
@@ -403,7 +403,7 @@ Before delivering the DESIGN.md, verify:
 - [ ] Component styles describe shape, color, states, and transitions
 - [ ] Layout includes max-width, grid, breakpoints, and spacing strategy
 - [ ] Headings follow the canonical order and every `components:` reference resolves
-- [ ] The atmosphere section reads like editorial copy, not technical docs
+- [ ] `## Overview` reads like editorial copy, not technical docs
 - [ ] Near-duplicate colors are merged
 - [ ] The document captures the *intent* behind styling, not just raw values
 - [ ] Live-URL mode only: every value traces to the locally rendered page's

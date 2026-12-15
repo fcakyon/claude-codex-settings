@@ -891,9 +891,10 @@ function labelBoxPadding(classes, inline) {
   return sides[0] + sides[1];
 }
 
-function hasLabelBoxWidth(classes, inline) {
-  return [...classes].some((token) => /^(?:(?:max-)?w|size)-(?!auto$|none$).+/.test(token)) ||
-    inline.some(({ prop, value }) => /^(?:max-)?width$/.test(prop) && !/^(?:auto|none)$/.test(value));
+function hasLabelBoxWidth(classes, inline, { minWidth = false } = {}) {
+  const bound = minWidth ? "(?:max-|min-)?" : "(?:max-)?";
+  return [...classes].some((token) => new RegExp(`^(?:${bound}w|size)-(?!auto$|none$).+`).test(token)) ||
+    inline.some(({ prop, value }) => new RegExp(`^${bound}width$`).test(prop) && !/^(?:auto|none)$/.test(value));
 }
 
 function hasLabelBoxTruncate(classes) {
@@ -1187,10 +1188,13 @@ function hasDateLikeInput(container, cols) {
   });
 }
 
-// Two literal labels of up to 16 characters together, such as Cancel and Save, fit a 320px row.
-// Translated or dynamic labels can grow, so they keep the finding.
-function isShortStaticPair(buttons) {
-  if (buttons.length !== 2) return false;
+// Two literal labels of up to 16 characters together, such as Cancel and Save, fit a 320px row when nothing
+// else shares the row and neither button sets its own width. Translated or dynamic labels can grow, so they keep the finding.
+function isShortStaticPair(row, buttons) {
+  const sharesRow = row.ownTexts.length > 0 || row.ownExprs.length > 0 || row.children.some((child) => !buttons.includes(child));
+  const setsWidth = (button) =>
+    hasLabelBoxWidth(new Set(labelBoxTokens(button).map(({ base }) => base)), getNodeInlineDecls(button), { minWidth: true });
+  if (buttons.length !== 2 || sharesRow || buttons.some(setsWidth)) return false;
   const [first, second] = buttons.map((button) => staticControlLabel(button, ""));
   return Boolean(first && second) && first.length + second.length <= 16;
 }
@@ -1241,7 +1245,7 @@ function checkTightLabelBox(node, ancestors, emit, hiddenBaseAbove = false) {
     isHorizontalFlexAtBase(baseClasses, inline) &&
     !wrapsOrScrollsAtBase(baseClasses, inline) &&
     actionRowButtons(node).length >= 2 &&
-    !isShortStaticPair(actionRowButtons(node))
+    !isShortStaticPair(node, actionRowButtons(node))
   ) {
     return report("actionRow", "Horizontal flex row of labeled buttons has no wrap or mobile stack fallback.");
   }

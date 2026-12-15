@@ -1289,6 +1289,8 @@ test("tight-label-box flags unwrapped multi-button action rows while sparing wra
     '<div className="flex flex-wrap flex-nowrap gap-2"><button type="button">Save draft</button><button type="button">Discard</button></div>',
     '<div className="flex gap-2"><Button>{t.save}</Button><Button>{t.cancel}</Button></div>',
     '<div className="flex gap-2"><Button>Back</Button><Button>Skip</Button><Button>Next</Button></div>',
+    '<div className="flex gap-2"><Button className="min-w-40">Cancel</Button><Button className="min-w-40">Save</Button></div>',
+    '<div className="flex items-center gap-2"><input className="w-64" placeholder="Search" /><Button>Cancel</Button><Button>Save</Button></div>',
   ];
   const clean = [
     '<div className="flex flex-wrap gap-2"><Button>Edit</Button><Button>Delete</Button></div>',
@@ -1525,6 +1527,8 @@ test("layout-containment-trap flags a blurred, transformed or filtered ancestor 
         ".modal { position: fixed; inset: 0; }",
         ".bar-header { transform: scale(1); transform: none; }",
         ".bar-header .tray { position: fixed; }",
+        ".rail { filter: blur(2px); }",
+        ".rail + .fab, .rail ~ .sheet { position: fixed; }",
       ].join("\n"),
       "nested.scss": ".shell-header {\n  -webkit-backdrop-filter: blur(8px);\n  .tabs { position: fixed; }\n}\n",
     },

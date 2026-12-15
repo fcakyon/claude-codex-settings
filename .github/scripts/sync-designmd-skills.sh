@@ -12,7 +12,8 @@ example="$REPO_ROOT/$extract_target/examples/DESIGN.md"
 kept_example="$(mktemp)"
 cp "$example" "$kept_example"
 sync_dir "$HOME/dev/google-stitch-skills/plugins/stitch-design/skills/extract-design-md" "$extract_target" .
-mv "$kept_example" "$example"
+cp "$kept_example" "$example"
+rm "$kept_example"
 
 python3 "$REPO_ROOT/.github/scripts/designmd-skills/patch-extract-skill.py" "$REPO_ROOT/$extract_target/SKILL.md"
 

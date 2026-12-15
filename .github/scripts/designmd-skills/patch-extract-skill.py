@@ -105,6 +105,8 @@ REPLACEMENTS = [
         r"Stitch generation notes use natural language, not CSS syntax",
         "Headings follow the canonical order and every `components:` reference resolves",
     ),
+    (r"The atmosphere section reads", "`## Overview` reads"),
+    (r"needed — this skill", "needed, since this skill"),
     (r"Consolidate them", "Merge them"),
     (r"are consolidated", "are merged"),
     (r" — ", ": "),
