@@ -10,6 +10,7 @@ import {
   CONTAINER_VARIANT_RE,
   INLINE_CONTROL_COMPONENTS,
   INLINE_CONTROL_TAGS,
+  INLINE_CONTROL_TRIGGER_RE,
   INTERACTIVE_PROP_RE,
   KPI_EXPR_RE,
   KPI_LITERAL_RE,
@@ -598,7 +599,13 @@ function checkRowActions(row, iconSymbols, emit) {
 }
 
 function checkUnalignedFlexControl(node, iconSymbols, emit) {
-  if (!INLINE_CONTROL_TAGS.has(node.tagLow) && !INLINE_CONTROL_COMPONENTS.has(node.tagName)) return;
+  if (
+    !INLINE_CONTROL_TAGS.has(node.tagLow) &&
+    !INLINE_CONTROL_COMPONENTS.has(node.tagName) &&
+    !INLINE_CONTROL_TRIGGER_RE.test(node.tagName)
+  ) {
+    return;
+  }
   const baseSet = getNodeBaseSet(node);
   if (!baseSet.has("flex") && !baseSet.has("inline-flex")) return;
   if (

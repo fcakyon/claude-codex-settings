@@ -560,7 +560,7 @@ test('assertInlineAlignment catches wrapper margin overflow and unaligned flex r
     </button>
   `);
   const valid = await assertInlineAlignment(page, {ignoreSelector: '.skip-align'});
-  assert.equal(valid.checked, 2);
+  assert.equal(valid.checked, 3);
   assert.deepEqual(valid.violations, []);
 
   await page.setContent(`
@@ -599,6 +599,96 @@ test('assertInlineAlignment catches wrapper margin overflow and unaligned flex r
   assert.equal(report.results[0].assertions, 2);
   assert.equal(report.results[1].status, 'fail');
   assert.match(report.results[1].reason, /Inline icon alignment failed.*flex row missing align-items: center/);
+});
+
+test('assertInlineAlignment catches positioned select indicators and off-center boxed labels while sparing badges, multi-line boxes, underlined tabs, and vertical tabs', {skip: !process.env.QA_BROWSER_EXECUTABLE}, async t => {
+  const {assertInlineAlignment, assertLocaleFit} = await import('../scripts/layout.mjs');
+  const root = await mkdtemp(path.join(tmpdir(), 'qa-select-alignment-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const context = await openBrowser({root, browser: {actionDelayMs: 0}}, root, []);
+  t.after(() => context.close());
+  const page = await context.newPage();
+
+  // 1. HeroUI-like Select.Trigger with align-items: normal, py-0, and an absolutely centered indicator chevron
+  await page.setContent(`
+    <style>
+      body { font: 14px/20px sans-serif; margin: 16px; }
+      .select__trigger { position: relative; display: inline-flex; height: 28px; min-height: 28px; padding: 0 28px 0 10px; border: 0; border-radius: 999px; background: #e8e5e0; font-size: 13px; }
+      .select__value { flex: 1; text-align: start; font-size: 14px; line-height: 20px; }
+      .select__indicator { position: absolute; inset-block: 0; right: 8px; margin-block: auto; display: flex; align-items: center; justify-content: center; width: 14px; height: 14px; }
+      .tab { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 64px; padding: 8px 4px; }
+      .underline-tab { border: 0; border-bottom: 2px solid #111; background: transparent; padding: 2px 10px 10px; }
+      .corner-dot { position: absolute; top: 8px; right: 6px; width: 8px; height: 8px; }
+      .corner-badge { position: absolute; top: 6px; right: 6px; width: 16px; height: 16px; }
+      .outside-badge { position: absolute; top: -4px; right: -4px; width: 10px; height: 10px; }
+      .pill-btn { position: relative; display: inline-flex; align-items: center; height: 40px; padding: 0 28px 0 12px; background: #eee; border: 0; }
+      .bad-text-btn { display: inline-flex; height: 32px; padding: 0 12px; background: #eee; border: 0; font: 13px/18px sans-serif; }
+      .multiline-card-btn { width: 140px; height: 72px; padding: 6px 12px 18px; background: #eee; font: 14px/18px sans-serif; }
+    </style>
+    <div id="bad-select">
+      <button role="combobox" class="select__trigger">
+        <span class="select__value">Due: any time</span>
+        <span class="select__indicator"><svg width="14" height="14" viewBox="0 0 16 16"></svg></span>
+      </button>
+      <button class="bad-text-btn">Filters</button>
+      <summary style="display:inline-flex;height:32px;padding:0 12px;background:#eee"><span>Details</span></summary>
+    </div>
+    <div id="standalone-bad-boxed">
+      <button class="bad-text-btn">Filters only</button>
+    </div>
+    <div id="standalone-clean-boxed">
+      <button class="pill-btn" style="padding:0 12px">Centered box</button>
+    </div>
+    <div id="clean-controls">
+      <button role="combobox" class="select__trigger" style="align-items:center">
+        <span class="select__value">Due: any time</span>
+        <span class="select__indicator"><svg width="14" height="14" viewBox="0 0 16 16"></svg></span>
+      </button>
+      <button class="pill-btn">Messages<svg class="corner-dot" viewBox="0 0 8 8"></svg></button>
+      <button class="pill-btn">Unread<svg class="corner-badge" viewBox="0 0 16 16"></svg></button>
+      <button class="pill-btn">Alerts<svg class="outside-badge" viewBox="0 0 10 10"></svg></button>
+      <div role="button" class="multiline-card-btn">Two lines inside card button</div>
+      <button role="tab" class="underline-tab">Overview</button>
+      <button role="tab" class="tab">
+        <svg width="20" height="20" viewBox="0 0 20 20"></svg>
+        <span>Home</span>
+        <svg class="corner-dot" viewBox="0 0 8 8"></svg>
+      </button>
+    </div>
+  `);
+
+  const badResult = await assertInlineAlignment(page, {root: '#bad-select'}, noThrow);
+  assert.ok(badResult.violations.some(v => v.kind === 'positioned-indicator' && v.label === 'Due: any time' && v.diagnosis.includes('align-items: normal')), JSON.stringify(badResult.violations));
+  assert.ok(badResult.violations.some(v => v.kind === 'label-off-center' && v.label === 'Filters'), JSON.stringify(badResult.violations));
+  assert.ok(badResult.violations.some(v => v.kind === 'label-off-center' && v.label === 'Details'), JSON.stringify(badResult.violations));
+
+  await assert.rejects(
+    assertInlineAlignment(page, {root: '#standalone-bad-boxed'}),
+    /Inline icon alignment failed \(1\/1\): button\.bad-text-btn "Filters only" deltaY=.*boxCenterY=/,
+  );
+  const cleanBoxResult = await assertInlineAlignment(page, {root: '#standalone-clean-boxed'});
+  assert.equal(cleanBoxResult.checked, 1);
+
+  const cleanResult = await assertInlineAlignment(page, {root: '#clean-controls'});
+  assert.equal(cleanResult.checked, 4, 'Combobox plus three boxed pill buttons are checked while in-box badges, multi-line boxed button, underlined tab, and vertical tab are spared');
+  assert.deepEqual(cleanResult.violations, []);
+
+  // Verify assertLocaleFit forwarding non-interactive selectors does not trigger label-off-center on headings or table headers
+  await assertLocaleFit(page, {
+    locales: ['en'],
+    checkInlineAlignment: true,
+    selector: 'button, h2, th',
+    async switchLocale(_locale, target) {
+      await target.setContent(`
+        <!doctype html>
+        <html lang="en">
+          <button style="height:32px;padding:0 12px;background:#eee;border:0">Save</button>
+          <h2 style="height:48px;padding:2px 0 12px;background:#eee;border-bottom:1px solid #ccc;font:16px/20px sans-serif">Section</h2>
+          <table><tr><th style="height:48px;vertical-align:top;background:#eee;padding:4px 8px">Header</th></tr></table>
+        </html>
+      `);
+    },
+  });
 });
 
 test('assertTextFit detects clipping, ellipsis, extrusion, and tight edges in translated controls', {skip: !process.env.QA_BROWSER_EXECUTABLE}, async t => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-const ALIGN_SELECTOR = 'button, a, [role="button"], [role="tab"], [role="menuitem"]';
+const ALIGN_SELECTOR = 'button, a, [role="button"], [role="combobox"], [role="tab"], [role="menuitem"], summary';
 const CONTROL_FIT_SELECTOR = 'button, a, [role="button"], [role="tab"], input:not([type="hidden"]), select, textarea';
 const INTERACTIVE_TEXT_FIT_SELECTOR = 'button, a, [role="tab"], [role="menuitem"], [role="option"], [role="button"], summary';
 const DEFAULT_TEXT_FIT_SELECTOR = `${INTERACTIVE_TEXT_FIT_SELECTOR}, label, th, h1, h2, h3`;
@@ -14,7 +14,7 @@ export const overflow = page => page.evaluate(() => {
 
 // Run inline alignment or text-fit checks inside one CSP-safe browser evaluation with shared style and visibility caches.
 async function evaluateLayout(page, mode, options) {
-  return page.evaluate(async ({mode, options}) => {
+  return page.evaluate(async ({mode, options, alignSelector}) => {
     const round1 = value => Math.round(value * 10) / 10;
     const styleCache = new WeakMap();
     const styleOf = el => {
@@ -102,15 +102,26 @@ async function evaluateLayout(page, mode, options) {
     const visibleShadow = shadow => shadow !== 'none' &&
       shadow.replace(/(?:rgba?|color)\([^)]*\)/g, color => transparent(color) ? '' : color)
         .split(/,(?![^()]*\))/).some(part => /(?:rgba?|color)\(/.test(part));
+    const isOutOfFlow = style => style.position === 'absolute' || style.position === 'fixed';
     const hasHorizontalBorder = style =>
       (parseFloat(style.borderLeftWidth) >= 1 && !transparent(style.borderLeftColor)) ||
       (parseFloat(style.borderRightWidth) >= 1 && !transparent(style.borderRightColor));
+    const hasVerticalBorder = style =>
+      parseFloat(style.borderTopWidth) >= 1 &&
+      !transparent(style.borderTopColor) &&
+      parseFloat(style.borderBottomWidth) >= 1 &&
+      !transparent(style.borderBottomColor);
     const hasVisibleBorder = style =>
       hasHorizontalBorder(style) ||
       (parseFloat(style.borderTopWidth) >= 1 && !transparent(style.borderTopColor)) ||
       (parseFloat(style.borderBottomWidth) >= 1 && !transparent(style.borderBottomColor));
+    const hasDistinctBackground = (el, style) =>
+      !transparent(style.backgroundColor) &&
+      style.backgroundColor !== (el.parentElement ? styleOf(el.parentElement).backgroundColor : '');
+    const formatLabel = (raw, control) => (raw || control.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().slice(0, 50);
 
-    const waitForFonts = async context => {
+    const context = {locale: options.locale || document.documentElement.lang || '', viewport: `${innerWidth}x${innerHeight}`};
+    const waitForFonts = async () => {
       void document.documentElement.offsetWidth;
       if (document.fonts?.status !== 'loading') return;
       let timeout;
@@ -127,14 +138,13 @@ async function evaluateLayout(page, mode, options) {
         clearTimeout(timeout);
       }
     };
+    await waitForFonts();
 
     if (mode === 'textFit') {
       const {
         root, selector, allowEllipsisSelector, minEdgePx, maxOverflowPx, checkVertical,
-        checkEllipsis, locale, interactiveSelector,
+        checkEllipsis, interactiveSelector,
       } = options;
-      const context = {locale: locale || document.documentElement.lang || '', viewport: `${innerWidth}x${innerHeight}`};
-      await waitForFonts(context);
 
       const range = document.createRange();
       const targets = collectTargets(root, selector);
@@ -168,7 +178,7 @@ async function evaluateLayout(page, mode, options) {
           } else if (child.nodeType === Node.ELEMENT_NODE && child.namespaceURI === 'http://www.w3.org/1999/xhtml' &&
             (inTarget || target || paths.has(child))) {
             const childStyle = styleOf(child);
-            const positioned = childStyle.position === 'absolute' || childStyle.position === 'fixed';
+            const positioned = isOutOfFlow(childStyle);
             if (positioned && !paths.has(child)) continue;
             visit(child, !positioned && (inTarget || target), childStyle, positioned ? [] : out);
           }
@@ -218,8 +228,7 @@ async function evaluateLayout(page, mode, options) {
             (element.scrollHeight - element.clientHeight > maxOverflowPx || extrudedY > parseFloat(style.fontSize) * 0.25)) {
             report('extruded-y', extrudedY);
           }
-          const parentBackground = element.parentElement && styleOf(element.parentElement).backgroundColor;
-          const boxed = (!transparent(style.backgroundColor) && style.backgroundColor !== parentBackground) ||
+          const boxed = hasDistinctBackground(element, style) ||
             hasHorizontalBorder(style) ||
             visibleShadow(style.boxShadow);
           if (element.matches(interactiveSelector) && boxed && !scrollableX && !allowedEllipsis &&
@@ -249,9 +258,7 @@ async function evaluateLayout(page, mode, options) {
     }
 
     if (mode === 'controlFit') {
-      const {root, selector, maxOverflowPx, maxOverlapPx, checkHitTarget = false, locale} = options;
-      const context = {locale: locale || document.documentElement.lang || '', viewport: `${innerWidth}x${innerHeight}`};
-      await waitForFonts(context);
+      const {root, selector, maxOverflowPx, maxOverlapPx, checkHitTarget = false} = options;
 
       const CONTAIN_TRAP_RE = /\b(?:layout|paint|strict|content)\b/i;
       const rootScopes = new Set(document.querySelectorAll(root));
@@ -387,7 +394,7 @@ async function evaluateLayout(page, mode, options) {
         if (checkHitTarget && !isDisabledControl(control) && style.pointerEvents !== 'none') {
           hitCandidates.push({el: control, style, rect, label});
         }
-        if (style.position === 'absolute' || style.position === 'fixed') continue;
+        if (isOutOfFlow(style)) continue;
         controls.push({el: control, style, rect, label});
       }
 
@@ -652,7 +659,9 @@ async function evaluateLayout(page, mode, options) {
       return false;
     };
 
+    const textDataCache = new WeakMap();
     const collectVisibleTextData = row => {
+      if (textDataCache.has(row)) return textDataCache.get(row);
       const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
       const textRange = document.createRange();
       const rects = [];
@@ -668,8 +677,7 @@ async function evaluateLayout(page, mode, options) {
         if (isElementHidden(host) || parseFloat(styleOf(host).fontSize) === 0) continue;
         let skip = false;
         for (let cur = host; cur && cur !== row; cur = cur.parentElement) {
-          const {position} = styleOf(cur);
-          if (/^(?:svg|style|script|noscript|template)$/.test(cur.localName) || position === 'absolute' || position === 'fixed') {
+          if (/^(?:svg|style|script|noscript|template)$/.test(cur.localName) || isOutOfFlow(styleOf(cur))) {
             skip = true;
             break;
           }
@@ -690,11 +698,18 @@ async function evaluateLayout(page, mode, options) {
         if (Number.isFinite(fontSize) && fontSize > maxFontSize) maxFontSize = fontSize;
       }
 
-      if (!rects.length) return null;
+      if (!rects.length) {
+        textDataCache.set(row, null);
+        return null;
+      }
+      const textLeft = Math.min(...rects.map(rect => rect.left));
+      const textRight = Math.max(...rects.map(rect => rect.right));
       const textTop = Math.min(...rects.map(rect => rect.top));
       const textBottom = Math.max(...rects.map(rect => rect.bottom));
       const fallbackFontSize = parseFloat(styleOf(row).fontSize) || 16;
-      return {
+      const textData = {
+        textLeft,
+        textRight,
         textTop,
         textBottom,
         textHeight: textBottom - textTop,
@@ -702,21 +717,36 @@ async function evaluateLayout(page, mode, options) {
         fontSize: maxFontSize || fallbackFontSize,
         label: texts.join(' ').replace(/\s+/g, ' ').trim(),
       };
+      textDataCache.set(row, textData);
+      return textData;
     };
 
-    const findInlineRow = (graphic, control) => {
-      for (let cur = graphic.parentElement; cur; cur = cur.parentElement) {
-        if (!control.contains(cur)) return null;
+    const isPositionedInControl = (node, control) => {
+      for (let cur = node; cur && cur !== control; cur = cur.parentElement) {
+        if (isOutOfFlow(styleOf(cur))) return true;
+      }
+      return false;
+    };
+
+    const findInlineRow = (graphic, control, positioned) => {
+      let start = graphic.parentElement;
+      if (positioned) {
+        let topPositioned = graphic;
+        for (let cur = graphic; cur && cur !== control; cur = cur.parentElement) {
+          if (isOutOfFlow(styleOf(cur))) topPositioned = cur;
+        }
+        start = topPositioned.parentElement;
+      }
+      for (let cur = start; cur && control.contains(cur); cur = cur.parentElement) {
         const textData = collectVisibleTextData(cur);
         if (textData) return {row: cur, textData};
         if (cur === control) return null;
-        const style = styleOf(cur);
-        if (style.position === 'absolute' || style.position === 'fixed') return null;
+        if (!positioned && isOutOfFlow(styleOf(cur))) return null;
       }
       return null;
     };
 
-    const diagnoseViolation = ({graphic, gStyle, rowStyle, wrapper, wrapperOverflow, wrapperAsymmetric}) => {
+    const diagnoseViolation = ({graphic, gStyle, rowStyle, wrapper, wrapperOverflow, wrapperAsymmetric, positioned}) => {
       const tag = graphic.localName;
       const marginTop = parseFloat(gStyle.marginTop) || 0;
       const marginBottom = parseFloat(gStyle.marginBottom) || 0;
@@ -738,7 +768,7 @@ async function evaluateLayout(page, mode, options) {
         if (hasVerticalMargin) {
           return `graphic has unbalanced vertical margin (top=${round1(marginTop)}px, bottom=${round1(marginBottom)}px)`;
         }
-        return 'flex row vertical alignment offset exceeds threshold';
+        return positioned ? 'positioned indicator misaligned with single-line text' : 'flex row vertical alignment offset exceeds threshold';
       }
       if (rowStyle.display === 'grid' || rowStyle.display === 'inline-grid') {
         if (rowStyle.alignItems !== 'center') {
@@ -746,22 +776,76 @@ async function evaluateLayout(page, mode, options) {
         }
         return 'grid row vertical alignment offset exceeds threshold';
       }
+      if (positioned) return 'positioned indicator misaligned with single-line text';
       if ((gStyle.display === 'inline' || gStyle.display === 'inline-block') && gStyle.verticalAlign === 'baseline') {
         return 'inline graphic sitting on text baseline (use flex align-items: center or vertical-align: middle)';
       }
-      return `inline graphic misaligned with text (vertical-align: ${gStyle.verticalAlign})`;
+      return `inline graphic misaligned with text (vertical-align: ${gStyle.verticalAlign || 'normal'})`;
     };
 
     let checked = 0;
     const violations = [];
     const checkedGraphics = new Set();
 
+    const checkBoxedLabel = (control, controlRect, graphics, checkedBefore) => {
+      if (controlRect.height < 22 || controlRect.height > 80) return;
+      if (!control.matches(alignSelector)) return;
+      const controlStyle = styleOf(control);
+      if (controlStyle.flexDirection === 'column' || controlStyle.flexDirection === 'column-reverse') return;
+      const controlInner = innerBoxOf(control);
+      const controlBoxHeight = controlInner.bottom - controlInner.top;
+      if (controlBoxHeight < 22) return;
+
+      const role = control.getAttribute('role');
+      const isBoxed =
+        hasDistinctBackground(control, controlStyle) ||
+        hasVerticalBorder(controlStyle) ||
+        visibleShadow(controlStyle.boxShadow) ||
+        role === 'combobox' ||
+        control.getAttribute('aria-haspopup') === 'listbox';
+      if (!isBoxed) return;
+
+      const textData = collectVisibleTextData(control);
+      if (!textData || textData.textHeight > textData.fontSize * 1.9) return;
+      const hasStackedGraphic = graphics.some(g => {
+        if (g.parentElement?.closest('svg') || isElementHidden(g) || isPositionedInControl(g, control)) return false;
+        const gr = rectOf(g);
+        return gr.width > 0 && gr.height > 0 && (gr.bottom <= textData.textTop + 1 || textData.textBottom <= gr.top + 1);
+      });
+      if (hasStackedGraphic) return;
+
+      if (checked === checkedBefore) checked++;
+      const boxCenterY = (controlInner.top + controlInner.bottom) / 2;
+      const deltaY = boxCenterY - textData.textCenterY;
+      if (Math.abs(deltaY) <= maxDeltaPx) return;
+
+      const topGap = round1(textData.textTop - controlInner.top);
+      const bottomGap = round1(controlInner.bottom - textData.textBottom);
+      const diagnosis =
+        (controlStyle.display === 'flex' || controlStyle.display === 'inline-flex') && controlStyle.alignItems !== 'center'
+          ? `flex row missing align-items: center (computed align-items: ${controlStyle.alignItems}, topGap=${topGap}px, bottomGap=${bottomGap}px)`
+          : `label not vertically centered in box (topGap=${topGap}px, bottomGap=${bottomGap}px)`;
+      violations.push({
+        kind: 'label-off-center',
+        label: formatLabel(textData.label, control),
+        target: describeEl(control),
+        boxCenterY: round1(boxCenterY),
+        textCenterY: round1(textData.textCenterY),
+        deltaY: round1(deltaY),
+        wrapperOverflow: false,
+        diagnosis,
+      });
+    };
+
     for (const control of collectTargets(root, selector)) {
       if (isElementHidden(control)) continue;
       const controlRect = rectOf(control);
       if (controlRect.width <= 0 || controlRect.height <= 0) continue;
+      const graphics = [...control.querySelectorAll('svg, img')];
+      const checkedBefore = checked;
+      const violationsBefore = violations.length;
 
-      for (const graphic of control.querySelectorAll('svg, img')) {
+      for (const graphic of graphics) {
         if (checkedGraphics.has(graphic)) continue;
         checkedGraphics.add(graphic);
 
@@ -769,33 +853,41 @@ async function evaluateLayout(page, mode, options) {
         if (isElementHidden(graphic)) continue;
 
         const gStyle = styleOf(graphic);
-        if (gStyle.position === 'absolute' || gStyle.position === 'fixed') continue;
+        const positioned = isPositionedInControl(graphic, control);
 
         const graphicRect = rectOf(graphic);
         if (graphicRect.width <= 0 || graphicRect.height <= 0) continue;
         if (isDecorativeBackdrop(graphic, graphicRect, control, controlRect)) continue;
 
-        const found = findInlineRow(graphic, control);
+        const found = findInlineRow(graphic, control, positioned);
         if (!found) continue;
         const {row, textData} = found;
 
         const rowStyle = styleOf(row);
         if (rowStyle.flexDirection === 'column' || rowStyle.flexDirection === 'column-reverse') continue;
 
-        const {textTop, textBottom, textHeight, textCenterY, fontSize, label} = textData;
+        const {textLeft, textRight, textTop, textBottom, textHeight, textCenterY, fontSize, label} = textData;
         if (textHeight > fontSize * 1.9) continue;
         if (graphicRect.bottom <= textTop + 2 || textBottom <= graphicRect.top + 2) continue;
 
+        const graphicCenterY = (graphicRect.top + graphicRect.bottom) / 2;
+        if (positioned) {
+          const rowInner = innerBoxOf(row);
+          if (graphicRect.top < rowInner.top - 1 || graphicRect.bottom > rowInner.bottom + 1) continue;
+          if (graphicRect.left < textRight - 2 && graphicRect.right > textLeft + 2) continue;
+          const rowCenterY = (rowInner.top + rowInner.bottom) / 2;
+          if (Math.abs(graphicCenterY - rowCenterY) > Math.max(2, maxDeltaPx)) continue;
+        }
+
         checked++;
 
-        const graphicCenterY = (graphicRect.top + graphicRect.bottom) / 2;
         const deltaY = graphicCenterY - textCenterY;
 
         const parent = graphic.parentElement;
         let wrapper = null;
         let wrapperOverflow = false;
         let wrapperAsymmetric = false;
-        if (parent && parent !== row) {
+        if (!positioned && parent && parent !== row) {
           const parentStyle = styleOf(parent);
           if (parentStyle.display !== 'inline' && parentStyle.display !== 'contents') {
             wrapper = parent;
@@ -831,14 +923,15 @@ async function evaluateLayout(page, mode, options) {
             wrapper,
             wrapperOverflow,
             wrapperAsymmetric,
+            positioned,
           });
-          const displayLabel = (label || control.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().slice(0, 50);
           const targetParts = [describeEl(control)];
           if (wrapper) targetParts.push(describeEl(wrapper));
           targetParts.push(describeEl(graphic));
 
           violations.push({
-            label: displayLabel,
+            kind: positioned ? 'positioned-indicator' : 'inline-icon',
+            label: formatLabel(label, control),
             target: targetParts.join(' > '),
             graphicCenterY: round1(graphicCenterY),
             textCenterY: round1(textCenterY),
@@ -848,15 +941,17 @@ async function evaluateLayout(page, mode, options) {
           });
         }
       }
+
+      if (violations.length === violationsBefore) checkBoxedLabel(control, controlRect, graphics, checkedBefore);
     }
 
     return {checked, violations};
-  }, {mode, options});
+  }, {mode, options, alignSelector: ALIGN_SELECTOR});
 }
 
 /**
- * Verify that inline graphics (`svg`, `img`) inside interactive controls align vertically
- * with their adjacent single-line label text and do not overflow icon wrappers.
+ * Verify that inline graphics (`svg`, `img`), positioned trigger indicators, and single-line labels
+ * inside boxed interactive controls align vertically without wrapper overflow.
  */
 export async function assertInlineAlignment(page, options = {}, check = assert) {
   const {
@@ -868,8 +963,10 @@ export async function assertInlineAlignment(page, options = {}, check = assert) 
 
   const result = await evaluateLayout(page, 'inlineAlignment', {root, selector, maxDeltaPx, ignoreSelector});
 
-  const formatViolation = v =>
-    `${v.target} "${v.label}" deltaY=${v.deltaY > 0 ? `+${v.deltaY}` : v.deltaY}px (graphicCenterY=${v.graphicCenterY}, textCenterY=${v.textCenterY}, ${v.diagnosis})`;
+  const formatViolation = v => {
+    const anchor = v.kind === 'label-off-center' ? `boxCenterY=${v.boxCenterY}` : `graphicCenterY=${v.graphicCenterY}`;
+    return `${v.target} "${v.label}" deltaY=${v.deltaY > 0 ? `+${v.deltaY}` : v.deltaY}px (${anchor}, textCenterY=${v.textCenterY}, ${v.diagnosis})`;
+  };
 
   const message = result.violations.length
     ? `Inline icon alignment failed (${result.violations.length}/${result.checked}): ` +

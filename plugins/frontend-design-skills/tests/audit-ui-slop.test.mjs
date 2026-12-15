@@ -1123,6 +1123,20 @@ test("unaligned-inline-icon keeps checking base alignment with container alignme
   assert.deepEqual(findings.map(({rule, line}) => [rule, line]), [["unaligned-inline-icon", 1]]);
 });
 
+test("unaligned-inline-icon flags Select and Dropdown triggers that declare flex without items-center", (t) => {
+  const source = [
+    '<Select.Trigger className="inline-flex gap-2"><SelectIcon /> Due</Select.Trigger>',
+    '<SelectTrigger className="flex gap-2"><SelectIcon /> Due</SelectTrigger>',
+    '<Dropdown.Trigger className="inline-flex items-center gap-2"><SelectIcon /> Actions</Dropdown.Trigger>',
+    '<SelectTrigger className="inline-flex items-center gap-2"><SelectIcon /> Actions</SelectTrigger>',
+  ].join("\n");
+  const { findings } = runAudit(t, {"triggers.tsx": source}, {rules: ["unaligned-inline-icon"]});
+  assert.deepEqual(
+    findings.map(({rule, line}) => [rule, line]),
+    [["unaligned-inline-icon", 1], ["unaligned-inline-icon", 2]],
+  );
+});
+
 test("tight-label-box reports labels that reappear at inherited narrow widths", (t) => {
   const source = [
     '<nav className="md:w-16"><button><span className="sr-only lg:not-sr-only">Settings</span></button></nav>',

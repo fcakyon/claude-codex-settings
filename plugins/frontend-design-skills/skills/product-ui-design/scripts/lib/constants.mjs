@@ -188,6 +188,8 @@ export const LEGAL_I18N_KEY_RE =
 export const PILL_TAGS = new Set(["span", "div", "p", "badge", "chip", "pill", "tag"]);
 export const INLINE_CONTROL_TAGS = new Set(["button", "a", "label"]);
 export const INLINE_CONTROL_COMPONENTS = new Set(["Button", "Link", "NavLink"]);
+export const INLINE_CONTROL_TRIGGER_RE =
+  /^(?:Select|Autocomplete|ComboBox|Combobox|Dropdown|DropdownMenu|Menu|Popover)\.?Trigger$/;
 export const CARD_BLOCK_TAGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6", "p", "ul", "ol", "li", "table", "blockquote", "pre", "article", "section"]);
 export const KPI_LITERAL_RE =
   /^[+\-~≈<>]?[$€£₺¥]?\s*\d[\d.,\s]*[%kKmMbB]?(?:\s*(?:ms|s|m|h|d|wk|mo|yr|px|%|TL|USD|EUR|\/\s*\d+))?$/i;
