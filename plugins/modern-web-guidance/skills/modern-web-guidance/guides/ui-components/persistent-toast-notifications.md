@@ -69,6 +69,25 @@ Caveats when using the polyfill:
 }
 ```
 
+The polyfill patches `querySelector`, `querySelectorAll`, `matches`, and `closest` on documents and elements to match the `.\:popover-open` class when `:popover-open` is queried, so you do not need to list both.
+
+```js
+// Good:
+const isOpen = element.matches(':popover-open');
+// Bad:
+const isOpen = element.matches(':popover-open, .\:popover-open');
+```
+
+To prevent popovers from showing before the polyfill loads, hide them with CSS:
+
+```css
+@supports not selector(:popover-open) {
+  [popover]:not(.\:popover-open) {
+    display: none;
+  }
+}
+```
+
 ### Fallbacks & browser support for ariaNotify()
 
 Baseline status for ariaNotify(): Newly available. It's been Baseline since 2026-09-14.

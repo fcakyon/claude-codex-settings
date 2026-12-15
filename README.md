@@ -368,21 +368,26 @@ Python coding guidelines grounded in authoritative sources: PEP 8, PEP 20 (Zen o
 </details>
 
 <details>
-<summary><strong>swift-skills</strong> - Review SwiftUI code and verify signed, notarized Mac app releases.</summary>
+<summary><strong>swift-skills</strong> - Review SwiftUI, concurrency, testing, macOS patterns and notarized Mac releases.</summary>
 
-Review and audit SwiftUI changes, then verify Developer ID, notarization and Sparkle updates for Mac releases.
+Review SwiftUI, Swift Concurrency and Swift Testing changes, follow macOS AppKit patterns, audit SwiftUI source and verify Developer ID, notarization and Sparkle updates for Mac releases.
 
 | Claude Code                                          | Codex CLI                                       | Antigravity CLI                                              |
 | ---------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------ |
 | `claude plugin install swift-skills@claude-settings` | `codex plugin add swift-skills@claude-settings` | `uv run .github/scripts/antigravity.py install swift-skills` |
 
-| Skill                                                                                     | What it does                             | Download                                                                                                    |
-| ----------------------------------------------------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| [`swiftui-best-practices`](./plugins/swift-skills/skills/swiftui-best-practices/SKILL.md) | SwiftUI development and review guidance  | [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/swiftui-best-practices.zip) |
-| [`swiftui-audit`](./plugins/swift-skills/skills/swiftui-audit/SKILL.md)                   | Find SwiftUI API and identity issues     | [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/swiftui-audit.zip)          |
-| [`macos-release`](./plugins/swift-skills/skills/macos-release/SKILL.md)                   | Verify signing, notarization and updates | [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/macos-release.zip)          |
+| Skill                                                                                     | What it does                                              | Download                                                                                                    |
+| ----------------------------------------------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| [`swiftui-best-practices`](./plugins/swift-skills/skills/swiftui-best-practices/SKILL.md) | SwiftUI development and review guidance                   | [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/swiftui-best-practices.zip) |
+| [`swift-concurrency`](./plugins/swift-skills/skills/swift-concurrency/SKILL.md)           | Async/await, actors, Sendable and Swift 6 migration       | [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/swift-concurrency.zip)      |
+| [`swift-testing`](./plugins/swift-skills/skills/swift-testing/SKILL.md)                   | Macros, parameterized suites, traits and XCTest migration | [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/swift-testing.zip)          |
+| [`macos-app-patterns`](./plugins/swift-skills/skills/macos-app-patterns/SKILL.md)         | AppKit/SwiftUI coordinators, overlays and test isolation  | [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/macos-app-patterns.zip)     |
+| [`swiftui-audit`](./plugins/swift-skills/skills/swiftui-audit/SKILL.md)                   | Find SwiftUI API and identity issues                      | [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/swiftui-audit.zip)          |
+| [`macos-release`](./plugins/swift-skills/skills/macos-release/SKILL.md)                   | Verify signing, notarization and updates                  | [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/macos-release.zip)          |
 
 Pairs naturally with `apple-app-skills` for App Store and TestFlight releases.
+
+Upstreams: [twostraws/SwiftUI-Agent-Skill](https://github.com/twostraws/SwiftUI-Agent-Skill), [AvdLee/Swift-Concurrency-Agent-Skill](https://github.com/AvdLee/Swift-Concurrency-Agent-Skill), [AvdLee/Swift-Testing-Agent-Skill](https://github.com/AvdLee/Swift-Testing-Agent-Skill)
 
 </details>
 
@@ -752,7 +757,7 @@ Choose the Cloudflare services your project needs, then load the relevant specia
 | `claude plugin install modern-web-guidance@claude-settings` | `codex plugin add modern-web-guidance@claude-settings` | `uv run .github/scripts/antigravity.py install modern-web-guidance` |
 
 - Look up a platform decision such as accessible error announcements, browser support or CSS fallbacks. The pinned CLI requires Node 22+ and npm.
-- Build and publish Manifest V3 extensions with guidance for popup, background and content scripts.
+- Build and publish Manifest V3 extensions with guidance for service worker startup, tab lifecycle, popup checks and store reviews.
 
 | Skill                                                                                    | Download                                                                                                 |
 | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |

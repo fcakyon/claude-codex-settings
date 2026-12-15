@@ -50,19 +50,36 @@ If you need a more permissive `Sanitizer` that allows some XSS-unsafe elements o
 
 ## 3. Parsing User Input with `Document.parseHTML()`
 
-If you need to parse untrusted HTML without immediately inserting it into the live DOM, use `Document.parseHTML()`. This method returns a `Document` that has been sanitized according to default or custom rules, so you can inspect or transform the sanitized nodes (for example, to build a preview or extract text) before inserting them.
+If you need to parse untrusted HTML without immediately inserting it into the live DOM, use `Document.parseHTML()`. This method returns an inert `Document` that has been sanitized according to default or custom rules, so you can inspect or transform the sanitized nodes (for example, to build a preview or extract text) before inserting them.
 
 Move the resulting nodes into the page rather than serializing them to a string and re-parsing it with `innerHTML`, which can reintroduce mutation XSS (mXSS).
 
 ```javascript
 const rawHTML = '<p>Hello <script>console.log("bad")</script></p>';
 
+// Default sanitizer includes 'html', 'head', and 'body'
 const doc = Document.parseHTML(rawHTML);
 // doc.body now contains the sanitized nodes: <p>Hello </p>
 preview.replaceChildren(...doc.body.childNodes);
 ```
 
+> [!IMPORTANT]
+> `Document.parseHTML()` parses a full HTML document, so its sanitizer runs on the implicit `<html>`, `<head>`, and `<body>` elements too. When passing a custom `elements` allowlist (either a plain config object or a `Sanitizer` instance) to `Document.parseHTML()` or `Document.parseHTMLUnsafe()`, you **MUST** include `'html'` and `'body'` (plus `'head'` if you inspect head content). Omitting `'html'` or `'body'` removes them together with their children, leaving `doc.body` as `null` so `doc.body.childNodes` throws a `TypeError`. If you only need a fragment allowlist for direct DOM insertion, use `element.setHTML()` instead.
+
+```javascript
+const customDoc = Document.parseHTML(rawHTML, {
+  sanitizer: {
+    // 'html' and 'body' are required here; omitting either leaves customDoc.body null
+    elements: ['html', 'body', 'p', 'b', 'i', 'strong', 'em'],
+    attributes: ['class']
+  }
+});
+preview.replaceChildren(...customDoc.body.childNodes);
+```
+
 ## Fallbacks & browser support for Sanitizer API
+
+### Fallbacks & browser support for Sanitizer API
 
 Browser support for Sanitizer API: Limited availability.
 Supported by: Chrome 146 (Mar 2026), Edge 146 (Mar 2026), and Firefox 148 (Feb 2026).

@@ -32,24 +32,30 @@ ul::before {
 }
 ```
 
-Position the underline relative to the anchor using the inset properties and `anchor()` functions.
+Position the underline with logical insets and `anchor(self-start)` or `anchor(self-end)`. Unlike `start` and `end`, these keywords use the underline's own writing mode rather than its containing block's. This keeps the anchor sides consistent with the logical insets when an RTL tab list is inside an LTR page and no ancestor of the underline establishes a containing block within the RTL section.
 
 ```css
 ul::before {
   /* DO NOT use position-area, which can not be transitioned. */
-  /* Use calc() to offset the top slightly */
-  inset-block-start: calc(anchor(bottom) + .1lh);
-  inset-inline-start: anchor(left);
-  inset-inline-end: anchor(right);
+  /* Add a small gap between the indicator and the tab's block-end edge. */
+  inset-block-start: calc(anchor(self-end) + .1lh);
+  inset-inline-start: anchor(self-start);
+  inset-inline-end: anchor(self-end);
 }
 ```
 
-Draw the underline with a border. DO NOT use a background or `box-shadow`: forced colors mode removes both, leaving no indicator.
+Add a height and other visual styles. Forced colors mode replaces background colors, so in `@media (forced-colors: active)`, give the indicator a system color background, or the indicator disappears.
 
 ```css
 ul::before {
   /* Apply your project's styles for the indicator */
-  border-block-end: .25lh solid red;
+  block-size: .25lh;
+  background: red;
+
+  @media (forced-colors: active) {
+    /* A system color, which forced colors mode keeps, so the indicator stays visible */
+    background: CanvasText;
+  }
 }
 ```
 
@@ -82,17 +88,30 @@ This is only a visual indicator, and must not be a replacement for setting the a
 
 ## Fallback strategies
 
-Browser support for Anchor positioning: Limited availability.
-Supported by: Chrome 157 (Nov 2026), Edge 157 (Nov 2026), and Safari 27 (Sep 2026).
-Unsupported in: Firefox.
+### Anchor positioning
 
-If anchor positioning is not supported in the browser, use a `border-bottom` to add an underline. It will not be animated.
+Baseline status for the css.types.anchor capability: Newly available. It's been Baseline since 2026-01-13.
+Supported by: Chrome 125 (May 2024), Edge 125 (May 2024), Firefox 147 (Jan 2026), and Safari 26 (Sep 2025).
+
+If the browser lacks the anchor positioning used here, hide the pseudo-element and draw a static `border-block-end` on the active tab. The border follows the tab's writing mode.
 
 ```css
-ul li.active {
-  @supports not (position-anchor: auto) {
+@supports not (position-anchor: --active) {
+  ul::before {
+    content: none;
+  }
+
+  ul li.active {
     /* Choose a color appropriate to the app theme. */
-    border-bottom: .25lh var(--primary) solid;
+    border-block-end: .25lh solid currentColor;
   }
 }
 ```
+
+### Anchor positioning animations
+
+Browser support for Anchor positioning animations and transitions: Limited availability.
+Supported by: Chrome 125 (May 2024), Edge 125 (May 2024), and Safari 26 (Sep 2025).
+Unsupported in: Firefox.
+
+If the browser can position the underline but cannot transition `anchor()` values, keep the anchored underline. It moves directly to the new active tab when selection changes.

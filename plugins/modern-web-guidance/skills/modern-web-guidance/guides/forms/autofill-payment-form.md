@@ -85,7 +85,7 @@ Make sure to add appropriate `autocomplete` values in payment card forms. Withou
 <!-- inputmode="numeric" gives a numeric keyboard without the increment/decrement spinner -->
 <!-- DO NOT use type="number" — it adds increment/decrement controls and strips leading zeros -->
 <input id="cc-number" name="cc-number" type="text" autocomplete="cc-number"
-       inputmode="numeric" maxlength="19" pattern="[\d ]{13,19}" required>
+       inputmode="numeric" maxlength="50" pattern="[\d ]{10,30}" required>
 
 <!-- cc-name autofills with the name exactly as it appears on the card; Unicode pattern allows international names -->
 <input id="cc-name" name="cc-name" type="text" autocomplete="cc-name"

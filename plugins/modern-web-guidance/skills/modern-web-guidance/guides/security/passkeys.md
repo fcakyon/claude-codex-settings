@@ -25,6 +25,9 @@ For backend FIDO2/WebAuthn options generation and signature verification, develo
 *   **Ruby**: WebAuthn Ruby (github.com/cedarcode/webauthn-ruby)
 *   **PHP**: WebAuthn Framework (github.com/web-auth/webauthn-framework)
 
+### Post-Quantum (`ML-DSA`) Readiness
+Keep your backend WebAuthn library and runtime up to date so Relying Parties can negotiate and verify post-quantum **ML-DSA** passkeys (COSE IDs `-48` `ML-DSA-44`, `-49` `ML-DSA-65`, `-50` `ML-DSA-87`) as authenticators adopt them. Always keep options-generation and verification algorithm allowlists in sync, retain classical fallbacks (`-8` `EdDSA`, `-7` `ES256`, `-257` `RS256`), and ensure your credential public-key database column accommodates multi-kilobyte ML-DSA keys (see `passkey-registration` (via `npx -y modern-web-guidance@latest retrieve "passkey-registration"`)).
+
 ## 4. Use Case Reference Matrix
 
 Identify the matching use case below and retrieve its full implementation guide. Every use case has critical APIs (`PublicKeyCredential.parseCreationOptionsFromJSON`, `parseRequestOptionsFromJSON`, `signalAllAcceptedCredentials`, `signalCurrentUserDetails`, `signalUnknownCredential`, conditional mediation, AAGUID handling, etc.) that are documented only in the per-use-case guide. Do NOT skip this retrieval step, and do NOT substitute third-party library wrappers (such as SimpleWebAuthn's `startAuthentication`/`startRegistration`) on the client — call the native WebAuthn browser APIs directly. Library recommendations in Section 3 apply to the **server-side** (backend FIDO2 verification) only.

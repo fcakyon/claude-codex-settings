@@ -489,6 +489,7 @@ For detailed API patterns and publishing guidance, read the relevant file BEFORE
 | Tab/desktop capture | `references/extensions/media-capture.md` |
 | User scripts | `references/extensions/user-scripts.md` |
 | Message passing | `references/extensions/message-passing.md` |
+| Runtime pitfalls & startup | `references/extensions/runtime-pitfalls.md` |
 | Icons | `references/extensions/icons.md` |
 | CHROMEWEBSTORE.md template | `references/webstore/chromewebstore-template.md` |
 | Privacy policy guidance | `references/webstore/privacy-policy.md` |

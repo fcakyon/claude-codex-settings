@@ -37,6 +37,37 @@ controller.abort();
 
 Aborting the registration signal only unregisters the tool — it does not cancel executions that are already running. Tools that start long-running work must also honor the per-execution signal described below, or unregistering will leave orphaned requests and stale UI updates behind.
 
+### Signaling pending registration with `waitForToolsUntil()`
+
+Since Chrome 160, `document.modelContext.waitForToolsUntil(promise)` tells browser agents that the page is still registering its tools and that they should wait until `promise` settles before reading them. Without it, an agent that reads tools mid-update (e.g. while an SPA loads a new route's tools or a lazy-loaded module initializes) can see an empty or stale tool list.
+
+* **Use it when tool registration depends on asynchronous work** after the page starts, such as loading tools on SPA route changes or fetching data/code before calling `registerTool()`. Pass a promise that settles once all of those tools are registered. You don't need to call `waitForToolsUntil()` for standalone synchronous `registerTool()` calls.
+* **Call it as many times as needed.** The page's tools are considered ready once every promise passed to it has settled (fulfilled or rejected).
+* **It cannot block agents forever.** Agents stop waiting after a timeout (currently 10 seconds in Chrome), even if a promise never settles. Don't rely on it for work that takes longer.
+
+```javascript
+let controller;
+
+function onRouteChange(route) {
+  // Unregister the previous route's tools.
+  controller?.abort();
+  controller = new AbortController();
+  const { signal } = controller;
+
+  const toolsUpdated = (async () => {
+    // Load the new route's tools asynchronously before registering them.
+    const tools = await loadRouteTools(route);
+    if (signal.aborted) return;
+    await Promise.allSettled(tools.map((tool) =>
+      document.modelContext.registerTool(tool, { signal })
+    ));
+  })();
+  // Agents wait for the new route's tools instead of reading an empty or partial list.
+  // Optional chaining: earlier WebMCP versions support registerTool() but not waitForToolsUntil().
+  document.modelContext.waitForToolsUntil?.(toolsUpdated);
+}
+```
+
 ### Controlling cross-origin tool exposure with `exposedTo`
 
 By default, a registered tool is private to the registering document and same-origin frames. When your application is embedded in an `<iframe>` (or embeds third-party widgets) and you need ancestor or sibling frames to discover and invoke the tool, specify the allowed origins using `exposedTo`.
@@ -113,6 +144,77 @@ await document.modelContext.registerTool({
       return { error: "Pass a search query and a supported sort order.", sortOrders: SORT_ORDERS };
     }
     return await productService.search({ query, sort }, { signal });
+  },
+  annotations: { readOnlyHint: true },
+});
+```
+
+## Declaring Return Values with `outputSchema`
+
+Since Chrome 159, a tool definition accepts an optional `outputSchema`: a JSON Schema object describing the value `execute` returns.
+
+* **Separate intent from structure**: Keep `description` focused on what the tool does and when to call it. **DO NOT** list returned property names, types, or chaining IDs in `description`; declare them in `outputSchema` instead.
+* **Use `outputSchema` selectively**: Add it to consolidated read or search tools that return multiple fields, to mutating actions that return updated state (e.g. `{ items, subtotal, total }` after a cart update), and to tools that return IDs consumed by other tools. Omit it on narrow reads with obvious outputs (e.g. a single number), actions that return only a status or confirmation, and UI navigation tools, since every schema costs prompt tokens.
+* **Keep `execute()` aligned with `outputSchema`**: Return a JSON-serializable value that matches the schema. Agents can validate results against `outputSchema` and send the model a tool error instead of the result when it doesn't match. This includes structured error payloads: if `execute` can return `{ error: "..." }`, allow that shape in `outputSchema` (e.g. with `anyOf`), or the agent may never see your error message.
+
+```javascript
+await document.modelContext.registerTool({
+  name: "search_flights",
+  // Say what the tool does and when to use it; the result shape lives in `outputSchema`.
+  description: "Searches available flights between two airports. Use before booking a flight.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      from: { type: "string", description: "Departure airport IATA code." },
+      to: { type: "string", description: "Arrival airport IATA code." },
+    },
+    required: ["from", "to"],
+  },
+  outputSchema: {
+    anyOf: [
+      {
+        type: "object",
+        properties: {
+          flights: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                // Declared here so the agent knows to pass it to `book_flight`.
+                flightId: { type: "string", description: "Pass to book_flight." },
+                departureTime: { type: "string", format: "date-time" },
+                price: { type: "number" },
+              },
+              required: ["flightId", "departureTime", "price"],
+            },
+          },
+        },
+        required: ["flights"],
+      },
+      // Allow the structured error payload so validation doesn't swallow it.
+      {
+        type: "object",
+        properties: { error: { type: "string" } },
+        required: ["error"],
+      },
+    ],
+  },
+  async execute({ from, to }, { signal }) {
+    if (typeof from !== "string" || typeof to !== "string") {
+      return { error: "Pass departure and arrival airport codes." };
+    }
+    try {
+      const flights = await flightService.search({ from, to }, { signal });
+      // Return only the declared fields, matching `outputSchema`.
+      return {
+        flights: flights.map(({ id, departureTime, price }) => ({ flightId: id, departureTime, price })),
+      };
+    } catch (err) {
+      // A cancelled execution is re-thrown, not returned as an error value.
+      if (signal.aborted) throw err;
+      // Matches the `{ error }` branch of `outputSchema`, so the agent sees the message.
+      return { error: err instanceof Error ? err.message : String(err) };
+    }
   },
   annotations: { readOnlyHint: true },
 });
@@ -404,8 +506,10 @@ All the rules in this guide still apply when you use these integrations:
 *   **Registration Options**:
     *   **signal**: (Optional) An `AbortSignal` used to unregister the tool when it is no longer needed.
     *   **exposedTo**: (Optional) An array of secure origin strings controlling which documents in the document tree are allowed to discover and execute the tool across frame boundaries.
+*   **waitForToolsUntil(promise)**: (Optional, Chrome 160+) Tells browser agents to wait until `promise` settles before reading the page's tools.
 *   **Tool Discovery Options (`ModelContextGetToolOptions`)**:
     *   **fromOrigins**: (Optional) An array of secure origin strings to query in accessible frames. Calling `getTools()` without `fromOrigins` queries only same-origin documents.
+*   **outputSchema**: (Optional, Chrome 159+) A JSON Schema object describing the value `execute` returns. Add it selectively to multi-field read/search tools, mutating actions that return updated state, and tools returning IDs for chaining.
 *   **Return Format**: The `execute` function can return any JSON-serializable value (object, array, string, number, boolean). The message of an exception thrown from `execute` is not forwarded to the agent, so return actionable errors as structured error payloads (e.g. `{ error: "..." }`) via the tool's return value so the agent can read and act on them.
 *   **Secure Context**: WebMCP requires HTTPS. All origins in `exposedTo` and `fromOrigins` must also be potentially trustworthy.
 *   **Deprecated/Removed**: `navigator.modelContext` (deprecated in Chromium 150), `unregisterTool()`, `provideContext()`, and `clearContext()` are no longer supported.
@@ -421,3 +525,5 @@ if ('modelContext' in document) {
   // Register tools
 }
 ```
+
+`'modelContext' in document` does not guarantee `waitForToolsUntil()` exists, so call it with optional chaining. Without it, tools still register, but agents may read them before registration finishes.

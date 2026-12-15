@@ -16,6 +16,7 @@ upstream="$stage/node_modules/modern-web-guidance"
 rm -rf "$REPO_ROOT/$web/guides"
 cp -R "$upstream/skills/modern-web-guidance/guides" "$REPO_ROOT/$web/"
 sync_dir "$upstream/skills/chrome-extensions" "$extension" SKILL.md references/
+node "$REPO_ROOT/.github/scripts/modern-web-guidance/patch-chrome-extensions.mjs" "$REPO_ROOT/$extension"
 for skill in "$web" "$extension"; do
   cp "$upstream/LICENSE" "$upstream/THIRD_PARTY_NOTICES" "$REPO_ROOT/$skill/"
   create_zip "$skill"
