@@ -13,6 +13,7 @@ Guidelines for implementing preventative security measures on the web safely and
   - 1.3 Secure Cookies
   - 1.4 Clickjacking Protection (Frame-Ancestors & X-Frame-Options)
   - 1.5 Secure Window Messaging (postMessage)
+  - 1.6 Secure WebSocket Connections
 - Phase 2: Discovery & Data Collection (Prerequisites)
   - 2.1 Inspect the Application
   - 2.2 Deploy Report-Only Policies
@@ -54,6 +55,8 @@ Before attempting to deploy global security policies, focus on code-level hygien
 - **DO**: Deliver resources over HTTPS to protect against both passive and active network attackers.
 - **DO**: Serve a header like `Strict-Transport-Security: max-age=31536000; includeSubDomains; preload` to force HTTPS whenever possible.
 - **TIP**: In production rollout, start with a short `max-age` (e.g., 300 seconds) and incrementally increase to 1 year. A misconfigured HSTS with a long max-age can render the site permanently inaccessible until the cache expires in every browser that saw it.
+- **DO**: Enable TLS 1.3 with hybrid post-quantum key exchange (`X25519MLKEM768` preferred first) across both edge/CDN and origin (including edge-to-origin links) on modern TLS stacks (such as OpenSSL 3.5+, BoringSSL, or Go 1.24+), and remove hardcoded legacy curve pins (such as `ssl_ecdh_curve` or `CurvePreferences` restricted to `P-256`/`X25519`) that override modern defaults. Use `P-384` as the classical fallback on controlled edge-to-origin links or where policy restricts 256-bit curves; on public endpoints, keep standard classical fallback curves behind `X25519MLKEM768` to avoid extra HelloRetryRequest round-trips or breaking older clients.
+- **DO**: Automate TLS certificate renewal (for example, via ACME) so certificates can rotate rapidly as Web PKI transitions to post-quantum certificates.
 
 ### 1.2 Avoid Dangerous DOM Sinks
 - **DO**: Prefer `textContent` or `innerText` over `innerHTML` when setting text content.
@@ -81,6 +84,7 @@ Ensure session and application cookies are configured securely by default, wheth
 - **DO**: Set `HttpOnly` (`httpOnly: true`) on session and authentication cookies so they cannot be read by injected client-side scripts, and explicitly set `SameSite=Lax` (`sameSite: 'lax'`) for standard first-party cookies.
 - **DO**: If your application will be embedded as an iframe in third-party contexts, use `SameSite=None; Secure; Partitioned`.
 - **DO NOT**: Rely on unpartitioned `SameSite=None` — these are being systematically blocked for tracking prevention.
+- **DO**: For tamper-proof session cookies, use opaque random session IDs or server-side symmetric authentication/encryption (`HMAC-SHA256` or `AES-GCM`) — which are already post-quantum safe and compact — rather than asymmetrically signed cookies or JWTs (which rely on quantum-vulnerable classical algorithms or approach/exceed RFC 6265's 4,096-byte cookie limit with Base64url-encoded post-quantum signatures).
 
 ```http
 Set-Cookie: __Host-session_id=value; SameSite=Lax; HttpOnly; Secure; Path=/
@@ -125,6 +129,39 @@ window.addEventListener('message', (event) => {
 
 // Sender (Safe)
 targetWindow.postMessage({ action: 'update' }, 'https://trusted-origin.com');
+```
+
+### 1.6 Secure WebSocket Connections
+Browsers do **not** enforce CORS on WebSocket handshakes and still attach eligible cookies to upgrade requests (including `SameSite=Lax` and `SameSite=Strict` cookies from same-site subdomains or ports, `SameSite=None` cookies cross-site, and unattributed cookies in browsers without `Lax`-by-default), so WebSocket endpoints require explicit server-side `Origin` validation to prevent Cross-Site WebSocket Hijacking (CSWSH).
+- **DO**: Use `wss://` (TLS) for non-local public WebSocket endpoints. Although `https://` Mixed Content blocks public `ws://` connections, `http://` pages and hardcoded `ws://` configurations remain vulnerable; reserve `ws://` for loopback development or explicit Local Network Access exemptions (private IP literals and `.local` mDNS hostnames; see `local-network-access` (via `npx -y modern-web-guidance@latest retrieve "local-network-access"`)).
+- **DO**: Strictly validate the `Origin` header against an explicit allowlist of trusted origins inside the WebSocket handshake handler (for example, an HTTP/1.1 `upgrade` or HTTP/2 Extended `CONNECT` handler), rejecting missing or unexpected origins with HTTP `403` before completing the handshake.
+- **DO NOT**: Rely on `Sec-Fetch-*` headers instead of `Origin` on WebSocket handshakes — not all browsers send `Sec-Fetch-*` on WebSocket upgrades (so rejecting missing headers breaks connections, while allowing missing headers leaves those browsers unprotected), and `Sec-Fetch-Site: same-site` still permits untrusted subdomains.
+- **DO NOT**: Pass authentication tokens or secrets in WebSocket URL query parameters (`wss://example.com/ws?token=...`) or `Sec-WebSocket-Protocol` headers — both leak credentials into server access logs and proxies.
+- **DO**: Authenticate WebSocket sessions by pairing strict server-side `Origin` validation with hardened session cookies (§1.3 — note that `__Host-` cookies are host-only and will not be sent to a separate WebSocket subdomain, which requires `__Secure-` with `Domain` or non-cookie auth), or by requiring authentication in the first WebSocket message over `wss://` (closing the socket after a short timeout if unauthenticated).
+
+```javascript
+import { WebSocketServer } from 'ws';
+
+// Replace with your application's trusted origin(s)
+const ALLOWED_ORIGINS = new Set(['https://app.example.com']);
+// Use noServer so `ws` does not register a competing `upgrade` listener that bypasses checks.
+const wss = new WebSocketServer({ noServer: true });
+
+server.on('upgrade', (req, socket, head) => {
+  // Node drops its default socket error handler on `upgrade`; prevent unhandled ECONNRESET crashes.
+  socket.on('error', () => {});
+
+  const origin = req.headers.origin;
+  if (!origin || !ALLOWED_ORIGINS.has(origin)) {
+    socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    return;
+  }
+
+  // Verify the hardened session cookie (§1.3) or enforce first-message auth with a short timeout.
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    wss.emit('connection', ws, req);
+  });
+});
 ```
 
 ## Phase 2: Discovery & Data Collection (Prerequisites)
@@ -293,14 +330,19 @@ Set CORP explicitly on each response based on whether it should be embeddable in
 
 Highest deployment breakage risk. You only need to deploy this infrastructure if the application requires features relying on `SharedArrayBuffer` (e.g., WebAssembly multi-threading or shared memory architectures). If not required, skip this policy group.
 
-- **Preferred path (Chromium environments)**: Enable `Document-Isolation-Policy: isolate-and-credentialless`. This provides client-side isolation comparable to COEP while instructing the browser to strip cookies and authentication credentials from non-CORS cross-origin resource fetches rather than blocking them outright. Note that this is supported primarily in Chrome (142+) and other vendors have not yet shown interest, so evaluate carefully based on your target audience. Apps that need to *block* cross-origin resources lacking explicit CORP opt-in (rather than load them with credentials stripped) can adopt `isolate-and-require-corp` instead. This is stricter and harder to deploy — it requires the same subresource audit as the cross-browser path below.
-- **Cross-browser path (Complex enforcement)**: Require `Cross-Origin-Opener-Policy: same-origin` coupled with `Cross-Origin-Embedder-Policy: require-corp`. Every embedded subresource (images, styles, external media) MUST serve an explicit `Cross-Origin-Resource-Policy` header or the browser will prevent it from loading.
+- **DO (Cross-browser default — COOP + COEP)**: Serve the document with `Cross-Origin-Opener-Policy: same-origin` coupled with `Cross-Origin-Embedder-Policy: require-corp` (or `Cross-Origin-Embedder-Policy: credentialless` where supported). Under `require-corp`, every cross-origin subresource (images, scripts, styles, media) MUST explicitly opt in via either a `Cross-Origin-Resource-Policy` header (`cross-origin` or `same-site`) or CORS (`crossorigin` attribute paired with `Access-Control-Allow-Origin`), and any embedded cross-origin `<iframe>` must both send `Cross-Origin-Resource-Policy` (`cross-origin` or `same-site`) and enforce COEP, or the browser will block it.
 
 ```http
 Cross-Origin-Opener-Policy: same-origin
 Cross-Origin-Embedder-Policy: require-corp
 Cross-Origin-Resource-Policy: same-origin
 ```
+
+Browser support for Document-Isolation-Policy: Limited availability.
+Supported by: Chrome 137 (May 2025) and Edge 137 (May 2025).
+Unsupported in: Firefox and Safari.
+
+- **DO (Alternative where supported — Document-Isolation-Policy)**: Where supported, you can serve `Document-Isolation-Policy: isolate-and-credentialless` on the document requiring `SharedArrayBuffer` to isolate at the document level without severing cross-origin `window.opener` popup references or requiring embedded third-party iframes to deploy COEP, while stripping cookies and credentials from non-CORS cross-origin subresource requests. Use `Document-Isolation-Policy: isolate-and-require-corp` instead if you need to block cross-origin subresources lacking explicit CORP or CORS opt-in.
 
 #### 3.7 Fetch Metadata (Resource Isolation)
 Server-side enforcement that uses `Sec-Fetch-*` request headers to reject suspicious cross-site requests. Requires the cross-site integration mapping from §2.1 before enforcing.
@@ -310,6 +352,7 @@ Server-side enforcement that uses `Sec-Fetch-*` request headers to reject suspic
 - **DO**: Include `Vary: Sec-Fetch-Dest, Sec-Fetch-Mode, Sec-Fetch-Site` to prevent intermediate caches (CDNs) from serving cached responses to attackers.
 - **CAUTION**: `same-site` trusts every subdomain under your eTLD+1. If any subdomain hosts user-generated content, a legacy app, or otherwise untrusted code, drop `same-site` from the allowlist and accept only `same-origin` and `none`.
 - **CAUTION**: Misconfiguring these checks will block legitimate API requests coming from cross-site integrations, SSO handlers, or Webhooks. Ensure you log and test your `Sec-Fetch-*` constraints beforehand.
+- **CAUTION**: Fetch Metadata middleware does not cover WebSocket handshakes; validate `Origin` in your WebSocket handshake handler (see §1.6).
 
 ```javascript
 app.use((req, res, next) => {
@@ -349,16 +392,15 @@ These carry significantly lower breakage risk than the core enforcement track. T
 
 #### Permissions Policy
 - **DO**: Disable unused browser features (camera, geolocation, microphone) for the page and iframes using Structured Fields syntax.
-- **DO**: Disable `focus-without-user-activation` for third-party iframes to prevent focus stealing.
 - **DO**: When delegating features to an iframe, use the `allow` attribute in HTML *in addition* to the header.
 - **CAUTION**: Unintentionally blocking a delegated feature will cause silent failures in third-party widgets (like embedded video players or payment gateways). Audit third-party dependencies before blocking.
 
 ```http
-Permissions-Policy: camera=(), geolocation=(), microphone=(), focus-without-user-activation=()
+Permissions-Policy: camera=(), geolocation=(), microphone=()
 ```
 
 ```html
-<iframe src="https://trusted-video.com/player" allow="fullscreen; camera; focus-without-user-activation 'none'"></iframe>
+<iframe src="https://trusted-video.com/player" allow="fullscreen"></iframe>
 ```
 
 #### Subresource Integrity (SRI)

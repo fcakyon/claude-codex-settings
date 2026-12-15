@@ -2,7 +2,7 @@
 
 Breadcrumbs show where the user is in a site hierarchy and link to each ancestor page.
 
-This is not for switching between views of the same page (tabs) or for site-wide navigation (a navbar).
+This is not for switching between views of the same page (see `tabs` (via `npx -y modern-web-guidance@latest retrieve "tabs"`)) or for site-wide navigation (see `navbar` (via `npx -y modern-web-guidance@latest retrieve "navbar"`)).
 
 ## 1. Semantics
 
@@ -35,7 +35,7 @@ This is not for switching between views of the same page (tabs) or for site-wide
 
 ### Shaped segments
 
-Pick the simplest technique that produces the shape, and use **one** shape per trail. The snippets are alternatives, not meant to be combined.
+Pick the simplest technique that produces the shape, and use **one** shape per trail. The snippets are alternatives, not meant to be combined. For other shapes and their fallbacks, see `element-shape` (via `npx -y modern-web-guidance@latest retrieve "element-shape"`).
 
 - Selectors are illustrative; use your own hook (`.breadcrumb` here). Scope to `> ol > li > a`.
 - Make the slant or point size responsive with `clamp()` and container units (`cqi`).

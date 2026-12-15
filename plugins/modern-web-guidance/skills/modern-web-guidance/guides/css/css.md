@@ -238,8 +238,9 @@ See `visual-effects` (via `npx -y modern-web-guidance@latest retrieve "visual-ef
 
 ## 9. Shapes
 
-- Use `corner-shape: squircle` for more aesthetically pleasing curves as a progressive enhancement over regular rounded corners.
-- Use elliptical `border-radius` (e.g., `10px / 20px`) for proportional curves without extra elements.
+Use `corner-shape: squircle` for more aesthetically pleasing curves as a progressive enhancement over regular rounded corners.
+
+See `element-shape` (via `npx -y modern-web-guidance@latest retrieve "element-shape"`) for giving elements non-rectangular shapes such as triangles and other polygons, arrows, speech bubbles, and more.
 
 ## 10. Transitions & animations
 

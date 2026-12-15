@@ -1,8 +1,8 @@
 {
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "swift-skills",
-  "version": "1.1.4",
-  "description": "Review SwiftUI code and verify signed, notarized Mac app releases.",
+  "version": "1.2.0",
+  "description": "Review SwiftUI, concurrency, testing, macOS patterns and notarized Mac releases.",
   "homepage": "https://github.com/fcakyon/claude-codex-settings#plugins",
   "repository": "https://github.com/fcakyon/claude-codex-settings",
   "license": "MIT"

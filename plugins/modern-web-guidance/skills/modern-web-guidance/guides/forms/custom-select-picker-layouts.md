@@ -98,7 +98,7 @@ select.grid-picker {
       box-sizing: border-box;
       min-inline-size: 1.6em;
       aspect-ratio: 1;
-      padding-right: 0.12em;
+      padding-bottom: 0.12em;
       padding-left: 0.05em;
       border-radius: 50%;
       background: var(--primary-color);
