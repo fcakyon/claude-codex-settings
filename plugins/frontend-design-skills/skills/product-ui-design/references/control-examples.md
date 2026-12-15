@@ -526,9 +526,19 @@ const sort = params.get("sort") === "recent" ? "recent" : "popular"
 </button>
 ```
 
+## Bad vs good: desktop detail headers
+
+Count the rows between the top bar and the first line of content, with the side panel open at the narrowest desktop width.
+
+| Avoid                                                                                          | Prefer                                                                                                     |
+| ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Five or six chrome rows: back link, actions, title, source chip, account picker, session nav. | Title and actions on one row, one metadata line for source, time and account, and one session picker.     |
+| `< Meetings` above a detail while the meeting list stays visible beside it.                    | No back link while the list is on screen. Keep it on phones, where the list is gone.                       |
+| A third column that squeezes a control to `Re…` when a side panel opens.                       | Drop secondary labels to icons or fold them into the picker before any control truncates.                  |
+
 ## Bad vs good: compact count triggers
 
-Keep a short visible noun beside the count, since a bare number explained only by a hover tooltip fails on touch. Pair the accent fill with its foreground token and keep the focus ring.
+Keep a short visible noun beside the count, or put the count in a row that already names it, since a bare number explained only by a hover tooltip fails on touch. A universal icon such as `+`, search or close can stay icon-only with an accessible name. Pair the accent fill with its foreground token and keep the focus ring.
 
 ```tsx
 // Bad: a bare number with dark ink on a saturated fill
@@ -622,6 +632,66 @@ Reserve padding for an overlaid copy button and let long commands wrap, so text 
 <pre className="pe-14">
   <code className="wrap-anywhere whitespace-pre-wrap">{command}</code>
 </pre>
+```
+
+## Bad vs good: notes editors
+
+Notes are one document that saves as people type, not a write box above a stack of saved cards. Give the editor one frame, never a bordered input inside a bordered card, and keep its text at `1rem` with a line height near `1.5`.
+
+```tsx
+// Bad: a bordered field inside a bordered card, then a second card of saved notes
+<div className="rounded-xl border p-4"><textarea className="rounded-lg border text-sm" /></div>
+<div className="rounded-xl border p-4">{saved.map(renderNote)}</div>
+
+// Good: one autosaving document with a quiet save state
+<textarea
+  aria-label="Meeting notes"
+  value={doc}
+  onChange={(e) => { setDoc(e.target.value); saveSoon(e.target.value) }}
+  className="input-shell min-h-40 w-full p-4 text-base leading-normal"
+/>
+<p role="status" className="text-xs text-muted">{saveState}</p>
+```
+
+When a non-modal panel such as a live transcript floats over the page, measure its height and reserve that space at the end of the scroller, so the last line and the caret stay above it. Move the caret into view with `scrollIntoView({ block: "nearest" })`, the smallest scroll that works.
+
+```ts
+// Bad: a fixed guess that breaks as soon as the panel grows
+main.style.paddingBottom = "120px"
+
+// Good: follow the live panel height
+new ResizeObserver(([entry]) => {
+  const clearance = `${entry.borderBoxSize[0].blockSize + 12}px`
+  main.style.paddingBottom = clearance
+  main.style.scrollPaddingBottom = clearance
+}).observe(panel)
+```
+
+## Bad vs good: streaming tool activity
+
+Show work the moment a question is sent. Each tool call is a borderless row with a verb and its target, a spinner while it runs and a quiet checkmark when it returns. Once answer text starts, fold the rows into one `Checked 2 sources` disclosure above the answer.
+
+```tsx
+// Bad: a blank spinner, then every step as a bordered card above the answer
+{!answer && <Spinner />}
+{steps.map((s) => <div key={s.id} className="rounded-lg border p-3">{s.name}</div>)}
+
+// Good
+const step = (s) => (
+  <li key={s.id} className="flex items-center gap-2 text-sm">
+    <span className="font-medium">{s.label}</span>
+    <span className="min-w-0 truncate text-muted">{s.target}</span>
+    {s.done ? <CheckIcon aria-label="Done" /> : <Spinner aria-label="Running" />}
+  </li>
+)
+{answer ? (
+  <details>
+    <summary className="text-sm text-muted">Checked {steps.length} {steps.length === 1 ? "source" : "sources"}</summary>
+    <ul>{steps.map(step)}</ul>
+  </details>
+) : (
+  <ul aria-live="polite">{steps.map(step)}</ul>
+)}
 ```
 
 ## Bad vs good: row actions
@@ -747,18 +817,9 @@ After a single choice such as an RSVP, show only the chosen answer with a quiet 
 </div>
 ```
 
-Place each hidden option beside the answer with your own offsets. Keyboard focus and a tap state reveal them, and a mouse pick keeps them shut until the pointer leaves, so reshuffled options never land under the cursor. While a pick is sent, keep the others hidden instead of dimming them, since a dim rule can outrank the hide rule by specificity.
+Place each hidden option beside the answer with your own offsets. Keyboard focus and a tap state reveal them, and a mouse pick keeps them shut until the pointer leaves, so reshuffled options never land under the cursor. While a pick is sent, keep the others hidden rather than dimmed.
 
 ```css
-/* Bad: the dim (0,3,0) beats the hide rule (0,2,0), so hidden options show at 60% while busy */
-.choice[aria-disabled]:not([aria-pressed="true"]) {
-  opacity: 0.6;
-}
-.answered > [aria-pressed="false"] {
-  opacity: 0;
-}
-
-/* Good: hidden options leave the flow and reveal as an overlay, never while a pick is sent */
 .answered {
   position: relative;
 }
@@ -826,6 +887,25 @@ Draw every person through one avatar component with a fixed size scale. Beside a
   </Avatar>
   Jane Doe
 </button>
+```
+
+## Bad vs good: saved link rows
+
+A saved link leads with the provider icon and a readable title in the foreground color, wrapped to two lines. Use the resolved page title, or a clean offline name such as `Google Doc`, `owner/repo#12` or `example.com/brief`, with one quiet metadata line below. A truncated raw URL in accent color reads as an error and cuts off the part that tells links apart.
+
+```tsx
+// Bad: a truncated accent URL over a passive status line
+<a href={link.url} className="truncate text-accent">{link.url}</a>
+<p className="text-xs text-muted">Added by you, link saved, content not read</p>
+
+// Good
+<a href={link.url} className="flex min-w-0 items-start gap-3">
+  <ProviderIcon url={link.url} className="size-5 shrink-0" aria-hidden="true" />
+  <span className="min-w-0">
+    <span className="line-clamp-2 wrap-anywhere text-foreground">{link.title ?? offlineName(link.url)}</span>
+    <span className="block truncate text-xs text-muted">{new URL(link.url).hostname}</span>
+  </span>
+</a>
 ```
 
 ## Bad vs good: adding to a record
@@ -988,33 +1068,43 @@ A side panel docks beside the page on desktop, where the page reflows and never 
 }
 ```
 
+## Bad vs good: floating docks and concentric corners
+
+A phone dock is one floating capsule with an icon over a short label per destination. Nested corners stay concentric: the outer radius equals the inner radius plus the gap and border between them, so a `20px` capsule with a `4px` inset and `1px` border holds a `15px` active indicator. `border-radius: 999px` clamps to half the height, which turns a 44-60 px wide indicator into a pinched oval. Keep `999px` for a detached circular icon button, such as Ask beside the dock.
+
+```css
+/* Bad: a pill inside a pill, and a blurred header that owns the fixed dock */
+header { backdrop-filter: blur(16px); }
+header .dock { position: fixed; bottom: 12px; border-radius: 999px; }
+.dock [aria-current="page"] { border-radius: 999px; }
+
+/* Good: concentric corners, with the blur on the dock itself */
+.dock {
+  position: fixed;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  backdrop-filter: blur(16px);
+}
+.dock [aria-current="page"] { border-radius: 15px; }
+.ask-button { border-radius: 999px; }
+```
+
+`backdrop-filter`, `transform` and `filter` make an element the containing block for its `position: fixed` descendants, so a dock inside a blurred `<header>` scrolls and clips with it. Render the dock as a sibling of the header, or blur a `::before` layer instead. Check the dock at `320 px` as well as `390 px`, where neighbors such as `Meetings` and `Calendar` must still read as separate labels.
+
 ## Bad vs good: label target controls
 
-The square and its text must both toggle. In compound checkboxes, put the visual control inside the label part.
+The square and its text must both toggle. In a compound checkbox, a control rendered as a sibling of the label part ignores clicks on the square, so nest it inside the label part. Keep descriptions and field errors outside it so they do not toggle the box.
 
 ```tsx
-// Bad: the control is a sibling outside the label, so clicking the square does nothing
-<Checkbox isSelected={done} onChange={setDone}>
-  <Checkbox.Control className="checkbox__control">
-    <Checkbox.Indicator />
-  </Checkbox.Control>
-  <Checkbox.Content>
-    <Label>{task.title}</Label>
-  </Checkbox.Content>
-</Checkbox>
-
-// Good: the control sits inside the label target, so the square and the text both toggle
 <Checkbox isSelected={done} onChange={setDone}>
   <Checkbox.Content className="flex min-h-11 items-center gap-2.5">
-    <Checkbox.Control className="checkbox__control">
-      <Checkbox.Indicator />
-    </Checkbox.Control>
+    <Checkbox.Control><Checkbox.Indicator /></Checkbox.Control>
     <Label>{task.title}</Label>
   </Checkbox.Content>
 </Checkbox>
 ```
-
-Keep descriptions and field errors outside the label part so they do not toggle the box.
 
 ## Bad vs good: narrow rails and translated labels
 
@@ -1040,16 +1130,6 @@ A Settings menu label reads `Settings`, `Einstellungen` or `Ayarlar`. A fixed 76
 
 Let a labeled rail grow with its content. If the design calls for an icon-only rail at a breakpoint, hide the visual labels for as long as the rail stays narrow and retain accessible names. Widen the rail when the labels reappear.
 
-A URL that names its language serves that language and never redirects. Negotiate from headers or a saved choice only at the root.
-
-```ts
-// Bad: every page, including /en/privacy, redirects to the preferred language
-export const config = { matcher: ["/", "/privacy", "/terms", "/en", "/en/privacy", "/en/terms"] };
-
-// Good: only the root picks a language
-export const config = { matcher: ["/"] };
-```
-
 ## Bad vs good: mobile date grids and overlay containment
 
 Native `date`, `month`, and `time` inputs enforce wider intrinsic widths in iOS Safari than desktop browsers. Start date/time form grids at `grid-cols-1` on phones and add `min-w-0` so inputs never overflow bordered cards or overlap neighboring columns. Never place `contain: layout`, `paint`, `strict`, or `content` (`contain-layout`, `contain-content`) on an ancestor that renders `position: fixed` sheets or dialogs, because layout containment traps fixed positioning inside that box and misaligns pointer hit targets.
@@ -1072,3 +1152,10 @@ Native `date`, `month`, and `time` inputs enforce wider intrinsic widths in iOS 
   </div>
 </section>
 ```
+
+## Bad vs good: direct pickers
+
+| Avoid                                                     | Prefer                                                                                                                           |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| A list of window titles to choose what to capture.        | Highlight the window under the pointer and capture on click, with Escape to cancel and the list kept as a keyboard fallback.     |
+| A text field that expects a language code such as `tr-TR`. | A searchable popover with recent and preferred languages pinned first, each shown by name, and `Auto` as the default.            |

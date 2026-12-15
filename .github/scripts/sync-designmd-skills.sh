@@ -7,7 +7,12 @@ source "$(dirname "$0")/_helpers.sh"
 clone_or_update https://github.com/google-labs-code/stitch-skills google-stitch-skills
 
 extract_target="plugins/designmd-skills/skills/extract-design-md"
+# Keep the repo-owned example, which follows the canonical design-md format and product-ui-design glass rules.
+example="$REPO_ROOT/$extract_target/examples/DESIGN.md"
+kept_example="$(mktemp)"
+cp "$example" "$kept_example"
 sync_dir "$HOME/dev/google-stitch-skills/plugins/stitch-design/skills/extract-design-md" "$extract_target" .
+mv "$kept_example" "$example"
 
 python3 "$REPO_ROOT/.github/scripts/designmd-skills/patch-extract-skill.py" "$REPO_ROOT/$extract_target/SKILL.md"
 

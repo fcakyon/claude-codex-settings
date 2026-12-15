@@ -1279,14 +1279,16 @@ test("pb_data folders hold runtime data and are never audited", (t) => {
   assert.equal(files, 1);
 });
 
-test("tight-label-box flags unwrapped multi-button action rows while sparing wrapped, stacked, scrolling, and single/icon rows", (t) => {
+test("tight-label-box flags unwrapped multi-button action rows while sparing wrapped, stacked, scrolling, single/icon, and short literal pairs", (t) => {
   const marked = [
     '<div className="rounded-xl border p-4"><div className="flex gap-2"><Button>Einstellungen speichern</Button><Button>Abbrechen</Button></div></div>',
     '<div className="inline-flex items-center gap-2"><PrimaryButton>Save changes</PrimaryButton><SecondaryButton>Cancel</SecondaryButton></div>',
-    '<div className="flex sm:flex-wrap gap-2"><button type="button">Approve</button><button type="button">Reject</button></div>',
+    '<div className="flex sm:flex-wrap gap-2"><button type="button">Approve request</button><button type="button">Reject</button></div>',
     '<div className="flex gap-2"><Tooltip><Button>Export CSV</Button></Tooltip><Button>Print report</Button></div>',
     '<div role="dialog"><div className="flex justify-end gap-2"><Button>Cancel</Button><Button>Delete permanently</Button></div></div>',
-    '<div className="flex flex-wrap flex-nowrap gap-2"><button type="button">Save</button><button type="button">Discard</button></div>',
+    '<div className="flex flex-wrap flex-nowrap gap-2"><button type="button">Save draft</button><button type="button">Discard</button></div>',
+    '<div className="flex gap-2"><Button>{t.save}</Button><Button>{t.cancel}</Button></div>',
+    '<div className="flex gap-2"><Button>Back</Button><Button>Skip</Button><Button>Next</Button></div>',
   ];
   const clean = [
     '<div className="flex flex-wrap gap-2"><Button>Edit</Button><Button>Delete</Button></div>',
@@ -1301,6 +1303,8 @@ test("tight-label-box flags unwrapped multi-button action rows while sparing wra
     '<div className="flex invisible gap-2"><Button>Save</Button><Button>Cancel</Button></div>',
     '<div className="flex sr-only gap-2"><Button>Save</Button><Button>Cancel</Button></div>',
     '<div className="flex gap-2"><Button>Save</Button></div>',
+    '<div className="flex justify-end gap-2"><Button>Cancel</Button><Button>Save</Button></div>',
+    '<div className="flex gap-2"><Button>Keep editing</Button><Button>Done</Button></div>',
     '<div className="flex gap-2"><Button>Save</Button><Button isIconOnly aria-label="More"><Dots /></Button></div>',
     '<div className="flex gap-2"><IconButton aria-label="Edit"><EditIcon /></IconButton><button type="button" aria-label="Delete"><TrashIcon /><span className="sr-only">Delete</span></button></div>',
     '<nav className="flex gap-2"><button type="button">Previous</button><button type="button">Next</button></nav>',
@@ -1324,7 +1328,7 @@ test("tight-label-box flags unwrapped multi-button action rows while sparing wra
     t,
     {
       "actions.tsx": [...marked, ...clean].join("\n"),
-      "actions.html": '<div class="flex gap-2" style="flex-wrap: wrap;"><button>Save</button><button>Cancel</button></div>\n<div class="flex gap-2"><button>Save</button><button>Cancel</button></div>',
+      "actions.html": '<div class="flex gap-2" style="flex-wrap: wrap;"><button>Save changes</button><button>Discard draft</button></div>\n<div class="flex gap-2"><button>Save changes</button><button>Discard draft</button></div>',
     },
     { rules: ["tight-label-box"] },
   );
@@ -1471,4 +1475,65 @@ test("layout-containment-trap flags layout/paint containment across CSS, inline 
       "Contain.tsx:12:review",
     ],
   );
+});
+
+test("--fail-on fix exits clean on review-only findings while the review default keeps failing", (t) => {
+  const reviewOnly = fixture(t, { "Hero.tsx": '<h1 className="bg-gradient-to-r from-sky-500 to-violet-500 bg-clip-text text-transparent">Hi</h1>' });
+  const withFix = fixture(t, { "Card.tsx": '<button className="transition-all">Save</button>' });
+  const run = (root, ...args) => spawnSync(process.execPath, [CLI, root, ...args], { encoding: "utf8" });
+  assert.equal(run(reviewOnly).status, 1);
+  assert.equal(run(reviewOnly, "--fail-on", "review").status, 1);
+  const fixGate = run(reviewOnly, "--fail-on", "fix");
+  assert.equal(fixGate.status, 0);
+  assert.match(fixGate.stdout, /gradient-text\s+\[review\]/);
+  assert.equal(run(withFix, "--fail-on", "fix").status, 1);
+  const bad = run(withFix, "--fail-on", "warn");
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /--fail-on must be 'fix' or 'review'/);
+});
+
+test("heavy-glass-panel spares floating docks and tab bars but keeps flagging content cards", (t) => {
+  const { findings } = runAudit(
+    t,
+    {
+      "glass.css": [
+        ".bottom-dock { backdrop-filter: blur(24px); }",
+        ".mobile-tabbar { backdrop-filter: blur(24px); }",
+        ".tab-bar { -webkit-backdrop-filter: blur(30px); }",
+        ".content-card { backdrop-filter: blur(24px); }",
+      ].join("\n"),
+    },
+    { rules: ["heavy-glass-panel"] },
+  );
+  assert.deepEqual(findings.map((f) => f.line), [4]);
+});
+
+test("layout-containment-trap flags a blurred, transformed or filtered ancestor that holds a fixed descendant rule", (t) => {
+  const { findings } = runAudit(
+    t,
+    {
+      "header.css": [
+        "header { backdrop-filter: blur(12px); }",
+        "header .dock { position: fixed; bottom: 0; }",
+        ".toolbar { transform: translateZ(0); }",
+        ".toolbar > nav { position: fixed; }",
+        ".app-header { filter: none; }",
+        ".app-header .sheet { position: fixed; }",
+        ".top-header::before { backdrop-filter: blur(16px); }",
+        ".top-header .menu { position: fixed; }",
+        ".sticky-header { position: sticky; backdrop-filter: blur(16px); }",
+        ".modal { position: fixed; inset: 0; }",
+        ".bar-header { transform: scale(1); transform: none; }",
+        ".bar-header .tray { position: fixed; }",
+      ].join("\n"),
+      "nested.scss": ".shell-header {\n  -webkit-backdrop-filter: blur(8px);\n  .tabs { position: fixed; }\n}\n",
+    },
+    { rules: ["layout-containment-trap"] },
+  );
+  assert.deepEqual(
+    findings.map((f) => `${path.basename(f.file)}:${f.line}`),
+    ["header.css:1", "header.css:3", "nested.scss:2"],
+  );
+  assert.match(findings[0].problem, /containing block for the fixed `header \.dock`/);
+  assert.match(findings[0].suggestion, /::before/);
 });

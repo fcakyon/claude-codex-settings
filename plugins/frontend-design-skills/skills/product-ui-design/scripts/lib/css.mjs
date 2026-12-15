@@ -428,14 +428,20 @@ function classifyContainValue(value) {
   return "other";
 }
 
-export function checkDeclarations(decls, { selector = "", tagName = "", syntax = "css", fallbackOffset = 0 }, emit) {
-  const selLow = (selector || tagName).replace(/\s+/g, " ").trim().toLowerCase();
+/** Map each property to its winning declaration, where a later one wins unless an earlier one is `!important`. */
+function winningDecls(decls) {
   const byProp = new Map();
   for (let idx = 0; idx < decls.length; idx++) {
     const decl = decls[idx];
     const prev = byProp.get(decl.prop);
     if (!prev || decl.important || !prev.important) byProp.set(decl.prop, { ...decl, order: idx });
   }
+  return byProp;
+}
+
+export function checkDeclarations(decls, { selector = "", tagName = "", syntax = "css", fallbackOffset = 0 }, emit) {
+  const selLow = (selector || tagName).replace(/\s+/g, " ").trim().toLowerCase();
+  const byProp = winningDecls(decls);
   const last = (prop) => byProp.get(prop);
 
   const isCssRule = Boolean(selector);
@@ -597,7 +603,7 @@ export function checkDeclarations(decls, { selector = "", tagName = "", syntax =
 
   // 8. heavy-glass-panel
   const bdFilter = last("backdrop-filter") ?? last("-webkit-backdrop-filter");
-  if (bdFilter && pos !== "sticky" && pos !== "fixed" && !/(?:header|nav|navbar|modal|dialog|overlay|scrim|backdrop|drawer)/i.test(selLow)) {
+  if (bdFilter && pos !== "sticky" && pos !== "fixed" && !/(?:header|nav|navbar|dock|tab-?bar|modal|dialog|overlay|scrim|backdrop|drawer)/i.test(selLow)) {
     const bdBlur = extractBlurPx(bdFilter);
     if (bdBlur && bdBlur.px >= 24) {
       emit(bdFilter.offset || fallbackOffset, "heavy-glass-panel", "review", `Heavy ${bdBlur.raw} backdrop blur on a static surface.`, RULE_REMEDIES["heavy-glass-panel"]);
@@ -627,6 +633,28 @@ export function checkDeclarations(decls, { selector = "", tagName = "", syntax =
   const containDecl = last("contain");
   if (containDecl && classifyContainValue(containDecl.value) === "trap") {
     emit(containDecl.offset || fallbackOffset, "layout-containment-trap", "review", `\`contain: ${containDecl.value}\` traps \`position: fixed\` overlays inside this container.`, RULE_REMEDIES["layout-containment-trap"].css);
+  }
+}
+
+const selectorList = (selector) => splitTopLevel(selector, /,/).map((sel) => sel.replace(/\s+/g, " "));
+const CONTAINING_BLOCK_PROPS = ["backdrop-filter", "-webkit-backdrop-filter", "transform", "filter"];
+
+/** Flag a rule whose blur, transform or filter traps a `position: fixed` rule nested under it in the same stylesheet. */
+export function checkFixedDescendantTraps(blocks, emit) {
+  const indexed = blocks.map((block) => ({ block, byProp: winningDecls(block.decls) }));
+  const fixedSelectors = indexed
+    .filter(({ byProp }) => /^fixed\b/i.test(byProp.get("position")?.value.trim() ?? ""))
+    .flatMap(({ block }) => selectorList(block.selector));
+  if (fixedSelectors.length === 0) return;
+  for (const { block, byProp } of indexed) {
+    const trap = CONTAINING_BLOCK_PROPS.map((prop) => byProp.get(prop)).find((d) => d && !/^none\b/i.test(d.value.trim()));
+    if (!trap) continue;
+    // A pseudo-element such as `header::before` can blur without becoming the containing block.
+    const ancestors = selectorList(block.selector).filter((sel) => !sel.includes("::"));
+    const nested = fixedSelectors.find((sel) => ancestors.some((anc) => sel.startsWith(anc) && /^(?:\s+|\s*>\s*)[^\s>]/.test(sel.slice(anc.length))));
+    if (nested) {
+      emit(trap.offset, "layout-containment-trap", "review", `\`${trap.prop}\` on \`${block.selector}\` makes it the containing block for the fixed \`${nested}\`, so it scrolls and clips with that ancestor.`, RULE_REMEDIES["layout-containment-trap"].ancestor);
+    }
   }
 }
 
