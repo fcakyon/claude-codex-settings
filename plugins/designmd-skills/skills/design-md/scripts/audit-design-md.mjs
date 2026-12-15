@@ -394,6 +394,18 @@ export function lintDesignMarkdown(markdown) {
     });
   }
 
+  // A dark overlay that matches the dark surface lets popovers and toasts vanish into cards.
+  const darkOverlay = parseColor(colorMap.get("dark.overlay"));
+  const darkSurface = parseColor(colorMap.get("dark.surface"));
+  if (darkOverlay?.alpha === 1 && darkSurface?.alpha === 1 && contrastRatio(darkOverlay.rgb, darkSurface.rgb) < 1.05) {
+    findings.push({
+      severity: "warning",
+      rule: "dark-overlay-flat",
+      path: "colors.dark.overlay",
+      message: `colors.dark.overlay (${colorMap.get("dark.overlay")}) sits flat on colors.dark.surface (${colorMap.get("dark.surface")}). Lift dark.overlay one step above dark.surface so popovers and toasts separate from cards.`,
+    });
+  }
+
   const referencedPaths = new Set();
   const components = topKeys.components && typeof topKeys.components === "object" ? topKeys.components : {};
 

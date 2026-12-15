@@ -48,4 +48,5 @@ Duplicate canonical sections are an error. Subsections (`###`) inside a canonica
 | `unknown-key` | warning | Detects misspelled top-level YAML schema keys |
 | `token-like-ignored` | warning | Flags unknown top-level keys holding token-like values |
 | `omitted-rules` | info | Validates `omitted` configuration entries |
+| `dark-overlay-flat` | warning | Bundled auditor only. Flags an opaque `colors.dark.overlay` within `1.05:1` of an opaque `colors.dark.surface`, since popovers and toasts then vanish into cards |
 | `token-summary` | info | Reports token counts per category |

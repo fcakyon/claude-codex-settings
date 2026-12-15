@@ -1582,3 +1582,40 @@ test("layout-containment-trap skips a fixed rule only when its @media width rang
     ["nested.scss:6", "split.css:7", "split.css:9", "split.css:11", "split.css:13", "split.css:15"],
   );
 });
+
+test("left-accent-bar lets a 3px or narrower selection rail pass however it is drawn and flags wider rails", (t) => {
+  const { findings } = runAudit(t, {
+    "rails.css": [
+      '.list [aria-selected="true"]::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; background: var(--accent); }',
+      '.nav a[aria-current="page"] { box-shadow: inset 2px 0 0 var(--accent); }',
+      '.card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--accent); }',
+      ".card { box-shadow: inset 3px 0 0 var(--accent); }",
+      '.nav a[aria-current="page"]::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--accent); }',
+      '.tabs [aria-selected="true"] { box-shadow: inset 4px 0 0 var(--accent); }',
+      '.row[aria-current="true"] { background: linear-gradient(90deg, var(--accent) 2px, transparent 2px); }',
+      '.nav a[aria-current="page"] { border-left: 4px solid var(--accent); }',
+      ".tab-panel { box-shadow: inset 3px 0 0 var(--accent); }",
+      '.nav-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); }',
+    ].join("\n"),
+    "Rails.tsx": [
+      '<a aria-current="page" className="relative before:absolute before:left-0 before:inset-y-0 before:w-0.5 before:bg-accent">Inbox</a>',
+      '<a aria-current="page" className="shadow-[inset_2px_0_0_var(--accent)]">Inbox</a>',
+      '<div className="shadow-[inset_2px_0_0_#10b981] pl-3">Card</div>',
+      '<a aria-current="page" className="relative before:absolute before:left-0 before:inset-y-0 before:w-1 before:bg-accent">Wide</a>',
+      '<div role="tablist" className="shadow-[inset_3px_0_0_orange] p-4">Tabs</div>',
+    ].join("\n"),
+  });
+  const bars = findings.filter((f) => f.rule === "left-accent-bar");
+  assert.deepEqual(bars.map((f) => `${path.basename(f.file)}:${f.line}:${f.rule}`), [
+    "rails.css:3:left-accent-bar",
+    "rails.css:4:left-accent-bar",
+    "rails.css:5:left-accent-bar",
+    "rails.css:6:left-accent-bar",
+    "rails.css:8:left-accent-bar",
+    "rails.css:9:left-accent-bar",
+    "rails.css:10:left-accent-bar",
+    "Rails.tsx:3:left-accent-bar",
+    "Rails.tsx:4:left-accent-bar",
+    "Rails.tsx:5:left-accent-bar",
+  ]);
+});

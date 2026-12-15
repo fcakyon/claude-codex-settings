@@ -42,7 +42,7 @@ Render `3 + 3` slots backed by one native `one-time-code` input, say where the c
 
 ## Bad vs good: alerts, callouts, and status blocks
 
-A thick single-side border on a rounded box bends into a crescent. Use a uniform `1px` tinted border with a quiet fill, or a hairline top divider for a standalone note.
+A thick single-side border on a rounded box bends into a crescent. Use a uniform `1px` tinted border with a quiet fill, or a hairline top divider for a standalone note. A `2px` leading bar on the selected row of a list is a selection cue, not a callout, see [selection and split panes](#bad-vs-good-selection-and-split-panes).
 
 ```tsx
 // Bad: a flat left bar, and a rounded card with a thick left stripe
@@ -435,19 +435,25 @@ Open a preview card only on bare triggers such as mentions, chips, names and cit
 </Tooltip>
 ```
 
-In dark themes shadows barely read and overlay tokens often match the page. Lift the card one surface step above the page and row fills, add a hairline, and check it over each fill it can cover.
+In dark themes shadows barely read, and a kit's dark `--overlay` often equals `--surface`, so every popover, menu and toast vanishes into the cards under it. Fix the token once rather than patching each card: set dark `--overlay` one step above `--surface` and the row fills, add a hairline, and check it over each fill it can cover. The `design-md` auditor flags the flat pair as `dark-overlay-flat`.
 
 ```css
-/* Bad: the dark overlay equals the surface, so the card blends into the page */
-.dark .hover-card {
-  background: var(--overlay);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.2);
+/* Bad: the dark overlay equals the surface, and one card patches around it */
+.dark {
+  --surface: oklch(0.2 0.004 85);
+  --overlay: oklch(0.2 0.004 85);
 }
+.dark .hover-card { background: var(--surface-tertiary); }
 
-/* Good: one step above the surface and row fills */
-.dark .hover-card {
-  background: var(--surface-tertiary);
-  border: 1px solid var(--border-secondary);
+/* Good: the overlay token itself lifts, so every popover and toast inherits it */
+.dark {
+  --surface: oklch(0.2 0.004 85);
+  --overlay: oklch(0.255 0.007 77);
+}
+.hover-card {
+  background: var(--overlay);
+  border: 1px solid var(--border);
+  box-shadow: var(--elev-2);
 }
 ```
 
@@ -546,7 +552,7 @@ Count the rows between the top bar and the first line of content, with the side 
 | `< Meetings` above a detail while the meeting list stays visible beside it.                   | Hide the back link in the same media query that shows the list pane. Keep it on phones, where the list is gone.                                  |
 | A header sized by viewport width, so opening a side panel squeezes a control to `Re…`.        | Size header controls from the detail pane's own width with a container query, and fold secondary labels into icons before any control truncates. |
 | A narrow list rail that clips its search placeholder to `ect, accour`.                        | Bound pane widths with `clamp()`, keep the reading pane at `560px` or wider, and put search inside the list column.                              |
-| A small detail card floating in empty space beside the list.                                  | Let the detail fill its column so the split view adds reading room.                                                                              |
+| A small detail card floating in empty space beside the list.                                  | Let the detail fill its column as a [flush pane](#bad-vs-good-selection-and-split-panes) so the split view adds reading room.                     |
 
 ```css
 /* Bad: a viewport breakpoint ignores the open side panel */
@@ -559,6 +565,74 @@ Count the rows between the top bar and the first line of content, with the side 
 }
 .detail-pane { container-type: inline-size; }
 @container (min-width: 640px) { .detail-actions .label { display: inline; } }
+```
+
+## Bad vs good: selection and split panes
+
+An `accent-soft` fill mixed at 10 to 15 percent reads salmon on a light surface and muddy brown on a dark one, and once it marks selection it spreads to every selected list row, nav tab, dock tab and freshly captured row. Give selection a neutral `--selected` fill and keep the accent to a `2px` leading bar on rows marked `aria-current="true"` or `aria-selected="true"`. On `--selected`, shift metadata to `--secondary-foreground` and render links in `--foreground` wherever the link color falls under `4.5:1`.
+
+On desktop, set the list column on `--background` and the open item on `--surface` as flush panes that fill the viewport height, divided by one `1px` `--border` hairline. Never float a bordered list card beside a bordered detail card, and never nest a card inside a card. Each pane keeps one optical left axis for its first glyph, field edge, checkbox and avatar, so row hover and selected fills bleed outward with a negative `margin-inline` and matching `padding-inline` instead of pushing content in.
+
+```css
+/* Bad: an accent wash on every selected row, and two floating cards with a gutter */
+.row[aria-current="true"] { background: var(--accent-soft); }
+.split { gap: 12px; padding: 12px; }
+.list, .detail { border: 1px solid var(--border); border-radius: 12px; }
+
+/* Good: a neutral fill with a 2px leading bar, and flush panes split by one hairline */
+.row[aria-current="true"] {
+  background-color: var(--selected);
+  background-image: linear-gradient(var(--accent), var(--accent));
+  background-size: 2px calc(100% - 16px);
+  background-position: 0 50%;
+  background-repeat: no-repeat;
+}
+.row[aria-current="true"] .meta { color: var(--secondary-foreground); }
+.row[aria-current="true"] a { color: var(--foreground); }
+.split { display: grid; grid-template-columns: clamp(280px, 30%, 380px) 1fr; height: 100%; }
+.list { padding-inline: 16px; background: var(--background); border-inline-end: 1px solid var(--border); }
+.list .row { margin-inline: -8px; padding-inline: 8px; }
+.detail { background: var(--surface); }
+```
+
+## Bad vs good: chips and calendar grids
+
+Give every chip one grammar: a `28px` `999px` pill on `--default` with no border, `32px` under a coarse pointer. An edit or remove action is a `24px` round button inside the pill at its trailing end with no divider line. It shows on hover or focus for fine pointers and always on touch.
+
+```tsx
+// Bad: a split pill with a divider between the value and its pencil
+<span className="inline-flex items-center rounded-lg border border-border">
+  <a href={`mailto:${email}`} className="px-2">{email}</a>
+  <button className="border-l border-border px-1.5" aria-label="Edit email"><PencilIcon aria-hidden="true" /></button>
+</span>
+
+// Good: one pill with its action inside
+<span className="group inline-flex h-7 items-center gap-1 rounded-full bg-default ps-2.5 pe-0.5 pointer-coarse:h-8">
+  <a href={`mailto:${email}`}>{email}</a>
+  <button
+    className="grid size-6 place-items-center rounded-full opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
+    aria-label="Edit email"
+  >
+    <PencilIcon aria-hidden="true" />
+  </button>
+</span>
+```
+
+| Avoid                                                                              | Prefer                                                                                                                               |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| A title row with the calendar chooser, then a second row of Today, steps and views. | One toolbar row: Today, the steps and the range title on the left, a Day, Week and Month segmented track, calendars, Sync and Create on the right. |
+| A week grid that always opens at 07:30 while the first meeting starts at 06:35.    | Scroll to one hour before the earlier of the first event in view and the current time, or to `08:00` when the range is empty.         |
+| Today marked by a filled circle, a tinted column and a ring on the selected cell.  | The filled circle alone. The selected Month cell takes `--selected`.                                                                 |
+| An orange **Join** on every joinable event.                                       | Orange **Join** only on the next joinable event, and a secondary **Join** with the call mark on the rest.                           |
+
+```ts
+// Bad: a fixed scroll hides early meetings
+grid.scrollTop = 7.5 * HOUR_PX
+
+// Good: anchor on the first event in view, or on now when today is in range
+const anchors = [...visibleEvents.map(startMinute), ...(rangeHasToday ? [nowMinute] : [])]
+const minute = anchors.length ? Math.max(0, Math.min(...anchors) - 60) : 8 * 60
+grid.scrollTop = (minute / 60) * HOUR_PX
 ```
 
 ## Bad vs good: compact count triggers
@@ -916,7 +990,7 @@ Draw every person through one avatar component with a fixed size scale. Beside a
 
 ## Bad vs good: saved link rows
 
-A saved link leads with the provider icon and a readable title in the foreground color, wrapped to two lines. Use the resolved page title, or a clean offline name such as `Google Doc`, `owner/repo#12` or `example.com/brief`, with one quiet metadata line below. A truncated raw URL in accent color reads as an error and cuts off the part that tells links apart.
+A saved link leads with the provider icon and a readable title in the foreground color, wrapped to two lines. Use the resolved page title, or a clean offline name such as `Google Doc`, `owner/repo#12` or `example.com/brief`, with one quiet metadata line below. A truncated raw URL in accent color reads as an error and cuts off the part that tells links apart. The icon aligns to the first line on purpose (`items-start`), so mark the row `ui-slop-ignore unaligned-inline-icon` when the auditor flags it.
 
 ```tsx
 // Bad: a truncated accent URL over a passive status line
@@ -986,9 +1060,67 @@ const deleteWithUndo = async (record: RecordItem) => {
 
 Hide the item rather than disabling it for records that can never be deleted, since no action on the page can make it available.
 
+## Bad vs good: single toast slot and editor states
+
+Give each page or workspace one toast slot. A new message replaces the current one, and its **Undo** runs the inverse of the exact change it reports, captured when that change saved. When an async follow-up such as enrichment finishes after the save, merge its result into the saved record instead of overwriting facts already saved. On `320 px` and `390 px` phones, wrap each sentence of the toast in an `inline-block` span so a line never splits a number from its noun, and pad the scroll container by the visible toast height plus its gap so the last row scrolls clear.
+
+```tsx
+// Bad: Undo restores whatever is current when pressed
+<Button variant="secondary" onPress={() => restore(currentRecord)}>Undo</Button>
+
+// Good: one slot, and Undo carries the inverse of the change it reports
+type Toast = { sentences: string[]; tone: "status" | "alert"; undo?: () => Promise<void> }
+const saved = await saveDetails(record.id, draft)
+showToast({ sentences: [`Added ${saved.ids.length} todos.`, `Saved to ${record.name}.`], tone: "status", undo: () => removeDetails(saved.ids) })
+
+<div role={toast.tone} className="toast">
+  {toast.sentences.map((sentence) => <span key={sentence} className="inline-block">{sentence}</span>)}
+  {toast.undo ? <Button variant="ghost" onPress={toast.undo}>Undo</Button> : null}
+</div>
+```
+
+```css
+:root { --toast-height: 44px; }
+.toast {
+  position: fixed;
+  right: var(--toast-right, 24px);
+  bottom: 24px;
+  min-height: var(--toast-height);
+  border-radius: 12px;
+  background: var(--toast-bg);
+  color: var(--toast-fg);
+  box-shadow: var(--elev-3);
+}
+body:has(.toast) .page-scroller { padding-bottom: calc(var(--toast-height) + 48px); }
+@media (max-width: 639px) {
+  .toast { right: auto; left: 50%; translate: -50% 0; bottom: calc(var(--dock-clearance) + 12px); }
+}
+```
+
+Set `--toast-right` past a docked side panel so the toast lands over the pane that changed. Give the light toast inverted ink and the dark toast the lifted `--overlay` with a hairline.
+
+A capture field that reads typed text, shows what it found and then saves passes through several phases. Overlapping booleans and timers let a late read overwrite a newer draft or leave a spinner up after a failure. Hold one phase at a time in a reducer and drop results from stale requests.
+
+```ts
+// Bad: flags that can both be true, and a timer nobody cancels
+const [isReading, setIsReading] = useState(false)
+const [isSaving, setIsSaving] = useState(false)
+setTimeout(() => setIsReading(false), 800)
+
+// Good: one phase at a time, and the reducer ignores a read whose request id is stale
+type EditorState =
+  | { phase: "idle" }
+  | { phase: "reading"; requestId: number; text: string }
+  | { phase: "ready" | "saving"; text: string; parsed: Capture }
+  | { phase: "failed"; text: string; message: string }
+
+case "parsed":
+  return state.phase === "reading" && state.requestId === event.requestId ? { phase: "ready", text: state.text, parsed: event.parsed } : state
+```
+
 ## Bad vs good: placing a new item
 
-When a saved item belongs further down a sorted list, show it first with a brief tint, hold it about 300 ms, then slide every moved row into place with transforms only. Place rows at once under reduced motion, keep the item when a refreshed first page omits it, and offer Open in the save toast.
+When a saved item belongs further down a sorted list, show it first with a brief neutral `--selected` fill and leading bar, never an `accent-soft` flash, hold it about 300 ms, then slide every moved row into place with transforms only. Place rows at once under reduced motion, keep the item when a refreshed first page omits it, and offer Open in the save toast.
 
 ```tsx
 // Bad: the new row may sort off screen or past the refreshed first page

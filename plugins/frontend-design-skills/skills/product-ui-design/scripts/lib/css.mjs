@@ -390,8 +390,11 @@ function extractBlurPx(decl) {
   return bm ? { raw: bm[1], px: parseLengthPx(bm[1]) ?? 0 } : null;
 }
 
+// A selected nav, TOC, tab or list row may mark the current item with a rail up to 3px wide in CSS or Tailwind.
+const isActiveRail = (isRail, px) => isRail && px <= 3;
+
 function evaluateLeftBorder({ offset, widthPx, isAccent, hasLeftRadius, isBlockquote, isNavRail, suppressThinColorBar, remedies }, emit) {
-  if (isNavRail) return false;
+  if (isActiveRail(isNavRail, widthPx)) return false;
   if (widthPx >= 2) {
     if (isBlockquote && !isAccent && widthPx <= 3) return false;
     if (hasLeftRadius) {
@@ -452,6 +455,8 @@ export function checkDeclarations(decls, { selector = "", tagName = "", syntax =
     ? /(?:^|[\s>+~])blockquote(?:\b|$)/i.test(selLow) && !/(?:alert|callout|card|banner|notice)/i.test(selLow)
     : selLow === "blockquote";
   const isNavRail = /(?:aria-current|aria-selected|\.toc\b|\bnav\b|\btab\b)/i.test(selLow);
+  // Bars drawn by pseudo-elements, shadows or gradients pass only on a selected state, never on a `.nav-card` or `.tab-panel`.
+  const isSelectedRail = /(?:aria-current|aria-selected|\[data-(?:state|selected)|\.(?:is-)?(?:active|selected|current)\b)/i.test(selLow);
   const isTriangle = parseLengthPx(last("width")?.value) === 0 && parseLengthPx(last("height")?.value) === 0;
 
   let cachedLeftRadius = null;
@@ -524,7 +529,7 @@ export function checkDeclarations(decls, { selector = "", tagName = "", syntax =
       Boolean(insetBlock && insetBlock !== "auto") ||
       hVal === "100%" ||
       (hPx >= 24 && wPx !== null && hPx > wPx * 4);
-    if (leftPos === 0 && !hasRight && wPx !== null && wPx >= 2 && wPx <= 8 && stretchesY && hasBg) {
+    if (leftPos === 0 && !hasRight && wPx !== null && wPx >= 2 && wPx <= 8 && stretchesY && hasBg && !isActiveRail(isSelectedRail, wPx)) {
       emit(
         (last("width") ?? decls[0]).offset || fallbackOffset,
         "left-accent-bar",
@@ -546,7 +551,7 @@ export function checkDeclarations(decls, { selector = "", tagName = "", syntax =
         if (insetMatch) {
           const xPx = parseLengthPx(insetMatch[1]) ?? 0;
           const blurPx = insetMatch[2] ? parseLengthPx(insetMatch[2]) ?? 0 : 0;
-          if (xPx >= 2 && xPx <= 8 && blurPx <= 2 && !/transparent\s*$/i.test(layer)) {
+          if (xPx >= 2 && xPx <= 8 && blurPx <= 2 && !/transparent\s*$/i.test(layer) && !isActiveRail(isSelectedRail, xPx)) {
             emit(
               boxShadowDecl.offset || fallbackOffset,
               "left-accent-bar",
@@ -573,7 +578,8 @@ export function checkDeclarations(decls, { selector = "", tagName = "", syntax =
 
   // 5. linear-gradient left stripe
   const bgDecl = last("background-image") ?? last("background");
-  if (bgDecl && /linear-gradient\(\s*(?:90deg|to\s+right)\s*,[^,]+?\s+(?:[2-8])px\s*,\s*transparent/i.test(bgDecl.value)) {
+  const gradientBar = bgDecl && /linear-gradient\(\s*(?:90deg|to\s+right)\s*,[^,]+?\s+([2-8])px\s*,\s*transparent/i.exec(bgDecl.value);
+  if (gradientBar && !isActiveRail(isSelectedRail, Number(gradientBar[1]))) {
     emit(bgDecl.offset || fallbackOffset, "left-accent-bar", "fix", "Gradient background paints a thin vertical stripe on the left edge.", RULE_REMEDIES["left-accent-bar"].css);
   }
 
@@ -719,8 +725,10 @@ function parseTwOpacity(token) {
   return m ? parseFloat(m[1]) / 100 : 1;
 }
 
-function isNarrowBarToken(b) {
-  return /^(?:w-0\.5|w-1|w-1\.5|w-\[[2-8]px\]|min-w-\[[2-8]px\])$/.test(b);
+/** Return the width in px of a narrow bar token such as `w-0.5` or `w-[3px]`, or null. */
+function narrowBarPx(b) {
+  const m = /^(?:w-(0\.5|1|1\.5)|(?:min-)?w-\[([2-8])px\])$/.exec(b);
+  return m ? (m[2] ? Number(m[2]) : Number(m[1]) * 4) : null;
 }
 
 function isStretchBarToken(b) {
@@ -759,7 +767,7 @@ export function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagT
   let hasFrostedWhiteBg = false;
   let hasBlackAlphaBg = false;
   let hasHugeBlur = false;
-  let insetTw = "";
+  let insetTw = null;
   let arbGlow = null;
   let largeShadow = false;
   let colorShadowToken = "";
@@ -777,10 +785,11 @@ export function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagT
     if (tok.startsWith("before:") || tok.startsWith("after:")) {
       const pseudo = tok.startsWith("before:") ? "before" : "after";
       const sub = tok.slice(pseudo.length + 1);
-      if (!pseudoSides.has(pseudo)) pseudoSides.set(pseudo, { edge: false, narrow: false, stretch: false, bg: false });
+      if (!pseudoSides.has(pseudo)) pseudoSides.set(pseudo, { edge: false, narrowPx: null, stretch: false, bg: false });
       const st = pseudoSides.get(pseudo);
+      const barPx = narrowBarPx(sub);
       if (sub === "left-0" || sub === "start-0") st.edge = true;
-      else if (isNarrowBarToken(sub)) st.narrow = true;
+      else if (barPx !== null) st.narrowPx = barPx;
       else if (sub === "top-0" || isStretchBarToken(sub)) st.stretch = true;
       else if (isSolidBgToken(sub)) st.bg = true;
       continue;
@@ -836,7 +845,8 @@ export function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagT
       }
     }
 
-    if (!insetTw && /^shadow-\[inset_([2-8])px_0(?:px)?_/i.test(b)) insetTw = b;
+    const insetBar = /^shadow-\[inset_([2-8])px_0(?:px)?_/i.exec(b);
+    if (!insetTw && insetBar) insetTw = { token: b, px: Number(insetBar[1]) };
     if (!arbGlow) {
       const gm = /^shadow-\[0_0_(\d+)px_([^\]]+)\]/i.exec(b);
       if (gm && parseInt(gm[1], 10) >= 20) arbGlow = { raw: b, color: gm[2].replace(/_/g, " ") };
@@ -866,7 +876,7 @@ export function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagT
     if (/^bg-white\/(?:5|10|15|\[0\.0\d+\])$/.test(b)) hasFrostedWhiteBg = true;
     if (b.startsWith("bg-black/")) hasBlackAlphaBg = true;
 
-    if (isNarrowBarToken(b)) barNarrow = true;
+    if (narrowBarPx(b) !== null) barNarrow = true;
     if (isStretchBarToken(b)) barStretch = true;
     if (isSolidBgToken(b)) barBg = true;
     if (b.startsWith("animate-") || b.startsWith("cursor-")) hasAnimateOrCursor = true;
@@ -893,6 +903,7 @@ export function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagT
   const effectiveLeftColor = leftBorderColor || fallbackColor;
   const effectiveTopColor = topBorderColor || fallbackColor;
   const isNavOrTab = /role=["']?(?:tab|tablist)|aria-current|aria-selected/i.test(fullTagText);
+  const isSelectedTag = /aria-current|aria-selected/i.test(fullTagText);
 
   let emittedBorderStripe = false;
   if (leftWidth > 0 || leftBorderColor) {
@@ -921,13 +932,13 @@ export function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagT
   }
 
   for (const [pseudo, st] of pseudoSides) {
-    if (st.edge && st.narrow && st.stretch && st.bg) {
+    if (st.edge && st.narrowPx !== null && st.stretch && st.bg && !isActiveRail(isSelectedTag, st.narrowPx)) {
       emit(offset, "left-accent-bar", "fix", `Pseudo-element \`${pseudo}:\` draws a vertical left stripe.`, RULE_REMEDIES["left-accent-bar"].tw);
     }
   }
 
-  if (insetTw) {
-    emit(offset, "left-accent-bar", "fix", `Inset shadow \`${insetTw}\` draws a left edge stripe.`, RULE_REMEDIES["left-accent-bar"].tw);
+  if (insetTw && !isActiveRail(isSelectedTag, insetTw.px)) {
+    emit(offset, "left-accent-bar", "fix", `Inset shadow \`${insetTw.token}\` draws a left edge stripe.`, RULE_REMEDIES["left-accent-bar"].tw);
   }
 
   if (!emittedBorderStripe && isEmptyTag && (tagLow === "div" || tagLow === "span") && !hasAnimateOrCursor && barNarrow && barStretch && barBg && !/splitter|resize|divider|separator|cursor|caret/i.test(fullTagText)) {

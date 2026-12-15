@@ -173,3 +173,14 @@ test("bundled extract-design-md example passes with zero errors and zero warning
   assert.equal(res.summary.warnings, 0, JSON.stringify(res.findings));
   assert.match(example, /^---\nversion: alpha\n/);
 });
+
+test("dark-overlay-flat warns when dark.overlay matches dark.surface and passes a lifted overlay", () => {
+  const withDark = (overlay) =>
+    VALID.replace('    on-primary: "#0b0e12"\n', `    on-primary: "#0b0e12"\n    surface: "#171614"\n    overlay: "${overlay}"\n`);
+  const flat = (overlay) => lintDesignMarkdown(withDark(overlay)).findings.filter((f) => f.rule === "dark-overlay-flat");
+  assert.deepEqual(
+    flat("#171614").map((f) => [f.severity, f.path]),
+    [["warning", "colors.dark.overlay"]],
+  );
+  assert.deepEqual(flat("#25221f"), []);
+});
