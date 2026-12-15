@@ -57,6 +57,12 @@ wire_api = "responses"
 [plugins."frontend-design-skills@claude-settings"]
 enabled = true
 
+[plugins."designmd-skills@claude-settings"]
+enabled = true
+
+[plugins."modern-web-guidance@claude-settings"]
+enabled = true
+
 [plugins."test-audit@claude-settings"]
 enabled = true
 
@@ -70,6 +76,9 @@ enabled = true
 enabled = true
 
 [plugins."onepassword-skills@claude-settings"]
+enabled = true
+
+[plugins."swift-skills@claude-settings"]
 enabled = true
 
 [plugins."apple-app-skills@claude-settings"]
