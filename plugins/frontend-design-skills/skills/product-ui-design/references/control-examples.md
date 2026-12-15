@@ -461,7 +461,17 @@ Do not repeat the active tab as a visible `H1`. Put live context such as the dat
 
 // Good: live context in the heading
 const rangeLabel = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }).formatRange(start, end)
-<h1 className="min-w-0 truncate text-xl font-semibold sm:text-2xl">{rangeLabel}</h1>
+<h1 className="min-w-0 truncate text-base font-semibold tabular-nums sm:text-lg">{rangeLabel}</h1>
+```
+
+Size type by its role in the layout, not by the view it sits in. A title inside a toolbar stays at `16px` to `18px` semibold beside `32px` controls such as `Today` and `Day | Week | Month`, never a `24px` page title. Calendar day numbers stay at `14px` to `15px` semibold with `tabular-nums` inside a `24px` to `26px` today circle, in scale with `12px` weekdays and `13px` events and the same in Week, Month and the mini calendar. Peer views share one title size, such as `20px` on phones and `22px` on desktop at weight `600`, instead of `20px`, `24px` and `30px` titles that change per view.
+
+```tsx
+// Bad: an 18px day number in a 32px solid circle towers over 12px weekdays and 13px events
+<span className="grid size-8 place-items-center rounded-full bg-foreground text-lg font-bold text-background">{day}</span>
+
+// Good
+<span className="grid size-6 place-items-center rounded-full bg-foreground text-sm font-semibold tabular-nums text-background">{day}</span>
 ```
 
 A reusable panel inside a page that already gives the heading and surface drops its own card and visible title, and keeps the title for screen readers.
@@ -530,11 +540,26 @@ const sort = params.get("sort") === "recent" ? "recent" : "popular"
 
 Count the rows between the top bar and the first line of content, with the side panel open at the narrowest desktop width.
 
-| Avoid                                                                                          | Prefer                                                                                                     |
-| ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Five or six chrome rows: back link, actions, title, source chip, account picker, session nav. | Title and actions on one row, one metadata line for source, time and account, and one session picker.     |
-| `< Meetings` above a detail while the meeting list stays visible beside it.                    | No back link while the list is on screen. Keep it on phones, where the list is gone.                       |
-| A third column that squeezes a control to `Re…` when a side panel opens.                       | Drop secondary labels to icons or fold them into the picker before any control truncates.                  |
+| Avoid                                                                                         | Prefer                                                                                                                                           |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Five or six chrome rows: back link, actions, title, source chip, account picker, session nav. | Title and actions on one row, one metadata line for source, time and account, and one session picker.                                            |
+| `< Meetings` above a detail while the meeting list stays visible beside it.                   | Hide the back link in the same media query that shows the list pane. Keep it on phones, where the list is gone.                                  |
+| A header sized by viewport width, so opening a side panel squeezes a control to `Re…`.        | Size header controls from the detail pane's own width with a container query, and fold secondary labels into icons before any control truncates. |
+| A narrow list rail that clips its search placeholder to `ect, accour`.                        | Bound pane widths with `clamp()`, keep the reading pane at `560px` or wider, and put search inside the list column.                              |
+| A small detail card floating in empty space beside the list.                                  | Let the detail fill its column so the split view adds reading room.                                                                              |
+
+```css
+/* Bad: a viewport breakpoint ignores the open side panel */
+@media (min-width: 1280px) { .detail-actions .label { display: inline; } }
+
+/* Good */
+@media (min-width: 1024px) {
+  .split { display: grid; grid-template-columns: clamp(240px, 22vw, 320px) minmax(560px, 1fr) auto; }
+  .back-link { display: none; }
+}
+.detail-pane { container-type: inline-size; }
+@container (min-width: 640px) { .detail-actions .label { display: inline; } }
+```
 
 ## Bad vs good: compact count triggers
 
@@ -910,29 +935,28 @@ A saved link leads with the provider icon and a readable title in the foreground
 
 ## Bad vs good: adding to a record
 
-Use typed fields for values with a known type, such as an email or a date, so they validate without guessing. Keep one free-form notes input that saves with Undo. Never infer links or guests from typed names in a field whose effects leave the app, such as an invitation description. Act there only on an explicit pick.
+Give a record one capture field that infers what people type, such as a role, company, location, email, link, todo or note, and saves with Undo. Show only the attributes that hold a value, and make each one [editable in place](#bad-vs-good-in-place-editing) on click, double-click or tap, with a focusable trigger for the keyboard. Hide empty attributes instead of showing `+ Role`, `+ Company` and `Add a brief` buttons. Keep notes and todos together in the record's main view instead of a second entry box on each tab. When a save fails, show the error beside the field with the text kept.
+
+Infer links and attributes from typed names only in private capture fields. Never infer links or guests in a field whose effects leave the app, such as an invitation description. Act there only on an explicit pick.
 
 ```tsx
-// Bad: a menu of typed items, each opening its own multi-field modal
-<Dropdown>
-  <Button variant="secondary">Add detail</Button>
-  <Dropdown.Popover>
-    <Dropdown.Menu onAction={(key) => openFieldModal(String(key))}>
-      <Dropdown.Item id="role">Add role</Dropdown.Item>
-      <Dropdown.Item id="email">Add email</Dropdown.Item>
-      <Dropdown.Item id="note">Add note</Dropdown.Item>
-    </Dropdown.Menu>
-  </Dropdown.Popover>
-</Dropdown>
+// Bad: empty attribute buttons, a brief prompt and an entry box on every tab
+<Button variant="ghost">+ Role</Button> <Button variant="ghost">+ Company</Button> <Button variant="ghost">Add a brief</Button>
+<Tabs>
+  <Tabs.Panel id="overview"><Input placeholder="Add a note, role, email or link, or type a todo" /></Tabs.Panel>
+  <Tabs.Panel id="todos"><Input placeholder="Add a todo" /></Tabs.Panel>
+</Tabs>
 
-// Good: typed fields edited in place, one notes input that saves with Undo
-<TextField type="email" defaultValue={record.email} onChange={saveEmail}>
-  <Label>Email</Label>
-  <Input />
-</TextField>
-<form className="input-shell" onSubmit={saveNoteWithUndo}>
-  <TextArea aria-label={`Note on ${record.name}`} placeholder="Add a note" className="input-field" />
+// Good: one capture field, filled attributes edited in place, notes and todos in one list
+<form className="input-shell" onSubmit={(event) => captureWithUndo(event, record)}>
+  <TextArea aria-label={`Add to ${record.name}`} placeholder="Add a note, todo or detail" className="input-field" />
 </form>
+<dl>
+  {filledAttributes(record).map((attr) => (
+    <InlineField key={attr.key} label={attr.label} value={attr.value} onSave={(value) => saveAttribute(record.id, attr.key, value)} />
+  ))}
+</dl>
+<ul>{record.items.map((item) => <RecordItem key={item.id} item={item} />)}</ul>
 ```
 
 ## Bad vs good: reversible deletion

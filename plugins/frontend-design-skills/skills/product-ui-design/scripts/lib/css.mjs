@@ -238,7 +238,7 @@ function resolveCssSelector(parentSel, childSel) {
   return `${parentSel} ${childSel}`;
 }
 
-/** Extract leaf/direct CSS rule blocks `{ selector, decls }` using balanced braces. */
+/** Extract leaf/direct CSS rule blocks `{ selector, decls, media }` using balanced braces, where `media` lists the enclosing `@media` queries. */
 export function parseCssBlocks(cssText, baseOffset, { includeTopLevel = false } = {}) {
   const blocks = [];
   const stack = [];
@@ -270,9 +270,12 @@ export function parseCssBlocks(cssText, baseOffset, { includeTopLevel = false } 
       const isAt = rawSelector.startsWith("@");
       const isTransparentAt = isAt && /^@(?:media|supports|layer|container|scope|starting-style)\b/i.test(rawSelector);
       const effectiveSelector = isAt ? (isTransparentAt ? parentSel : "") : resolveCssSelector(parent?.effectiveSelector ?? "", rawSelector);
+      const media = parent?.media ?? [];
+      const mediaQuery = /^@media\b/i.test(rawSelector) ? rawSelector.slice(6).trim().replace(/\s+/g, " ").toLowerCase() : "";
       stack.push({
         isTransparentAt,
         effectiveSelector,
+        media: mediaQuery ? [...media, mediaQuery] : media,
         lastPos: i + 1,
         directDecls: [],
         pendingMediaBlocks: [],
@@ -286,15 +289,15 @@ export function parseCssBlocks(cssText, baseOffset, { includeTopLevel = false } 
           const parent = stack[stack.length - 1];
           const targetQueue = parent ? parent.pendingMediaBlocks : includeTopLevel ? topMediaBlocks : null;
           if (targetQueue) {
-            if (frame.directDecls.length > 0) targetQueue.push({ selector: frame.effectiveSelector, decls: frame.directDecls });
+            if (frame.directDecls.length > 0) targetQueue.push({ selector: frame.effectiveSelector, decls: frame.directDecls, media: frame.media });
             for (const sub of frame.pendingMediaBlocks) {
-              targetQueue.push({ selector: sub.selector, decls: [...frame.directDecls, ...sub.decls] });
+              targetQueue.push({ ...sub, decls: [...frame.directDecls, ...sub.decls] });
             }
           }
         } else {
-          if (frame.directDecls.length > 0) blocks.push({ selector: frame.effectiveSelector, decls: frame.directDecls });
+          if (frame.directDecls.length > 0) blocks.push({ selector: frame.effectiveSelector, decls: frame.directDecls, media: frame.media });
           for (const child of frame.pendingMediaBlocks) {
-            blocks.push({ selector: child.selector, decls: [...frame.directDecls, ...child.decls] });
+            blocks.push({ ...child, decls: [...frame.directDecls, ...child.decls] });
           }
         }
       }
@@ -307,9 +310,9 @@ export function parseCssBlocks(cssText, baseOffset, { includeTopLevel = false } 
 
   if (includeTopLevel) {
     flushSpan(topDecls, topLastPos, cssText.length);
-    if (topDecls.length > 0) blocks.unshift({ selector: ":scope", decls: topDecls });
+    if (topDecls.length > 0) blocks.unshift({ selector: ":scope", decls: topDecls, media: [] });
     for (const child of topMediaBlocks) {
-      blocks.push({ selector: child.selector, decls: [...topDecls, ...child.decls] });
+      blocks.push({ ...child, decls: [...topDecls, ...child.decls] });
     }
   }
 
@@ -639,21 +642,49 @@ export function checkDeclarations(decls, { selector = "", tagName = "", syntax =
 const selectorList = (selector) => splitTopLevel(selector, /,/).map((sel) => sel.replace(/\s+/g, " "));
 const CONTAINING_BLOCK_PROPS = ["backdrop-filter", "-webkit-backdrop-filter", "transform", "filter"];
 
-/** Flag a rule whose blur, transform or filter traps a `position: fixed` rule nested under it in the same stylesheet. */
+const MEDIA_STEP = 0.001;
+const MEDIA_LENGTH = String.raw`(\d*\.?\d+(?:px|r?em))`;
+const MEDIA_WIDTH_FIRST = new RegExp(String.raw`(?<![\w-])width\s*([<>]=?)\s*${MEDIA_LENGTH}\b`, "g");
+const MEDIA_LENGTH_FIRST = new RegExp(String.raw`${MEDIA_LENGTH}\s*([<>]=?)\s*width\b`, "g");
+const flipOp = (op) => op.replace(/[<>]/, (c) => (c === "<" ? ">" : "<"));
+
+/** Return the `[min, max]` viewport widths in px that every query in an `@media` stack allows, ignoring queries it cannot read as plain bounds. */
+function mediaWidthRange(media) {
+  let lo = 0;
+  let hi = Infinity;
+  const bound = (op, length) => {
+    const px = parseLengthPx(length);
+    if (op.startsWith(">")) lo = Math.max(lo, op === ">" ? px + MEDIA_STEP : px);
+    else hi = Math.min(hi, op === "<" ? px - MEDIA_STEP : px);
+  };
+  for (const query of media) {
+    if (/,|\b(?:not|or)\b/.test(query)) continue;
+    const ranged = query.replace(/\((min|max)-width\s*:\s*([^)]+)\)/g, (_, kind, length) => `(width ${kind === "min" ? ">=" : "<="} ${length.trim()})`);
+    for (const [, op, length] of ranged.matchAll(MEDIA_WIDTH_FIRST)) bound(op, length);
+    for (const [, length, op] of ranged.matchAll(MEDIA_LENGTH_FIRST)) bound(flipOp(op), length);
+  }
+  return [lo, hi];
+}
+
+/** Flag a rule whose blur, transform or filter traps a `position: fixed` rule nested under it in the same stylesheet and an overlapping `@media` width range. */
 export function checkFixedDescendantTraps(blocks, emit) {
-  const indexed = blocks.map((block) => ({ block, byProp: winningDecls(block.decls) }));
-  const fixedSelectors = indexed
+  const indexed = blocks.map((block) => ({ block, byProp: winningDecls(block.decls), widths: mediaWidthRange(block.media) }));
+  const fixedRules = indexed
     .filter(({ byProp }) => /^fixed\b/i.test(byProp.get("position")?.value.trim() ?? ""))
-    .flatMap(({ block }) => selectorList(block.selector));
-  if (fixedSelectors.length === 0) return;
-  for (const { block, byProp } of indexed) {
+    .flatMap(({ block, widths }) => selectorList(block.selector).map((selector) => ({ selector, widths })));
+  if (fixedRules.length === 0) return;
+  for (const { block, byProp, widths } of indexed) {
     const trap = CONTAINING_BLOCK_PROPS.map((prop) => byProp.get(prop)).find((d) => d && !/^none\b/i.test(d.value.trim()));
     if (!trap) continue;
     // A pseudo-element such as `header::before` can blur without becoming the containing block.
     const ancestors = selectorList(block.selector).filter((sel) => !sel.includes("::"));
-    const nested = fixedSelectors.find((sel) => ancestors.some((anc) => sel.startsWith(anc) && /^(?:\s+|\s*>\s*)[^\s>+~]/.test(sel.slice(anc.length))));
+    const nested = fixedRules.find(
+      (fixed) =>
+        Math.max(widths[0], fixed.widths[0]) <= Math.min(widths[1], fixed.widths[1]) &&
+        ancestors.some((anc) => fixed.selector.startsWith(anc) && /^(?:\s+|\s*>\s*)[^\s>+~]/.test(fixed.selector.slice(anc.length))),
+    );
     if (nested) {
-      emit(trap.offset, "layout-containment-trap", "review", `\`${trap.prop}\` on \`${block.selector}\` makes it the containing block for the fixed \`${nested}\`, so it scrolls and clips with that ancestor.`, RULE_REMEDIES["layout-containment-trap"].ancestor);
+      emit(trap.offset, "layout-containment-trap", "review", `\`${trap.prop}\` on \`${block.selector}\` makes it the containing block for the fixed \`${nested.selector}\`, so it scrolls and clips with that ancestor.`, RULE_REMEDIES["layout-containment-trap"].ancestor);
     }
   }
 }

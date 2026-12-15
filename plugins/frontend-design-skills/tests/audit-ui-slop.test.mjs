@@ -1541,3 +1541,44 @@ test("layout-containment-trap flags a blurred, transformed or filtered ancestor 
   assert.match(findings[0].problem, /containing block for the fixed `header \.dock`/);
   assert.match(findings[0].suggestion, /::before/);
 });
+
+test("layout-containment-trap skips a fixed rule only when its @media width range cannot meet the trapping rule", (t) => {
+  const { findings } = runAudit(
+    t,
+    {
+      "split.css": [
+        "@media (min-width: 640px) { .top { backdrop-filter: blur(12px); } }",
+        "@media (max-width: 639px) { .top .dock { position: fixed; } }",
+        "@media (min-width: 1024px) { .bar { transform: translateZ(0); } }",
+        "@media screen and (max-width: 767px) { .bar .tray { position: fixed; } }",
+        "@media (width >= 40rem) { .rail { filter: blur(2px); } }",
+        "@media (width < 40rem) { .rail .fab { position: fixed; } }",
+        "@media (min-width: 640px) { .edge { backdrop-filter: blur(8px); } }",
+        "@media (max-width: 640px) { .edge .sheet { position: fixed; } }",
+        ".hero { backdrop-filter: blur(8px); }",
+        "@media (max-width: 639px) { .hero .menu { position: fixed; } }",
+        "@media (min-width: 640px) and (max-width: 1023px) { .nav { transform: scale(1); } }",
+        "@media (min-width: 768px) { .nav .panel { position: fixed; } }",
+        "@media not all and (min-width: 640px) { .tabs { filter: blur(1px); } }",
+        "@media (min-width: 640px) { .tabs .menu { position: fixed; } }",
+        "@media (min-width: 900px) { .pane { backdrop-filter: blur(4px); } }",
+        "@media (min-width: 640px) or (max-width: 300px) { .pane .pop { position: fixed; } }",
+      ].join("\n"),
+      "nested.scss": [
+        ".shell {",
+        "  @media (min-width: 640px) { backdrop-filter: blur(8px); }",
+        "  .dock { @media (max-width: 639px) { position: fixed; } }",
+        "}",
+        ".frame {",
+        "  @media (min-width: 640px) { backdrop-filter: blur(8px); }",
+        "  .dock { @media (min-width: 640px) { position: fixed; } }",
+        "}",
+      ].join("\n"),
+    },
+    { rules: ["layout-containment-trap"] },
+  );
+  assert.deepEqual(
+    findings.map((f) => `${path.basename(f.file)}:${f.line}`),
+    ["nested.scss:6", "split.css:7", "split.css:9", "split.css:11", "split.css:13", "split.css:15"],
+  );
+});
