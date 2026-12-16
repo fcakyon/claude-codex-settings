@@ -104,9 +104,29 @@ class PostWriteTest(unittest.TestCase):
 
     def test_routes_each_file_to_its_upstream_formatter(self) -> None:
         """Route each file to the formatter and options the format job uses for its repo path."""
+        self.write(".github/workflows/format.yml").write_text("steps:\n  - uses: ultralytics/actions@main\n")
         for rel, fragments in ROUTES.items():
             with self.subTest(rel=rel):
                 self.assert_calls(rel, fragments)
+
+    def test_skips_prettier_without_config_or_ultralytics_workflow(self) -> None:
+        """Skip Prettier in repos without Prettier setup while keeping Ruff, shfmt, and Markdown code blocks."""
+        self.assert_calls("web/app.ts", [])
+        self.assert_calls("web/site.css", [])
+        self.assert_calls("package-lock.json", [])
+        self.assert_calls("README.md", [CODE_BLOCKS])
+        self.assert_calls("docs/en/index.md", [CODE_BLOCKS])
+        self.assert_calls("pkg/model.py", ROUTES["pkg/model.py"])
+        self.assert_calls("scripts/run.sh", ROUTES["scripts/run.sh"])
+
+        self.write("apps/web/package.json").write_text('{"devDependencies": {"prettier": "^3.0.0"}}\n')
+        self.assert_calls("apps/web/src/app.ts", [PRETTIER])
+        self.assert_calls("other/app.ts", [])
+
+        config = self.write(".prettierrc.json")
+        config.write_text("{}\n")
+        self.assert_calls("web/app.ts", [PRETTIER])
+        self.assert_calls("README.md", [CODE_BLOCKS, f"{PRETTIER} {{path}}"])
 
     def test_runs_biome_first_only_when_the_workflow_turns_it_on(self) -> None:
         """Run Biome before Prettier only when a biome.json repo's workflow sets biome: true."""

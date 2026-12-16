@@ -15,12 +15,18 @@ JSX_CLOSE = r"</[A-Za-z][\w.]*>|<>\s*$|</>"
 UI_VIEW_PATHS = re.compile(r"(?:^|/)app/(?:.*/)?(?:page|layout|loading|error|not-found)\.js$")
 NON_TRIVIAL_JS_LINE = re.compile(r"^[+-]\s*(?!$|//|/\*|\*|import\b)\S")
 UI_LOCALE_JSON_PATHS = re.compile(r"(?:^|/)(?:dictionaries|locales|i18n|messages)/[a-z]{2}(?:-[A-Z]{2})?\.json$")
-TEST_FILE_RE = re.compile(r"(?:^|/)(?:__tests__|tests)/|(?:^|/)(?:test_[^/]+|test-[^/]+\.[cm]?[jt]sx?)$")
+TEST_FILE_RE = re.compile(
+    r"(?:^|/)(?:__tests__|tests|Tests)/|(?:^|/)(?:test_[^/]+|test-[^/]+\.[cm]?[jt]sx?|[^/]+Tests\.swift)$"
+)
+NON_VISUAL_JSX_PROPS = r"on[A-Z]\w*|key|ref|data-testid"
 # A file counts as UI when one of its changed lines matches the pattern for its suffix
 UI_LINES = {
     **dict.fromkeys((".astro", ".css", ".scss", ".sass", ".less", ".html", ".vue", ".svelte"), re.compile("")),
     **dict.fromkeys(
-        (".jsx", ".tsx"), re.compile(rf"(?<![\w.$])</?[A-Za-z][\w.]*[\s/>]|^[+-]\s+[A-Za-z][\w-]*=[{{\"']|{STYLE}")
+        (".jsx", ".tsx"),
+        re.compile(
+            rf"(?<![\w.$])</?[A-Za-z][\w.]*[\s/>]|^[+-]\s+(?!({NON_VISUAL_JSX_PROPS})=)[A-Za-z][\w-]*=[{{\"']|{STYLE}"
+        ),
     ),
     ".js": re.compile(rf"{STYLE}|{JSX_CLOSE}"),
     **dict.fromkeys((".ts", ".mjs", ".cjs", ".mts", ".cts"), re.compile(STYLE)),
@@ -38,6 +44,9 @@ UI_PATHSPECS = [
     ":(top)*messages/*.json",
     ":(top,exclude)test_*",
     ":(top,exclude)*/test_*",
+    ":(top,exclude)Tests/*",
+    ":(top,exclude)*/Tests/*",
+    ":(top,exclude)*Tests.swift",
     *(f":(top,exclude)*{part}*" for part in (".test.", ".spec.", ".stories.", "_test.")),
 ]
 RECORDING_LINK = re.compile(

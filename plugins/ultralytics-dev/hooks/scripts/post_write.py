@@ -54,6 +54,7 @@ BIOME = [
 SHFMT = ["shfmt", "-i", "2", "-sr", "-bn", "-ci", "-l", "-w"]
 BIOME_SUFFIXES = {".js", ".jsx", ".ts", ".tsx", ".json"}
 PRETTIER_SUFFIXES = {".css", ".less", ".scss", ".yml", ".yaml", ".html", ".vue", ".svelte", *BIOME_SUFFIXES}
+PRETTIER_CONFIG_GLOBS = (".prettierrc*", "prettier.config.*")
 # upstream COMMON_EXCLUDED_DIRS, the repo folders its docstring pass prunes
 EXCLUDED_DIRS = set(
     ".git .venv venv env .env __pycache__ .mypy_cache .pytest_cache .tox .nox .eggs eggs .idea .vscode node_modules "
@@ -111,6 +112,40 @@ def uses_biome(root: Path) -> bool:
     """
     return any((root / name).is_file() for name in ("biome.json", "biome.jsonc")) and any(
         re.search(r"^\s*biome:\s*[\"']?true\b", workflow.read_text(), re.MULTILINE)
+        for workflow in root.glob(".github/workflows/*.y*ml")
+    )
+
+
+def uses_prettier(root: Path, path: Path) -> bool:
+    """Check whether the repo configures Prettier, installs Prettier, or uses ultralytics/actions.
+
+    Args:
+        root (Path): Repo root.
+        path (Path): Changed file path.
+
+    Returns:
+        (bool): Whether Prettier should format this file.
+    """
+    resolved_root = root.resolve()
+    current = path.parent.resolve()
+    if resolved_root != current and resolved_root not in current.parents:
+        current = resolved_root
+    while True:
+        if any(p.is_file() for pattern in PRETTIER_CONFIG_GLOBS for p in current.glob(pattern)):
+            return True
+        pkg = current / "package.json"
+        if pkg.is_file():
+            data = json.loads(pkg.read_text())
+            if "prettier" in data or any(
+                "prettier" in data.get(section, {})
+                for section in ("dependencies", "devDependencies", "peerDependencies")
+            ):
+                return True
+        if current == resolved_root or current == current.parent:
+            break
+        current = current.parent
+    return any(
+        re.search(r"\bultralytics/actions\b", workflow.read_text())
         for workflow in root.glob(".github/workflows/*.y*ml")
     )
 
@@ -181,11 +216,15 @@ def format_file(path: Path, root: Path, rel: Path) -> list[str]:
     if biome and path.suffix in BIOME_SUFFIXES:
         return failed
     if path.suffix in PRETTIER_SUFFIXES:
-        return failed + run([*PRETTIER, file, *PRETTIER_IGNORED], root)
+        if uses_prettier(root, path):
+            return failed + run([*PRETTIER, file, *PRETTIER_IGNORED], root)
+        return failed
     if path.suffix != ".md":
         return failed
     # Prettier gives top-level docs/ 4-space tabs and skips docs/**/reference/ and nested docs/ folders
     failed += format_code_blocks(path, root, rel)
+    if not uses_prettier(root, path):
+        return failed
     if "docs" not in dirs:
         return failed + run([*PRETTIER, file], root)
     if dirs[0] == "docs" and "reference" not in dirs:
