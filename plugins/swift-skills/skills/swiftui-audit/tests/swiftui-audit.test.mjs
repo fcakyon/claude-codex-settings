@@ -226,3 +226,179 @@ test("CLI prints JSON, honors --target and uses exit codes 0, 1 and 2", (t) => {
   assert.equal(cli("--target", "linux=1", root).status, 2);
   assert.equal(cli(path.join(root, "missing")).status, 2);
 });
+
+test("nsevent-property-mismatch flags unguarded event reads across mixed monitor masks", (t) => {
+  const result = run(
+    t,
+    `import AppKit
+final class C {
+  func install() {
+    _ = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { event in
+      _ = event.keyCode
+      return event
+    }
+    _ = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { event in
+      _ = event.characters
+      return event
+    }
+    _ = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .keyDown]) { event in
+      _ = event.clickCount
+      return event
+    }
+    _ = NSEvent.addLocalMonitorForEvents(matching: .any) { event in
+      _ = event.clickCount
+      return event
+    }
+    _ = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .leftMouseDown]) { event in
+      _ = event.scrollingDeltaY
+      return event
+    }
+    _ = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .keyDown], handler: { event in
+      _ = event.keyCode
+    })
+    _ = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .keyDown]) { event in
+      if event.type == .leftMouseDown { _ = event.keyCode }
+      let badOr = event.type == .keyDown || event.keyCode == 53
+      if event.type == .keyDown { print("key") } else { _ = event.keyCode }
+      switch event.type {
+      case .keyDown: break
+      default: _ = event.keyCode
+      }
+      _ = badOr
+      return event
+    }
+    _ = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .keyDown]) {
+      _ = $0.keyCode
+      return $0
+    }
+    _ = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .keyDown]) { event -> NSEvent? in
+      _ = event.keyCode
+      return event
+    }
+    _ = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .keyDown]) { event in
+      let t = event.type
+      if t == .leftMouseDown { _ = event.keyCode }
+      switch t {
+      case .keyDown: break
+      default: _ = event.keyCode
+      }
+      return event
+    }
+  }
+}
+`,
+  );
+  assert.deepEqual(hits(result), [
+    "5:nsevent-property-mismatch",
+    "9:nsevent-property-mismatch",
+    "13:nsevent-property-mismatch",
+    "17:nsevent-property-mismatch",
+    "21:nsevent-property-mismatch",
+    "25:nsevent-property-mismatch",
+    "28:nsevent-property-mismatch",
+    "29:nsevent-property-mismatch",
+    "30:nsevent-property-mismatch",
+    "33:nsevent-property-mismatch",
+    "39:nsevent-property-mismatch",
+    "43:nsevent-property-mismatch",
+    "48:nsevent-property-mismatch",
+    "51:nsevent-property-mismatch",
+  ]);
+  assert.ok(result.findings.every((f) => f.confidence === "fix" && /NSInternalInconsistencyException/.test(f.problem)));
+});
+
+test("nsevent-property-mismatch allows single-category masks, type guards and variable masks", (t) => {
+  const result = run(
+    t,
+    `import AppKit
+final class C {
+  func install(_ mask: NSEvent.EventTypeMask) {
+    _ = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+      _ = event.keyCode
+      return event
+    }
+    _ = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { event in
+      _ = event.characters
+      _ = event.isARepeat
+      return event
+    }
+    _ = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { event in
+      _ = event.clickCount
+      _ = event.buttonNumber
+      return event
+    }
+    _ = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { event in
+      _ = event.keyCode
+      return event
+    }
+    _ = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { event in
+      let isKeyDown = event.type == .keyDown
+      let isEscape = isKeyDown && event.keyCode == 53
+      if event.type == .keyDown { _ = event.keyCode }
+      let ternary = event.type == .keyDown ? event.keyCode : 0
+      _ = (isEscape, ternary)
+      return event
+    }
+    _ = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .keyDown]) { event in
+      guard event.type == .keyDown else { return event }
+      _ = event.keyCode
+      return event
+    }
+    _ = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .keyDown, .keyUp]) { event in
+      switch event.type {
+      case .keyDown, .keyUp:
+        _ = event.characters
+      default:
+        break
+      }
+      return event
+    }
+    _ = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .keyDown]) {
+      return $0.type == .keyDown && $0.keyCode == 53 ? nil : $0
+    }
+    _ = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .keyDown]) { event -> NSEvent? in
+      return event.type == .keyDown && event.keyCode == 53 ? nil : event
+    }
+    _ = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .keyDown]) { event in
+      let t = event.type
+      if t == .keyDown { _ = event.keyCode }
+      switch t {
+      case .keyDown:
+        _ = event.keyCode
+      default:
+        break
+      }
+      return event
+    }
+    _ = NSEvent.addLocalMonitorForEvents(matching: mask) { event in
+      _ = event.keyCode
+      return event
+    }
+  }
+}
+`,
+  );
+  assert.deepEqual(hits(result), []);
+});
+
+test("CLI --rule filters findings and rejects unknown rule names", (t) => {
+  const root = fixture(t, {
+    "Package.swift": PACKAGE_MACOS_14,
+    "Sources/App/V.swift": [
+      "import AppKit",
+      "import SwiftUI",
+      'struct V: View { var body: some View { Text("a").cornerRadius(4) } }',
+      "func bad() { _ = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .keyDown]) { $0.keyCode == 53 ? nil : $0 } }",
+    ].join("\n"),
+  });
+  const cli = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
+
+  const onlyEvent = cli(root, "--rule", "nsevent-property-mismatch", "--json");
+  assert.equal(onlyEvent.status, 1);
+  assert.deepEqual(JSON.parse(onlyEvent.stdout).findings.map((f) => f.rule), ["nsevent-property-mismatch"]);
+
+  const cleanOther = cli(root, "--rule=foreground-color");
+  assert.equal(cleanOther.status, 0);
+
+  assert.equal(cli(root, "--rule", "no-such-rule").status, 2);
+});

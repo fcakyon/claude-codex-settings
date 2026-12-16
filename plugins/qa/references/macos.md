@@ -75,11 +75,11 @@ await mac.call("drag", { source: "guide", target: "permissionList" });
 | Operation        | Params and result                                                                                              |
 | ---------------- | -------------------------------------------------------------------------------------------------------------- |
 | `identity`       | No params. Strict signed-bundle identity, without GUI access                                                   |
-| `preflight`      | No params. `guiUnlocked`, `harnessAXTrusted`, `harnessScreenCaptureAuthorized` (harness facts, not app trust)  |
+| `preflight`      | No params. `guiUnlocked`, `harnessAXTrusted`, `harnessPostEventAccess`, `harnessScreenCaptureAuthorized` (harness facts, not app trust) |
 | `snapshot`       | `{target}`. Match count, frames, enabled, selected and numeric values (no text)                                |
 | `inspect`        | `{target}`. Scoped roles, identifiers, paths and frames                                                        |
 | `capture`        | `{target, output}`. Single visible window (at most 1000x1000 pt) to a private PNG                              |
-| `click`          | `{target}`. CGEvent mouse click (destination must already be frontmost)                                        |
+| `click`          | `{target, allowBackground?}`. CGEvent mouse click (`allowBackground: true` targets only the frozen app, destination must otherwise be frontmost) |
 | `press`          | `{target}`. AXPress (kept distinct from pointer clicks)                                                        |
 | `drag`           | `{source, target}`. CGEvent drag verifying pasteboard contains only that app URL (`acceptanceVerified: false`) |
 | `move`, `resize` | `{target, x, y}` or `{target, width, height}`. Window geometry within an active display                        |
@@ -117,6 +117,6 @@ Project CI must run the project's sandboxed Swift suite on macOS alongside Linux
 node <plugin-root>/scripts/macos.mjs test --script .agents/qa/macos-tests.sh --self-test -- /private/tmp/project-scratch
 ```
 
-Never replace the sandboxed test wrapper with bare `swift test` over SSH, since `sandbox-exec` rules catch port and device restrictions that bare runs miss. Stage every fixture or sibling config file the suite reads into the scratch tree, and keep test servers within the sandbox's allowed localhost ports (serializing tests that share a fixed test port).
+Never replace the sandboxed test wrapper with bare `swift test` over SSH, since `sandbox-exec` rules catch port and device restrictions that bare runs miss. Stage every fixture or sibling config file the suite reads into the scratch tree, and keep test servers within the sandbox's allowed localhost ports (serializing tests that share a fixed test port). Enable `NSApplicationCrashOnExceptions` (`-NSApplicationCrashOnExceptions YES` or `UserDefaults.standard.register(defaults: ["NSApplicationCrashOnExceptions": true])`) in `--self-test`, `--snapshot`, and AppKit tests so AppKit exceptions fail immediately instead of silently dropping events, and gate macOS CI with `swift-skills`'s `scripts/swiftui-audit.mjs --rule nsevent-property-mismatch`.
 
-Existing remote owners validate SSH test output with `qa.swiftTests(result, {selfTest: true})` (checking counts and zero skips). Keep real OS consent drops, multi-display placement and installed recovery as separately authorized live journeys.
+Existing remote owners validate SSH test output with `qa.swiftTests(result, {selfTest: true})` (checking counts, zero skips, and zero AppKit or Objective-C exceptions). Keep real OS consent drops, multi-display placement and installed recovery as separately authorized live journeys.

@@ -42,7 +42,28 @@ export const RULES = [
   "animation-without-value",
   "corner-radius-modifier",
   "state-not-private",
+  "nsevent-property-mismatch",
 ];
+
+// AppKit NSEvent.h restricts these properties to specific event types and throws NSInternalInconsistencyException otherwise.
+const MOUSE_BUTTON_EVENTS = new Set(
+  ["left", "right", "other"].flatMap((b) => [`${b}MouseDown`, `${b}MouseUp`, `${b}MouseDragged`]),
+);
+const RESTRICTED_EVENT_PROPS = new Map(
+  [
+    [["keyCode"], new Set(["keyDown", "keyUp", "flagsChanged"])],
+    [["characters", "charactersIgnoringModifiers", "isARepeat"], new Set(["keyDown", "keyUp"])],
+    [["clickCount", "buttonNumber"], MOUSE_BUTTON_EVENTS],
+    [
+      ["scrollingDeltaX", "scrollingDeltaY", "hasPreciseScrollingDeltas", "momentumPhase", "isDirectionInvertedFromDevice"],
+      new Set(["scrollWheel"]),
+    ],
+    [["trackingNumber", "trackingArea"], new Set(["mouseEntered", "mouseExited"])],
+    [["magnification"], new Set(["magnify"])],
+  ].flatMap(([props, valid]) => props.map((p) => [p, valid])),
+);
+const MASK_NON_TYPES = new Set(["NSEvent", "EventTypeMask", "EventType", "rawValue", "allZeros"]);
+const STATEMENT_STOP_WORDS = new Set(["for", "if", "guard", "switch", "while", "let", "var", "return", "do", "try"]);
 
 const BUILTIN_VIEWS = new Set([
   "Capsule",
@@ -476,6 +497,634 @@ function snippet(src, start, end) {
   return src.slice(start, end).replace(/\s+/g, " ").trim().slice(0, 120);
 }
 
+const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+function wordAt(text, i) {
+  if (i > 0 && isIdent(text[i - 1])) return null;
+  let j = i;
+  while (j < text.length && isIdent(text[j])) j++;
+  return j > i ? { word: text.slice(i, j), end: j } : null;
+}
+
+function splitTopLevel(text, start, end, sep) {
+  const parts = [];
+  let depth = 0;
+  let cur = start;
+  for (let i = start; i < end; i++) {
+    const c = text[i];
+    if (CLOSE[c]) depth++;
+    else if (OPEN[c]) depth--;
+    else if (depth === 0 && text.startsWith(sep, i)) {
+      parts.push({ start: cur, end: i });
+      cur = i + sep.length;
+      i += sep.length - 1;
+    }
+  }
+  parts.push({ start: cur, end });
+  return parts;
+}
+
+function unwrapParens(text, start, end) {
+  let s = skipSpaceForward(text, start);
+  let e = skipSpaceBack(text, end - 1) + 1;
+  while (s < e && text[s] === "(" && matchForward(text, s) === e - 1) {
+    s = skipSpaceForward(text, s + 1);
+    e = skipSpaceBack(text, e - 2) + 1;
+  }
+  return [s, e];
+}
+
+function intersectSets(a, b) {
+  if (a === null) return b;
+  if (b === null) return a;
+  const out = new Set();
+  for (const x of a) if (b.has(x)) out.add(x);
+  return out;
+}
+
+function unionSets(a, b) {
+  if (a === null || b === null) return null;
+  return new Set([...a, ...b]);
+}
+
+function subtractSet(base, drop) {
+  if (base === null || !drop || drop.size === 0) return base;
+  const out = new Set();
+  for (const x of base) if (!drop.has(x)) out.add(x);
+  return out;
+}
+
+function isSubset(allowed, valid) {
+  if (allowed === null) return false;
+  for (const x of allowed) if (!valid.has(x)) return false;
+  return true;
+}
+
+function applyFalseBranch(allowed, fact) {
+  return subtractSet(intersectSets(allowed, fact.onFalse), fact.dropOnFalse);
+}
+
+function extractDotMembers(snippetText) {
+  const out = [];
+  for (const m of snippetText.matchAll(/\.\s*([A-Za-z_]\w*)(?!\s*\()/g)) {
+    if (!MASK_NON_TYPES.has(m[1])) out.push(m[1]);
+  }
+  return out;
+}
+
+function makeTypeExprMatchers(typeExprPattern) {
+  const memberExpr = `(?:(?:NSEvent\\s*\\.\\s*)?EventType\\s*)?\\.\\s*([A-Za-z_]\\w*)`;
+  return {
+    eq: [
+      new RegExp(`^${typeExprPattern}\\s*==\\s*${memberExpr}$`),
+      new RegExp(`^${memberExpr}\\s*==\\s*${typeExprPattern}$`),
+      new RegExp(`^case\\s+${memberExpr}\\s*=\\s*${typeExprPattern}$`),
+    ],
+    neq: [
+      new RegExp(`^${typeExprPattern}\\s*!=\\s*${memberExpr}$`),
+      new RegExp(`^${memberExpr}\\s*!=\\s*${typeExprPattern}$`),
+    ],
+    contains: new RegExp(`^(?:Set\\s*\\(\\s*)?\\[([^\\]]+)\\]\\s*\\)?\\s*\\.\\s*contains\\(\\s*${typeExprPattern}\\s*\\)$`),
+  };
+}
+
+function makeEventMatchers(param) {
+  const pEsc = escapeRegExp(param);
+  return {
+    param,
+    access: new RegExp(`(?<![A-Za-z0-9_$.])${pEsc}\\s*\\.\\s*([A-Za-z_]\\w*)`, "g"),
+    typeMatchers: [makeTypeExprMatchers(`(?<![A-Za-z0-9_$.])${pEsc}\\s*\\.\\s*type`)],
+    typeCompacts: new Set([`${param}.type`]),
+  };
+}
+
+function matchEventTypeOp(expr, regexes) {
+  for (const re of regexes) {
+    const m = re.exec(expr);
+    if (m && !MASK_NON_TYPES.has(m[1])) return m[1];
+  }
+  return null;
+}
+
+function evaluateCondition(exprRaw, matchers, varFacts) {
+  const [s, e] = unwrapParens(exprRaw, 0, exprRaw.length);
+  const expr = exprRaw.slice(s, e);
+  if (!expr) return { onTrue: null, onFalse: null, dropOnFalse: new Set() };
+
+  const orParts = splitTopLevel(expr, 0, expr.length, "||");
+  if (orParts.length > 1) {
+    let onTrue = new Set();
+    let onFalse = null;
+    const dropOnFalse = new Set();
+    for (const part of orParts) {
+      const sub = evaluateCondition(expr.slice(part.start, part.end), matchers, varFacts);
+      onTrue = unionSets(onTrue, sub.onTrue);
+      onFalse = intersectSets(onFalse, sub.onFalse);
+      for (const x of sub.dropOnFalse) dropOnFalse.add(x);
+    }
+    return { onTrue, onFalse, dropOnFalse };
+  }
+
+  const andParts = splitTopLevel(expr, 0, expr.length, "&&");
+  if (andParts.length > 1) {
+    let onTrue = null;
+    let onFalse = new Set();
+    let dropOnFalse = null;
+    for (const part of andParts) {
+      const sub = evaluateCondition(expr.slice(part.start, part.end), matchers, varFacts);
+      onTrue = intersectSets(onTrue, sub.onTrue);
+      onFalse = unionSets(onFalse, sub.onFalse);
+      dropOnFalse = dropOnFalse === null ? new Set(sub.dropOnFalse) : intersectSets(dropOnFalse, sub.dropOnFalse);
+    }
+    return { onTrue, onFalse, dropOnFalse: dropOnFalse ?? new Set() };
+  }
+
+  if (expr.startsWith("!") && !expr.startsWith("!=")) {
+    const inner = evaluateCondition(expr.slice(1), matchers, varFacts);
+    return { onTrue: inner.onFalse, onFalse: inner.onTrue, dropOnFalse: inner.onTrue ? new Set(inner.onTrue) : new Set() };
+  }
+
+  for (const tm of matchers.typeMatchers) {
+    const eq = matchEventTypeOp(expr, tm.eq);
+    if (eq) return { onTrue: new Set([eq]), onFalse: null, dropOnFalse: new Set([eq]) };
+
+    const neq = matchEventTypeOp(expr, tm.neq);
+    if (neq) return { onTrue: null, onFalse: new Set([neq]), dropOnFalse: new Set() };
+
+    const containsMatch = tm.contains.exec(expr);
+    if (containsMatch) {
+      const members = extractDotMembers(containsMatch[1]);
+      if (members.length) return { onTrue: new Set(members), onFalse: null, dropOnFalse: new Set(members) };
+    }
+  }
+
+  if (/^[A-Za-z_]\w*$/.test(expr) && varFacts.has(expr)) {
+    return varFacts.get(expr);
+  }
+  return { onTrue: null, onFalse: null, dropOnFalse: new Set() };
+}
+
+function parseClosureParam(masked, closureOpen, closureClose) {
+  let p = skipSpaceForward(masked, closureOpen + 1);
+  if (masked[p] === "[") {
+    const bClose = matchForward(masked, p);
+    if (bClose < 0 || bClose >= closureClose) return null;
+    p = skipSpaceForward(masked, bClose + 1);
+  }
+  let depth = 0;
+  let inIdx = -1;
+  for (let i = p; i < closureClose; i++) {
+    const c = masked[i];
+    if (CLOSE[c]) {
+      depth++;
+      continue;
+    }
+    if (OPEN[c]) {
+      if (depth === 0) break;
+      depth--;
+      continue;
+    }
+    if (depth > 0) continue;
+    if (c === ";" || c === "=") break;
+    const w = wordAt(masked, i);
+    if (w) {
+      if (w.word === "in") {
+        inIdx = i;
+        break;
+      }
+      if (STATEMENT_STOP_WORDS.has(w.word)) break;
+      i = w.end - 1;
+    }
+  }
+  if (inIdx < 0) return { param: "$0", bodyStart: closureOpen + 1, explicit: false };
+  const sig = masked.slice(p, inIdx).trim();
+  const bodyStart = inIdx + 2;
+  if (!sig) return { param: "$0", bodyStart, explicit: false };
+  let inner = sig;
+  if (sig.startsWith("(")) {
+    const closeParen = matchForward(masked, p);
+    if (closeParen > p && closeParen < inIdx) inner = masked.slice(p + 1, closeParen).trim();
+  } else {
+    const arrow = sig.indexOf("->");
+    if (arrow >= 0) inner = sig.slice(0, arrow).trim();
+    inner = inner.replace(/(?:\s+(?:async|throws(?:\([^)]*\))?))+\s*$/g, "").trim();
+  }
+  const firstParam = inner.split(",")[0].split(":")[0].trim();
+  const param = firstParam.split(/\s+/).filter(Boolean).at(-1);
+  if (!param || param === "_") return null;
+  return { param, bodyStart, explicit: true };
+}
+
+function findTernarySplit(text, start, end) {
+  let depth = 0;
+  let ternaryDepth = 0;
+  let firstQ = -1;
+  for (let i = start; i < end; i++) {
+    const c = text[i];
+    if (CLOSE[c]) depth++;
+    else if (OPEN[c]) depth--;
+    else if (depth === 0) {
+      if (c === "?") {
+        const next = text[i + 1];
+        const prev = text[i - 1];
+        if (next === "." || next === "?" || prev === "?") continue;
+        const prevIdx = skipSpaceBack(text, i - 1);
+        const tail = prevIdx >= start ? text.slice(Math.max(start, prevIdx - 4), prevIdx + 1) : "";
+        if (/(?:^|[^\w])(?:try|as)$/.test(tail)) continue;
+        if (ternaryDepth === 0) firstQ = i;
+        ternaryDepth++;
+      } else if (c === ":" && ternaryDepth > 0) {
+        ternaryDepth--;
+        if (ternaryDepth === 0) return { q: firstQ, colon: i };
+      }
+    }
+  }
+  return null;
+}
+
+function readStatementEnd(masked, start, end) {
+  let depth = 0;
+  for (let i = start; i < end; i++) {
+    const c = masked[i];
+    if (CLOSE[c]) depth++;
+    else if (OPEN[c]) depth--;
+    else if (depth === 0) {
+      if (c === ";") return i;
+      if (c === "\n") {
+        const prevIdx = skipSpaceBack(masked, i - 1);
+        const prev = prevIdx >= start ? masked.slice(Math.max(start, prevIdx - 7), prevIdx + 1) : "";
+        const afterIdx = skipSpaceForward(masked, i + 1);
+        const after = masked.slice(afterIdx, Math.min(end, afterIdx + 8));
+        const endsWithCont = /(?:&&|\|\||\?\?|==|!=|<=|>=|->|[?:=<>+\-*/%&|^,.]|(?<![A-Za-z0-9_$])(?:try|await))$/.test(prev);
+        const startsWithCont = /^(?:&&|\|\||\?\?|[?:.{])/.test(after);
+        if (!endsWithCont && !startsWithCont) return i;
+      }
+    }
+  }
+  return end;
+}
+
+function findConditionBlockOpen(masked, start, end) {
+  let depth = 0;
+  for (let i = start; i < end; i++) {
+    const c = masked[i];
+    if (c === "{" && depth === 0) {
+      const close = matchForward(masked, i);
+      if (close < 0) return -1;
+      const after = skipSpaceForward(masked, close + 1);
+      if (after < end && masked[after] === "{") {
+        i = after - 1;
+        continue;
+      }
+      return i;
+    }
+    if (CLOSE[c]) depth++;
+    else if (OPEN[c]) depth--;
+  }
+  return -1;
+}
+
+function blockAlwaysExits(masked, start, end) {
+  let i = skipSpaceForward(masked, start);
+  while (i < end) {
+    if (masked[i] === ";") {
+      i = skipSpaceForward(masked, i + 1);
+      continue;
+    }
+    const w = wordAt(masked, i);
+    if (w && (w.word === "return" || w.word === "throw" || w.word === "break" || w.word === "continue" || w.word === "fatalError")) {
+      return true;
+    }
+    const stmtEnd = readStatementEnd(masked, i, end);
+    i = skipSpaceForward(masked, stmtEnd + 1);
+  }
+  return false;
+}
+
+function findTopLevelAssign(text, start, end) {
+  let depth = 0;
+  for (let i = start; i < end; i++) {
+    const c = text[i];
+    if (CLOSE[c]) depth++;
+    else if (OPEN[c]) depth--;
+    else if (depth === 0 && c === "=") {
+      const prev = text[i - 1];
+      const next = text[i + 1];
+      if (prev === "=" || prev === "!" || prev === "<" || prev === ">" || next === "=") continue;
+      return i;
+    }
+  }
+  return -1;
+}
+
+function checkExpr(masked, start, end, allowed, varFacts, matchers, onAccess) {
+  const [s, e] = unwrapParens(masked, start, end);
+  if (s >= e) return;
+
+  const kw = wordAt(masked, s);
+  if (kw && (kw.word === "return" || kw.word === "throw")) {
+    checkExpr(masked, kw.end, e, allowed, varFacts, matchers, onAccess);
+    return;
+  }
+
+  const assign = findTopLevelAssign(masked, s, e);
+  if (assign >= 0) {
+    checkExpr(masked, s, assign, allowed, varFacts, matchers, onAccess);
+    checkExpr(masked, assign + 1, e, allowed, varFacts, matchers, onAccess);
+    return;
+  }
+
+  const tern = findTernarySplit(masked, s, e);
+  if (tern) {
+    checkExpr(masked, s, tern.q, allowed, varFacts, matchers, onAccess);
+    const condFact = evaluateCondition(masked.slice(s, tern.q), matchers, varFacts);
+    checkExpr(masked, tern.q + 1, tern.colon, intersectSets(allowed, condFact.onTrue), varFacts, matchers, onAccess);
+    checkExpr(masked, tern.colon + 1, e, applyFalseBranch(allowed, condFact), varFacts, matchers, onAccess);
+    return;
+  }
+
+  const orParts = splitTopLevel(masked, s, e, "||");
+  if (orParts.length > 1) {
+    let curAllowed = allowed;
+    for (const part of orParts) {
+      checkExpr(masked, part.start, part.end, curAllowed, varFacts, matchers, onAccess);
+      const fact = evaluateCondition(masked.slice(part.start, part.end), matchers, varFacts);
+      curAllowed = applyFalseBranch(curAllowed, fact);
+    }
+    return;
+  }
+
+  const andParts = splitTopLevel(masked, s, e, "&&");
+  if (andParts.length > 1) {
+    let curAllowed = allowed;
+    for (const part of andParts) {
+      checkExpr(masked, part.start, part.end, curAllowed, varFacts, matchers, onAccess);
+      const fact = evaluateCondition(masked.slice(part.start, part.end), matchers, varFacts);
+      curAllowed = intersectSets(curAllowed, fact.onTrue);
+    }
+    return;
+  }
+
+  let depth = 0;
+  let segStart = s;
+  const scanSegment = (a, b) => {
+    if (a >= b) return;
+    const seg = masked.slice(a, b);
+    for (const m of seg.matchAll(matchers.access)) {
+      const prop = m[1];
+      const valid = RESTRICTED_EVENT_PROPS.get(prop);
+      if (valid && !isSubset(allowed, valid)) {
+        onAccess(a + m.index, a + m.index + m[0].length, prop, valid, allowed);
+      }
+    }
+  };
+
+  for (let i = s; i < e; i++) {
+    const c = masked[i];
+    if (CLOSE[c] && depth === 0) {
+      scanSegment(segStart, i);
+      const close = matchForward(masked, i);
+      if (close < 0 || close >= e) return;
+      if (c === "{") {
+        const inner = parseClosureParam(masked, i, close);
+        const shadows = !inner || inner.param === matchers.param || (matchers.param === "$0" && !inner.explicit);
+        if (!shadows) walkBlock(masked, inner.bodyStart, close, allowed, varFacts, matchers, onAccess);
+      } else {
+        for (const arg of splitTopLevel(masked, i + 1, close, ",")) {
+          checkExpr(masked, arg.start, arg.end, allowed, varFacts, matchers, onAccess);
+        }
+      }
+      i = close;
+      segStart = close + 1;
+    } else if (CLOSE[c]) depth++;
+    else if (OPEN[c]) depth--;
+  }
+  scanSegment(segStart, e);
+}
+
+function checkConditionList(masked, start, end, allowed, varFacts, matchers, onAccess) {
+  let clauseAllowed = allowed;
+  let combinedTrue = null;
+  let combinedFalse = new Set();
+  let combinedDropOnFalse = null;
+  for (const clause of splitTopLevel(masked, start, end, ",")) {
+    checkExpr(masked, clause.start, clause.end, clauseAllowed, varFacts, matchers, onAccess);
+    const fact = evaluateCondition(masked.slice(clause.start, clause.end), matchers, varFacts);
+    clauseAllowed = intersectSets(clauseAllowed, fact.onTrue);
+    combinedTrue = intersectSets(combinedTrue, fact.onTrue);
+    combinedFalse = unionSets(combinedFalse, fact.onFalse);
+    combinedDropOnFalse =
+      combinedDropOnFalse === null ? new Set(fact.dropOnFalse) : intersectSets(combinedDropOnFalse, fact.dropOnFalse);
+  }
+  return {
+    onTrue: combinedTrue,
+    onFalse: combinedFalse,
+    dropOnFalse: combinedDropOnFalse ?? new Set(),
+  };
+}
+
+function checkSwitchStatement(masked, swStart, end, allowed, varFacts, matchers, onAccess) {
+  const swOpen = findConditionBlockOpen(masked, swStart + 6, end);
+  if (swOpen < 0) return end;
+  const swClose = matchForward(masked, swOpen);
+  if (swClose < 0) return end;
+
+  checkExpr(masked, swStart + 6, swOpen, allowed, varFacts, matchers, onAccess);
+  const isTypeSwitch = matchers.typeCompacts.has(masked.slice(swStart + 6, swOpen).replace(/\s+/g, ""));
+
+  const labels = [];
+  let depth = 0;
+  for (let i = swOpen + 1; i < swClose; i++) {
+    const c = masked[i];
+    if (CLOSE[c]) {
+      depth++;
+      continue;
+    }
+    if (OPEN[c]) {
+      depth--;
+      continue;
+    }
+    if (depth !== 0) continue;
+    const w = wordAt(masked, i);
+    if (!w) continue;
+    if (w.word === "case" || w.word === "default") {
+      let colon = -1;
+      let labelDepth = 0;
+      for (let k = w.end; k < swClose; k++) {
+        const ch = masked[k];
+        if (CLOSE[ch]) labelDepth++;
+        else if (OPEN[ch]) labelDepth--;
+        else if (labelDepth === 0 && ch === ":") {
+          colon = k;
+          break;
+        }
+      }
+      if (colon !== -1) {
+        labels.push({ kind: w.word, patStart: w.end, colon });
+        i = colon;
+      }
+    } else {
+      i = w.end - 1;
+    }
+  }
+
+  for (let idx = 0; idx < labels.length; idx++) {
+    const lbl = labels[idx];
+    const bodyStart = lbl.colon + 1;
+    const bodyEnd = idx + 1 < labels.length ? labels[idx + 1].patStart - labels[idx + 1].kind.length : swClose;
+    let branchAllowed = allowed;
+    if (isTypeSwitch && lbl.kind === "case") {
+      const rawPat = masked.slice(lbl.patStart, lbl.colon).split(/\bwhere\b/)[0];
+      if (!/(?<![.\w])_(?![\w])/.test(rawPat)) {
+        const members = extractDotMembers(rawPat);
+        if (members.length) branchAllowed = intersectSets(allowed, new Set(members));
+      }
+    }
+    walkBlock(masked, bodyStart, bodyEnd, branchAllowed, varFacts, matchers, onAccess);
+  }
+  return swClose + 1;
+}
+
+function walkBlock(masked, start, end, initialAllowed, outerVars, outerMatchers, onAccess) {
+  let curAllowed = initialAllowed;
+  let localVars = outerVars;
+  let curMatchers = outerMatchers;
+  let varsOwned = false;
+  let matchersOwned = false;
+  const bindVar = (name, fact) => {
+    if (!varsOwned) {
+      localVars = new Map(outerVars);
+      varsOwned = true;
+    }
+    localVars.set(name, fact);
+  };
+  const bindTypeAlias = (name) => {
+    if (!matchersOwned) {
+      curMatchers = {
+        ...curMatchers,
+        typeMatchers: [...curMatchers.typeMatchers],
+        typeCompacts: new Set(curMatchers.typeCompacts),
+      };
+      matchersOwned = true;
+    }
+    curMatchers.typeMatchers.push(makeTypeExprMatchers(`(?<![A-Za-z0-9_$.])${escapeRegExp(name)}(?![A-Za-z0-9_$])`));
+    curMatchers.typeCompacts.add(name);
+  };
+  let i = start;
+  while (i < end) {
+    i = skipSpaceForward(masked, i);
+    while (i < end && masked[i] === ";") i = skipSpaceForward(masked, i + 1);
+    if (i >= end) break;
+
+    const w = wordAt(masked, i);
+    if (w && w.word === "guard" && masked[i - 1] !== "#") {
+      let depth = 0;
+      let elseIdx = -1;
+      for (let k = w.end; k < end; k++) {
+        const c = masked[k];
+        if (CLOSE[c]) depth++;
+        else if (OPEN[c]) depth--;
+        else if (depth === 0) {
+          const ew = wordAt(masked, k);
+          if (ew && ew.word === "else") {
+            elseIdx = k;
+            break;
+          }
+          if (ew) k = ew.end - 1;
+        }
+      }
+      if (elseIdx < 0) break;
+      const fact = checkConditionList(masked, w.end, elseIdx, curAllowed, localVars, curMatchers, onAccess);
+      const elseOpen = skipSpaceForward(masked, elseIdx + 4);
+      if (masked[elseOpen] !== "{") {
+        i = elseOpen;
+        continue;
+      }
+      const elseClose = matchForward(masked, elseOpen);
+      if (elseClose < 0) break;
+      walkBlock(masked, elseOpen + 1, elseClose, applyFalseBranch(curAllowed, fact), localVars, curMatchers, onAccess);
+      curAllowed = intersectSets(curAllowed, fact.onTrue);
+      i = elseClose + 1;
+      continue;
+    }
+
+    if (w && w.word === "if" && masked[i - 1] !== "#") {
+      let branchBase = curAllowed;
+      let cur = i;
+      while (cur < end) {
+        const iw = wordAt(masked, cur);
+        if (!iw || iw.word !== "if") break;
+        const thenOpen = findConditionBlockOpen(masked, iw.end, end);
+        if (thenOpen < 0) {
+          cur = end;
+          break;
+        }
+        const thenClose = matchForward(masked, thenOpen);
+        if (thenClose < 0) {
+          cur = end;
+          break;
+        }
+        const fact = checkConditionList(masked, iw.end, thenOpen, branchBase, localVars, curMatchers, onAccess);
+        walkBlock(masked, thenOpen + 1, thenClose, intersectSets(branchBase, fact.onTrue), localVars, curMatchers, onAccess);
+        const falseAllowed = applyFalseBranch(branchBase, fact);
+        const afterThen = skipSpaceForward(masked, thenClose + 1);
+        const ew = wordAt(masked, afterThen);
+        if (ew && ew.word === "else") {
+          const afterElse = skipSpaceForward(masked, ew.end);
+          const nextIf = wordAt(masked, afterElse);
+          if (nextIf && nextIf.word === "if") {
+            branchBase = falseAllowed;
+            cur = afterElse;
+            continue;
+          }
+          if (masked[afterElse] === "{") {
+            const elseClose = matchForward(masked, afterElse);
+            if (elseClose < 0) {
+              cur = end;
+              break;
+            }
+            walkBlock(masked, afterElse + 1, elseClose, falseAllowed, localVars, curMatchers, onAccess);
+            cur = elseClose + 1;
+            break;
+          }
+        } else if (blockAlwaysExits(masked, thenOpen + 1, thenClose)) {
+          curAllowed = falseAllowed;
+        }
+        cur = thenClose + 1;
+        break;
+      }
+      i = cur;
+      continue;
+    }
+
+    if (w && w.word === "switch" && masked[i - 1] !== "#") {
+      i = checkSwitchStatement(masked, i, end, curAllowed, localVars, curMatchers, onAccess);
+      continue;
+    }
+
+    const stmtEnd = readStatementEnd(masked, i, end);
+    const stmt = masked.slice(i, stmtEnd);
+    const letMatch = /^let\s+([A-Za-z_]\w*)(?:\s*:\s*[^=]+)?\s*=(?!=)/.exec(stmt);
+    if (letMatch) {
+      const rhsStart = i + letMatch[0].length;
+      checkExpr(masked, rhsStart, stmtEnd, curAllowed, localVars, curMatchers, onAccess);
+      if (letMatch[1] === curMatchers.param) break;
+      const rhsCompact = masked.slice(rhsStart, stmtEnd).replace(/\s+/g, "");
+      if (curMatchers.typeCompacts.has(rhsCompact)) {
+        bindTypeAlias(letMatch[1]);
+      } else {
+        const fact = evaluateCondition(masked.slice(rhsStart, stmtEnd), curMatchers, localVars);
+        if (fact.onTrue || fact.onFalse || fact.dropOnFalse.size) bindVar(letMatch[1], fact);
+      }
+    } else {
+      checkExpr(masked, i, stmtEnd, curAllowed, localVars, curMatchers, onAccess);
+    }
+    i = stmtEnd + 1;
+  }
+}
+
+const formatTypes = (set) => [...set].sort().map((t) => `.${t}`).join(", ");
+
 function checkFile({ src, masked, viewTypes, target }) {
   const findings = [];
   const at = lineIndex(src);
@@ -658,11 +1307,67 @@ function checkFile({ src, masked, viewTypes, target }) {
     );
   }
 
+  // nsevent-property-mismatch
+  for (const m of masked.matchAll(/(?:\b(?:AppKit\s*\.\s*)?NSEvent\s*\.\s*|(?<![\w.])\.|(?<![\w.]))add(Local|Global)MonitorForEvents\s*\(/g)) {
+    const monitorName = `add${m[1]}MonitorForEvents`;
+    const open = m.index + m[0].length - 1;
+    const close = matchForward(masked, open);
+    if (close < 0) continue;
+    const args = splitArgs(masked, open, close);
+    const matching = args.find((a) => a.label === "matching");
+    if (!matching) continue;
+    const maskMembers = extractDotMembers(matching.value);
+    if (!maskMembers.length) continue;
+
+    let closureOpen = -1;
+    let closureClose = -1;
+    const handlerArg = args.find((a) => a.label === "handler" || (a.label === null && a.value.startsWith("{")));
+    if (handlerArg && masked[handlerArg.from] === "{") {
+      closureOpen = handlerArg.from;
+      closureClose = matchForward(masked, closureOpen);
+    } else {
+      const trailing = skipSpaceForward(masked, close + 1);
+      if (masked[trailing] === "{") {
+        closureOpen = trailing;
+        closureClose = matchForward(masked, closureOpen);
+      }
+    }
+    if (closureOpen < 0 || closureClose < 0) continue;
+
+    const parsed = parseClosureParam(masked, closureOpen, closureClose);
+    if (!parsed) continue;
+    const matchers = makeEventMatchers(parsed.param);
+    const initialAllowed = maskMembers.includes("any") ? null : new Set(maskMembers);
+    walkBlock(masked, parsed.bodyStart, closureClose, initialAllowed, new Map(), matchers, (pos, end, prop, valid, allowed) => {
+      const badTypes = allowed === null ? ["any"] : [...allowed].filter((t) => !valid.has(t)).sort();
+      const badDesc = badTypes.map((t) => `.${t}`).join(", ");
+      add(
+        pos,
+        "nsevent-property-mismatch",
+        "fix",
+        `${parsed.param}.${prop} is read in ${monitorName}(matching:) when ${badDesc} events can arrive, which throws NSInternalInconsistencyException and makes AppKit silently drop the event.`,
+        `Check ${parsed.param}.type before reading ${parsed.param}.${prop} (valid only for ${formatTypes(valid)}), or split into separate monitors per event category.`,
+        { code: snippet(src, pos, end) },
+      );
+    });
+  }
+
   return findings.sort((a, b) => a.line - b.line || a.column - b.column);
 }
 
+function resolveRules(rules) {
+  if (rules == null) return new Set(RULES);
+  const list = [...rules];
+  if (!list.length) throw new Error(`Unknown rule "". Available rules: ${RULES.join(", ")}`);
+  for (const r of list) {
+    if (!r || !RULES.includes(r)) throw new Error(`Unknown rule "${r}". Available rules: ${RULES.join(", ")}`);
+  }
+  return new Set(list);
+}
+
 /** Audit Swift sources under the given paths. */
-export function audit({ paths = ["."], target = null, includeTests = false } = {}) {
+export function audit({ paths = ["."], target = null, includeTests = false, rules = null } = {}) {
+  const activeRules = resolveRules(rules);
   const resolvedTarget = target ?? findTarget(paths);
   const files = [...new Set(paths.flatMap((p) => collectFiles(p, includeTests)))];
   const sources = files.map((file) => {
@@ -671,7 +1376,9 @@ export function audit({ paths = ["."], target = null, includeTests = false } = {
   });
   const viewTypes = collectViewTypes(sources.map((s) => s.masked));
   const findings = sources.flatMap((s) =>
-    checkFile({ ...s, viewTypes, target: resolvedTarget }).map((f) => ({ file: s.file, ...f })),
+    checkFile({ ...s, viewTypes, target: resolvedTarget })
+      .filter((f) => activeRules.has(f.rule))
+      .map((f) => ({ file: s.file, ...f })),
   );
   return { target: resolvedTarget, files: files.length, findings };
 }
@@ -705,18 +1412,26 @@ function formatText(result, cwd) {
 
 function main(argv) {
   const paths = [];
+  const rules = [];
   let json = false;
   let includeTests = false;
   let target = null;
+  const addRuleArg = (raw) => {
+    for (const part of raw.split(",")) rules.push(part.trim());
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--json") json = true;
     else if (a === "--include-tests") includeTests = true;
+    else if (a === "--rule") {
+      if (i + 1 >= argv.length) throw new Error("Missing value for --rule");
+      addRuleArg(argv[++i]);
+    } else if (a.startsWith("--rule=")) addRuleArg(a.slice(7));
     else if (a === "--target") target = parseTargetFlag(argv[++i] ?? "");
     else if (a.startsWith("--target=")) target = parseTargetFlag(a.slice(9));
     else if (a === "-h" || a === "--help") {
       console.log(
-        "Usage: swiftui-audit.mjs [paths...] [--json] [--target ios=17,macos=14] [--include-tests]\n" +
+        "Usage: swiftui-audit.mjs [paths...] [--json] [--target ios=17,macos=14] [--rule <name>] [--include-tests]\n" +
           `Rules: ${RULES.join(", ")}\nExit code 1 when findings exist, 2 on usage errors.`,
       );
       return 0;
@@ -724,7 +1439,7 @@ function main(argv) {
     else paths.push(a);
   }
   for (const p of paths) if (!fs.existsSync(p)) throw new Error(`Path not found: ${p}`);
-  const result = audit({ paths: paths.length ? paths : ["."], target, includeTests });
+  const result = audit({ paths: paths.length ? paths : ["."], target, includeTests, rules: rules.length ? rules : null });
   console.log(json ? JSON.stringify(result, null, 2) : formatText(result, process.cwd()));
   return result.findings.length ? 1 : 0;
 }
