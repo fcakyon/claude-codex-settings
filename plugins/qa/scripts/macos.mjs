@@ -11,9 +11,33 @@ const hash = async file => createHash('sha256').update(await readFile(file)).dig
 const observations = new Set(['identity', 'preflight', 'snapshot', 'inspect', 'capture']);
 const operations = new Set([...observations, 'click', 'press', 'drag', 'move', 'resize', 'hide', 'close']);
 
+const isCompilerDumpLine = line =>
+  /^\s*(?:Command line:|(?:\/\S+\/)?swift-frontend\b)/.test(line) ||
+  (line.length > 500 && (line.match(/\s-(?:frontend|I|F|L|Xcc|module-name|primary-file|emit-module|sdk)\b/g) || []).length >= 3);
+
+const diagnosticLineRe =
+  /(?::\d+(?::\d+)?:\s*(?:error|fatal error):|^\s*(?:error|fatal error):|Expectation failed|Issue recorded|✘\s*Test\b|Test Case\b[^\n]*\bfailed\b|XCTAssert\w*\s+failed|\bfailed after\b|Undefined symbols|ld:\s*symbol\(s\) not found)/i;
+
+function formatSwiftFailureDetails(stderr, stdout, maxChars = 2000) {
+  const combined = [stderr, stdout].map(part => stripVTControlCharacters(part || '')).filter(Boolean).join('\n').trim();
+  if (!combined) return '';
+  const rawLines = combined.split(/\r?\n/);
+  const filtered = rawLines.filter(line => !isCompilerDumpLine(line));
+  const lines = filtered.length ? filtered : rawLines;
+  const keep = new Set();
+  for (let i = 0; i < lines.length; i++) {
+    if (!diagnosticLineRe.test(lines[i])) continue;
+    for (let j = Math.max(0, i - 1); j <= Math.min(lines.length - 1, i + 3); j++) keep.add(j);
+  }
+  if (keep.size) {
+    return [...keep].sort((a, b) => a - b).map(j => lines[j]).join('\n').trim().slice(0, maxChars);
+  }
+  return lines.join('\n').trim().slice(-maxChars);
+}
+
 export function assertSwiftTests(check, result, {selfTest = false} = {}) {
   const output = stripVTControlCharacters(result.stdout || '');
-  const details = [result.stderr, output].filter(Boolean).join('\n').trim().slice(-2000);
+  const details = formatSwiftFailureDetails(result.stderr, output);
   check.equal(result.code, 0, details ? `Native test command completed successfully\n${details}` : 'Native test command completed successfully');
   const summaries = [...output.matchAll(/Test run with (\d+) tests?(?: in \d+ suites?)? (passed|failed)/g)];
   check.ok(summaries.length > 0, 'Swift Testing reported a test run');

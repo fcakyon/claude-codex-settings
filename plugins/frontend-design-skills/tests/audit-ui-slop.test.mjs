@@ -1633,3 +1633,48 @@ test("left-accent-bar lets a 3px or narrower selection rail pass however it is d
     "Rails.tsx:5:left-accent-bar",
   ]);
 });
+
+test("structural audit spares multiline block-span buttons, literal ternaries, max-sm controls, mutually exclusive arms, full-row triggers, and binary decisions", (t) => {
+  const { findings } = runAudit(t, {
+    "MultiSpan.tsx": [
+      'import { Mail } from "lucide-react";',
+      '<button type="button" className="flex max-w-full items-start gap-2 text-left"><span className="min-w-0"><span>{text}</span><span className="block text-xs text-dim">{site}</span></span><span className="mt-0.5"><Mail className="size-4" /></span></button>',
+      '<button type="button" className="flex items-start gap-2"><span className="flex flex-col"><span>Title</span><span>Sub</span></span><Mail className="size-4" /></button>',
+      '<button type="button" className="flex gap-2"><Mail className="size-4" /><span className="block">Save</span></button>',
+    ].join("\n"),
+    "ActionBars.tsx": [
+      '<div className="flex gap-2"><Button>{saving ? "Saving…" : "Save"}</Button><Button>Cancel</Button></div>',
+      '<div className="flex gap-2"><Button>{saving ? "Saving changes…" : "Save"}</Button><Button>Cancel</Button></div>',
+      '<div className="flex gap-2"><Button>{saving ? label : "Save"}</Button><Button>Cancel</Button></div>',
+      '<div className="flex gap-1"><Button>Unhide</Button><Button aria-label="Remove"><Icon /><span className="max-sm:sr-only">Remove from my Alim</span></Button></div>',
+      '<div className="flex gap-1"><Button>Unhide</Button><ConfirmButton trigger={<Button aria-label="Remove"><Icon /><span className="max-sm:sr-only">Remove</span></Button>}>Dialog text.</ConfirmButton></div>',
+      '<div className="flex gap-1"><Button>Cancel</Button><ConfirmButton trigger={<Button>Delete permanently</Button>}>Dialog text.</ConfirmButton></div>',
+      '<div className="flex gap-2">{editing ? <Button>Save draft</Button> : <Button>Edit note</Button>}</div>',
+      '<div className="flex gap-2">{editing ? <div><Button>Save draft</Button></div> : <div><Button>Edit note</Button></div>}</div>',
+      '<div className="flex gap-2">{editing ? <><Button>Save changes</Button><Button>Discard draft</Button></> : <Button>Edit</Button>}</div>',
+      '<div className="flex max-sm:flex-wrap gap-2"><Button>Save draft</Button><Button>Discard</Button></div>',
+      '<div className="flex max-sm:flex-col gap-2"><Button>Save draft</Button><Button>Discard</Button></div>',
+    ].join("\n"),
+    "RowCases.tsx": [
+      '<li><button type="button" className="w-full text-left"><span>Thread</span></button><button aria-label="Pin"><PinIcon /></button><button aria-label="Hide"><HideIcon /></button></li>',
+      '<li><Popover><Button>{task.title}</Button></Popover><AppLink href="/draft">Reply draft</AppLink><Button isIconOnly aria-label={source.label}><MailIcon /></Button></li>',
+      '<li><Popover><Button>{task.title}</Button></Popover><AppLink href="/draft">Reply draft</AppLink><Button>{source.label}</Button></li>',
+      '<li><span>Suggested update</span><div><Button>Accept</Button><Button>Dismiss</Button></div></li>',
+      '<li><span>Item</span><div><Button>Edit</Button><Button>Remove</Button></div></li>',
+      '<li><span>Suggested update</span><a href="/s">Source</a><div><Button>Accept</Button><Button>Dismiss</Button></div></li>',
+    ].join("\n"),
+  }, { rules: ["unaligned-inline-icon", "tight-label-box", "crowded-row-actions"] });
+  assert.deepEqual(
+    findings.map((f) => `${path.basename(f.file)}:${f.line}:${f.rule}`),
+    [
+      "ActionBars.tsx:2:tight-label-box",
+      "ActionBars.tsx:3:tight-label-box",
+      "ActionBars.tsx:6:tight-label-box",
+      "ActionBars.tsx:9:tight-label-box",
+      "MultiSpan.tsx:4:unaligned-inline-icon",
+      "RowCases.tsx:3:crowded-row-actions",
+      "RowCases.tsx:5:crowded-row-actions",
+      "RowCases.tsx:6:crowded-row-actions",
+    ],
+  );
+});

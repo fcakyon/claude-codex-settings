@@ -162,15 +162,25 @@ class RequireVisualProofTest(unittest.TestCase):
         )
         self.assertEqual(mcp_denied["hookSpecificOutput"]["permissionDecision"], "deny")
 
-        # TSX and test_* fixture changes: .test.tsx and test_*.mjs must not require visual proof
+        # TSX and test_* fixture changes: .test.tsx, test_*.mjs, and Swift Tests/ must not require visual proof
         subprocess.run(["git", "switch", "-qc", "tsx-branch", "main"], cwd=self.repo, check=True)
         (self.repo / "Button.test.tsx").write_text("test('ok', () => {})\n")
         (self.repo / ".github" / "scripts").mkdir(parents=True, exist_ok=True)
         (self.repo / ".github" / "scripts" / "test_seo_audit.mjs").write_text(
             'const fixture = "<svg><title>Chart</title></svg>"\n'
         )
+        (self.repo / "Tests" / "AppTests").mkdir(parents=True, exist_ok=True)
+        (self.repo / "Tests" / "AppTests" / "MenuViewTests.swift").write_text(
+            'struct Fake: View { var body: some View { Text("Hi") } }\n'
+        )
         subprocess.run(
-            ["git", "add", "Button.test.tsx", ".github/scripts/test_seo_audit.mjs"],
+            [
+                "git",
+                "add",
+                "Button.test.tsx",
+                ".github/scripts/test_seo_audit.mjs",
+                "Tests/AppTests/MenuViewTests.swift",
+            ],
             cwd=self.repo,
             check=True,
         )

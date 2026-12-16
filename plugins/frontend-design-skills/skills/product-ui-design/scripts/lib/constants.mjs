@@ -218,6 +218,10 @@ export const LOGOUT_ICON_NAME_RE =
   /^(?:[\w-]+:)?(?:log[-_]?out|sign[-_]?out|logout|signout|exit[-_]to[-_]app|arrow[-_](?:right|left)(?:[-_]start)?[-_]on[-_]rectangle|box[-_]arrow[-_]right)$/i;
 
 export const BREAKPOINT_PREFIXES = ["", "sm:", "md:", "lg:", "xl:", "2xl:"];
+export const MAX_BP_TO_MIN_BP = new Map(
+  BREAKPOINT_PREFIXES.slice(1).map((bp, i) => [`max-${bp}`, BREAKPOINT_PREFIXES[i]]),
+);
+export const MAX_BREAKPOINT_PREFIXES = [...MAX_BP_TO_MIN_BP.keys()].reverse();
 export const CONTAINER_STEP_INDEX = new Map(["3xs", "2xs", "xs", "sm", "md", "lg", "xl", "2xl", "3xl", "4xl", "5xl", "6xl", "7xl"].map((s, i) => [s, i]));
 export const CONTAINER_VARIANT_RE = /^@(3xs|2xs|xs|sm|md|lg|xl|[2-7]xl)(\/[\w-]+)?:$/;
 

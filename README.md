@@ -971,7 +971,7 @@ Ultralytics Platform API flows and YOLO26 training know-how, plus auto-formattin
 
 **Hooks:**
 
-- [`post_write.py`](./plugins/ultralytics-dev/hooks/scripts/post_write.py) - Formats each Python, Markdown, shell, and web file you change with the Ultralytics Actions format rules
+- [`post_write.py`](./plugins/ultralytics-dev/hooks/scripts/post_write.py) - Formats each Python, Markdown, shell, and web file you change with Ruff, shfmt, and (when configured or using Ultralytics Actions) Prettier
 - [`block_force_push.py`](./plugins/ultralytics-dev/hooks/scripts/block_force_push.py) - Block force-push and rebase
 
 Install `uv`, Node.js, and `shfmt` first ([setup](INSTALL.md#code-quality-tools)).

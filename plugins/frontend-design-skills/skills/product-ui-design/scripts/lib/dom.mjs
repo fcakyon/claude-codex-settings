@@ -197,7 +197,7 @@ function pushMarkupText(node, rawText, offset, isHtmlTemplate) {
   if (cleaned) node.ownTexts.push({ text: cleaned, offset });
 }
 
-function createElementNode(tagName, openOffset, openEnd, selfClosing, tagText, parent, inMap) {
+function createElementNode(tagName, openOffset, openEnd, selfClosing, tagText, parent, inMap, branchPath = parent?.branchPath ?? []) {
   return {
     tagName,
     tagLow: tagName.toLowerCase(),
@@ -212,10 +212,33 @@ function createElementNode(tagName, openOffset, openEnd, selfClosing, tagText, p
     ownTexts: [],
     ownExprs: [],
     inMap,
+    branchPath,
     tokens: null,
     baseSet: null,
     inlineDecls: null,
   };
+}
+
+function currentBranchPath(stack, parentNode) {
+  const path = parentNode?.branchPath ? [...parentNode.branchPath] : [];
+  let start = stack.length;
+  while (start > 0 && stack[start - 1].kind === "expr") start--;
+  for (let k = start; k < stack.length; k++) {
+    for (const t of stack[k].ternaries) path.push([t.id, t.arm]);
+  }
+  return path;
+}
+
+export function areMutuallyExclusive(nodeA, nodeB) {
+  const pathA = nodeA?.branchPath;
+  const pathB = nodeB?.branchPath;
+  if (!pathA?.length || !pathB?.length) return false;
+  for (const [idA, armA] of pathA) {
+    for (const [idB, armB] of pathB) {
+      if (idA === idB && armA !== armB) return true;
+    }
+  }
+  return false;
 }
 
 function closeMatchingTag(stack, tagLow, closeOffset, endOffset) {
@@ -240,6 +263,8 @@ function closeMatchingTag(stack, tagLow, closeOffset, endOffset) {
   matched.node.endOffset = endOffset;
   return true;
 }
+
+let nextTernaryId = 0;
 
 export function parseMarkupElements(masked, ext) {
   const isHtmlTemplate = HTML_TEMPLATE_EXTS.has(ext);
@@ -292,7 +317,14 @@ export function parseMarkupElements(masked, ext) {
       if (c === "{" && (isJsxLike || ext === ".svelte")) {
         if (top?.kind === "tag") pushMarkupText(top.node, masked.slice(textStart, i), textStart, isHtmlTemplate);
         if (isJsxLike) {
-          stack.push({ kind: "expr", parentNode: top?.kind === "tag" ? top.node : null, exprStart: i, braceDepth: 1, hadChildTag: false });
+          stack.push({
+            kind: "expr",
+            parentNode: top?.kind === "tag" ? top.node : null,
+            exprStart: i,
+            nest: 1,
+            ternaries: [],
+            hadChildTag: false,
+          });
           i++;
           textStart = i;
           continue;
@@ -373,15 +405,41 @@ export function parseMarkupElements(masked, ext) {
       i = skipRegexLiteral(masked, i);
       continue;
     }
-    if (c === "{") {
-      if (top?.kind === "expr") top.braceDepth++;
+    if (c === "{" || c === "(" || c === "[") {
+      if (top?.kind === "expr") top.nest++;
+      i++;
+      continue;
+    }
+    if (c === ")" || c === "]") {
+      if (top?.kind === "expr") {
+        if (top.nest > 1) top.nest--;
+        while (top.ternaries.length && top.ternaries.at(-1).nest > top.nest) top.ternaries.pop();
+      }
+      i++;
+      continue;
+    }
+    if (c === "?" && top?.kind === "expr" && masked[i + 1] !== "." && masked[i + 1] !== "?" && masked[i - 1] !== "?") {
+      top.ternaries.push({ id: ++nextTernaryId, arm: 0, nest: top.nest });
+      i++;
+      continue;
+    }
+    if (c === ":" && top?.kind === "expr") {
+      for (let k = top.ternaries.length - 1; k >= 0; k--) {
+        const entry = top.ternaries[k];
+        if (entry.arm === 0 && entry.nest === top.nest) {
+          top.ternaries.length = k + 1;
+          entry.arm = 1;
+          break;
+        }
+      }
       i++;
       continue;
     }
     if (c === "}") {
       if (top?.kind === "expr") {
-        top.braceDepth--;
-        if (top.braceDepth === 0) {
+        top.nest--;
+        while (top.ternaries.length && top.ternaries.at(-1).nest > top.nest) top.ternaries.pop();
+        if (top.nest === 0) {
           const popped = stack.pop();
           if (!popped.hadChildTag && popped.parentNode) {
             const expr = masked.slice(popped.exprStart + 1, i).trim();
@@ -403,9 +461,10 @@ export function parseMarkupElements(masked, ext) {
       }
       if (masked[i + 1] === ">") {
         const parentNode = top?.kind === "expr" ? top.parentNode : null;
+        const branchPath = currentBranchPath(stack, parentNode);
         const inMap = top?.kind === "expr" && hasUnclosedMapCall(masked.slice(top.exprStart + 1, i));
         if (top?.kind === "expr") top.hadChildTag = true;
-        const node = createElementNode("", i, i + 2, false, "<>", parentNode, inMap);
+        const node = createElementNode("", i, i + 2, false, "<>", parentNode, inMap, branchPath);
         attachNode(node);
         stack.push({ kind: "tag", node });
         i += 2;
@@ -421,12 +480,13 @@ export function parseMarkupElements(masked, ext) {
           const tagText = masked.slice(i, gt + 1);
           if (!isJsxTypeGeneric(tagText)) {
             const parentNode = top?.kind === "expr" ? top.parentNode : null;
+            const branchPath = currentBranchPath(stack, parentNode);
             const inMap = top?.kind === "expr" && hasUnclosedMapCall(masked.slice(top.exprStart + 1, i));
             if (top?.kind === "expr") top.hadChildTag = true;
             const tagLow = tagName.toLowerCase();
             const isVoid = allowHtmlVoid && tagName === tagLow && HTML_VOID_TAGS.has(tagLow);
             const selfClosing = tagText.endsWith("/>") || isVoid;
-            const node = createElementNode(tagName, i, gt + 1, selfClosing, tagText, parentNode, inMap);
+            const node = createElementNode(tagName, i, gt + 1, selfClosing, tagText, parentNode, inMap, branchPath);
             attachNode(node);
             if (!selfClosing) stack.push({ kind: "tag", node });
             i = gt + 1;

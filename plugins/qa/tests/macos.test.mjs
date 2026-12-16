@@ -100,3 +100,50 @@ if (process.platform !== 'darwin') test('native test CLI blocks on Linux before 
   assert.equal(result.code, 2);
   assert.match(result.stderr, /require a macOS runner/);
 });
+
+test('Swift failure diagnostics stay visible ahead of trailing swift-frontend dumps', () => {
+  const compilerDump = `Command line: /usr/bin/swift-frontend -frontend -c ${'-I /path/to/mod '.repeat(350)} -Xcc -DTARGET`;
+  const compileStderr = [
+    '/tmp/Tests/OpenScribeCoreTests.swift:2601:20: error: recursive expansion of macro \'require\'',
+    '  let row = try #require(try decoder.decode(Row.self, from: #require(data)))',
+    '                   ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
+    '/tmp/Tests/OpenScribeCoreTests.swift:2601:24: note: in expansion of macro \'require\'',
+    compilerDump,
+  ].join('\n');
+  assert.throws(
+    () => assertSwiftTests(assert, {code: 1, stderr: compileStderr, stdout: ''}),
+    err => /recursive expansion of macro 'require'/.test(err.message) && !err.message.includes('-Xcc -DTARGET'),
+  );
+
+  const testFailureOut = [
+    '✘ Test "decodeRow()" recorded an issue at OpenScribeCoreTests.swift:120:5: Expectation failed: (actual == expected)',
+    '  ↳ actual: "old"',
+    ...Array.from({length: 120}, (_, i) => `trailing noise line ${i} ${'x'.repeat(30)}`),
+  ].join('\n');
+  assert.throws(
+    () => assertSwiftTests(assert, {code: 1, stderr: '', stdout: testFailureOut}),
+    /Expectation failed: \(actual == expected\)/,
+  );
+
+  const passingWithFailedName = Array.from(
+    {length: 60},
+    (_, i) => `✔ Test "request ${i} failed returns error" passed after 0.001 seconds.`,
+  );
+  const shadowedFailureOut = [
+    ...passingWithFailedName,
+    '✘ Test "decodeRow()" recorded an issue at OpenScribeCoreTests.swift:120:5: Expectation failed: (actual == expected)',
+    '  ↳ actual: "old"',
+    '✘ Test run with 61 tests failed after 0.1 seconds.',
+  ].join('\n');
+  assert.throws(
+    () => assertSwiftTests(assert, {code: 1, stderr: '', stdout: shadowedFailureOut}),
+    err =>
+      err.message.includes('Expectation failed: (actual == expected)') &&
+      !err.message.includes('request 0 failed returns error'),
+  );
+
+  assert.throws(
+    () => assertSwiftTests(assert, {code: 1, stderr: 'plain trailing failure detail', stdout: ''}),
+    /plain trailing failure detail/,
+  );
+});
