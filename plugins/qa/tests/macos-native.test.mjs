@@ -43,22 +43,65 @@ test('native driver freezes a scratch signed app and rejects expired requests an
   } finally { await rm(root, {recursive: true, force: true}); }
 });
 
+const macosCLI = new URL('../scripts/macos.mjs', import.meta.url).pathname;
+
+async function makeSwiftTestPackage(root, name, testFileName) {
+  await mkdir(path.join(root, 'Tests'));
+  await writeFile(
+    path.join(root, 'Package.swift'),
+    `// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: "${name}", platforms: [.macOS(.v14)], targets: [.testTarget(name: "${name}Tests", path: "Tests")])\n`,
+  );
+  const script = path.join(root, 'owner.sh');
+  await writeFile(script, 'set -eu\nxcrun swift test --disable-sandbox --package-path "$1" 2>&1\n');
+  return {testFile: path.join(root, 'Tests', testFileName), script};
+}
+
 test('native test CLI executes an AppKit Swift owner and rejects its regression', {skip: process.platform !== 'darwin'}, async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'qa-native-owner-'));
   try {
-    await mkdir(path.join(root, 'Tests'));
-    await writeFile(path.join(root, 'Package.swift'), '// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: "NativeOwner", platforms: [.macOS(.v14)], targets: [.testTarget(name: "NativeOwnerTests", path: "Tests")])\n');
-    const testFile = path.join(root, 'Tests/NativeOwnerTests.swift');
+    const {testFile, script} = await makeSwiftTestPackage(root, 'NativeOwner', 'NativeOwnerTests.swift');
     await writeFile(testFile, 'import AppKit\nimport Testing\n@Test func nativeRuntime() { #expect(NSColor.clear.alphaComponent == 0) }\n');
-    const script = path.join(root, 'owner.sh');
-    await writeFile(script, 'set -eu\nxcrun swift test --disable-sandbox --package-path "$1" 2>&1\n');
-    const cli = new URL('../scripts/macos.mjs', import.meta.url).pathname;
-    const passed = await command(process.execPath, [cli, 'test', '--script', script, '--', root]);
+    const passed = await command(process.execPath, [macosCLI, 'test', '--script', script, '--', root]);
     assert.equal(passed.code, 0, passed.stderr);
     assert.deepEqual(JSON.parse(passed.stdout), {passed: 1, skipped: 0});
     await writeFile(testFile, 'import Testing\n@Test func nativeRuntime() { #expect(Bool(false)) }\n');
-    const failed = await command(process.execPath, [cli, 'test', '--script', script, '--', root]);
+    const failed = await command(process.execPath, [macosCLI, 'test', '--script', script, '--', root]);
     assert.equal(failed.code, 1);
     assert.match(failed.stderr, /Native test command completed successfully/);
+  } finally { await rm(root, {recursive: true, force: true}); }
+});
+
+test('mixed NSEvent monitor with NSApplicationCrashOnExceptions fails unguarded mouse click and passes when guarded', {skip: process.platform !== 'darwin'}, async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'qa-native-nsevent-'));
+  try {
+    const {testFile, script} = await makeSwiftTestPackage(root, 'NativeEventMonitor', 'NativeEventMonitorTests.swift');
+    const makeSource = (expr) => `import AppKit
+import Testing
+
+@Test @MainActor func mixedMonitorClick() {
+  UserDefaults.standard.register(defaults: ["NSApplicationCrashOnExceptions": true])
+  let app = NSApplication.shared
+  app.setActivationPolicy(.accessory)
+  var sawMouse = false
+  let monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .keyDown]) { event in
+    if event.type == .leftMouseDown { sawMouse = true }
+    if ${expr} { return nil }
+    return event
+  }
+  defer { if let monitor { NSEvent.removeMonitor(monitor) } }
+  let mouse = NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+  app.sendEvent(mouse)
+  #expect(sawMouse)
+}
+`;
+    await writeFile(testFile, makeSource('event.type == .keyDown && event.keyCode == 53'));
+    const passed = await command(process.execPath, [macosCLI, 'test', '--script', script, '--', root]);
+    assert.equal(passed.code, 0, passed.stderr);
+    assert.deepEqual(JSON.parse(passed.stdout), {passed: 1, skipped: 0});
+
+    await writeFile(testFile, makeSource('event.keyCode == 53'));
+    const crashed = await command(process.execPath, [macosCLI, 'test', '--script', script, '--', root]);
+    assert.notEqual(crashed.code, 0);
+    assert.match(crashed.stderr, /NSInternalInconsistencyException/);
   } finally { await rm(root, {recursive: true, force: true}); }
 });

@@ -47,6 +47,7 @@ else console.log(JSON.stringify({protocol: 1, status: 'ok', data: request.operat
     assert.deepEqual(await manual.call('drag', params), params);
     const fixture = await macos({driver, contract, mode: 'fixture'});
     assert.deepEqual(await fixture.call('click', params), params);
+    assert.deepEqual(await fixture.call('click', {...params, allowBackground: true}), {...params, allowBackground: true});
     await writeFile(driver, '\n', {flag: 'a'});
     await assert.rejects(manual.call('snapshot', params), /Driver changed/);
   } finally { await rm(root, {recursive: true, force: true}); }
@@ -92,6 +93,8 @@ test('Swift owner evidence rejects adapter success, skipped tests, failure and m
     [{code: 1}, /completed successfully/],
     [{stdout: 'Test run with 72 tests passed'}, /App self-test/],
     [{stdout: 'Test run with 72 tests passed\n{\n  "passed": false\n}\n'}, /App self-test/],
+    [{stderr: '2026-12-16 12:00:00.000 Alim[1:1] Invalid message sent to event "NSEvent: type=LMouseDown"', stdout: result.stdout}, /AppKit or ObjC exceptions/],
+    [{stderr: '*** Terminating app due to uncaught exception \'NSInternalInconsistencyException\'', stdout: result.stdout}, /AppKit or ObjC exceptions/],
   ]) assert.throws(() => assertSwiftTests(assert, {...result, ...change}, {selfTest: true}), reason);
 });
 
@@ -145,5 +148,14 @@ test('Swift failure diagnostics stay visible ahead of trailing swift-frontend du
   assert.throws(
     () => assertSwiftTests(assert, {code: 1, stderr: 'plain trailing failure detail', stdout: ''}),
     /plain trailing failure detail/,
+  );
+
+  const exceptionStderr = [
+    '2026-12-16 12:00:00.000 Alim[1:1] *** Terminating app due to uncaught exception \'NSInternalInconsistencyException\', reason: \'Invalid message sent to event\'',
+    ...Array.from({length: 120}, (_, i) => `trailing noise line ${i} ${'x'.repeat(30)}`),
+  ].join('\n');
+  assert.throws(
+    () => assertSwiftTests(assert, {code: 1, stderr: exceptionStderr, stdout: ''}),
+    /NSInternalInconsistencyException/,
   );
 });

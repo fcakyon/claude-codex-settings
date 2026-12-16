@@ -37,6 +37,7 @@ struct Contract: Decodable {
 struct Params: Decodable {
     let target: String?
     let source: String?
+    let allowBackground: Bool?
     let x: Double?
     let y: Double?
     let width: Double?
@@ -206,6 +207,9 @@ final class Driver {
         guard let event = CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: point, mouseButton: .left) else {
             throw DriverError(status: "blocked", reason: "Native event source unavailable")
         }
+        if kind == .leftMouseDown || kind == .leftMouseUp {
+            event.setIntegerValueField(.mouseEventClickState, value: 1)
+        }
         event.post(tap: .cghidEventTap)
     }
     func run() throws -> Any {
@@ -218,7 +222,7 @@ final class Driver {
         let session = CGSessionCopyCurrentDictionary() as? [String: Any] ?? [:]
         let unlocked = session["CGSSessionScreenIsLocked"] as? Bool != true && session["kCGSSessionOnConsoleKey"] as? Bool == true
         if request.operation == "preflight" {
-            return ["guiUnlocked": unlocked, "harnessAXTrusted": AXIsProcessTrusted(), "harnessScreenCaptureAuthorized": CGPreflightScreenCaptureAccess()]
+            return ["guiUnlocked": unlocked, "harnessAXTrusted": AXIsProcessTrusted(), "harnessPostEventAccess": CGPreflightPostEventAccess(), "harnessScreenCaptureAuthorized": CGPreflightScreenCaptureAccess()]
         }
         try require(unlocked && AXIsProcessTrusted(), "Unlocked GUI and automation harness Accessibility access required")
         guard let frozen = request.contract.frozen else { throw DriverError(status: "error", reason: "Frozen identity required") }
@@ -300,7 +304,14 @@ final class Driver {
             return ["dispatched": request.operation, "input": "AXPress"]
         }
         try require(["click", "drag"].contains(request.operation), "Unknown native operation", "error")
-        try require(NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier, "Destination app must already be frontmost")
+        try require(CGPreflightPostEventAccess(), "Automation harness PostEvent access required for real mouse input")
+        let allowBackground = request.operation == "click" && request.params.allowBackground == true
+        if allowBackground {
+            let targetDef = request.contract.targets[name]!
+            try require(targetDef.bundleID == request.contract.bundleID, "Background clicks are restricted to the frozen app", "error")
+        } else {
+            try require(NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier, "Destination app must already be frontmost")
+        }
         let end = try visible(app.processIdentifier, window, element)
         if request.operation == "click" {
             try mouse(.mouseMoved, end)
