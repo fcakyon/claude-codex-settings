@@ -30,7 +30,7 @@
     },
     {
       "name": "swift-skills",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "description": "Review SwiftUI, concurrency, testing, macOS patterns and notarized Mac releases.",
       "license": "MIT",
       "source": "./plugins/swift-skills",
