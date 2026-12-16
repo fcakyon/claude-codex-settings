@@ -29,6 +29,8 @@ Practical lifecycle, multi-display, memory teardown, and test isolation rules fo
 ## Menu bar items and deterministic snapshots
 
 - Keep `@MainActor` free of blocking Keychain prompts, synchronous disk scans, and tight polling loops while updating `NSStatusItem` strips or menu bar popovers. Verify appearance-aware colors and icons in both light and dark modes.
+- A popover shown without activating the app is activated by the first click inside it, on mouse-down. Dismiss it on `NSWorkspace.shared.notificationCenter`'s `didActivateApplicationNotification` only when the activated app's `processIdentifier` is not your own, or it closes before mouse-up and its `Button` actions never run. Close it in the shared window-presenting path, not in each action.
+- Verify popover actions with real `CGEvent` clicks (the qa macOS driver's `click`, not `press`) while another app is frontmost, then check the opened window is on screen and the app is frontmost. `AXPress` and direct action calls skip activation and pass even when a real click is dropped. Without post-event access (`CGPreflightPostEventAccess()`, granted under Accessibility) macOS drops posted clicks silently, so a failed check is inconclusive.
 - Provide offscreen `--snapshot` and `--self-test` entry points backed by temporary stores and loopback HTTP stubs so menu bar strips, popovers, panels, and settings views can be visually verified without hardware prompts or live accounts.
 
 ## Sandboxed swift test isolation
