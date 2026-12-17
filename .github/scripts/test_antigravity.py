@@ -234,7 +234,7 @@ class HookTests(unittest.TestCase):
         """Package the hook plugins once into a shared bundle directory."""
         cls.base = Path(tempfile.mkdtemp())
         cls.addClassCleanup(shutil.rmtree, cls.base)
-        for name in ("github-dev", "humanize", "tavily-tools"):
+        for name in ("github-dev", "humanize", "simplify", "tavily-tools"):
             package_plugin(ROOT / "plugins" / name, cls.base / name)
 
     @staticmethod
@@ -305,6 +305,20 @@ class HookTests(unittest.TestCase):
         self.assertEqual((self.base / "humanize/hooks/antigravity_hook.py").read_bytes(), HOOK_ADAPTER.read_bytes())
         self.assertTrue((self.base / "github-dev/hooks/scripts/commit_message.py").is_file())
         self.assertFalse((self.base / "tavily-tools/hooks.json").exists())
+
+    def test_simplify_requires_one_signal_per_commit(self):
+        """Require a fresh completion for each commit through the native hook."""
+        repo = self.base / "reviewed repo"
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        commit = {"Cwd": str(repo), "CommandLine": "git commit -m test"}
+        (blocked,) = self.decisions("simplify", "run_command", commit)
+        self.assertEqual(blocked["decision"], "deny")
+        self.assertIn("/simplify", blocked["reason"])
+        command = shlex.join(["echo", "simplify-guard:complete", str(repo)])
+        self.decisions("simplify", "run_command", {"CommandLine": command})
+        for expected in ("allow", "deny"):
+            (answer,) = self.decisions("simplify", "run_command", commit)
+            self.assertEqual(answer["decision"], expected)
 
     def test_commit_hooks_decide_like_claude(self):
         """Deny a commit without a verification trailer, allow one with it, and skip Claude-only prompts."""

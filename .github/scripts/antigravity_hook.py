@@ -91,6 +91,7 @@ if __name__ == "__main__":
         tool = TOOLS.get(name, name)
     payload_data = {
         "hook_event_name": data.get("hookEventName"),
+        "hook_runtime": "antigravity",
         "cwd": cwd,
         "tool_name": tool,
         "tool_input": tool_input(tool, args),

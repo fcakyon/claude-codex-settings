@@ -110,6 +110,11 @@ class SimplifyGuardTest(unittest.TestCase):
                 f"git -C {self.repo} commit -m test",
                 "git -c user.name=test commit -m test",
                 "git --no-pager commit -m test",
+                "timeout 30 git commit -m test",
+                "nice -n 10 git commit -m test",
+                ">out git commit -m test",
+                "env -u EDITOR git commit -m test",
+                "GIT_EDITOR=true command git commit -m test",
             ):
                 with self.subTest(runtime=runtime, command=command):
                     self.assert_denied(self.run_guard("PreToolUse", command, **{runtime: True}))
@@ -140,6 +145,16 @@ class SimplifyGuardTest(unittest.TestCase):
                     self.assertIsNone(self.run_guard("PreToolUse", "git commit -m test", **{runtime: True}))
                     self.assertFalse(self.marker.exists())
                     self.assert_denied(self.run_guard("PreToolUse", "git commit -m again", **{runtime: True}))
+
+    def test_chained_commits_cannot_share_a_marker(self) -> None:
+        """Deny a second commit in the same shell command."""
+        self.run_guard("PreToolUse", self.guard_signal("complete"), codex=True)
+        for separator in (" && ", "\n"):
+            command = f"git commit -m one{separator}git commit -m two"
+            self.assert_denied(self.run_guard("PreToolUse", command, codex=True))
+            self.assertTrue(self.marker.exists())
+        self.assertIsNone(self.run_guard("PreToolUse", "git commit -m one && echo git commit", codex=True))
+        self.assertFalse(self.marker.exists())
 
     def test_completion_targets_a_repo_outside_the_session_cwd(self) -> None:
         """Bind completion when the session directory is not a repository."""

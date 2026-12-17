@@ -165,7 +165,7 @@ Use `simplify` in Codex, Cursor, or Antigravity to review your staged or committ
 
 **Hooks:**
 
-- [`guard.py`](./plugins/simplify/hooks/scripts/guard.py) - Require a completed /simplify run before each Codex commit, unless you explicitly ask to skip it for one commit
+- [`guard.py`](./plugins/simplify/hooks/scripts/guard.py) - Require a completed /simplify run before each commit in Claude Code, Codex or Antigravity, unless you explicitly ask to skip it for one commit
 
 </details>
 
