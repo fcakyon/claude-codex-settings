@@ -401,7 +401,7 @@ function hasUnconditionalPublicSetCacheable(code) {
 }
 
 const SOURCE_PREFILTER_RE =
-  /(?:\borigin\b|NewStreamableHTTPHandler|WebStandardStreamableHTTPServerTransport|StreamableHTTPServerTransport|NewSSEHandler|SSEServerTransport|ui\/resourceUri|127\.0\.0\.1|oauth-authorization-server|openid-configuration|server-card|ai-catalog\.json|SetCacheable|requestedSchema)/i;
+  /(?:\borigin\b|NewStreamableHTTPHandler|WebStandardStreamableHTTPServerTransport|StreamableHTTPServerTransport|NewSSEHandler|SSEServerTransport|ui\/resourceUri|127\.0\.0\.1|oauth-authorization-server|openid-configuration|server-card|ai-catalog\.json|SetCacheable|requestedSchema|MountProtectedHTTP|ServerCard|pbauth\/oauth|\.Mount\s*\()/i;
 const NEXT_CONSENT_FILE_RE = /[/\\](?:next\.config\.[cm]?[jt]s|page\.[jt]sx)$/;
 
 const GENERIC_CONFIRM_DESC_VALUE_RE =
@@ -556,6 +556,19 @@ function checkServerSourcePatterns(findings, absRepo, sourceFiles, staticWellKno
   const genericConfirmElicitationFiles = [];
   const nextConsentPages = new Map();
   const nextConfigs = new Map();
+  const mountProtectedCandidates = [];
+  let originGuardMode = "direct";
+  let usesPbauthOauth = false;
+  let hasServerCardConfig = false;
+  let hasOauthMount = false;
+
+  const setOriginGuard = (rel, priority, mode) => {
+    if (priority > originGuardPriority) {
+      originGuardFile = rel;
+      originGuardPriority = priority;
+      originGuardMode = mode;
+    }
+  };
 
   for (const file of sourceFiles) {
     let text;
@@ -587,12 +600,21 @@ function checkServerSourcePatterns(findings, absRepo, sourceFiles, staticWellKno
       nextConsentPages.get(root).push({ route: `/${route}`, rel });
     }
 
+    const hasPbauthImport = /["'][^"']*\bpbauth\/oauth["']/.test(code);
+    if (hasPbauthImport) {
+      usesPbauthOauth = true;
+    }
+    if (/\bMountProtectedHTTP\s*\(/.test(code)) {
+      const priority = isTransport ? 3 : isMcpOrOauth ? 2 : 1;
+      if (hasPbauthImport) {
+        setOriginGuard(rel, priority, "pbauth/oauth MountProtectedHTTP");
+      } else if (/\boauth\.\w+|\b(?:oauthSrv|oauthServer)\.MountProtectedHTTP\b/.test(code)) {
+        mountProtectedCandidates.push({ rel, priority });
+      }
+    }
     if (ORIGIN_GUARD_RE.test(code) && (ORIGIN_HEADER_ACCESS_RE.test(code) || (isMcpOrOauth && /\borigin\b/i.test(code)))) {
       const priority = isTransport ? 3 : isMcpOrOauth ? 2 : 1;
-      if (priority > originGuardPriority) {
-        originGuardFile = rel;
-        originGuardPriority = priority;
-      }
+      setOriginGuard(rel, priority, "direct");
     }
     if (isTransport) {
       mcpFiles.push({ rel, code });
@@ -625,12 +647,27 @@ function checkServerSourcePatterns(findings, absRepo, sourceFiles, staticWellKno
     if (/\/\.well-known\/ai-catalog\.json/.test(code)) {
       hasAiCatalog = true;
     }
+    if (/\bServerCard\s*:/.test(code) && (hasPbauthImport || /\boauth\.ServerCard\b/.test(code))) {
+      hasServerCardConfig = true;
+    }
+    if ((hasPbauthImport || /\boauth\.(?:Server|NewServer|Config)\b|\b(?:srv|oauthSrv|oauthServer)\.Mount\s*\(/.test(code)) && /\.Mount\s*\(/.test(code)) {
+      hasOauthMount = true;
+    }
     if (ext === ".go" && /\bSetCacheable\b/.test(code) && hasUnconditionalPublicSetCacheable(code)) {
       unconditionalPublicCacheFiles.push(rel);
     }
     if (hasGenericFormElicitationConfirm(code, ext)) {
       genericConfirmElicitationFiles.push(rel);
     }
+  }
+
+  if (!originGuardFile && usesPbauthOauth && mountProtectedCandidates.length > 0) {
+    mountProtectedCandidates.sort((a, b) => b.priority - a.priority);
+    setOriginGuard(mountProtectedCandidates[0].rel, mountProtectedCandidates[0].priority, "pbauth/oauth MountProtectedHTTP");
+  }
+  if (usesPbauthOauth && hasServerCardConfig && hasOauthMount) {
+    hasServerCard = true;
+    hasAiCatalog = true;
   }
 
   checkNextConsentReferrers(findings, nextConsentPages, nextConfigs);
@@ -669,7 +706,16 @@ function checkServerSourcePatterns(findings, absRepo, sourceFiles, staticWellKno
 
     findings.push(
       originGuardFile
-        ? makeFinding("repo-origin-guard", "repo", "PASS", "none", "Origin validation check present", `Found Origin validation and 403 guard in ${originGuardFile}.`)
+        ? makeFinding(
+            "repo-origin-guard",
+            "repo",
+            "PASS",
+            "none",
+            "Origin validation check present",
+            originGuardMode === "direct"
+              ? `Found Origin validation and 403 guard in ${originGuardFile}.`
+              : `Found Origin validation and 403 guard in ${originGuardFile} (${originGuardMode}).`,
+          )
         : makeFinding(
             "repo-origin-guard",
             "repo",
@@ -2614,6 +2660,27 @@ export function runRemoteMcpAudit(opts = {}) {
   return summarizeReport(findings, opts.failOn || "high");
 }
 
+/** Promote repo-origin-guard and repo-server-card WARNs to PASS when live endpoint probes verified them. */
+export function reconcileLiveVerifiedRepoFindings(findings) {
+  const byId = new Map(findings.map((f) => [f.id, f]));
+  for (const [repoId, liveId, title] of [
+    ["repo-origin-guard", "live-origin-guard", "Origin validation verified live"],
+    ["repo-server-card", "live-server-card", "SEP-2127 Server Card discovery verified live"],
+  ]) {
+    if (byId.get(liveId)?.status !== "PASS") continue;
+    for (const finding of findings) {
+      if (finding.id === repoId && finding.status === "WARN") {
+        finding.status = "PASS";
+        finding.severity = "none";
+        finding.title = title;
+        finding.detail = `Not matched statically in repo files, verified via live endpoint probe (${liveId} PASS).`;
+        delete finding.action;
+      }
+    }
+  }
+  return findings;
+}
+
 /** Run static checks and optional live HTTP endpoint probing asynchronously and return prioritized remediation actions. */
 export async function runRemoteMcpAuditAsync(opts = {}) {
   const findings = auditRepoConfig({
@@ -2626,6 +2693,7 @@ export async function runRemoteMcpAuditAsync(opts = {}) {
   if (opts.url) {
     findings.push(...(await auditLiveEndpoint({ url: opts.url, timeoutMs: opts.timeoutMs, token: opts.token, iconBudgetMs: opts.iconBudgetMs })));
   }
+  reconcileLiveVerifiedRepoFindings(findings);
   if (findings.length === 0) {
     findings.push(makeFinding("no-targets", "audit", "SKIP", "none", "No checks executed", "Provide --repo, --url, --widget-file, --skills-dir, or --plugin-dir."));
   }

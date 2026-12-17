@@ -275,7 +275,7 @@
       "name": "seo-skills",
       "source": "./plugins/seo-skills",
       "description": "Audit SEO, AEO, scalable pages, schema, and site architecture.",
-      "version": "1.9.1",
+      "version": "1.10.0",
       "license": "MIT"
     },
     {
@@ -310,7 +310,7 @@
       "name": "remote-mcp-skills",
       "source": "./plugins/remote-mcp-skills",
       "description": "Build and audit remote MCP servers with OAuth, skills, tasks, and app views.",
-      "version": "1.7.0",
+      "version": "1.7.1",
       "license": "Apache-2.0"
     },
     {
