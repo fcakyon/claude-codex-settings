@@ -448,23 +448,23 @@ const PNG_1X1 = Buffer.from(
   "base64",
 );
 
-test("live probing passes compliant mock servers across base URL, /mcp, and custom path", async (t) => {
-  let advertiseRegistration = true;
-  const { baseUrl } = await startMockServer(t, (req, res) => {
-    const reqUrl = new URL(req.url, "http://127.0.0.1");
-    const pathName = reqUrl.pathname;
+async function startCompliantMcpMockServer(t, { getAdvertiseReg = () => true, onMcp, onServerCard } = {}) {
+  let baseUrl = "";
+  const mock = await startMockServer(t, (req, res) => {
+    const pathName = new URL(req.url, "http://127.0.0.1").pathname;
 
+    if (onMcp && pathName === "/mcp") {
+      if (onMcp(req, res, baseUrl) !== false) return;
+    }
     if (pathName === "/mcp" || pathName === "/v1/mcp") {
       const origins = getRawOrigins(req);
       if (origins.length > 1 || (origins.length === 1 && origins[0] !== baseUrl)) {
-        res.writeHead(403, { "Content-Type": "text/plain" });
-        res.end("Forbidden");
+        res.writeHead(403, { "Content-Type": "text/plain" }).end("Forbidden");
         return;
       }
       res.writeHead(401, {
         "WWW-Authenticate": `Bearer resource_metadata="${baseUrl}/.well-known/oauth-protected-resource${pathName}"`,
-      });
-      res.end("Unauthorized");
+      }).end("Unauthorized");
       return;
     }
 
@@ -474,8 +474,7 @@ test("live probing passes compliant mock servers across base URL, /mcp, and cust
       pathName === "/.well-known/oauth-protected-resource/mcp" ||
       pathName === "/.well-known/oauth-protected-resource/v1/mcp"
     ) {
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(
+      res.writeHead(200, { "Content-Type": "application/json" }).end(
         JSON.stringify({
           resource: `${baseUrl}/mcp`,
           authorization_servers: [baseUrl],
@@ -488,15 +487,14 @@ test("live probing passes compliant mock servers across base URL, /mcp, and cust
     }
 
     if (pathName === "/.well-known/oauth-authorization-server" || pathName === "/.well-known/openid-configuration") {
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(
+      res.writeHead(200, { "Content-Type": "application/json" }).end(
         JSON.stringify({
           issuer: baseUrl,
           authorization_endpoint: `${baseUrl}/authorize`,
           token_endpoint: `${baseUrl}/oauth/token`,
           code_challenge_methods_supported: ["S256"],
           client_id_metadata_document_supported: true,
-          registration_endpoint: advertiseRegistration ? baseUrl + "/register" : undefined,
+          registration_endpoint: getAdvertiseReg() ? `${baseUrl}/register` : undefined,
           authorization_response_iss_parameter_supported: true,
         }),
       );
@@ -509,14 +507,13 @@ test("live probing passes compliant mock servers across base URL, /mcp, and cust
         "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
         "Cache-Control": "no-store",
         "Content-Type": "text/plain",
-      });
-      res.end("invalid_client");
+      }).end("invalid_client");
       return;
     }
 
     if (pathName === "/mcp/server-card" || pathName === "/v1/mcp/server-card") {
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(
+      if (onServerCard && onServerCard(req, res, baseUrl) !== false) return;
+      res.writeHead(200, { "Content-Type": "application/json" }).end(
         JSON.stringify({
           $schema: "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
           name: "com.example/mock-app",
@@ -529,8 +526,7 @@ test("live probing passes compliant mock servers across base URL, /mcp, and cust
     }
 
     if (pathName === "/.well-known/ai-catalog.json") {
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(
+      res.writeHead(200, { "Content-Type": "application/json" }).end(
         JSON.stringify({
           specVersion: "1.0",
           entries: [{ type: "application/mcp-server-card+json", url: `${baseUrl}/mcp/server-card` }],
@@ -540,12 +536,20 @@ test("live probing passes compliant mock servers across base URL, /mcp, and cust
     }
 
     if (pathName === "/icon.png" || pathName === "/favicon.ico") {
-      res.writeHead(200, { "Content-Type": "image/png" });
-      res.end(PNG_1X1);
+      res.writeHead(200, { "Content-Type": "image/png" }).end(PNG_1X1);
       return;
     }
 
     res.writeHead(404).end();
+  });
+  baseUrl = mock.baseUrl;
+  return mock;
+}
+
+test("live probing passes compliant mock servers across base URL, /mcp, and custom path", async (t) => {
+  let advertiseRegistration = true;
+  const { baseUrl } = await startCompliantMcpMockServer(t, {
+    getAdvertiseReg: () => advertiseRegistration,
   });
 
   for (const targetUrl of [baseUrl, `${baseUrl}/mcp`, `${baseUrl}/v1/mcp`]) {
@@ -1911,4 +1915,115 @@ test("--plugin-dir validates OpenAI listing metadata, review cases, and the MCP 
   assert.match(byId["plugin-openai-listing"].detail, /OAuth needs https:\/\/ authorizationUrl and tokenUrl/);
   fs.writeFileSync(path.join(dir, "mcp.json"), JSON.stringify({ $schema: "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json", mcpServers: { acme: { type: "streamable-http", url: "https://example.com/mcp" } } }));
   assert.match(listing().detail, /missing extensions\.com\.openai\.auth\.type/);
+});
+
+test("recognizes delegated Origin guards and mounted Server Card discovery across frameworks", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-audit-delegated-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  fs.mkdirSync(path.join(dir, "backend"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "go.mod"), "module example.com/app\n\nrequire github.com/modelcontextprotocol/go-sdk v1.8.0\n");
+  fs.writeFileSync(
+    path.join(dir, "backend/mcp.go"),
+    'package main\nfunc register(e any, authSrv any) { _ = mcp.NewStreamableHTTPHandler(nil, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}); authSrv.MountProtectedHTTP(e, "/mcp", nil) }',
+  );
+  fs.writeFileSync(
+    path.join(dir, "backend/oauth.go"),
+    'package main\nfunc mount() { srv := oauth.NewServer(oauth.Config{ServerCard: &oauth.ServerCard{Name: "com.example/app"}}); srv.Mount(nil) }',
+  );
+  const goPass = runRemoteMcpAudit({ repo: dir });
+  assert.equal(goPass.counts.warn, 0);
+  assert.equal(goPass.findings.find((f) => f.id === "repo-origin-guard")?.status, "PASS");
+
+  // Configured Origin allowlists and serverCard mounts in TypeScript also satisfy repo checks cleanly.
+  const tsDir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-audit-ts-guard-"));
+  t.after(() => fs.rmSync(tsDir, { recursive: true, force: true }));
+  fs.writeFileSync(
+    path.join(tsDir, "server.ts"),
+    'export const t = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined }); const card = { serverCard: { name: "com.example/app" }, allowedOrigins: ["https://claude.ai"] }; app.use("/.well-known", card);',
+  );
+  assert.equal(runRemoteMcpAudit({ repo: tsDir }).counts.warn, 0);
+
+  // Bare helper names, hostHeaderValidation alone, empty allowlists, nil/TS-only ServerCard, and unmounted configs still WARN.
+  fs.writeFileSync(
+    path.join(dir, "backend/mcp.go"),
+    'package main\nfunc register(r any) { _ = mcp.NewStreamableHTTPHandler(nil, &mcp.StreamableHTTPOptions{Stateless: true}); r.Mount("/mcp", nil); MountProtectedHTTP(r, "/mcp", nil) }',
+  );
+  fs.writeFileSync(
+    path.join(dir, "backend/oauth.go"),
+    'package main\nfunc mount() { srv := oauth.NewServer(oauth.Config{ServerCard: nil}); srv.Mount(nil) }',
+  );
+  fs.writeFileSync(path.join(dir, "backend/card_only.go"), 'package main\nvar cfg = { ServerCard: { name: "com.example/app" } }');
+  const warnById = Object.fromEntries(auditRepoConfig({ repoDir: dir }).map((f) => [f.id, f]));
+  assert.equal(warnById["repo-origin-guard"]?.status, "WARN");
+  assert.equal(warnById["repo-server-card"]?.status, "WARN");
+
+  fs.writeFileSync(
+    path.join(tsDir, "server.ts"),
+    'interface Opts { serverCard: ServerCard; } export const t = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined }); app.use(hostHeaderValidation({ allowedHosts: ["example.com"] })); const cfg = { allowedOrigins: [], serverCard: null }; app.use(cors());',
+  );
+  const tsWarnById = Object.fromEntries(auditRepoConfig({ repoDir: tsDir }).map((f) => [f.id, f]));
+  assert.equal(tsWarnById["repo-origin-guard"]?.status, "WARN");
+  assert.equal(tsWarnById["repo-server-card"]?.status, "WARN");
+});
+
+test("reconciles repo-origin-guard and repo-server-card WARNs only when corresponding live probes PASS", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-audit-reconcile-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  fs.writeFileSync(
+    path.join(dir, "server.ts"),
+    'export const t = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined });',
+  );
+
+  let mode = "pass";
+  const { baseUrl } = await startCompliantMcpMockServer(t, {
+    onMcp: (req, res) => {
+      if (mode !== "fail") return false;
+      if (getRawOrigins(req).length > 0) {
+        res.writeHead(200, { "Content-Type": "application/json" }).end("{}");
+        return true;
+      }
+      return false;
+    },
+    onServerCard: (req, res) => {
+      if (mode !== "fail") return false;
+      res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ name: "bad-name", remotes: [] }));
+      return true;
+    },
+  });
+
+  // Static-only audit confirms baseline repo WARNs are emitted.
+  const staticOnly = runRemoteMcpAudit({ repo: dir });
+  assert.equal(staticOnly.findings.find((f) => f.id === "repo-origin-guard")?.status, "WARN");
+  assert.equal(staticOnly.findings.find((f) => f.id === "repo-server-card")?.status, "WARN");
+
+  // Live PASS promotes both repo WARNs to PASS and strips their actions.
+  const livePass = await runRemoteMcpAuditAsync({ repo: dir, url: `${baseUrl}/mcp`, timeoutMs: 3000 });
+  const passById = Object.fromEntries(livePass.findings.map((f) => [f.id, f]));
+  assert.equal(passById["live-origin-guard"].status, "PASS");
+  assert.equal(passById["live-server-card"].status, "PASS");
+  for (const [repoId, liveId] of [
+    ["repo-origin-guard", "live-origin-guard"],
+    ["repo-server-card", "live-server-card"],
+  ]) {
+    assert.equal(passById[repoId].status, "PASS");
+    assert.equal(passById[repoId].severity, "none");
+    assert.equal("action" in passById[repoId], false);
+    assert.match(passById[repoId].detail, new RegExp(`${liveId} PASS`));
+  }
+  assert.equal(livePass.counts.warn, 0);
+  assert.equal(livePass.counts.fail, 0);
+  assert.deepEqual(livePass.actions, []);
+
+  // Live FAIL keeps both repo WARNs as WARN with actions intact.
+  mode = "fail";
+  const liveFail = await runRemoteMcpAuditAsync({ repo: dir, url: `${baseUrl}/mcp`, timeoutMs: 3000 });
+  const failById = Object.fromEntries(liveFail.findings.map((f) => [f.id, f]));
+  assert.equal(failById["live-origin-guard"].status, "FAIL");
+  assert.equal(failById["live-server-card"].status, "FAIL");
+  assert.equal(failById["repo-origin-guard"].status, "WARN");
+  assert.ok(failById["repo-origin-guard"].action);
+  assert.equal(failById["repo-server-card"].status, "WARN");
+  assert.ok(failById["repo-server-card"].action);
 });

@@ -401,7 +401,14 @@ function hasUnconditionalPublicSetCacheable(code) {
 }
 
 const SOURCE_PREFILTER_RE =
-  /(?:\borigin\b|NewStreamableHTTPHandler|WebStandardStreamableHTTPServerTransport|StreamableHTTPServerTransport|NewSSEHandler|SSEServerTransport|ui\/resourceUri|127\.0\.0\.1|oauth-authorization-server|openid-configuration|server-card|ai-catalog\.json|SetCacheable|requestedSchema)/i;
+  /(?:\borigin\b|NewStreamableHTTPHandler|WebStandardStreamableHTTPServerTransport|StreamableHTTPServerTransport|NewSSEHandler|SSEServerTransport|ui\/resourceUri|127\.0\.0\.1|oauth-authorization-server|openid-configuration|server-card|ai-catalog\.json|SetCacheable|requestedSchema|MountProtectedHTTP|checkOrigin|allowedOrigins|originAllowlist|serverCard)/i;
+const DELEGATED_ORIGIN_RE =
+  /(?:[A-Za-z_]\w*|\))\s*\.\s*MountProtectedHTTP\s*\(|(?:[A-Za-z_]\w*|\))\s*\.\s*[Cc]heckOrigin\s*\(|\b(?:[Aa]llowedOrigins|[Oo]riginAllowlist)\s*[:=]\s*(?!\s*(?:\[\s*\]|\[\s*["'`]\*["'`]\s*\]|(?:null|undefined|false|nil)\b))/;
+// Exclude null/falsy values and TypeScript property type annotations (e.g. `serverCard: ServerCard;`).
+const SERVER_CARD_CONFIG_RE =
+  /\b[Ss]erverCard\s*(?::|=(?!=))\s*(?!(?:nil|null|undefined|false)\b|[A-Z]\w*\s*[;,\n})|&])(?:\{|&|[A-Za-z_])/;
+const SERVER_CARD_MOUNT_RE =
+  /(?:(?:[A-Za-z_]\w*|\))\s*\.\s*(?:Mount|mount|Register|register|Handle|handle)\s*\(|(?:auth\w*|oauth\w*|mcp\w*)\s*\.\s*use\s*\(|\.\s*use\s*\([^)]*(?:card|mcp|oauth|auth|well-known))/i;
 const NEXT_CONSENT_FILE_RE = /[/\\](?:next\.config\.[cm]?[jt]s|page\.[jt]sx)$/;
 
 const GENERIC_CONFIRM_DESC_VALUE_RE =
@@ -587,7 +594,10 @@ function checkServerSourcePatterns(findings, absRepo, sourceFiles, staticWellKno
       nextConsentPages.get(root).push({ route: `/${route}`, rel });
     }
 
-    if (ORIGIN_GUARD_RE.test(code) && (ORIGIN_HEADER_ACCESS_RE.test(code) || (isMcpOrOauth && /\borigin\b/i.test(code)))) {
+    const hasOriginGuard =
+      (isMcpOrOauth && DELEGATED_ORIGIN_RE.test(code)) ||
+      (ORIGIN_GUARD_RE.test(code) && (ORIGIN_HEADER_ACCESS_RE.test(code) || (isMcpOrOauth && /\borigin\b/i.test(code))));
+    if (hasOriginGuard) {
       const priority = isTransport ? 3 : isMcpOrOauth ? 2 : 1;
       if (priority > originGuardPriority) {
         originGuardFile = rel;
@@ -623,6 +633,14 @@ function checkServerSourcePatterns(findings, absRepo, sourceFiles, staticWellKno
       hasServerCard = true;
     }
     if (/\/\.well-known\/ai-catalog\.json/.test(code)) {
+      hasAiCatalog = true;
+    }
+    if (
+      (isMcpOrOauth || OAUTH_SERVER_FILE_RE.test(rel) || OAUTH_SERVER_CODE_RE.test(code)) &&
+      SERVER_CARD_CONFIG_RE.test(code) &&
+      SERVER_CARD_MOUNT_RE.test(code)
+    ) {
+      hasServerCard = true;
       hasAiCatalog = true;
     }
     if (ext === ".go" && /\bSetCacheable\b/.test(code) && hasUnconditionalPublicSetCacheable(code)) {
@@ -2614,6 +2632,27 @@ export function runRemoteMcpAudit(opts = {}) {
   return summarizeReport(findings, opts.failOn || "high");
 }
 
+/** Promote repo-origin-guard and repo-server-card WARNs to PASS when live endpoint probes verified them. */
+export function reconcileLiveVerifiedRepoFindings(findings) {
+  const byId = new Map(findings.map((f) => [f.id, f]));
+  for (const [repoId, liveId, title] of [
+    ["repo-origin-guard", "live-origin-guard", "Origin validation verified live"],
+    ["repo-server-card", "live-server-card", "SEP-2127 Server Card discovery verified live"],
+  ]) {
+    if (byId.get(liveId)?.status !== "PASS") continue;
+    for (const finding of findings) {
+      if (finding.id === repoId && finding.status === "WARN") {
+        finding.status = "PASS";
+        finding.severity = "none";
+        finding.title = title;
+        finding.detail = `Not matched statically in repo files, verified via live endpoint probe (${liveId} PASS).`;
+        delete finding.action;
+      }
+    }
+  }
+  return findings;
+}
+
 /** Run static checks and optional live HTTP endpoint probing asynchronously and return prioritized remediation actions. */
 export async function runRemoteMcpAuditAsync(opts = {}) {
   const findings = auditRepoConfig({
@@ -2626,6 +2665,7 @@ export async function runRemoteMcpAuditAsync(opts = {}) {
   if (opts.url) {
     findings.push(...(await auditLiveEndpoint({ url: opts.url, timeoutMs: opts.timeoutMs, token: opts.token, iconBudgetMs: opts.iconBudgetMs })));
   }
+  reconcileLiveVerifiedRepoFindings(findings);
   if (findings.length === 0) {
     findings.push(makeFinding("no-targets", "audit", "SKIP", "none", "No checks executed", "Provide --repo, --url, --widget-file, --skills-dir, or --plugin-dir."));
   }

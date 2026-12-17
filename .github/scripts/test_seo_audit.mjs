@@ -9,9 +9,9 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { gzipSync } from 'node:zlib'
 import { auditSite } from '../../plugins/seo-skills/skills/seo-audit/scripts/audit.mjs'
-import { checkHead, snippetLengthWarnings } from '../../plugins/seo-skills/skills/seo-audit/scripts/check_head.mjs'
+import { checkHead, findChromePath, inspectRichResults, snippetLengthWarnings } from '../../plugins/seo-skills/skills/seo-audit/scripts/check_head.mjs'
 import { checkLlmsTxt } from '../../plugins/seo-skills/skills/seo-audit/scripts/check_llms_txt.mjs'
-import { validateDocument } from '../../plugins/seo-skills/skills/schema/scripts/validate_schema.mjs'
+import { loadTables, validateDocument, validateFromUrl } from '../../plugins/seo-skills/skills/schema/scripts/validate_schema.mjs'
 
 const exec = promisify(execFile)
 const scripts = resolve('plugins/seo-skills/skills/seo-audit/scripts')
@@ -1160,4 +1160,270 @@ test('prioritizes queued hreflang targets before bulk sitemap entries within max
   assert(result.findings.some((f) => f.rule === 'hreflang.return' && f.url === `${origin}/` && /\/es/.test(f.evidence) && f.status === 'fail'))
   assert(!result.findings.some((f) => f.rule === 'hreflang.target' && f.status === 'unchecked'))
   assert(result.findings.some((f) => f.rule === 'crawl.limit' && f.status === 'unchecked'))
+})
+
+test('validates WebApplication, MobileApplication, SoftwareApp rich-result cues, retired FAQPage/HowTo/SearchAction, and Event locations', async (t) => {
+  const tables = await loadTables()
+  assert.deepEqual(tables.required.WebApplication, ['name', 'offers'])
+  assert.deepEqual(tables.required.MobileApplication, ['name', 'offers'])
+
+  const missingOffers = validateDocument({
+    '@context': 'https://schema.org',
+    '@type': 'WebApplication',
+    name: 'OpenStage',
+  }, tables)
+  assert.equal(missingOffers.valid, false)
+  assert(missingOffers.errors.some((e) => e.includes('WebApplication is missing the required property "offers"')))
+  assert.equal(missingOffers.richResults[0].status, 'ineligible')
+
+  const missingCurrency = validateDocument({
+    '@context': 'https://schema.org',
+    '@type': 'MobileApplication',
+    name: 'Stage Mobile',
+    offers: { '@type': 'Offer', price: '4.99' },
+    aggregateRating: { '@type': 'AggregateRating', ratingValue: '4.8', ratingCount: '22' },
+  }, tables)
+  assert.equal(missingCurrency.valid, true)
+  assert.equal(missingCurrency.richResults[0].status, 'ineligible')
+  assert(missingCurrency.richResults[0].missing.includes('offers.priceCurrency'))
+  assert(missingCurrency.warnings.some((w) => w.includes('offers.priceCurrency')))
+
+  const freeWithoutReviews = validateDocument({
+    '@context': 'https://schema.org',
+    '@type': 'WebApplication',
+    name: 'OpenStage',
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+  }, tables)
+  assert.equal(freeWithoutReviews.valid, true)
+  assert.equal(freeWithoutReviews.richResults[0].status, 'ineligible')
+  assert.deepEqual(freeWithoutReviews.richResults[0].missing, ['aggregateRating or review'])
+  assert(freeWithoutReviews.warnings.some((w) => w.includes('aggregateRating or review')))
+
+  const eligibleApp = validateDocument({
+    '@context': 'https://schema.org',
+    '@type': 'SoftwareApplication',
+    name: 'Pro App',
+    offers: { '@type': 'Offer', price: 0 },
+    review: { '@type': 'Review', author: { '@type': 'Person', name: 'Ada' }, reviewRating: { '@type': 'Rating', ratingValue: '5' } },
+  }, tables)
+  assert.equal(eligibleApp.valid, true)
+  assert.deepEqual(eligibleApp.warnings, [])
+  assert.equal(eligibleApp.richResults[0].status, 'eligible')
+
+  const retiredAndEvent = validateDocument({
+    '@context': 'https://schema.org',
+    '@graph': [
+      { '@type': 'FAQPage', mainEntity: [{ '@type': 'Question', name: 'Q?', acceptedAnswer: { '@type': 'Answer', text: 'A.' } }] },
+      { '@type': 'HowTo', name: 'Steps', step: [{ '@type': 'HowToStep', text: 'Do it.' }] },
+      {
+        '@type': 'WebSite',
+        name: 'Example',
+        url: 'https://example.com',
+        potentialAction: { '@type': 'SearchAction', target: 'https://example.com/search?q={q}', 'query-input': 'required name=q' },
+      },
+      {
+        '@type': 'Event',
+        name: 'Online Webinar',
+        startDate: '2026-12-01T10:00:00Z',
+        location: { '@type': 'VirtualLocation', url: 'https://example.com/live' },
+      },
+    ],
+  }, tables)
+  assert.equal(retiredAndEvent.valid, true)
+  assert.equal(retiredAndEvent.richResults.find((r) => r.type === 'FAQPage')?.status, 'retired')
+  assert.equal(retiredAndEvent.richResults.find((r) => r.type === 'HowTo')?.status, 'retired')
+  const searchBox = retiredAndEvent.richResults.find((r) => r.type === 'WebSite' && r.feature === 'SearchAction')
+  assert.equal(searchBox?.status, 'retired')
+  assert.match(searchBox.detail, /name.*url.*site name/i)
+  const virtualEvent = retiredAndEvent.richResults.find((r) => r.type === 'Event')
+  assert.equal(virtualEvent?.status, 'ineligible')
+  assert(retiredAndEvent.warnings.some((w) => /VirtualLocation/i.test(w) && /Place/i.test(w)))
+
+  const missingLocEvent = await validateDocument({
+    '@context': 'https://schema.org',
+    '@type': 'Event',
+    name: 'OpenStage Conf',
+    startDate: '2026-12-20T10:00:00Z',
+  }, tables)
+  assert.equal(missingLocEvent.richResults.find((r) => r.type === 'Event')?.status, 'ineligible')
+
+  const { origin } = await serve(t, (u) => {
+    if (u.pathname === '/robots.txt') return { type: 'text/plain', body: 'User-agent: *\nAllow: /' }
+    if (u.pathname === '/') {
+      const ld = JSON.stringify({ '@context': 'https://schema.org', '@type': 'WebApplication', name: '<!-- note --> Stage' })
+      return { body: html(u.origin, '/', `<script type="application/ld+json; charset=utf-8">${ld}</script>`) }
+    }
+    if (u.pathname === '/api.json') return { type: 'application/json', body: '{"ok":true}' }
+  })
+  const head = await checkHead(origin)
+  assert(head.agents[0].warnings.some((w) => w.includes('WebApplication.offers is missing')))
+  assert(head.agents[0].warnings.some((w) => w.includes('Software App rich-result eligibility')))
+  const site = await auditSite(origin)
+  assert(site.findings.some((f) => f.rule === 'schema.required' && /WebApplication\.offers/.test(f.evidence)))
+  const schemaHtmlEdge = await validateFromUrl(new URL(`${origin}/`), tables, { render: false })
+  assert.equal(schemaHtmlEdge.blocks, 1)
+  assert(!schemaHtmlEdge.errors.some((e) => /not valid JSON/i.test(e)))
+  assert.deepEqual(schemaHtmlEdge.types, ['WebApplication'])
+  const nonHtmlSchema = await validateFromUrl(new URL(`${origin}/api.json`), tables, { render: true })
+  assert.equal(nonHtmlSchema.rendered.available, false)
+  assert.match(nonHtmlSchema.rendered.error, /did not return HTML/i)
+  assert.equal(nonHtmlSchema.warnings.some((w) => /Headless Chrome unavailable/.test(w)), false)
+  assert.equal(nonHtmlSchema.warnings.some((w) => /Entry URL did not return HTML/.test(w)), true)
+  const nonHtmlAudit = await auditSite(`${origin}/api.json`, { render: true })
+  assert.equal(nonHtmlAudit.render.error, 'Entry URL did not return HTML.')
+  assert.match(nonHtmlAudit.coverage.mode, /did not return HTML/i)
+  const missingPageAudit = await auditSite(`${origin}/missing`, { render: true })
+  assert.match(missingPageAudit.coverage.mode, /entry URL returned HTTP 404/i)
+})
+
+test('validate_schema --render and audit --render handle unavailable Chrome, --no-sandbox fallback, and client-side DOM/JSON-LD injection', async (t) => {
+  const tables = await loadTables()
+  const serverSchema = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'Client App', url: 'https://example.com' }
+  const clientSchema = {
+    '@context': 'https://schema.org',
+    '@type': 'WebApplication',
+    name: 'Client App',
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+  }
+  const { origin } = await serve(t, (u) => {
+    if (u.pathname === '/robots.txt') return { type: 'text/plain', body: 'User-agent: *\nAllow: /' }
+    if (u.pathname === '/') {
+      return {
+        body: `<!doctype html><html><head><title>Raw Title</title><script type="application/ld+json">${JSON.stringify(serverSchema)}</script><script>
+document.title = "Rendered App Title";
+const addMeta = (name, content) => { const m = document.createElement("meta"); m.name = name; m.content = content; document.head.appendChild(m); };
+addMeta("description", "Rendered client description for search snippets and social cards.");
+addMeta("robots", "index, follow");
+const canon = document.createElement("link"); canon.rel = "canonical"; canon.href = "${u.origin}/"; document.head.appendChild(canon);
+const ld = document.createElement("script"); ld.type = "application/ld+json"; ld.textContent = ${JSON.stringify(JSON.stringify(clientSchema))}; document.head.appendChild(ld);
+window.addEventListener("DOMContentLoaded", () => {
+  const h1 = document.createElement("h1"); h1.textContent = "Rendered App Title"; document.body.appendChild(h1);
+});
+</script></head><body><div id="root"></div></body></html>`,
+      }
+    }
+  })
+
+  // Missing Chrome binary reports cleanly without failing server HTML validation.
+  const unavailableSchema = await validateFromUrl(new URL(`${origin}/`), tables, { render: true, chromePath: '/nonexistent/chrome' })
+  assert.equal(unavailableSchema.valid, true)
+  assert.equal(unavailableSchema.rendered.available, false)
+  assert(unavailableSchema.warnings.some((w) => /Headless Chrome unavailable/i.test(w)))
+
+  const unavailableAudit = await auditSite(origin, { render: true, chromePath: '/nonexistent/chrome' })
+  assert.equal(unavailableAudit.render.available, false)
+  assert(unavailableAudit.findings.some((f) => f.rule === 'render.browser' && f.status === 'unchecked'))
+  assert.match(unavailableAudit.coverage.mode, /headless Chrome unavailable/i)
+
+  // Mock Chrome executable verifies --no-sandbox fallback path deterministically.
+  const mockDir = await mkdtemp(join(tmpdir(), 'mock-chrome-'))
+  t.after(() => rm(mockDir, { recursive: true, force: true }))
+  const mockChrome = join(mockDir, 'chrome')
+  const renderedHtml = `<!doctype html><html><head><title>Rendered App Title</title><meta name="description" content="Rendered client description for search snippets and social cards."><meta name="robots" content="index, follow"><link rel="canonical" href="${origin}/"><script type="application/ld+json">${JSON.stringify(serverSchema)}</script><script type="application/ld+json">${JSON.stringify(clientSchema)}</script></head><body><h1>Rendered App Title</h1></body></html>`
+  await writeFile(
+    mockChrome,
+    `#!/bin/sh
+case "$*" in
+  *--no-sandbox*) printf '%s' ${JSON.stringify(renderedHtml)}; exit 0 ;;
+  *) echo "No usable sandbox" >&2; exit 1 ;;
+esac
+`,
+    { mode: 0o755 },
+  )
+  const fallbackSchema = await validateFromUrl(new URL(`${origin}/`), tables, { render: true, chromePath: mockChrome })
+  assert.equal(fallbackSchema.valid, true)
+  assert.equal(fallbackSchema.rendered.available, true)
+  assert.equal(fallbackSchema.rendered.usedNoSandbox, true)
+  assert.deepEqual(fallbackSchema.sources, { server: 1, 'client-only': 1 })
+
+  // Real headless Chrome verification when available (skips in environments without Chrome).
+  const chromeBin = findChromePath()
+  await t.test('real headless Chrome renders client DOM and JSON-LD', { skip: !chromeBin && 'Chrome/Chromium binary unavailable' }, async () => {
+    const { stdout: schemaStdout } = await exec(process.execPath, [
+      join(schemaScripts, 'validate_schema.mjs'),
+      '--url',
+      `${origin}/`,
+      '--render',
+      '--chrome',
+      chromeBin,
+    ])
+    const schemaReport = JSON.parse(schemaStdout)
+    assert.equal(schemaReport.valid, true)
+    assert.equal(schemaReport.rendered.available, true)
+    assert.deepEqual(schemaReport.sources, { server: 1, 'client-only': 1 })
+    assert.equal(schemaReport.blockDetails[0].source, 'server')
+    assert.deepEqual(schemaReport.blockDetails[0].types, ['WebSite'])
+    assert.equal(schemaReport.blockDetails[1].source, 'client-only')
+    assert.deepEqual(schemaReport.blockDetails[1].types, ['WebApplication', 'Offer'])
+    const appRich = schemaReport.richResults.find((r) => r.type === 'WebApplication')
+    assert.equal(appRich?.source, 'client-only')
+    assert.equal(appRich?.status, 'ineligible')
+
+    const { stdout: auditStdout } = await exec(process.execPath, [
+      join(scripts, 'audit.mjs'),
+      origin,
+      '--render',
+      '--chrome',
+      chromeBin,
+      '--json',
+    ])
+    const renderedAudit = JSON.parse(auditStdout)
+    assert.equal(renderedAudit.valid, true)
+    assert.equal(renderedAudit.render.available, true)
+    assert.deepEqual(renderedAudit.render.raw.titles, ['Raw Title'])
+    assert.deepEqual(renderedAudit.render.rendered.titles, ['Rendered App Title'])
+    assert.deepEqual(renderedAudit.render.raw.h1, [])
+    assert.deepEqual(renderedAudit.render.rendered.h1, ['Rendered App Title'])
+    assert.equal(renderedAudit.render.raw.jsonLdBlocks, 1)
+    assert.equal(renderedAudit.render.rendered.jsonLdBlocks, 2)
+    assert.equal(renderedAudit.render.rendered.clientOnlyJsonLdBlocks, 1)
+    for (const field of ['title', 'description', 'h1', 'canonical', 'robots', 'jsonLd']) {
+      assert(renderedAudit.render.differences.some((d) => d.field === field), `expected render diff for ${field}`)
+    }
+    assert(renderedAudit.findings.some((f) => f.rule === 'render.dom-diff' && f.status === 'review'))
+    assert(renderedAudit.findings.some((f) => f.rule === 'render.jsonld-client-only' && f.status === 'review'))
+    assert(renderedAudit.findings.some((f) => f.rule === 'schema.rich-result' && /\[client-only\] WebApplication/.test(f.evidence)))
+    assert.match(renderedAudit.coverage.mode, /headless Chrome DOM render/i)
+    assert(!renderedAudit.coverage.unchecked.includes('Rendered content and layout'))
+    assert(renderedAudit.coverage.unchecked.some((item) => /Google Rich Results Test/i.test(item)))
+    assert(renderedAudit.coverage.unchecked.some((item) => /Search Console/i.test(item)))
+  })
+
+  // Typed @id stub overwrite resistance and strict offer price / blank string checks.
+  const priceTables = { required: {}, recommended: {} }
+  const typedIdDoc = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      { '@type': 'Offer', '@id': '#offer', price: '4.99', priceCurrency: 'USD' },
+      {
+        '@type': 'WebApplication',
+        name: 'App',
+        offers: { '@type': 'Offer', '@id': '#offer' },
+        aggregateRating: { '@type': 'AggregateRating', ratingValue: '4.8', ratingCount: '12' },
+      },
+      { '@type': 'Offer', '@id': '#offer' },
+    ],
+  }
+  const typedIdResult = validateDocument(typedIdDoc, priceTables)
+  assert.equal(typedIdResult.richResults.find((r) => r.type === 'WebApplication')?.status, 'eligible')
+  assert.equal(inspectRichResults(typedIdDoc).richResults.find((r) => r.type === 'WebApplication')?.status, 'eligible')
+
+  for (const badPrice of ['   ', false, true, -5, '$4.99', {}]) {
+    const doc = {
+      '@context': 'https://schema.org',
+      '@type': 'WebApplication',
+      name: 'App',
+      offers: { '@type': 'Offer', price: badPrice, priceCurrency: 'USD' },
+      aggregateRating: { '@type': 'AggregateRating', ratingValue: '4.8', ratingCount: '12' },
+    }
+    assert.deepEqual(validateDocument(doc, priceTables).richResults[0].missing, ['offers.price'], `expected offers.price missing for ${JSON.stringify(badPrice)}`)
+    assert.deepEqual(inspectRichResults(doc).richResults[0].missing, ['offers.price'])
+  }
+
+  const credUrl = new URL(origin)
+  credUrl.username = 'user'
+  credUrl.password = 'pass'
+  const credRes = await validateFromUrl(credUrl, priceTables, { render: true })
+  assert.equal(credRes.url, `${origin}/`)
+  assert.equal(credRes.rendered?.available, false)
 })
