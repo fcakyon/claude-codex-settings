@@ -9,7 +9,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { gzipSync } from 'node:zlib'
 import { auditSite } from '../../plugins/seo-skills/skills/seo-audit/scripts/audit.mjs'
-import { checkHead, findChromePath, snippetLengthWarnings } from '../../plugins/seo-skills/skills/seo-audit/scripts/check_head.mjs'
+import { checkHead, findChromePath, inspectRichResults, snippetLengthWarnings } from '../../plugins/seo-skills/skills/seo-audit/scripts/check_head.mjs'
 import { checkLlmsTxt } from '../../plugins/seo-skills/skills/seo-audit/scripts/check_llms_txt.mjs'
 import { loadTables, validateDocument, validateFromUrl } from '../../plugins/seo-skills/skills/schema/scripts/validate_schema.mjs'
 
@@ -1267,9 +1267,13 @@ test('validates WebApplication, MobileApplication, SoftwareApp rich-result cues,
   const nonHtmlSchema = await validateFromUrl(new URL(`${origin}/api.json`), tables, { render: true })
   assert.equal(nonHtmlSchema.rendered.available, false)
   assert.match(nonHtmlSchema.rendered.error, /did not return HTML/i)
+  assert.equal(nonHtmlSchema.warnings.some((w) => /Headless Chrome unavailable/.test(w)), false)
+  assert.equal(nonHtmlSchema.warnings.some((w) => /Entry URL did not return HTML/.test(w)), true)
   const nonHtmlAudit = await auditSite(`${origin}/api.json`, { render: true })
   assert.equal(nonHtmlAudit.render.error, 'Entry URL did not return HTML.')
   assert.match(nonHtmlAudit.coverage.mode, /did not return HTML/i)
+  const missingPageAudit = await auditSite(`${origin}/missing`, { render: true })
+  assert.match(missingPageAudit.coverage.mode, /entry URL returned HTTP 404/i)
 })
 
 test('validate_schema --render and audit --render handle unavailable Chrome, --no-sandbox fallback, and client-side DOM/JSON-LD injection', async (t) => {
@@ -1384,4 +1388,42 @@ esac
     assert(renderedAudit.coverage.unchecked.some((item) => /Google Rich Results Test/i.test(item)))
     assert(renderedAudit.coverage.unchecked.some((item) => /Search Console/i.test(item)))
   })
+
+  // Typed @id stub overwrite resistance and strict offer price / blank string checks.
+  const priceTables = { required: {}, recommended: {} }
+  const typedIdDoc = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      { '@type': 'Offer', '@id': '#offer', price: '4.99', priceCurrency: 'USD' },
+      {
+        '@type': 'WebApplication',
+        name: 'App',
+        offers: { '@type': 'Offer', '@id': '#offer' },
+        aggregateRating: { '@type': 'AggregateRating', ratingValue: '4.8', ratingCount: '12' },
+      },
+      { '@type': 'Offer', '@id': '#offer' },
+    ],
+  }
+  const typedIdResult = validateDocument(typedIdDoc, priceTables)
+  assert.equal(typedIdResult.richResults.find((r) => r.type === 'WebApplication')?.status, 'eligible')
+  assert.equal(inspectRichResults(typedIdDoc).richResults.find((r) => r.type === 'WebApplication')?.status, 'eligible')
+
+  for (const badPrice of ['   ', false, true, -5, '$4.99', {}]) {
+    const doc = {
+      '@context': 'https://schema.org',
+      '@type': 'WebApplication',
+      name: 'App',
+      offers: { '@type': 'Offer', price: badPrice, priceCurrency: 'USD' },
+      aggregateRating: { '@type': 'AggregateRating', ratingValue: '4.8', ratingCount: '12' },
+    }
+    assert.deepEqual(validateDocument(doc, priceTables).richResults[0].missing, ['offers.price'], `expected offers.price missing for ${JSON.stringify(badPrice)}`)
+    assert.deepEqual(inspectRichResults(doc).richResults[0].missing, ['offers.price'])
+  }
+
+  const credUrl = new URL(origin)
+  credUrl.username = 'user'
+  credUrl.password = 'pass'
+  const credRes = await validateFromUrl(credUrl, priceTables, { render: true })
+  assert.equal(credRes.url, `${origin}/`)
+  assert.equal(credRes.rendered?.available, false)
 })

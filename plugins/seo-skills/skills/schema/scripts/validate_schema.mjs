@@ -28,21 +28,17 @@ const URL_PROPERTIES = new Set(["url", "logo", "image", "item", "target", "sameA
 const ISO_8601 =
   /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?)?$/;
 const ABSOLUTE_URL = /^https?:\/\//i;
-const LOOPBACK_HOST = /^(?:(?:.+\.)?localhost\.?|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[?(?:::1|::|::ffff:7f00:[0-9a-f]{1,4})\]?)$/i;
+const LOOPBACK_HOST = /^(?:(?:.+\.)?localhost\.?|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[?(?:::1|::|::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4})\]?)$/i;
 const SOFTWARE_APP_TYPES = new Set(["SoftwareApplication", "WebApplication", "MobileApplication"]);
-const CHROME_CANDIDATES = [
-  "google-chrome-stable",
-  "google-chrome",
-  "chromium",
-  "chromium-browser",
-  "/usr/bin/google-chrome-stable",
-  "/usr/bin/google-chrome",
-  "/usr/bin/chromium",
-  "/usr/bin/chromium-browser",
-  "/opt/google/chrome/google-chrome",
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  "/Applications/Chromium.app/Contents/MacOS/Chromium",
+const CHROME_BINS = [
+  "google-chrome-stable", "google-chrome", "chromium", "chromium-browser",
+  "/usr/bin/google-chrome-stable", "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser",
+  "/opt/google/chrome/google-chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium",
 ];
+const RETIRED_SCHEMAS = {
+  FAQPage: "Google retired FAQPage rich results for all sites on May 7, 2026. Keep FAQPage only for other consumers and do not expect a Google rich result.",
+  HowTo: "Google retired HowTo rich results in 2023. Keep HowTo only for other consumers and do not expect a Google rich result.",
+};
 
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 const asArray = (value) => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
@@ -51,102 +47,69 @@ const stringValues = (value) =>
   typeof value === "string" ? [value] : Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
 const typesOf = (node) => stringValues(node["@type"]);
 const isEmptyValue = (value) =>
-  value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0);
+  value === undefined ||
+  value === null ||
+  (typeof value === "string" && value.trim() === "") ||
+  (Array.isArray(value) && value.length === 0);
+const parseOfferPrice = (value) => {
+  if (typeof value === "number") return Number.isFinite(value) && value >= 0 ? value : null;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+  }
+  return null;
+};
 
-function indexNodesById(root) {
-  const byId = new Map();
-  const seen = new WeakSet();
-  const visit = (value) => {
-    if (Array.isArray(value)) {
-      for (const item of value) visit(item);
-      return;
-    }
-    if (!isObject(value) || seen.has(value)) return;
-    seen.add(value);
-    if (typeof value["@id"] === "string" && value["@id"].trim() && Object.keys(value).length > 1) {
-      byId.set(value["@id"], value);
-    }
-    for (const fieldValue of Object.values(value)) visit(fieldValue);
-  };
-  visit(root);
-  return byId;
+function recordNodeById(byId, node) {
+  const id = typeof node["@id"] === "string" ? node["@id"].trim() : "";
+  if (!id || Object.keys(node).length <= 1) return;
+  const prev = byId.get(id);
+  if (!prev) {
+    byId.set(id, node);
+    return;
+  }
+  byId.set(id, Object.keys(prev).length > Object.keys(node).length ? { ...node, ...prev } : { ...prev, ...node });
 }
 
 function evaluateRichResults(value, nodeTypes, resolveNode, richResults, warnings) {
+  const push = (entry) => {
+    richResults.push(entry);
+    if (entry.status !== "eligible") warnings.push(entry.detail);
+  };
   const appType = nodeTypes.find((type) => SOFTWARE_APP_TYPES.has(type));
   if (appType) {
-    const offers = asArray(value.offers).map(resolveNode).filter(isObject);
-    const pricedOffers = offers.filter((offer) => !isEmptyValue(offer.price));
+    const priced = asArray(value.offers)
+      .map(resolveNode)
+      .map((o) => (isObject(o) ? { offer: o, price: parseOfferPrice(o.price) } : null))
+      .filter((entry) => entry && entry.price !== null);
     const missing = [];
-    if (pricedOffers.length === 0) {
-      missing.push("offers.price");
-    } else {
-      const needsCurrency = pricedOffers.some((offer) => {
-        const numericPrice =
-          typeof offer.price === "number"
-            ? offer.price
-            : typeof offer.price === "string" && offer.price.trim() !== ""
-              ? Number(offer.price)
-              : NaN;
-        return Number.isFinite(numericPrice) && numericPrice > 0 && isEmptyValue(offer.priceCurrency);
-      });
-      if (needsCurrency) missing.push("offers.priceCurrency");
-    }
-    if (isEmptyValue(value.aggregateRating) && isEmptyValue(value.review)) {
-      missing.push("aggregateRating or review");
-    }
-    if (missing.length > 0) {
-      const detail = `${appType} is missing ${missing.join(" and ")} for Google Software App rich-result eligibility (add ratings or reviews only when shown on the page).`;
-      warnings.push(detail);
-      richResults.push({ type: appType, status: "ineligible", missing, detail });
-    } else {
-      richResults.push({
-        type: appType,
-        status: "eligible",
-        detail: `${appType} includes offers.price and aggregateRating or review for Google Software App rich-result eligibility.`,
-      });
-    }
+    if (priced.length === 0) missing.push("offers.price");
+    else if (priced.some(({ offer, price }) => price > 0 && isEmptyValue(offer.priceCurrency))) missing.push("offers.priceCurrency");
+    if (isEmptyValue(value.aggregateRating) && isEmptyValue(value.review)) missing.push("aggregateRating or review");
+    push(missing.length
+      ? { type: appType, status: "ineligible", missing, detail: `${appType} is missing ${missing.join(" and ")} for Google Software App rich-result eligibility (add ratings or reviews only when shown on the page).` }
+      : { type: appType, status: "eligible", detail: `${appType} includes offers.price and aggregateRating or review for Google Software App rich-result eligibility.` });
   }
-
-  if (nodeTypes.includes("FAQPage")) {
-    const detail = "Google retired FAQPage rich results for all sites on May 7, 2026. Keep FAQPage only for other consumers and do not expect a Google rich result.";
-    warnings.push(detail);
-    richResults.push({ type: "FAQPage", status: "retired", detail });
+  for (const type of nodeTypes) {
+    if (RETIRED_SCHEMAS[type]) push({ type, status: "retired", detail: RETIRED_SCHEMAS[type] });
   }
-  if (nodeTypes.includes("HowTo")) {
-    const detail = "Google retired HowTo rich results in 2023. Keep HowTo only for other consumers and do not expect a Google rich result.";
-    warnings.push(detail);
-    richResults.push({ type: "HowTo", status: "retired", detail });
-  }
-  if (nodeTypes.includes("WebSite")) {
-    const actions = asArray(value.potentialAction).map(resolveNode).filter(isObject);
-    if (actions.some((action) => typesOf(action).includes("SearchAction"))) {
-      const detail = 'Google retired the sitelinks search box rich result (SearchAction) in November 2024. Keep WebSite "name" and "url" because they still set the site name.';
-      warnings.push(detail);
-      richResults.push({ type: "WebSite", feature: "SearchAction", status: "retired", detail });
-    }
+  if (nodeTypes.includes("WebSite") && asArray(value.potentialAction).map(resolveNode).some((a) => isObject(a) && typesOf(a).includes("SearchAction"))) {
+    push({ type: "WebSite", feature: "SearchAction", status: "retired", detail: 'Google retired the sitelinks search box rich result (SearchAction) in November 2024. Keep WebSite "name" and "url" because they still set the site name.' });
   }
   if (nodeTypes.includes("Event")) {
-    const locations = asArray(value.location).map(resolveNode).filter(isObject);
-    const hasVirtual = locations.some((loc) => typesOf(loc).includes("VirtualLocation"));
-    const hasPhysicalWithAddress = locations.some(
-      (loc) => typesOf(loc).includes("Place") && !isEmptyValue(loc.address),
-    );
-    const detail = !hasPhysicalWithAddress
-      ? hasVirtual
-        ? "Event location uses only VirtualLocation without a physical Place and address. Online-only events are not eligible for Google Event rich results."
-        : "Event location lacks a physical Place with an address required for Google Event rich-result eligibility."
-      : "";
-    if (!hasPhysicalWithAddress) {
-      warnings.push(detail);
-      richResults.push({ type: "Event", status: "ineligible", missing: ["Place.address"], detail });
-    } else {
-      richResults.push({
-        type: "Event",
-        status: "eligible",
-        detail: "Event includes a physical Place with an address for Google Event rich-result eligibility.",
-      });
-    }
+    const locs = asArray(value.location).map(resolveNode).filter(isObject);
+    const hasPlace = locs.some((loc) => typesOf(loc).includes("Place") && !isEmptyValue(loc.address));
+    const hasVirtual = locs.some((loc) => typesOf(loc).includes("VirtualLocation"));
+    push(hasPlace
+      ? { type: "Event", status: "eligible", detail: "Event includes a physical Place with an address for Google Event rich-result eligibility." }
+      : {
+          type: "Event",
+          status: "ineligible",
+          missing: ["Place.address"],
+          detail: hasVirtual
+            ? "Event location uses only VirtualLocation without a physical Place and address. Online-only events are not eligible for Google Event rich results."
+            : "Event location lacks a physical Place with an address required for Google Event rich-result eligibility.",
+        });
   }
 }
 
@@ -163,12 +126,8 @@ export function validateDocument(document, { required = {}, recommended = {}, or
     warnings.push('Top level is missing "@context": "https://schema.org".');
   }
 
-  const byId = indexNodesById(document);
-  const resolveNode = (value) =>
-    isObject(value) && typeof value["@id"] === "string" && typesOf(value).length === 0
-      ? (byId.get(value["@id"]) ?? value)
-      : value;
-
+  const byId = new Map();
+  const shapedNodes = [];
   const seen = new WeakSet();
   let entityCount = 0;
 
@@ -179,6 +138,7 @@ export function validateDocument(document, { required = {}, recommended = {}, or
     }
     if (!isObject(value) || seen.has(value)) return;
     seen.add(value);
+    recordNodeById(byId, value);
 
     const hasGraph = Array.isArray(value["@graph"]);
     if (hasGraph) walk(value["@graph"], { checkShape: true, topLevel: true });
@@ -190,6 +150,7 @@ export function validateDocument(document, { required = {}, recommended = {}, or
       entityCount++;
       types.push(...nodeTypes);
       if (checkShape) {
+        shapedNodes.push({ value, nodeTypes });
         for (const type of nodeTypes) {
           for (const [kind, table, target] of [["required", required, errors], ["recommended", recommended, warnings]]) {
             for (const property of table[type] ?? []) {
@@ -199,7 +160,6 @@ export function validateDocument(document, { required = {}, recommended = {}, or
             }
           }
         }
-        evaluateRichResults(value, nodeTypes, resolveNode, richResults, warnings);
       }
     }
 
@@ -232,6 +192,16 @@ export function validateDocument(document, { required = {}, recommended = {}, or
   };
 
   walk(document, { checkShape: true, topLevel: true });
+
+  const resolveNode = (value) => {
+    if (!isObject(value) || typeof value["@id"] !== "string") return value;
+    const target = byId.get(value["@id"].trim());
+    if (!target) return value;
+    return Object.keys(value).length <= 1 ? target : { ...target, ...value };
+  };
+  for (const { value, nodeTypes } of shapedNodes) {
+    evaluateRichResults(value, nodeTypes, resolveNode, richResults, warnings);
+  }
 
   if (entityCount === 0 && errors.length === 0) {
     errors.push("No JSON-LD entity found. Expected an object, an array, or an @graph.");
@@ -278,114 +248,50 @@ function canonicalJsonKey(raw) {
   }
 }
 
-function isExecutableFile(filePath) {
-  try {
-    if (!statSync(filePath).isFile()) return false;
-    accessSync(filePath, fsConstants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function resolveExecutable(cmd) {
   if (!cmd) return null;
-  if (cmd.includes("/") || cmd.includes("\\")) return isExecutableFile(cmd) ? cmd : null;
-  for (const dir of (process.env.PATH ?? "").split(pathDelimiter)) {
-    if (!dir) continue;
-    const candidate = joinPath(dir, cmd);
-    if (isExecutableFile(candidate)) return candidate;
-  }
-  return null;
+  const check = (p) => { try { return statSync(p).isFile() && (accessSync(p, fsConstants.X_OK), true); } catch { return false; } };
+  if (cmd.includes("/") || cmd.includes("\\")) return check(cmd) ? cmd : null;
+  return (process.env.PATH ?? "").split(pathDelimiter).filter(Boolean).map((d) => joinPath(d, cmd)).find(check) ?? null;
 }
 
 const SANDBOX_ERR_RE = /no usable sandbox|without --no-sandbox|zygote|namespace|setuid|sandbox/i;
 
 function formatChromeError(err, timeoutMs) {
-  if (err?.killed || err?.code === "ETIMEDOUT") {
-    return `Headless Chrome timed out after ${timeoutMs} ms.`;
-  }
-  const stderrLines = String(err?.stderr ?? "")
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const fatalLine = stderrLines.find((line) => /\b(?:ERROR|FATAL)\b|No usable|without --no-sandbox/i.test(line));
-  return fatalLine || String(err?.message ?? "").trim().split(/\r?\n/)[0] || stderrLines[0] || "Headless Chrome execution failed.";
+  if (err?.killed || err?.code === "ETIMEDOUT") return `Headless Chrome timed out after ${timeoutMs} ms.`;
+  const lines = String(err?.stderr ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  return lines.find((l) => /\b(?:ERROR|FATAL)\b|No usable|without --no-sandbox/i.test(l))
+    || String(err?.message ?? "").trim().split(/\r?\n/)[0] || lines[0] || "Headless Chrome execution failed.";
 }
 
 export function findChromePath(explicitPath = null) {
-  const requested = explicitPath !== null ? explicitPath.trim() : (process.env.CHROME_PATH?.trim() || null);
-  if (requested !== null) return resolveExecutable(requested);
-  for (const candidate of CHROME_CANDIDATES) {
-    const resolved = resolveExecutable(candidate);
-    if (resolved) return resolved;
-  }
-  return null;
+  const requested = typeof explicitPath === "string" ? explicitPath.trim() : (process.env.CHROME_PATH?.trim() || null);
+  return requested !== null ? resolveExecutable(requested) : (CHROME_BINS.map(resolveExecutable).find(Boolean) ?? null);
 }
 
 export async function renderDomWithChrome(targetUrl, { chromePath = null, timeoutMs = 20_000 } = {}) {
   const parsed = URL.parse(targetUrl);
-  if (!parsed || !/^https?:$/i.test(parsed.protocol)) {
-    return { available: false, chromePath: null, error: "Chrome render requires an http:// or https:// URL." };
-  }
-  if (parsed.username || parsed.password) {
-    return { available: false, chromePath: null, error: "Chrome render URL must not embed credentials." };
-  }
+  if (!parsed || !/^https?:$/i.test(parsed.protocol)) return { available: false, chromePath: null, error: "Chrome render requires an http:// or https:// URL." };
+  if (parsed.username || parsed.password) return { available: false, chromePath: null, error: "Chrome render URL must not embed credentials." };
   const binary = findChromePath(chromePath);
-  if (!binary) {
-    return {
-      available: false,
-      chromePath: null,
-      error: "Headless Chrome/Chromium binary not found. Pass --chrome <binary> or set CHROME_PATH.",
-    };
-  }
+  if (!binary) return { available: false, chromePath: null, error: "Headless Chrome/Chromium binary not found. Pass --chrome <binary> or set CHROME_PATH." };
+
   const userDataDir = await mkdtemp(joinPath(tmpdir(), "seo-chrome-"));
-  const baseArgs = [
-    "--headless=new",
-    "--disable-gpu",
-    "--disable-dev-shm-usage",
-    "--no-first-run",
-    "--no-default-browser-check",
-    "--disable-background-networking",
-    `--user-data-dir=${userDataDir}`,
-    "--dump-dom",
-    "--virtual-time-budget=5000",
-  ];
   const loopback = isLoopbackHost(parsed.hostname);
-  if (loopback) baseArgs.push("--no-proxy-server");
+  const args = ["--headless=new", "--disable-gpu", "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check", "--disable-background-networking", `--user-data-dir=${userDataDir}`, "--dump-dom", "--virtual-time-budget=5000", ...(loopback ? ["--no-proxy-server"] : [])];
   const env = { ...process.env };
-  for (const key of ["DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS"]) delete env[key];
-  if (loopback) {
-    for (const key of ["http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "all_proxy"]) {
-      delete env[key];
-    }
-  }
-  const runOnce = async (extraArgs) =>
-    execFileAsync(binary, [...baseArgs, ...extraArgs, parsed.href], {
-      timeout: timeoutMs,
-      maxBuffer: 10 * 1024 * 1024,
-      env,
-    });
+  for (const k of ["DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", ...(loopback ? ["http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "all_proxy"] : [])]) delete env[k];
 
   try {
     let lastError = "Headless Chrome execution failed.";
-    for (const extraArgs of [[], ["--no-sandbox"]]) {
+    for (const extra of [[], ["--no-sandbox"]]) {
       try {
-        const { stdout } = await runOnce(extraArgs);
-        if (stdout && /<html[\s>]/i.test(stdout)) {
-          return { available: true, chromePath: binary, usedNoSandbox: extraArgs.length > 0, html: stdout };
-        }
+        const { stdout } = await execFileAsync(binary, [...args, ...extra, parsed.href], { timeout: timeoutMs, maxBuffer: 10 * 1024 * 1024, env });
+        if (stdout && /<html[\s>]/i.test(stdout)) return { available: true, chromePath: binary, usedNoSandbox: extra.length > 0, html: stdout };
         throw new Error("Headless Chrome exited without DOM output.");
       } catch (err) {
         lastError = formatChromeError(err, timeoutMs);
-        const errText = `${err?.stderr ?? ""}\n${err?.message ?? ""}`;
-        const canRetrySandbox =
-          extraArgs.length === 0 &&
-          err?.code !== "ENOENT" &&
-          err?.code !== "EACCES" &&
-          !err?.killed &&
-          SANDBOX_ERR_RE.test(errText);
-        if (!canRetrySandbox) break;
+        if (extra.length > 0 || err?.code === "ENOENT" || err?.code === "EACCES" || err?.killed || err?.code === "ETIMEDOUT" || !SANDBOX_ERR_RE.test(`${err?.stderr ?? ""}\n${err?.message ?? ""}`)) break;
       }
     }
     return { available: false, chromePath: binary, error: lastError };
@@ -396,14 +302,18 @@ export async function renderDomWithChrome(targetUrl, { chromePath = null, timeou
 
 export async function validateFromUrl(parsedUrl, tables, { render = false, chromePath = null } = {}) {
   if (parsedUrl.username || parsedUrl.password) {
+    const redacted = new URL(parsedUrl.href);
+    redacted.username = "";
+    redacted.password = "";
     return {
-      url: parsedUrl.href,
+      url: redacted.href,
       blocks: 0,
       errors: ["Schema URL must not embed credentials."],
       richResults: [],
       types: [],
       valid: false,
       warnings: [],
+      ...(render ? { rendered: { available: false, error: "Schema URL must not embed credentials." } } : {}),
     };
   }
   const response = await fetch(parsedUrl.href, {
@@ -434,7 +344,7 @@ export async function validateFromUrl(parsedUrl, tables, { render = false, chrom
 
   if (render) {
     if (!isHtml) {
-      renderMeta = { available: false, error: "Entry URL did not return HTML." };
+      renderMeta = { available: false, probed: false, error: "Entry URL did not return HTML." };
     } else {
       const renderRes = await renderDomWithChrome(response.url, { chromePath });
       if (renderRes.available) {
@@ -465,7 +375,7 @@ export async function validateFromUrl(parsedUrl, tables, { render = false, chrom
           clientOnlyBlocks: clientOnlyCount,
         };
       } else {
-        renderMeta = { available: false, error: renderRes.error };
+        renderMeta = { available: false, probed: true, error: renderRes.error };
       }
     }
   }
@@ -477,7 +387,11 @@ export async function validateFromUrl(parsedUrl, tables, { render = false, chrom
   const blockDetails = [];
 
   if (render && renderMeta && !renderMeta.available) {
-    warnings.push(`Headless Chrome unavailable (${renderMeta.error}). Only server-rendered JSON-LD was checked.`);
+    warnings.push(
+      renderMeta.probed
+        ? `Headless Chrome unavailable (${renderMeta.error}). Only server-rendered JSON-LD was checked.`
+        : `${renderMeta.error} Only server-rendered JSON-LD was checked.`,
+    );
   }
   if (taggedBlocks.length === 0) {
     warnings.push(
@@ -492,21 +406,22 @@ export async function validateFromUrl(parsedUrl, tables, { render = false, chrom
     );
   }
 
+  const failBlock = (index, source, message) => {
+    errors.push(message);
+    blockDetails.push({ index: index + 1, source, types: [], valid: false, errors: [message], warnings: [], richResults: [] });
+  };
+
   for (const [index, { source, raw }] of taggedBlocks.entries()) {
     const label = render ? `Block ${index + 1} (${source})` : `Block ${index + 1}`;
     if (raw.length > MAX_JSON_LENGTH) {
-      const message = `${label} exceeds ${MAX_JSON_LENGTH} characters.`;
-      errors.push(message);
-      blockDetails.push({ index: index + 1, source, types: [], valid: false, errors: [message], warnings: [], richResults: [] });
+      failBlock(index, source, `${label} exceeds ${MAX_JSON_LENGTH} characters.`);
       continue;
     }
     let doc;
     try {
       doc = JSON.parse(raw);
     } catch (error) {
-      const message = `${label} is not valid JSON: ${error.message}`;
-      errors.push(message);
-      blockDetails.push({ index: index + 1, source, types: [], valid: false, errors: [message], warnings: [], richResults: [] });
+      failBlock(index, source, `${label} is not valid JSON: ${error.message}`);
       continue;
     }
     const blockResult = validateDocument(doc, { ...tables, origin });
@@ -529,6 +444,7 @@ export async function validateFromUrl(parsedUrl, tables, { render = false, chrom
     });
   }
 
+  const publicRenderMeta = renderMeta ? (({ probed: _probed, ...rest }) => rest)(renderMeta) : null;
   return {
     url: response.url,
     blocks: taggedBlocks.length,
@@ -539,9 +455,9 @@ export async function validateFromUrl(parsedUrl, tables, { render = false, chrom
     warnings,
     ...(render
       ? {
-          sources: { server: rawBlocks.length, "client-only": renderMeta?.available ? clientOnlyCount : null },
+          sources: { server: rawBlocks.length, "client-only": publicRenderMeta?.available ? clientOnlyCount : null },
           blockDetails,
-          rendered: renderMeta,
+          rendered: publicRenderMeta,
         }
       : {}),
   };

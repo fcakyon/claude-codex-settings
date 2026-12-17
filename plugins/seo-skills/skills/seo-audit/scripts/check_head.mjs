@@ -57,7 +57,7 @@ const RAW_TEXT = /<!--[\s\S]*?-->|<(script|style|svg|noscript)\b([^>]*)>([\s\S]*
 const TAG = /<([a-z][\w:-]*)((?:\s+[^\s=/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>"'][^\s>]*))?)*)\s*\/?>/gi;
 const ATTRIBUTE = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
 const ABSOLUTE_URL = /^https?:\/\//i;
-const LOOPBACK_HOST = /^(?:(?:.+\.)?localhost\.?|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[?(?:::1|::|::ffff:7f00:[0-9a-f]{1,4})\]?)$/i;
+const LOOPBACK_HOST = /^(?:(?:.+\.)?localhost\.?|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[?(?:::1|::|::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4})\]?)$/i;
 export const isLoopbackHost = (hostname) =>
   LOOPBACK_HOST.test(hostname) || /\.local$/i.test(hostname);
 export const inferPreviewOrigin = (pageUrl, canonicalHref, ogUrlHref, explicitOrigin = null) => {
@@ -209,7 +209,18 @@ const SCHEMA_RECOMMENDED = {
 const stringItems = (value) =>
   typeof value === "string" ? [value] : Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
 const isMissingSchemaValue = (value) =>
-  value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0);
+  value === undefined ||
+  value === null ||
+  (typeof value === "string" && value.trim() === "") ||
+  (Array.isArray(value) && value.length === 0);
+const parseOfferPrice = (value) => {
+  if (typeof value === "number") return Number.isFinite(value) && value >= 0 ? value : null;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+  }
+  return null;
+};
 const typesOf = (node) => stringItems(node["@type"]);
 const isInvalidProfileDate = (value) =>
   value != null &&
@@ -220,80 +231,50 @@ const isInvalidProfileDate = (value) =>
 const SOFTWARE_APP_TYPES = new Set(["SoftwareApplication", "WebApplication", "MobileApplication"]);
 const asSchemaArray = (value) => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
 const isSchemaObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+const RETIRED_SCHEMAS = {
+  FAQPage: "Google retired FAQPage rich results for all sites on May 7, 2026. Keep FAQPage only for other consumers and do not expect a Google rich result.",
+  HowTo: "Google retired HowTo rich results in 2023. Keep HowTo only for other consumers and do not expect a Google rich result.",
+};
 
 function collectRichResultsForNode(value, nodeTypes, resolveNode, richResults, warnings) {
+  const push = (entry) => {
+    richResults.push(entry);
+    if (entry.status !== "eligible") warnings.push(entry.detail);
+  };
   const appType = nodeTypes.find((type) => SOFTWARE_APP_TYPES.has(type));
   if (appType) {
-    const offers = asSchemaArray(value.offers).map(resolveNode).filter(isSchemaObject);
-    const pricedOffers = offers.filter((offer) => !isMissingSchemaValue(offer.price));
+    const priced = asSchemaArray(value.offers)
+      .map(resolveNode)
+      .map((o) => (isSchemaObject(o) ? { offer: o, price: parseOfferPrice(o.price) } : null))
+      .filter((entry) => entry && entry.price !== null);
     const missing = [];
-    if (pricedOffers.length === 0) {
-      missing.push("offers.price");
-    } else {
-      const needsCurrency = pricedOffers.some((offer) => {
-        const numericPrice =
-          typeof offer.price === "number"
-            ? offer.price
-            : typeof offer.price === "string" && offer.price.trim() !== ""
-              ? Number(offer.price)
-              : NaN;
-        return Number.isFinite(numericPrice) && numericPrice > 0 && isMissingSchemaValue(offer.priceCurrency);
-      });
-      if (needsCurrency) missing.push("offers.priceCurrency");
-    }
-    if (isMissingSchemaValue(value.aggregateRating) && isMissingSchemaValue(value.review)) {
-      missing.push("aggregateRating or review");
-    }
-    if (missing.length > 0) {
-      const detail = `${appType} is missing ${missing.join(" and ")} for Google Software App rich-result eligibility (add ratings or reviews only when shown on the page).`;
-      warnings.push(detail);
-      richResults.push({ type: appType, status: "ineligible", missing, detail });
-    } else {
-      richResults.push({
-        type: appType,
-        status: "eligible",
-        detail: `${appType} includes offers.price and aggregateRating or review for Google Software App rich-result eligibility.`,
-      });
-    }
+    if (priced.length === 0) missing.push("offers.price");
+    else if (priced.some(({ offer, price }) => price > 0 && isMissingSchemaValue(offer.priceCurrency))) missing.push("offers.priceCurrency");
+    if (isMissingSchemaValue(value.aggregateRating) && isMissingSchemaValue(value.review)) missing.push("aggregateRating or review");
+    push(missing.length
+      ? { type: appType, status: "ineligible", missing, detail: `${appType} is missing ${missing.join(" and ")} for Google Software App rich-result eligibility (add ratings or reviews only when shown on the page).` }
+      : { type: appType, status: "eligible", detail: `${appType} includes offers.price and aggregateRating or review for Google Software App rich-result eligibility.` });
   }
-
-  if (nodeTypes.includes("FAQPage")) {
-    const detail = "Google retired FAQPage rich results for all sites on May 7, 2026. Keep FAQPage only for other consumers and do not expect a Google rich result.";
-    warnings.push(detail);
-    richResults.push({ type: "FAQPage", status: "retired", detail });
+  for (const type of nodeTypes) {
+    if (RETIRED_SCHEMAS[type]) push({ type, status: "retired", detail: RETIRED_SCHEMAS[type] });
   }
-  if (nodeTypes.includes("HowTo")) {
-    const detail = "Google retired HowTo rich results in 2023. Keep HowTo only for other consumers and do not expect a Google rich result.";
-    warnings.push(detail);
-    richResults.push({ type: "HowTo", status: "retired", detail });
-  }
-  if (nodeTypes.includes("WebSite")) {
-    const actions = asSchemaArray(value.potentialAction).map(resolveNode).filter(isSchemaObject);
-    if (actions.some((action) => typesOf(action).includes("SearchAction"))) {
-      const detail = 'Google retired the sitelinks search box rich result (SearchAction) in November 2024. Keep WebSite "name" and "url" because they still set the site name.';
-      warnings.push(detail);
-      richResults.push({ type: "WebSite", feature: "SearchAction", status: "retired", detail });
-    }
+  if (nodeTypes.includes("WebSite") && asSchemaArray(value.potentialAction).map(resolveNode).some((a) => isSchemaObject(a) && typesOf(a).includes("SearchAction"))) {
+    push({ type: "WebSite", feature: "SearchAction", status: "retired", detail: 'Google retired the sitelinks search box rich result (SearchAction) in November 2024. Keep WebSite "name" and "url" because they still set the site name.' });
   }
   if (nodeTypes.includes("Event")) {
-    const locations = asSchemaArray(value.location).map(resolveNode).filter(isSchemaObject);
-    const hasVirtual = locations.some((loc) => typesOf(loc).includes("VirtualLocation"));
-    const hasPhysicalWithAddress = locations.some(
-      (loc) => typesOf(loc).includes("Place") && !isMissingSchemaValue(loc.address),
-    );
-    if (!hasPhysicalWithAddress) {
-      const detail = hasVirtual
-        ? "Event location uses only VirtualLocation without a physical Place and address. Online-only events are not eligible for Google Event rich results."
-        : "Event location lacks a physical Place with an address required for Google Event rich-result eligibility.";
-      warnings.push(detail);
-      richResults.push({ type: "Event", status: "ineligible", missing: ["Place.address"], detail });
-    } else {
-      richResults.push({
-        type: "Event",
-        status: "eligible",
-        detail: "Event includes a physical Place with an address for Google Event rich-result eligibility.",
-      });
-    }
+    const locs = asSchemaArray(value.location).map(resolveNode).filter(isSchemaObject);
+    const hasPlace = locs.some((loc) => typesOf(loc).includes("Place") && !isMissingSchemaValue(loc.address));
+    const hasVirtual = locs.some((loc) => typesOf(loc).includes("VirtualLocation"));
+    push(hasPlace
+      ? { type: "Event", status: "eligible", detail: "Event includes a physical Place with an address for Google Event rich-result eligibility." }
+      : {
+          type: "Event",
+          status: "ineligible",
+          missing: ["Place.address"],
+          detail: hasVirtual
+            ? "Event location uses only VirtualLocation without a physical Place and address. Online-only events are not eligible for Google Event rich results."
+            : "Event location lacks a physical Place with an address required for Google Event rich-result eligibility.",
+        });
   }
 }
 
@@ -316,8 +297,14 @@ export const inspectJsonLd = (document, { origin } = {}) => {
     if (!isSchemaObject(value) || seen.has(value)) return;
     seen.add(value);
     nodes.push(value);
-    if (typeof value["@id"] === "string" && value["@id"].trim() && Object.keys(value).length > 1) {
-      byId.set(value["@id"], value);
+    const id = typeof value["@id"] === "string" ? value["@id"].trim() : "";
+    if (id && Object.keys(value).length > 1) {
+      const prev = byId.get(id);
+      if (!prev) {
+        byId.set(id, value);
+      } else {
+        byId.set(id, Object.keys(prev).length > Object.keys(value).length ? { ...value, ...prev } : { ...prev, ...value });
+      }
     }
     if (Array.isArray(value["@graph"])) walk(value["@graph"], checkShape);
     const nodeTypes = typesOf(value);
@@ -363,10 +350,12 @@ export const inspectJsonLd = (document, { origin } = {}) => {
   };
   walk(document, true);
 
-  const resolveNode = (value) =>
-    isSchemaObject(value) && typeof value["@id"] === "string" && typesOf(value).length === 0
-      ? (byId.get(value["@id"]) ?? value)
-      : value;
+  const resolveNode = (value) => {
+    if (!isSchemaObject(value) || typeof value["@id"] !== "string") return value;
+    const target = byId.get(value["@id"].trim());
+    if (!target) return value;
+    return Object.keys(value).length <= 1 ? target : { ...target, ...value };
+  };
   const richResults = [];
   const richWarnings = [];
   for (const { value, nodeTypes } of shapedNodes) {
@@ -409,130 +398,58 @@ export const canonicalJsonKey = (raw) => {
   }
 };
 
-const CHROME_CANDIDATES = [
-  "google-chrome-stable",
-  "google-chrome",
-  "chromium",
-  "chromium-browser",
-  "/usr/bin/google-chrome-stable",
-  "/usr/bin/google-chrome",
-  "/usr/bin/chromium",
-  "/usr/bin/chromium-browser",
-  "/opt/google/chrome/google-chrome",
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  "/Applications/Chromium.app/Contents/MacOS/Chromium",
+const CHROME_BINS = [
+  "google-chrome-stable", "google-chrome", "chromium", "chromium-browser",
+  "/usr/bin/google-chrome-stable", "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser",
+  "/opt/google/chrome/google-chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium",
 ];
-
-const isExecutableFile = (filePath) => {
-  try {
-    if (!statSync(filePath).isFile()) return false;
-    accessSync(filePath, fsConstants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-};
 
 const resolveExecutable = (cmd) => {
   if (!cmd) return null;
-  if (cmd.includes("/") || cmd.includes("\\")) return isExecutableFile(cmd) ? cmd : null;
-  for (const dir of (process.env.PATH ?? "").split(pathDelimiter)) {
-    if (!dir) continue;
-    const candidate = joinPath(dir, cmd);
-    if (isExecutableFile(candidate)) return candidate;
-  }
-  return null;
+  const check = (p) => { try { return statSync(p).isFile() && (accessSync(p, fsConstants.X_OK), true); } catch { return false; } };
+  if (cmd.includes("/") || cmd.includes("\\")) return check(cmd) ? cmd : null;
+  return (process.env.PATH ?? "").split(pathDelimiter).filter(Boolean).map((d) => joinPath(d, cmd)).find(check) ?? null;
 };
 
 const SANDBOX_ERR_RE = /no usable sandbox|without --no-sandbox|zygote|namespace|setuid|sandbox/i;
 
 const formatChromeError = (err, timeoutMs) => {
-  if (err?.killed || err?.code === "ETIMEDOUT") {
-    return `Headless Chrome timed out after ${timeoutMs} ms.`;
-  }
-  const stderrLines = String(err?.stderr ?? "")
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const fatalLine = stderrLines.find((line) => /\b(?:ERROR|FATAL)\b|No usable|without --no-sandbox/i.test(line));
-  return fatalLine || String(err?.message ?? "").trim().split(/\r?\n/)[0] || stderrLines[0] || "Headless Chrome execution failed.";
+  if (err?.killed || err?.code === "ETIMEDOUT") return `Headless Chrome timed out after ${timeoutMs} ms.`;
+  const lines = String(err?.stderr ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  return lines.find((l) => /\b(?:ERROR|FATAL)\b|No usable|without --no-sandbox/i.test(l))
+    || String(err?.message ?? "").trim().split(/\r?\n/)[0] || lines[0] || "Headless Chrome execution failed.";
 };
 
-/** Locate a local Chrome/Chromium executable, honoring explicit path or CHROME_PATH first. */
+/** Locate a local Chrome/Chromium executable, honoring explicit binary or CHROME_PATH first. */
 export const findChromePath = (explicitPath = null) => {
-  const requested = explicitPath !== null ? explicitPath.trim() : (process.env.CHROME_PATH?.trim() || null);
-  if (requested !== null) return resolveExecutable(requested);
-  for (const candidate of CHROME_CANDIDATES) {
-    const resolved = resolveExecutable(candidate);
-    if (resolved) return resolved;
-  }
-  return null;
+  const requested = typeof explicitPath === "string" ? explicitPath.trim() : (process.env.CHROME_PATH?.trim() || null);
+  return requested !== null ? resolveExecutable(requested) : (CHROME_BINS.map(resolveExecutable).find(Boolean) ?? null);
 };
 
 /** Capture a URL's rendered DOM via headless Chrome, falling back to --no-sandbox on sandbox errors. */
 export const renderDomWithChrome = async (targetUrl, { chromePath = null, timeoutMs = 20_000 } = {}) => {
   const parsed = URL.parse(targetUrl);
-  if (!parsed || !/^https?:$/i.test(parsed.protocol)) {
-    return { available: false, chromePath: null, error: "Chrome render requires an http:// or https:// URL." };
-  }
-  if (parsed.username || parsed.password) {
-    return { available: false, chromePath: null, error: "Chrome render URL must not embed credentials." };
-  }
+  if (!parsed || !/^https?:$/i.test(parsed.protocol)) return { available: false, chromePath: null, error: "Chrome render requires an http:// or https:// URL." };
+  if (parsed.username || parsed.password) return { available: false, chromePath: null, error: "Chrome render URL must not embed credentials." };
   const binary = findChromePath(chromePath);
-  if (!binary) {
-    return {
-      available: false,
-      chromePath: null,
-      error: "Headless Chrome/Chromium binary not found. Pass --chrome <binary> or set CHROME_PATH.",
-    };
-  }
+  if (!binary) return { available: false, chromePath: null, error: "Headless Chrome/Chromium binary not found. Pass --chrome <binary> or set CHROME_PATH." };
+
   const userDataDir = await mkdtemp(joinPath(tmpdir(), "seo-chrome-"));
-  const baseArgs = [
-    "--headless=new",
-    "--disable-gpu",
-    "--disable-dev-shm-usage",
-    "--no-first-run",
-    "--no-default-browser-check",
-    "--disable-background-networking",
-    `--user-data-dir=${userDataDir}`,
-    "--dump-dom",
-    "--virtual-time-budget=5000",
-  ];
   const loopback = isLoopbackHost(parsed.hostname);
-  if (loopback) baseArgs.push("--no-proxy-server");
+  const args = ["--headless=new", "--disable-gpu", "--disable-dev-shm-usage", "--no-first-run", "--no-default-browser-check", "--disable-background-networking", `--user-data-dir=${userDataDir}`, "--dump-dom", "--virtual-time-budget=5000", ...(loopback ? ["--no-proxy-server"] : [])];
   const env = { ...process.env };
-  for (const key of ["DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS"]) delete env[key];
-  if (loopback) {
-    for (const key of ["http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "all_proxy"]) {
-      delete env[key];
-    }
-  }
-  const runOnce = async (extraArgs) =>
-    execFileAsync(binary, [...baseArgs, ...extraArgs, parsed.href], {
-      timeout: timeoutMs,
-      maxBuffer: 10 * 1024 * 1024,
-      env,
-    });
+  for (const k of ["DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", ...(loopback ? ["http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "all_proxy"] : [])]) delete env[k];
 
   try {
     let lastError = "Headless Chrome execution failed.";
-    for (const extraArgs of [[], ["--no-sandbox"]]) {
+    for (const extra of [[], ["--no-sandbox"]]) {
       try {
-        const { stdout } = await runOnce(extraArgs);
-        if (stdout && /<html[\s>]/i.test(stdout)) {
-          return { available: true, chromePath: binary, usedNoSandbox: extraArgs.length > 0, html: stdout };
-        }
+        const { stdout } = await execFileAsync(binary, [...args, ...extra, parsed.href], { timeout: timeoutMs, maxBuffer: 10 * 1024 * 1024, env });
+        if (stdout && /<html[\s>]/i.test(stdout)) return { available: true, chromePath: binary, usedNoSandbox: extra.length > 0, html: stdout };
         throw new Error("Headless Chrome exited without DOM output.");
       } catch (err) {
         lastError = formatChromeError(err, timeoutMs);
-        const errText = `${err?.stderr ?? ""}\n${err?.message ?? ""}`;
-        const canRetrySandbox =
-          extraArgs.length === 0 &&
-          err?.code !== "ENOENT" &&
-          err?.code !== "EACCES" &&
-          !err?.killed &&
-          SANDBOX_ERR_RE.test(errText);
-        if (!canRetrySandbox) break;
+        if (extra.length > 0 || err?.code === "ENOENT" || err?.code === "EACCES" || err?.killed || err?.code === "ETIMEDOUT" || !SANDBOX_ERR_RE.test(`${err?.stderr ?? ""}\n${err?.message ?? ""}`)) break;
       }
     }
     return { available: false, chromePath: binary, error: lastError };
@@ -1004,7 +921,7 @@ const inspect = async ([agent, userAgent], target, options = {}) => {
   const organization = nodes.find((node) => typesOf(node).some((type) => ORGANIZATION.test(type)));
   // A value can be inline or an @id reference to a node elsewhere in the graph.
   const resolve = (value) => {
-    const ref = [value].flat()[0];
+    const ref = asSchemaArray(value)[0];
     return nodes.find((node) => ref?.["@id"] && node["@id"] === ref["@id"]) ?? ref;
   };
   const logoNode = resolve(organization?.logo);
@@ -1291,7 +1208,7 @@ const inspectManifest = async (href, pageUrl, fetchAsset, resolvePreviewUrl) => 
     } catch {
       return { url: resolved.href, status, type, problem: "is not valid JSON" };
     }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    if (!isSchemaObject(parsed)) {
       return { url: resolved.href, status, type, problem: "is not a JSON object" };
     }
     const rawIcons = Array.isArray(parsed.icons) ? parsed.icons.slice(0, 4) : [];

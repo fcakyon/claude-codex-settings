@@ -251,17 +251,17 @@ function validateJsonLdBlock(block, url, { origin, source = 'server', isClientOn
   }
 }
 
+function flagLocalhost(add, url, label, raw, origin, previewOrigin) {
+  const leaked = leakedLocalhostUrl(raw, origin, previewOrigin)
+  if (leaked) add('metadata.localhost-url', 'fail', url, `${label} points to a local host (${leaked}).`, 'canonical')
+}
+
 async function evaluateRenderedEntry({ root, rawPage, renderTask, expectNoindex, origin, previewOrigin, toLocalUrl, entryRichResults, add }) {
   if (!rawPage || !renderTask) {
-    const reason =
-      root.unchecked ??
-      (root.status >= 200 && root.status < 300
-        ? 'Entry URL did not return HTML.'
-        : root.status
-          ? `Entry URL returned HTTP ${root.status}.`
-          : 'Entry URL did not return HTML.')
+    const skipReason = root.unchecked ? 'entry request failed' : root.status >= 400 ? `entry URL returned HTTP ${root.status}` : 'entry URL did not return HTML'
+    const reason = root.unchecked ?? (root.status >= 200 && root.status < 300 ? 'Entry URL did not return HTML.' : root.status ? `Entry URL returned HTTP ${root.status}.` : 'Entry URL did not return HTML.')
     add('render.browser', 'unchecked', root.url, reason)
-    return { available: false, probed: false, url: root.url, error: reason }
+    return { available: false, probed: false, skipReason, url: root.url, error: reason }
   }
   const renderRes = await renderTask
   if (!renderRes.available) {
@@ -276,110 +276,57 @@ async function evaluateRenderedEntry({ root, rawPage, renderTask, expectNoindex,
   const renRobots = renderedPage.rules.map((r) => r.toLowerCase())
 
   const serverCounts = new Map()
-  for (const raw of rawPage.jsonLd) {
-    const key = canonicalJsonKey(raw)
-    serverCounts.set(key, (serverCounts.get(key) ?? 0) + 1)
-  }
-  const clientOnlyJsonLd = []
-  for (const block of renderedPage.jsonLd) {
+  for (const raw of rawPage.jsonLd) serverCounts.set(canonicalJsonKey(raw), (serverCounts.get(canonicalJsonKey(raw)) ?? 0) + 1)
+  const clientOnlyJsonLd = renderedPage.jsonLd.filter((block) => {
     const key = canonicalJsonKey(block)
-    const remaining = serverCounts.get(key) ?? 0
-    if (remaining > 0) serverCounts.set(key, remaining - 1)
-    else clientOnlyJsonLd.push(block)
-  }
+    const n = serverCounts.get(key) ?? 0
+    if (n > 0) { serverCounts.set(key, n - 1); return false }
+    return true
+  })
 
   const differences = []
-  const compareField = (field, rawVal, renVal, serialize = false) => {
-    const same = serialize ? JSON.stringify(rawVal) === JSON.stringify(renVal) : rawVal === renVal
-    if (!same) {
-      const empty = serialize ? rawVal.length === 0 : !rawVal
-      differences.push({ field, status: empty ? 'client-only' : 'changed', raw: rawVal, rendered: renVal })
+  for (const [field, rawVal, renVal, isList] of [
+    ['title', compact(rawPage.titles[0] ?? ''), compact(renderedPage.titles[0] ?? ''), false],
+    ['description', compact(rawPage.descriptions[0] ?? ''), compact(renderedPage.descriptions[0] ?? ''), false],
+    ['h1', rawPage.h1, renderedPage.h1, true],
+    ['canonical', rawCanonicals, renCanonicals, true],
+    ['robots', rawRobots, renRobots, true],
+  ]) {
+    if (isList ? JSON.stringify(rawVal) !== JSON.stringify(renVal) : rawVal !== renVal) {
+      differences.push({ field, status: (isList ? rawVal.length === 0 : !rawVal) ? 'client-only' : 'changed', raw: rawVal, rendered: renVal })
     }
   }
-  compareField('title', compact(rawPage.titles[0] ?? ''), compact(renderedPage.titles[0] ?? ''))
-  compareField('description', compact(rawPage.descriptions[0] ?? ''), compact(renderedPage.descriptions[0] ?? ''))
-  compareField('h1', rawPage.h1, renderedPage.h1, true)
-  compareField('canonical', rawCanonicals, renCanonicals, true)
-  compareField('robots', rawRobots, renRobots, true)
   if (clientOnlyJsonLd.length > 0 || renderedPage.jsonLd.length !== rawPage.jsonLd.length) {
-    differences.push({
-      field: 'jsonLd',
-      status: rawPage.jsonLd.length === 0 && clientOnlyJsonLd.length > 0 ? 'client-only' : 'changed',
-      raw: rawPage.jsonLd.length,
-      rendered: renderedPage.jsonLd.length,
-      clientOnly: clientOnlyJsonLd.length,
-    })
+    differences.push({ field: 'jsonLd', status: rawPage.jsonLd.length === 0 && clientOnlyJsonLd.length > 0 ? 'client-only' : 'changed', raw: rawPage.jsonLd.length, rendered: renderedPage.jsonLd.length, clientOnly: clientOnlyJsonLd.length })
   }
 
-  const rawCanSet = new Set(rawPage.canonical.map((c) => c.url))
-  const rawHadConflict = rawCanSet.size > 1 || rawCanSet.has(null)
-  const renCanSet = new Set(renderedPage.canonical.map((c) => c.url))
-  if (!rawHadConflict && (renCanSet.size > 1 || renCanSet.has(null))) {
-    add('canonical.conflict', 'fail', root.url, renderedPage.canonical, 'canonical')
-  }
-  for (const canonical of renderedPage.canonical) {
-    if (canonical.raw && !rawPage.canonical.some((c) => c.raw === canonical.raw)) {
-      const leaked = leakedLocalhostUrl(canonical.raw, origin, previewOrigin)
-      if (leaked) add('metadata.localhost-url', 'fail', root.url, `canonical points to a local host (${leaked}).`, 'canonical')
+  const rawCan = new Set(rawPage.canonical.map((c) => c.url))
+  const renCan = new Set(renderedPage.canonical.map((c) => c.url))
+  if (!(rawCan.size > 1 || rawCan.has(null)) && (renCan.size > 1 || renCan.has(null))) add('canonical.conflict', 'fail', root.url, renderedPage.canonical, 'canonical')
+  for (const c of renderedPage.canonical) {
+    if (c.raw && !rawPage.canonical.some((r) => r.raw === c.raw)) {
+      flagLocalhost(add, root.url, 'canonical', c.raw, origin, previewOrigin)
     }
   }
-
-  if (!rawPage.noindex && renderedPage.noindex) {
-    add('render.robots', expectNoindex ? 'pass' : 'fail', root.url, 'Rendered DOM injected noindex via JavaScript that was absent in server HTML.', 'indexing')
-  } else if (rawPage.noindex && !renderedPage.noindex) {
-    add('render.robots', 'review', root.url, 'Server HTML sets noindex while rendered DOM omits it. Search engines honor server HTML noindex before running JavaScript.', 'indexing')
-  }
+  if (!rawPage.noindex && renderedPage.noindex) add('render.robots', expectNoindex ? 'pass' : 'fail', root.url, 'Rendered DOM injected noindex via JavaScript that was absent in server HTML.', 'indexing')
+  else if (rawPage.noindex && !renderedPage.noindex) add('render.robots', 'review', root.url, 'Server HTML sets noindex while rendered DOM omits it. Search engines honor server HTML noindex before running JavaScript.', 'indexing')
 
   if (clientOnlyJsonLd.length > 0) {
     add('render.jsonld-client-only', 'review', root.url, `${clientOnlyJsonLd.length} JSON-LD block(s) injected client-side only. Prefer server-rendered JSON-LD so crawlers without JS execution receive it.`)
     for (const block of clientOnlyJsonLd) {
-      validateJsonLdBlock(block, root.url, {
-        origin: previewOrigin ? undefined : origin,
-        source: 'client-only',
-        isClientOnly: true,
-        add,
-        richResultsOut: entryRichResults,
-      })
+      validateJsonLdBlock(block, root.url, { origin: previewOrigin ? undefined : origin, source: 'client-only', isClientOnly: true, add, richResultsOut: entryRichResults })
     }
   }
-
-  if (differences.length > 0) {
-    add('render.dom-diff', 'review', root.url, { differences })
-  } else {
-    add('render.dom', 'pass', root.url, {
-      titleMatch: true,
-      descriptionMatch: true,
-      h1Match: true,
-      canonicalMatch: true,
-      robotsMatch: true,
-      jsonLdMatch: true,
-    })
-  }
+  if (differences.length > 0) add('render.dom-diff', 'review', root.url, { differences })
+  else add('render.dom', 'pass', root.url, { titleMatch: true, descriptionMatch: true, h1Match: true, canonicalMatch: true, robotsMatch: true, jsonLdMatch: true })
 
   return {
     available: true,
     chromePath: renderRes.chromePath,
     usedNoSandbox: renderRes.usedNoSandbox,
     url: root.url,
-    raw: {
-      titles: rawPage.titles,
-      descriptions: rawPage.descriptions,
-      h1: rawPage.h1,
-      canonical: rawCanonicals,
-      robots: rawPage.rules,
-      noindex: rawPage.noindex,
-      jsonLdBlocks: rawPage.jsonLd.length,
-    },
-    rendered: {
-      titles: renderedPage.titles,
-      descriptions: renderedPage.descriptions,
-      h1: renderedPage.h1,
-      canonical: renCanonicals,
-      robots: renderedPage.rules,
-      noindex: renderedPage.noindex,
-      jsonLdBlocks: renderedPage.jsonLd.length,
-      clientOnlyJsonLdBlocks: clientOnlyJsonLd.length,
-    },
+    raw: { titles: rawPage.titles, descriptions: rawPage.descriptions, h1: rawPage.h1, canonical: rawCanonicals, robots: rawPage.rules, noindex: rawPage.noindex, jsonLdBlocks: rawPage.jsonLd.length },
+    rendered: { titles: renderedPage.titles, descriptions: renderedPage.descriptions, h1: renderedPage.h1, canonical: renCanonicals, robots: renderedPage.rules, noindex: renderedPage.noindex, jsonLdBlocks: renderedPage.jsonLd.length, clientOnlyJsonLdBlocks: clientOnlyJsonLd.length },
     differences,
     richResults: entryRichResults,
   }
@@ -601,10 +548,7 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
       pages.set(requested, page)
       if (!page.noindex && page.setCookieNames.length) add('page.set-cookie', 'review', requested, describeSetCookies(page.setCookieNames))
       if (page.ttfbMs !== null && page.ttfbMs > SLOW_TTFB_MS) add('page.slow-ttfb', 'review', requested, describeSlowTtfb(page.ttfbMs))
-      const flagLocalhost = (label, raw) => {
-        const leaked = leakedLocalhostUrl(raw, origin, previewOrigin)
-        if (leaked) add('metadata.localhost-url', 'fail', requested, `${label} points to a local host (${leaked}).`, 'canonical')
-      }
+      const flagLocalhostForPage = (label, raw) => flagLocalhost(add, requested, label, raw, origin, previewOrigin)
       const allowed = robots?.isAllowed(res.url, 'Googlebot')
       const expectsIndex = sources.has('sitemap') || (requested === root.url && !expectNoindex)
       add('page.indexing', expectsIndex && (page.noindex || allowed === false) ? 'fail' : requested === root.url && expectNoindex && !page.noindex ? 'fail' : !robots ? 'unchecked' : 'pass', requested,
@@ -615,7 +559,7 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
       if (canonicals.length > 1 || canonicals.includes(null)) add('canonical.conflict', 'fail', requested, page.canonical, 'canonical')
       else if (!canonicals.length && !page.noindex) add('canonical.missing', 'review', requested, 'No canonical in HTML or HTTP Link headers. Google can still choose one.', 'canonical')
       for (const canonical of page.canonical) {
-        if (canonical.raw) flagLocalhost('canonical', canonical.raw)
+        if (canonical.raw) flagLocalhostForPage('canonical', canonical.raw)
         if (!/^https?:\/\//i.test(canonical.raw ?? '')) add('canonical.relative', 'review', requested, canonical.raw ?? 'Empty canonical.', 'canonical')
         const resolvedCanonical = toLocalUrl(canonical.url)
         enqueue(resolvedCanonical, 'canonical', true)
@@ -626,7 +570,7 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
         add('hreflang.noindex-conflict', 'review', requested, `Noindex page emits ${pageAlternatesCount} hreflang alternate ${pageAlternatesCount === 1 ? 'link' : 'links'}, sending conflicting indexing signals.`, 'hreflang')
       }
       for (const [label, val] of [['og:url', page.ogUrl], ['og:image', page.ogImage], ['twitter:image', page.twitterImage]]) {
-        if (val) flagLocalhost(label, val)
+        if (val) flagLocalhostForPage(label, val)
       }
       if (!page.noindex) {
         if (page.titles.length !== 1 || !page.titles[0]) add('page.title', 'review', requested, { titles: page.titles })
@@ -662,7 +606,7 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
         })
       }
       for (const alternate of page.alternates) {
-        flagLocalhost(`hreflang ${alternate.lang}`, alternate.raw)
+        flagLocalhostForPage(`hreflang ${alternate.lang}`, alternate.raw)
         enqueue(toLocalUrl(alternate.url), 'hreflang', true)
       }
       if (!page.nofollow) for (const anchor of page.anchors) enqueue(toLocalUrl(anchor), `link from ${requested}`)
@@ -781,22 +725,20 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
   findings.sort((a, b) => a.url.localeCompare(b.url) || a.rule.localeCompare(b.rule) || JSON.stringify(a.evidence).localeCompare(JSON.stringify(b.evidence)))
   const summary = { pass: 0, review: 0, unchecked: 0, fail: 0 }
   for (const finding of findings) if (Object.hasOwn(summary, finding.status)) summary[finding.status]++
-  const renderSkippedNonHtml = render && renderReport && !renderReport.available && !renderReport.probed
+  const renderNote = !render || renderReport?.available
+    ? null
+    : (renderReport && !renderReport.probed ? renderReport.skipReason : 'headless Chrome unavailable')
   const coverageMode = !render
     ? 'server HTML, no JavaScript rendering'
     : renderReport?.available
       ? 'server HTML crawl with headless Chrome DOM render on entry page'
-      : renderSkippedNonHtml
-        ? 'server HTML, no JavaScript rendering (entry URL did not return HTML)'
-        : 'server HTML, no JavaScript rendering (headless Chrome unavailable)'
+      : `server HTML, no JavaScript rendering (${renderNote})`
   const uncheckedItems = [
     !render
       ? 'Rendered content and layout'
       : renderReport?.available
         ? 'Rendered subpages beyond entry page and visual layout'
-        : renderSkippedNonHtml
-          ? 'Rendered content and layout (entry URL did not return HTML)'
-          : 'Rendered content and layout (headless Chrome unavailable)',
+        : `Rendered content and layout (${renderNote})`,
     'Core Web Vitals',
     render ? 'Actual Google indexing and canonical selection (confirm in Search Console)' : 'Actual Google indexing and canonical selection',
     'Content quality and search intent',
@@ -808,7 +750,7 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
         : 'Rich-result eligibility and structured-data truthfulness',
     'Whether lastmod matches an actual content change',
   ]
-  const publicRenderReport = renderReport ? (({ probed, ...rest }) => rest)(renderReport) : null
+  const publicRenderReport = renderReport ? (({ probed, skipReason, ...rest }) => rest)(renderReport) : null
   return { url: root.url, ...(previewOrigin ? { previewOriginMap: { from: previewOrigin, to: origin } } : {}), rulesCheckedOn: '2026-11-20', valid: summary.fail === 0, summary, findings,
     coverage: { visited: visited.size, discovered: queue.size, parsedPages: pages.size, sitemaps: parsedMaps.size, maxPages, maxSitemaps: MAX_SITEMAPS,
       crawlComplete: summary.unchecked === 0, mode: coverageMode,

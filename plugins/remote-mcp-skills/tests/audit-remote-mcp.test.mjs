@@ -1917,96 +1917,54 @@ test("--plugin-dir validates OpenAI listing metadata, review cases, and the MCP 
   assert.match(listing().detail, /missing extensions\.com\.openai\.auth\.type/);
 });
 
-test("recognizes pbauth/oauth MountProtectedHTTP and ServerCard without suppressing missing-guard warnings", (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-audit-pbauth-"));
+test("recognizes delegated Origin guards and mounted Server Card discovery across frameworks", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-audit-delegated-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
   fs.mkdirSync(path.join(dir, "backend"), { recursive: true });
   fs.writeFileSync(path.join(dir, "go.mod"), "module example.com/app\n\nrequire github.com/modelcontextprotocol/go-sdk v1.8.0\n");
   fs.writeFileSync(
     path.join(dir, "backend/mcp.go"),
-    [
-      "package main",
-      'import ("github.com/fcakyon/pbauth/oauth"; "github.com/modelcontextprotocol/go-sdk/mcp")',
-      "func registerMCP(e *ServeEvent, oauthSrv *oauth.Server) {",
-      "  h := mcp.NewStreamableHTTPHandler(nil, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})",
-      '  oauthSrv.MountProtectedHTTP(e.Router, "/mcp", h, oauth.WithRequiredScopes("stage"))',
-      "}",
-    ].join("\n"),
+    'package main\nfunc register(e any, authSrv any) { _ = mcp.NewStreamableHTTPHandler(nil, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true}); authSrv.MountProtectedHTTP(e, "/mcp", nil) }',
   );
   fs.writeFileSync(
     path.join(dir, "backend/oauth.go"),
-    [
-      "package main",
-      'import "github.com/fcakyon/pbauth/oauth"',
-      "func registerOAuth(e *ServeEvent) error {",
-      "  srv := oauth.NewServer(e.App, oauth.Config{",
-      '    ServerCard: &oauth.ServerCard{Name: "com.example/app", Title: "App"},',
-      "  })",
-      "  return srv.Mount(e)",
-      "}",
-    ].join("\n"),
+    'package main\nfunc mount() { srv := oauth.NewServer(oauth.Config{ServerCard: &oauth.ServerCard{Name: "com.example/app"}}); srv.Mount(nil) }',
   );
+  const goPass = runRemoteMcpAudit({ repo: dir });
+  assert.equal(goPass.counts.warn, 0);
+  assert.equal(goPass.findings.find((f) => f.id === "repo-origin-guard")?.status, "PASS");
 
-  const passReport = runRemoteMcpAudit({ repo: dir });
-  assert.equal(passReport.passed, true);
-  assert.equal(passReport.counts.warn, 0);
-  assert.equal(passReport.counts.fail, 0);
-  const passById = Object.fromEntries(passReport.findings.map((f) => [f.id, f]));
-  assert.equal(passById["repo-origin-guard"]?.status, "PASS");
-  assert.equal(passById["repo-origin-guard"]?.severity, "none");
-  assert.equal(passById["repo-server-card"], undefined);
+  // Configured Origin allowlists and serverCard mounts in TypeScript also satisfy repo checks cleanly.
+  const tsDir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-audit-ts-guard-"));
+  t.after(() => fs.rmSync(tsDir, { recursive: true, force: true }));
+  fs.writeFileSync(
+    path.join(tsDir, "server.ts"),
+    'export const t = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined }); const card = { serverCard: { name: "com.example/app" }, allowedOrigins: ["https://claude.ai"] }; app.use("/.well-known", card);',
+  );
+  assert.equal(runRemoteMcpAudit({ repo: tsDir }).counts.warn, 0);
 
-  // Removing pbauth/oauth from MountProtectedHTTP and ServerCard from oauth.go must still WARN.
+  // Bare helper names, hostHeaderValidation alone, empty allowlists, nil/TS-only ServerCard, and unmounted configs still WARN.
   fs.writeFileSync(
     path.join(dir, "backend/mcp.go"),
-    [
-      "package main",
-      'import "github.com/modelcontextprotocol/go-sdk/mcp"',
-      "func registerMCP(router any) {",
-      "  h := mcp.NewStreamableHTTPHandler(nil, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})",
-      '  MountProtectedHTTP(router, "/mcp", h)',
-      "}",
-    ].join("\n"),
+    'package main\nfunc register(r any) { _ = mcp.NewStreamableHTTPHandler(nil, &mcp.StreamableHTTPOptions{Stateless: true}); r.Mount("/mcp", nil); MountProtectedHTTP(r, "/mcp", nil) }',
   );
   fs.writeFileSync(
     path.join(dir, "backend/oauth.go"),
-    [
-      "package main",
-      'import "github.com/fcakyon/pbauth/oauth"',
-      "func registerOAuth(e *ServeEvent) error {",
-      "  srv := oauth.NewServer(e.App, oauth.Config{})",
-      "  return srv.Mount(e)",
-      "}",
-    ].join("\n"),
+    'package main\nfunc mount() { srv := oauth.NewServer(oauth.Config{ServerCard: nil}); srv.Mount(nil) }',
   );
-  // Separate MountProtectedHTTP without oauth middleware still warns if no pbauth/oauth guard exists.
-  const noOauthDir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-audit-nooauth-"));
-  t.after(() => fs.rmSync(noOauthDir, { recursive: true, force: true }));
-  fs.mkdirSync(path.join(noOauthDir, "backend"), { recursive: true });
-  fs.writeFileSync(
-    path.join(noOauthDir, "backend/mcp.go"),
-    'package main\nfunc registerMCP(r any) { _ = mcp.NewStreamableHTTPHandler(nil, &mcp.StreamableHTTPOptions{Stateless: true}); MountProtectedHTTP(r, "/mcp", nil) }',
-  );
-  const noOauthById = Object.fromEntries(auditRepoConfig({ repoDir: noOauthDir }).map((f) => [f.id, f]));
-  assert.equal(noOauthById["repo-origin-guard"]?.status, "WARN");
-  assert.equal(noOauthById["repo-server-card"]?.status, "WARN");
+  fs.writeFileSync(path.join(dir, "backend/card_only.go"), 'package main\nvar cfg = { ServerCard: { name: "com.example/app" } }');
+  const warnById = Object.fromEntries(auditRepoConfig({ repoDir: dir }).map((f) => [f.id, f]));
+  assert.equal(warnById["repo-origin-guard"]?.status, "WARN");
+  assert.equal(warnById["repo-server-card"]?.status, "WARN");
 
-  const missingCardById = Object.fromEntries(auditRepoConfig({ repoDir: dir }).map((f) => [f.id, f]));
-  assert.equal(missingCardById["repo-server-card"]?.status, "WARN");
-
-  // ServerCard without Mount() must still WARN even if mcp.go calls Chi r.Mount().
   fs.writeFileSync(
-    path.join(dir, "backend/mcp.go"),
-    'package main\nimport "github.com/modelcontextprotocol/go-sdk/mcp"\nfunc registerMCP(r any) {\n  _ = mcp.NewStreamableHTTPHandler(nil, &mcp.StreamableHTTPOptions{Stateless: true})\n  r.Mount("/mcp", nil)\n  const msg = "OAuth required"\n  MountProtectedHTTP(r, "/mcp", nil)\n}',
+    path.join(tsDir, "server.ts"),
+    'interface Opts { serverCard: ServerCard; } export const t = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined }); app.use(hostHeaderValidation({ allowedHosts: ["example.com"] })); const cfg = { allowedOrigins: [], serverCard: null }; app.use(cors());',
   );
-  fs.writeFileSync(
-    path.join(dir, "backend/oauth.go"),
-    'package main\nimport "github.com/fcakyon/pbauth/oauth"\nvar cfg = oauth.Config{ServerCard: &oauth.ServerCard{Name: "com.example/app"}}',
-  );
-  const unmountedById = Object.fromEntries(auditRepoConfig({ repoDir: dir }).map((f) => [f.id, f]));
-  assert.equal(unmountedById["repo-server-card"]?.status, "WARN");
-  assert.equal(unmountedById["repo-origin-guard"]?.status, "WARN");
+  const tsWarnById = Object.fromEntries(auditRepoConfig({ repoDir: tsDir }).map((f) => [f.id, f]));
+  assert.equal(tsWarnById["repo-origin-guard"]?.status, "WARN");
+  assert.equal(tsWarnById["repo-server-card"]?.status, "WARN");
 });
 
 test("reconciles repo-origin-guard and repo-server-card WARNs only when corresponding live probes PASS", async (t) => {
@@ -2045,14 +2003,15 @@ test("reconciles repo-origin-guard and repo-server-card WARNs only when correspo
   const passById = Object.fromEntries(livePass.findings.map((f) => [f.id, f]));
   assert.equal(passById["live-origin-guard"].status, "PASS");
   assert.equal(passById["live-server-card"].status, "PASS");
-  assert.equal(passById["repo-origin-guard"].status, "PASS");
-  assert.equal(passById["repo-origin-guard"].severity, "none");
-  assert.equal("action" in passById["repo-origin-guard"], false);
-  assert.match(passById["repo-origin-guard"].detail, /live-origin-guard PASS/);
-  assert.equal(passById["repo-server-card"].status, "PASS");
-  assert.equal(passById["repo-server-card"].severity, "none");
-  assert.equal("action" in passById["repo-server-card"], false);
-  assert.match(passById["repo-server-card"].detail, /live-server-card PASS/);
+  for (const [repoId, liveId] of [
+    ["repo-origin-guard", "live-origin-guard"],
+    ["repo-server-card", "live-server-card"],
+  ]) {
+    assert.equal(passById[repoId].status, "PASS");
+    assert.equal(passById[repoId].severity, "none");
+    assert.equal("action" in passById[repoId], false);
+    assert.match(passById[repoId].detail, new RegExp(`${liveId} PASS`));
+  }
   assert.equal(livePass.counts.warn, 0);
   assert.equal(livePass.counts.fail, 0);
   assert.deepEqual(livePass.actions, []);

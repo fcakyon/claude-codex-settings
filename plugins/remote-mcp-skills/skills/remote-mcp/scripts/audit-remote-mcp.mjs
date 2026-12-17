@@ -401,7 +401,14 @@ function hasUnconditionalPublicSetCacheable(code) {
 }
 
 const SOURCE_PREFILTER_RE =
-  /(?:\borigin\b|NewStreamableHTTPHandler|WebStandardStreamableHTTPServerTransport|StreamableHTTPServerTransport|NewSSEHandler|SSEServerTransport|ui\/resourceUri|127\.0\.0\.1|oauth-authorization-server|openid-configuration|server-card|ai-catalog\.json|SetCacheable|requestedSchema|MountProtectedHTTP|ServerCard|pbauth\/oauth|\.Mount\s*\()/i;
+  /(?:\borigin\b|NewStreamableHTTPHandler|WebStandardStreamableHTTPServerTransport|StreamableHTTPServerTransport|NewSSEHandler|SSEServerTransport|ui\/resourceUri|127\.0\.0\.1|oauth-authorization-server|openid-configuration|server-card|ai-catalog\.json|SetCacheable|requestedSchema|MountProtectedHTTP|checkOrigin|allowedOrigins|originAllowlist|serverCard)/i;
+const DELEGATED_ORIGIN_RE =
+  /(?:[A-Za-z_]\w*|\))\s*\.\s*MountProtectedHTTP\s*\(|(?:[A-Za-z_]\w*|\))\s*\.\s*[Cc]heckOrigin\s*\(|\b(?:[Aa]llowedOrigins|[Oo]riginAllowlist)\s*[:=]\s*(?!\s*(?:\[\s*\]|\[\s*["'`]\*["'`]\s*\]|(?:null|undefined|false|nil)\b))/;
+// Exclude null/falsy values and TypeScript property type annotations (e.g. `serverCard: ServerCard;`).
+const SERVER_CARD_CONFIG_RE =
+  /\b[Ss]erverCard\s*(?::|=(?!=))\s*(?!(?:nil|null|undefined|false)\b|[A-Z]\w*\s*[;,\n})|&])(?:\{|&|[A-Za-z_])/;
+const SERVER_CARD_MOUNT_RE =
+  /(?:(?:[A-Za-z_]\w*|\))\s*\.\s*(?:Mount|mount|Register|register|Handle|handle)\s*\(|(?:auth\w*|oauth\w*|mcp\w*)\s*\.\s*use\s*\(|\.\s*use\s*\([^)]*(?:card|mcp|oauth|auth|well-known))/i;
 const NEXT_CONSENT_FILE_RE = /[/\\](?:next\.config\.[cm]?[jt]s|page\.[jt]sx)$/;
 
 const GENERIC_CONFIRM_DESC_VALUE_RE =
@@ -556,19 +563,6 @@ function checkServerSourcePatterns(findings, absRepo, sourceFiles, staticWellKno
   const genericConfirmElicitationFiles = [];
   const nextConsentPages = new Map();
   const nextConfigs = new Map();
-  const mountProtectedCandidates = [];
-  let originGuardMode = "direct";
-  let usesPbauthOauth = false;
-  let hasServerCardConfig = false;
-  let hasOauthMount = false;
-
-  const setOriginGuard = (rel, priority, mode) => {
-    if (priority > originGuardPriority) {
-      originGuardFile = rel;
-      originGuardPriority = priority;
-      originGuardMode = mode;
-    }
-  };
 
   for (const file of sourceFiles) {
     let text;
@@ -600,21 +594,15 @@ function checkServerSourcePatterns(findings, absRepo, sourceFiles, staticWellKno
       nextConsentPages.get(root).push({ route: `/${route}`, rel });
     }
 
-    const hasPbauthImport = /["'][^"']*\bpbauth\/oauth["']/.test(code);
-    if (hasPbauthImport) {
-      usesPbauthOauth = true;
-    }
-    if (/\bMountProtectedHTTP\s*\(/.test(code)) {
+    const hasOriginGuard =
+      (isMcpOrOauth && DELEGATED_ORIGIN_RE.test(code)) ||
+      (ORIGIN_GUARD_RE.test(code) && (ORIGIN_HEADER_ACCESS_RE.test(code) || (isMcpOrOauth && /\borigin\b/i.test(code))));
+    if (hasOriginGuard) {
       const priority = isTransport ? 3 : isMcpOrOauth ? 2 : 1;
-      if (hasPbauthImport) {
-        setOriginGuard(rel, priority, "pbauth/oauth MountProtectedHTTP");
-      } else if (/\boauth\.\w+|\b(?:oauthSrv|oauthServer)\.MountProtectedHTTP\b/.test(code)) {
-        mountProtectedCandidates.push({ rel, priority });
+      if (priority > originGuardPriority) {
+        originGuardFile = rel;
+        originGuardPriority = priority;
       }
-    }
-    if (ORIGIN_GUARD_RE.test(code) && (ORIGIN_HEADER_ACCESS_RE.test(code) || (isMcpOrOauth && /\borigin\b/i.test(code)))) {
-      const priority = isTransport ? 3 : isMcpOrOauth ? 2 : 1;
-      setOriginGuard(rel, priority, "direct");
     }
     if (isTransport) {
       mcpFiles.push({ rel, code });
@@ -647,11 +635,13 @@ function checkServerSourcePatterns(findings, absRepo, sourceFiles, staticWellKno
     if (/\/\.well-known\/ai-catalog\.json/.test(code)) {
       hasAiCatalog = true;
     }
-    if (/\bServerCard\s*:/.test(code) && (hasPbauthImport || /\boauth\.ServerCard\b/.test(code))) {
-      hasServerCardConfig = true;
-    }
-    if ((hasPbauthImport || /\boauth\.(?:Server|NewServer|Config)\b|\b(?:srv|oauthSrv|oauthServer)\.Mount\s*\(/.test(code)) && /\.Mount\s*\(/.test(code)) {
-      hasOauthMount = true;
+    if (
+      (isMcpOrOauth || OAUTH_SERVER_FILE_RE.test(rel) || OAUTH_SERVER_CODE_RE.test(code)) &&
+      SERVER_CARD_CONFIG_RE.test(code) &&
+      SERVER_CARD_MOUNT_RE.test(code)
+    ) {
+      hasServerCard = true;
+      hasAiCatalog = true;
     }
     if (ext === ".go" && /\bSetCacheable\b/.test(code) && hasUnconditionalPublicSetCacheable(code)) {
       unconditionalPublicCacheFiles.push(rel);
@@ -659,15 +649,6 @@ function checkServerSourcePatterns(findings, absRepo, sourceFiles, staticWellKno
     if (hasGenericFormElicitationConfirm(code, ext)) {
       genericConfirmElicitationFiles.push(rel);
     }
-  }
-
-  if (!originGuardFile && usesPbauthOauth && mountProtectedCandidates.length > 0) {
-    mountProtectedCandidates.sort((a, b) => b.priority - a.priority);
-    setOriginGuard(mountProtectedCandidates[0].rel, mountProtectedCandidates[0].priority, "pbauth/oauth MountProtectedHTTP");
-  }
-  if (usesPbauthOauth && hasServerCardConfig && hasOauthMount) {
-    hasServerCard = true;
-    hasAiCatalog = true;
   }
 
   checkNextConsentReferrers(findings, nextConsentPages, nextConfigs);
@@ -706,16 +687,7 @@ function checkServerSourcePatterns(findings, absRepo, sourceFiles, staticWellKno
 
     findings.push(
       originGuardFile
-        ? makeFinding(
-            "repo-origin-guard",
-            "repo",
-            "PASS",
-            "none",
-            "Origin validation check present",
-            originGuardMode === "direct"
-              ? `Found Origin validation and 403 guard in ${originGuardFile}.`
-              : `Found Origin validation and 403 guard in ${originGuardFile} (${originGuardMode}).`,
-          )
+        ? makeFinding("repo-origin-guard", "repo", "PASS", "none", "Origin validation check present", `Found Origin validation and 403 guard in ${originGuardFile}.`)
         : makeFinding(
             "repo-origin-guard",
             "repo",
