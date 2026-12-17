@@ -336,7 +336,7 @@ export async function renderDomWithChrome(targetUrl, { chromePath = null, timeou
     return {
       available: false,
       chromePath: null,
-      error: "Headless Chrome/Chromium binary not found. Pass --chrome <path> or set CHROME_PATH.",
+      error: "Headless Chrome/Chromium binary not found. Pass --chrome <binary> or set CHROME_PATH.",
     };
   }
   const userDataDir = await mkdtemp(joinPath(tmpdir(), "seo-chrome-"));
@@ -547,7 +547,7 @@ export async function validateFromUrl(parsedUrl, tables, { render = false, chrom
   };
 }
 
-const USAGE = "Usage: node scripts/validate_schema.mjs <jsonld-file|-|--url https://... [--render] [--chrome <path>]>";
+const USAGE = "Usage: node scripts/validate_schema.mjs <jsonld-file|-|--url https://... [--render] [--chrome <binary>]>";
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === resolvePath(process.argv[1]);
 if (isMain) {
   let parsedArgs;

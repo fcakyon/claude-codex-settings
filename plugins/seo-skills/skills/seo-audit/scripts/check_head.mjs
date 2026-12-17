@@ -483,7 +483,7 @@ export const renderDomWithChrome = async (targetUrl, { chromePath = null, timeou
     return {
       available: false,
       chromePath: null,
-      error: "Headless Chrome/Chromium binary not found. Pass --chrome <path> or set CHROME_PATH.",
+      error: "Headless Chrome/Chromium binary not found. Pass --chrome <binary> or set CHROME_PATH.",
     };
   }
   const userDataDir = await mkdtemp(joinPath(tmpdir(), "seo-chrome-"));

@@ -830,7 +830,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
         json: { type: 'boolean', default: false },
       },
     })
-    if (positionals.length !== 1) throw new Error('Usage: node scripts/audit.mjs <url> [--max-pages 20] [--expect-noindex] [--site-origin <origin>] [--render] [--chrome <path>] [--json]')
+    if (positionals.length !== 1) throw new Error('Usage: node scripts/audit.mjs <url> [--max-pages 20] [--expect-noindex] [--site-origin <origin>] [--render] [--chrome <binary>] [--json]')
     const result = await auditSite(positionals[0], {
       maxPages: Number(values['max-pages']),
       expectNoindex: values['expect-noindex'],
