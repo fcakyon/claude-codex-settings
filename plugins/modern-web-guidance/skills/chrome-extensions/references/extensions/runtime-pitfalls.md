@@ -35,23 +35,31 @@ Chrome unloads inactive background tabs (`tab.discarded === true` or `tab.status
 Chrome installs a downloaded Web Store update only when the extension's process shuts down while idle, and it retries only at that moment. A worker woken by a 30 second alarm, a WebSocket keepalive, or content scripts that message every few seconds never shuts down, so users keep the old build until Chrome restarts.
 
 - Save a flag from `chrome.runtime.onUpdateAvailable` in `chrome.storage.session`, so a worker that restarts still knows an update is waiting.
-- Call `chrome.runtime.reload()` from a periodic alarm once nothing would break. It installs the pending update at once.
-- Ask Chrome whether served tabs (`chrome.tabs.query`), popups or extension pages (`chrome.runtime.getContexts`) and long jobs are open, instead of trusting worker memory. A worker that just woke has not heard from its content scripts yet.
+- Call `chrome.runtime.reload()` from a periodic alarm once nothing would break. It installs the pending update at once. Create that alarm in `onUpdateAvailable`, since a worker kept awake by a socket or messages may have none.
+- Ask Chrome whether served tabs (`chrome.tabs.query`), popups, side panels, offscreen documents or extension pages (`chrome.runtime.getContexts`) and long jobs are open, instead of trusting worker memory. A worker that just woke has not heard from its content scripts yet.
+- Filtering `chrome.tabs.query` by `url` returns no tabs without the `tabs` permission or host permissions for those URLs (see `permissions.md`), so the check would reload under open pages.
 - Run the check after the alarm's own handler settles. Chrome removes a one-shot alarm before its listener runs, so a concurrent check misses the job that alarm starts and can reload in the middle of it.
-- Keep in-flight work in `chrome.storage.local` and resume it at startup, so a reload never loses it.
+- Keep in-flight work in `chrome.storage.local` under a marker such as `activeJob`, skip the reload while it is set, and clear it when startup resumes or ends the job, so neither a reload nor a crash loses or blocks anything.
+- Close offscreen documents when their work ends. One kept open for good also blocks the update for good.
 - Never poll `chrome.runtime.requestUpdateCheck()` to detect a pending update. Chrome throttles it to about one call per 5 hours.
-- Ship the handler early. Builds without it reach users only after a browser restart.
+- Ship the handler early. Builds without it leave every later update waiting for an idle worker or a browser restart.
 
 ```js
-chrome.runtime.onUpdateAvailable.addListener(() => chrome.storage.session.set({ updateReady: true }))
+chrome.runtime.onUpdateAvailable.addListener(() => {
+  chrome.storage.session.set({ updateReady: true })
+  chrome.alarms.create('applyUpdate', { periodInMinutes: 1 })
+})
 chrome.alarms.onAlarm.addListener((alarm) => handleAlarm(alarm).finally(applyReadyUpdate))
 
 async function applyReadyUpdate() {
-  const { updateReady } = await chrome.storage.session.get('updateReady')
-  if (!updateReady) return
+  const [{ updateReady }, { activeJob }] = await Promise.all([
+    chrome.storage.session.get('updateReady'),
+    chrome.storage.local.get('activeJob'),
+  ])
+  if (!updateReady || activeJob) return
   const [tabs, pages] = await Promise.all([
     chrome.tabs.query({ url: SERVED_URLS }),
-    chrome.runtime.getContexts({ contextTypes: ['POPUP', 'TAB'] }),
+    chrome.runtime.getContexts({ contextTypes: ['POPUP', 'TAB', 'SIDE_PANEL', 'OFFSCREEN_DOCUMENT'] }),
   ])
   if (!tabs.length && !pages.length) chrome.runtime.reload()
 }
