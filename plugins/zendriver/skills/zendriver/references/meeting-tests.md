@@ -7,7 +7,7 @@ Set `ZD=<skill-dir>/scripts/zd_browse.py` and `RUN="uv run --no-project --with z
 ## What the command does
 
 - Starts Chrome with fake camera and microphone devices, grants their permissions, and plays `--audio` as the microphone.
-- Clicks through the join screen as a guest, types `--name`, and joins. Once in the call it only reads state, so an ended call is never rejoined.
+- Clicks through the join screen as a guest, types `--name`, and joins. It exits 1 with the last page state when it cannot reach the call within 2 minutes. Once in the call it only reads state, so an ended call is never rejoined.
 - Prints JSON progress lines on stderr. The first is `{"event": "cdp", "address": "127.0.0.1:<port>"}`, so other tools can attach while the call runs. State changes follow, and stdout gets `{"url", "joined", "admitted"}` at the end.
 
 ## Audio input

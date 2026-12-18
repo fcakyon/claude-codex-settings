@@ -13,14 +13,34 @@
     if (!bytes) return { json: JSON.stringify(data)?.slice(0, 20000) }
     return { bytes: bytes.length, b64: btoa(String.fromCharCode(...bytes.subarray(0, 15000))) }
   }
+  // Never let the probe break the page: a value JSON cannot encode becomes an `error` row.
   const record = (via, label, dir, data) => {
-    if (probe.log.length < LIMIT) probe.log.push({ t: Date.now(), via, label, dir, ...encode(data) })
+    if (probe.log.length >= LIMIT) return
+    let body
+    try {
+      body = encode(data)
+    } catch (error) {
+      body = { error: String(error) }
+    }
+    probe.log.push({ t: Date.now(), via, label, dir, ...body })
   }
+  // Listen from construction, so inbound traffic is caught even before the page sends anything.
+  const wrap = (name, onCreate) => {
+    window[name] = new Proxy(window[name], {
+      construct: (target, args, newTarget) => {
+        const instance = Reflect.construct(target, args, newTarget)
+        onCreate(instance)
+        return instance
+      },
+    })
+  }
+  const watchChannel = (channel) =>
+    channel.addEventListener('message', (event) => record('datachannel', channel.label, 'in', event.data))
 
   const nativeCreate = RTCPeerConnection.prototype.createDataChannel
   RTCPeerConnection.prototype.createDataChannel = function (...args) {
     const channel = nativeCreate.apply(this, args)
-    channel.addEventListener('message', (event) => record('datachannel', channel.label, 'in', event.data))
+    watchChannel(channel)
     return channel
   }
   const nativeChannelSend = RTCDataChannel.prototype.send
@@ -28,34 +48,18 @@
     record('datachannel', this.label, 'out', data)
     return nativeChannelSend.call(this, data)
   }
-  const NativePeerConnection = window.RTCPeerConnection
-  const PeerConnection = function (...args) {
-    const pc = new NativePeerConnection(...args)
-    pc.addEventListener('datachannel', ({ channel }) =>
-      channel.addEventListener('message', (event) => record('datachannel', channel.label, 'in', event.data)),
-    )
-    return pc
-  }
-  PeerConnection.prototype = NativePeerConnection.prototype
-  Object.setPrototypeOf(PeerConnection, NativePeerConnection)
-  window.RTCPeerConnection = PeerConnection
+  wrap('RTCPeerConnection', (pc) => pc.addEventListener('datachannel', ({ channel }) => watchChannel(channel)))
 
+  wrap('WebSocket', (socket) => socket.addEventListener('message', (event) => record('websocket', socket.url, 'in', event.data)))
   const nativeSocketSend = WebSocket.prototype.send
   WebSocket.prototype.send = function (data) {
-    if (!this.__probeWatched) {
-      this.__probeWatched = true
-      this.addEventListener('message', (event) => record('websocket', this.url, 'in', event.data))
-    }
     record('websocket', this.url, 'out', data)
     return nativeSocketSend.call(this, data)
   }
 
+  wrap('Worker', (worker) => worker.addEventListener('message', (event) => record('worker', 'worker', 'in', event.data)))
   const nativePost = Worker.prototype.postMessage
   Worker.prototype.postMessage = function (message, ...rest) {
-    if (!this.__probeWatched) {
-      this.__probeWatched = true
-      this.addEventListener('message', (event) => record('worker', 'worker', 'in', event.data))
-    }
     record('worker', 'worker', 'out', message)
     return nativePost.call(this, message, ...rest)
   }

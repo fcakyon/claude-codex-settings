@@ -1248,7 +1248,10 @@ async def run_call(args: argparse.Namespace) -> dict[str, Any]:
             state = await tab.evaluate(f"({MEETING_STEP_JS})(true)")
             return state == "in-call"
 
-        await wait_until(_joined, timeout=120.0, interval=2.0)
+        if not await wait_until(_joined, timeout=120.0, interval=2.0):
+            raise SafeTimeoutError(
+                f"did not reach the call within 120s, last state: {state}"
+            )
         url = sanitize_url(await tab.evaluate("location.href"))
         emit(event="state", state=state, url=url)
         admitted = 0
