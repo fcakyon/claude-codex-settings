@@ -46,6 +46,28 @@ ELEMENT_VISIBLE_JS = """(el => {
   const cs = getComputedStyle(el)
   return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && !el.closest('[aria-hidden="true"]')
 })"""
+# Meeting state, and with `act` one step of joining: continue as a guest or in the browser, then press join once a name
+# is in place. The hold loop reads state without `act` so an ended call is never rejoined.
+MEETING_STEP_JS = f"""(act => {{
+  const visible = {ELEMENT_VISIBLE_JS}
+  const buttons = [...document.querySelectorAll('button, [role=button]')].filter(visible)
+  const label = b => (b.getAttribute('aria-label') || b.innerText || '').trim()
+  if (buttons.some(b => /^(leave( call)?|end)$/i.test(label(b)))) return 'in-call'
+  const guest = act && buttons.find(b => /continue (as guest|on this browser)/i.test(label(b)))
+  if (guest) {{ guest.click(); return 'guest' }}
+  const join = act && buttons.find(b => /^(join now|ask to join|join)$/i.test(label(b)))
+  if (join && !join.disabled) {{ join.click(); return 'joining' }}
+  return document.querySelector('h1')?.innerText?.trim().slice(0, 80) || 'waiting'
+}})"""
+# Admit everyone waiting. Meet lists them behind an "N guests waiting" button, so open that first.
+MEETING_ADMIT_JS = f"""(() => {{
+  const label = b => (b.getAttribute('aria-label') || b.innerText || '').trim()
+  const buttons = [...document.querySelectorAll('button, [role=button]')].filter({ELEMENT_VISIBLE_JS})
+  const admit = buttons.filter(b => /^admit\\b/i.test(label(b)) && !/admit all/i.test(label(b)))
+  admit.forEach(b => b.click())
+  if (!admit.length) buttons.find(b => /^\\d+ guests? waiting/i.test(label(b)))?.click()
+  return admit.length
+}})()"""
 VISIBLE_SELECTOR_JS = (
     f"(sel => [...document.querySelectorAll(sel)].some({ELEMENT_VISIBLE_JS}))"
 )
@@ -640,6 +662,7 @@ async def _with_browser(
     profile: str | None,
     headed: bool,
     fn: Callable[[Any], Awaitable[dict[str, Any]]],
+    browser_args: list[str] | None = None,
 ) -> dict[str, Any]:
     """Start zendriver cleanly without OP_* env leakage, run `fn`, and shut down."""
     import zendriver as zd
@@ -660,7 +683,10 @@ async def _with_browser(
         with _scrub_op_env():
             try:
                 browser = await zd.start(
-                    headless=not headed, user_data_dir=str(profile_path), sandbox=True
+                    headless=not headed,
+                    user_data_dir=str(profile_path),
+                    sandbox=True,
+                    browser_args=browser_args,
                 )
             except Exception as exc:
                 lock = profile_path / "SingletonLock"
@@ -1154,6 +1180,92 @@ async def run_eval(args: argparse.Namespace) -> dict[str, Any]:
         }
 
     return await _with_browser(args.profile, args.headed, _task)
+
+
+def build_call_args(audio: str | None) -> list[str]:
+    """Build Chrome flags that grant camera and microphone and feed the microphone from a WAV file.
+
+    Args:
+        audio (str | None): WAV played as the microphone. Chrome loops it unless the path ends with `%noloop`.
+
+    Returns:
+        (list[str]): Chrome command-line flags.
+    """
+    flags = [
+        "--use-fake-ui-for-media-stream",
+        "--use-fake-device-for-media-stream",
+        "--autoplay-policy=no-user-gesture-required",
+        "--lang=en-US",
+        "--window-size=1280,900",
+    ]
+    if audio:
+        flags.append(
+            f"--use-file-for-fake-audio-capture={Path(audio).expanduser().resolve()}"
+        )
+    return flags
+
+
+async def run_call(args: argparse.Namespace) -> dict[str, Any]:
+    """Join a web meeting with a fake microphone, stay for a set time, and admit waiting guests when asked.
+
+    Progress goes to stderr as JSON lines, the first one carrying the CDP address so other tools can attach while the
+    call runs.
+
+    Args:
+        args (argparse.Namespace): Parsed CLI options for the `call` subcommand.
+
+    Returns:
+        (dict[str, Any]): Final sanitized URL, whether the call was joined, and how many guests were admitted.
+    """
+    init_script = Path(args.init_script).read_text() if args.init_script else None
+
+    async def _task(browser: Any) -> dict[str, Any]:
+        from zendriver import cdp
+
+        def emit(**event: Any) -> None:
+            print(json.dumps(event), file=sys.stderr, flush=True)
+
+        emit(event="cdp", address=f"{browser.config.host}:{browser.config.port}")
+        tab = browser.main_tab
+        if init_script:
+            # Register only after Page.enable: otherwise the script misses the first navigation and the page's own
+            # code captures the native RTCPeerConnection, WebSocket and Worker before the probe can wrap them.
+            await tab.send(cdp.page.enable())
+            await tab.send(
+                cdp.page.add_script_to_evaluate_on_new_document(source=init_script)
+            )
+        await tab.get(args.url)
+        named = not args.name
+        state = "waiting"
+
+        async def _joined() -> bool:
+            nonlocal named, state
+            if not named and await _has_visible_selector(tab, 'input[type="text"]'):
+                await (await tab.select('input[type="text"]', timeout=5)).send_keys(
+                    args.name
+                )
+                named = True
+            state = await tab.evaluate(f"({MEETING_STEP_JS})(true)")
+            return state == "in-call"
+
+        await wait_until(_joined, timeout=120.0, interval=2.0)
+        url = sanitize_url(await tab.evaluate("location.href"))
+        emit(event="state", state=state, url=url)
+        admitted = 0
+        deadline = time.monotonic() + args.minutes * 60
+        while (remaining := deadline - time.monotonic()) > 0:
+            await asyncio.sleep(min(5, remaining))
+            if args.admit:
+                admitted += await tab.evaluate(MEETING_ADMIT_JS)
+            current = await tab.evaluate(f"({MEETING_STEP_JS})(false)")
+            if current != state:
+                state = current
+                emit(event="state", state=state, admitted=admitted)
+        return {"url": url, "joined": state == "in-call", "admitted": admitted}
+
+    return await _with_browser(
+        args.profile, args.headed, _task, build_call_args(args.audio)
+    )
 
 
 async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
@@ -1664,6 +1776,24 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Post-login destination URL",
     )
 
+    call_p = subparsers.add_parser(
+        "call",
+        parents=[common],
+        help="Join a Meet, Zoom or Teams web call with a fake microphone and hold it",
+    )
+    call_p.add_argument("url", help="Meeting URL, such as https://meet.google.com/new")
+    call_p.add_argument("--audio", help="WAV file played as the microphone")
+    call_p.add_argument("--name", help="Guest display name typed into the join form")
+    call_p.add_argument(
+        "--minutes", type=float, default=5.0, help="How long to stay in the call"
+    )
+    call_p.add_argument(
+        "--admit", action="store_true", help="Admit guests waiting in the lobby"
+    )
+    call_p.add_argument(
+        "--init-script", help="JavaScript file to run before the page's own scripts"
+    )
+
     return parser.parse_args(argv)
 
 
@@ -1682,6 +1812,8 @@ def main(argv: list[str] | None = None) -> int:
             result = asyncio.run(run_inspect(args))
         elif args.command == "eval":
             result = asyncio.run(run_eval(args))
+        elif args.command == "call":
+            result = asyncio.run(run_call(args))
         else:
             result = asyncio.run(run_google_login(args))
     except _SafeErrorMixin as exc:

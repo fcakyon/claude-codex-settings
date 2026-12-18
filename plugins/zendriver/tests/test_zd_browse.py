@@ -583,6 +583,47 @@ class ZdBrowseTests(unittest.TestCase):
         self.assertEqual(login_args.vault, "agent-vault")
         self.assertTrue(login_args.headed)
 
+    def test_build_call_args_and_parse_call(self) -> None:
+        """Grant fake media, feed a resolved WAV only when given, and parse the call subcommand."""
+        flags = zd_browse.build_call_args(None)
+        self.assertIn("--use-fake-ui-for-media-stream", flags)
+        self.assertIn("--use-fake-device-for-media-stream", flags)
+        self.assertFalse(any("fake-audio-capture" in f for f in flags))
+        wav = zd_browse.build_call_args("voice.wav")[-1]
+        self.assertTrue(wav.startswith("--use-file-for-fake-audio-capture=/"))
+        self.assertTrue(wav.endswith("/voice.wav"))
+
+        call_args = zd_browse.parse_args(
+            [
+                "call",
+                "https://app.zoom.us/wc/join/1",
+                "--audio",
+                "voice.wav",
+                "--name",
+                "Guest",
+                "--minutes",
+                "0.5",
+                "--admit",
+                "--init-script",
+                "probe.js",
+                "--headed",
+            ]
+        )
+        self.assertEqual(
+            (call_args.audio, call_args.name, call_args.minutes, call_args.init_script),
+            ("voice.wav", "Guest", 0.5, "probe.js"),
+        )
+        self.assertTrue(call_args.admit and call_args.headed)
+        with (
+            mock.patch.object(
+                zd_browse, "run_call", mock.AsyncMock(return_value={"joined": True})
+            ) as run_call,
+            io.StringIO() as buf,
+            contextlib.redirect_stdout(buf),
+        ):
+            self.assertEqual(zd_browse.main(["call", "https://meet.google.com/new"]), 0)
+        run_call.assert_awaited_once()
+
     def test_main_sanitizes_untrusted_exceptions_and_allows_safe_errors(self) -> None:
         """Emit only controlled SafeError messages and redact arbitrary exception strings."""
         for err in (
