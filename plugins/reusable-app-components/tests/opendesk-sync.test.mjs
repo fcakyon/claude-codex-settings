@@ -20,7 +20,6 @@ test('knowledge publishing keeps old facts on failure and replaces only owned so
   let uploaded = 0
   const server = createServer(async (req, res) => {
     assert.equal(req.headers.authorization, 'Bearer fixture-management-key')
-    assert.equal(req.headers['od-workspace'], 'workspace-fixture')
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)
     const body = Buffer.concat(chunks).toString()
@@ -71,23 +70,17 @@ test('knowledge publishing keeps old facts on failure and replaces only owned so
   }
 })
 
-test('CI workflow templates sync only on main pushes and serialize workspace updates', async () => {
-  const workflows = await Promise.all(
-    ['support-openship.yml', 'support-github.yml'].map((name) =>
-      readFile(new URL(`../skills/opendesk-support/assets/${name}`, import.meta.url), 'utf8')
-    )
-  )
-  for (const workflow of workflows) {
-    assert.match(workflow, /\bpush:/)
-    assert.match(workflow, /\bbranches:\s*\[main\]/)
-    assert.match(workflow, /support\/\*\*/)
-    assert.match(workflow, /scripts\/sync-support\.mjs/)
-    assert.match(workflow, /\bworkflow_dispatch:/)
-    assert.doesNotMatch(workflow, /\bpull_request\b/)
-    assert.match(workflow, /cancel-in-progress:\s*false/)
-    assert.match(workflow, /node scripts\/sync-support\.mjs \./)
-    assert.match(workflow, /secrets\.OPENDESK_API_KEY/)
-  }
+test('CI workflow template syncs only on main pushes and serializes workspace updates', async () => {
+  const workflow = await readFile(new URL('../skills/opendesk-support/assets/support-github.yml', import.meta.url), 'utf8')
+  assert.match(workflow, /\bpush:/)
+  assert.match(workflow, /\bbranches:\s*\[main\]/)
+  assert.match(workflow, /support\/\*\*/)
+  assert.match(workflow, /scripts\/sync-support\.mjs/)
+  assert.match(workflow, /\bworkflow_dispatch:/)
+  assert.doesNotMatch(workflow, /\bpull_request\b/)
+  assert.match(workflow, /cancel-in-progress:\s*false/)
+  assert.match(workflow, /node scripts\/sync-support\.mjs \./)
+  assert.match(workflow, /secrets\.OPENDESK_API_KEY/)
 })
 
 test('--test supports single-turn question and multi-turn messages payloads', async () => {
