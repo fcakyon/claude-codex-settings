@@ -1,17 +1,15 @@
 #!/usr/bin/env node
 import { randomUUID } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import os from 'node:os'
 import path from 'node:path'
-import { parseEnv } from 'node:util'
+import { fileURLToPath } from 'node:url'
 
 const HELP = `Usage: opendesk <command> [options]
 
 Workspace & repo selection (auto-discovers support/opendesk.json from cwd by default):
   --root <dir>              Repo root containing support/opendesk.json
-  --app <name>              Repo folder under ~/dev/<name> (or OPENDESK_DEV_ROOT/<name>)
   --json                    Print redacted JSON output
 
 Commands:
@@ -129,17 +127,7 @@ function parseArgv(argv, booleanFlags) {
   return { positionals, flags }
 }
 
-export function findRepoRoot({ root, app, cwd = process.cwd() } = {}) {
-  if (root && app) throw new Error('Pass either --root or --app, not both')
-  if (app) {
-    if (!/^[a-zA-Z0-9._-]+$/.test(app)) throw new Error(`Invalid app name: ${app}`)
-    const base = process.env.OPENDESK_DEV_ROOT || path.join(os.homedir(), 'dev')
-    const candidate = path.resolve(base, app)
-    if (!existsSync(path.join(candidate, 'support/opendesk.json'))) {
-      throw new Error(`No support/opendesk.json found for app "${app}" at ${candidate}`)
-    }
-    return candidate
-  }
+export function findRepoRoot({ root, cwd = process.cwd() } = {}) {
   if (root) {
     const candidate = path.resolve(root)
     if (!existsSync(path.join(candidate, 'support/opendesk.json'))) {
@@ -154,10 +142,8 @@ export function findRepoRoot({ root, app, cwd = process.cwd() } = {}) {
     if (parent === dir) break
     dir = parent
   }
-  throw new Error('Could not find support/opendesk.json in cwd or parent directories; pass --root <dir> or --app <name>')
+  throw new Error('Could not find support/opendesk.json in cwd or parent directories; pass --root <dir>')
 }
-
-let loadedApiKey = ''
 
 export async function loadContext(opts) {
   const root = findRepoRoot(opts)
@@ -165,16 +151,8 @@ export async function loadContext(opts) {
   if (!cfg.url || !cfg.workspaceId) throw new Error('support/opendesk.json must define url and workspaceId')
   cfg.url = String(cfg.url).replace(/\/+$/, '')
 
-  let apiKey = process.env.OPENDESK_API_KEY || ''
-  if (!apiKey) {
-    const envPath = path.join(root, '.env')
-    if (existsSync(envPath)) {
-      const parsed = parseEnv(await readFile(envPath, 'utf8'))
-      apiKey = parsed.OPENDESK_API_KEY || ''
-    }
-  }
-  if (!apiKey) throw new Error(`OPENDESK_API_KEY is missing from environment and ${path.join(root, '.env')}`)
-  loadedApiKey = apiKey
+  const apiKey = process.env.OPENDESK_API_KEY
+  if (!apiKey) throw new Error('OPENDESK_API_KEY is required in the environment')
   return { root, cfg, apiKey }
 }
 
@@ -184,7 +162,6 @@ async function request(ctx, method, apiPath, { body, headers = {}, allowError = 
   }
   const reqHeaders = {
     Authorization: `Bearer ${ctx.apiKey}`,
-    'OD-Workspace': ctx.cfg.workspaceId,
     ...headers,
   }
   let payload
@@ -264,11 +241,11 @@ function formatQuery(params) {
 }
 
 function printJson(data) {
-  console.log(JSON.stringify(redactSecrets(data, [process.env.OPENDESK_API_KEY, loadedApiKey]), null, 2))
+  console.log(JSON.stringify(redactSecrets(data, [process.env.OPENDESK_API_KEY]), null, 2))
 }
 
 function outputResult(jsonMode, data, textFormatter) {
-  const safeData = redactSecrets(data, [process.env.OPENDESK_API_KEY, loadedApiKey])
+  const safeData = redactSecrets(data, [process.env.OPENDESK_API_KEY])
   if (jsonMode) {
     console.log(JSON.stringify(safeData, null, 2))
   } else {
@@ -401,7 +378,7 @@ async function main() {
   const [cmd, ...rest] = positionals
 
   if (cmd === 'sync') {
-    const root = findRepoRoot({ root: flags.root, app: flags.app })
+    const root = findRepoRoot({ root: flags.root })
     const syncScript = new URL('./sync-support.mjs', import.meta.url).pathname
     const args = [syncScript, root, ...(flags.test ? ['--test'] : [])]
     const res = spawnSync(process.execPath, args, { stdio: 'inherit', env: process.env })
@@ -409,7 +386,7 @@ async function main() {
     return
   }
 
-  const ctx = await loadContext({ root: flags.root, app: flags.app })
+  const ctx = await loadContext({ root: flags.root })
 
   switch (cmd) {
     case 'status':
@@ -611,10 +588,10 @@ async function main() {
   }
 }
 
-const isEntry = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)
+const isEntry = process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
 if (isEntry) {
   main().catch((err) => {
-    console.error(sanitizeSecretText(err.message, [process.env.OPENDESK_API_KEY, loadedApiKey]))
+    console.error(sanitizeSecretText(err.message, [process.env.OPENDESK_API_KEY]))
     process.exitCode = 1
   })
 }

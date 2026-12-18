@@ -1,21 +1,19 @@
 import { readFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
-import { parseEnv } from 'node:util'
 import { setTimeout } from 'node:timers/promises'
 
+if (!process.env.OPENDESK_API_KEY) throw Error('OPENDESK_API_KEY is required in the environment')
 const root = resolve(process.argv[2] || '.')
 const config = JSON.parse(await readFile(resolve(root, 'support/opendesk.json'), 'utf8'))
-const env = process.env.OPENDESK_API_KEY ? process.env : parseEnv(await readFile(resolve(root, '.env'), 'utf8'))
 const instructions = await readFile(resolve(root, 'support/instructions.txt'), 'utf8')
 const knowledge = await readFile(resolve(root, 'support/knowledge.txt'), 'utf8')
-if (!env.OPENDESK_API_KEY) throw Error('OPENDESK_API_KEY is required in the environment or repository .env')
 if (instructions.length > 4000) throw Error('Bot instructions exceed OpenDesk’s 4000-character limit')
 
 async function api(path, method = 'GET', body) {
   const response = await fetch(`${config.url}/v1${path}`, {
     method,
-    headers: { Authorization: `Bearer ${env.OPENDESK_API_KEY}`, 'OD-Workspace': config.workspaceId, ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }) },
+    headers: { Authorization: `Bearer ${process.env.OPENDESK_API_KEY}`, ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }) },
     body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body)
   })
   if (!response.ok) throw Error(`OpenDesk ${method} ${path} failed (${response.status})`)

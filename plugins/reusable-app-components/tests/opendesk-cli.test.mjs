@@ -18,7 +18,7 @@ test('opendesk CLI reads status, chats, ticket messages/activities without leaki
   let denyTickets = false
   const server = createServer((req, res) => {
     res.setHeader('content-type', 'application/json')
-    if (req.headers.authorization !== `Bearer ${SECRET_KEY}` || req.headers['od-workspace'] !== 'ws-123') {
+    if (req.headers.authorization !== `Bearer ${SECRET_KEY}`) {
       res.writeHead(401).end(JSON.stringify({ code: 'unauthorized' }))
       return
     }
@@ -68,20 +68,17 @@ test('opendesk CLI reads status, chats, ticket messages/activities without leaki
       widgetId: 'widget-1',
       botId: 'bot-1',
     }))
-    await writeFile(path.join(appDir, '.env'), `OPENDESK_API_KEY=${SECRET_KEY}\nOPENDESK_WIDGET_SECRET=widget-secret-value\n`)
-    const cleanEnv = { ...process.env, OPENDESK_DEV_ROOT: devRoot }
-    delete cleanEnv.OPENDESK_API_KEY
+    const cleanEnv = { ...process.env, OPENDESK_API_KEY: SECRET_KEY }
 
     const stOk = await run(process.execPath, [script, 'status', '--root', appDir, '--json'], { env: cleanEnv })
     assert.doesNotMatch(stOk.stdout, new RegExp(SECRET_KEY))
-    assert.doesNotMatch(stOk.stdout, /widget-secret-value/)
     const parsedStatus = JSON.parse(stOk.stdout)
     assert.equal(parsedStatus.keyPrefix, 'od_live_12345678…')
     assert.equal(parsedStatus.capabilities.settings_read, true)
     assert.equal(parsedStatus.capabilities.tickets_read, true)
 
     denyTickets = true
-    const stDenied = await run(process.execPath, [script, 'status', '--app', 'demo-app', '--json'], { env: cleanEnv })
+    const stDenied = await run(process.execPath, [script, 'status', '--root', appDir, '--json'], { env: cleanEnv })
     assert.doesNotMatch(stDenied.stdout, new RegExp(SECRET_KEY))
     const parsedDenied = JSON.parse(stDenied.stdout)
     assert.equal(parsedDenied.capabilities.settings_read, true)
@@ -159,9 +156,7 @@ test('opendesk CLI replies, notes, drafts, ticket updates, settings patch, redac
       widgetId: 'widget-1',
       botId: 'bot-1',
     }))
-    await writeFile(path.join(root, '.env'), `OPENDESK_API_KEY=${SECRET_KEY}\n`)
-    const cleanEnv = { ...process.env }
-    delete cleanEnv.OPENDESK_API_KEY
+    const cleanEnv = { ...process.env, OPENDESK_API_KEY: SECRET_KEY }
 
     // Dry runs send zero HTTP requests
     const dryReply = await run(process.execPath, [script, 'reply', 't-2', '--root', root, '--text', 'Hi <team>', '--status', 'pending', '--dry-run'], { env: cleanEnv })

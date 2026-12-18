@@ -4,11 +4,11 @@ Read the deployed server's `contracts/api.md` and `contracts/agent.md` when an o
 
 ## OpenDesk CLI
 
-`scripts/opendesk.mjs` (installed on `PATH` as `opendesk` via `~/.local/bin/opendesk` on both `fca-m5max` and `akyon-server`) wraps OpenDesk REST workflows with automatic config discovery (`support/opendesk.json` from `cwd`, `--root <dir>`, or `--app <name>` under `~/dev/<name>`), `.env` loading, secret redaction, HTML paragraph formatting for `--text`, idempotency keys on `reply`/`note`, and `--dry-run` on mutations.
+`scripts/opendesk.mjs` (put it on `PATH` as `opendesk`) wraps OpenDesk REST workflows with automatic config discovery (`support/opendesk.json` from `cwd` or `--root <dir>`), `OPENDESK_API_KEY` from the process environment, secret redaction, HTML paragraph formatting for `--text`, idempotency keys on `reply`/`note`, and `--dry-run` on mutations.
 
-- Inspect workspace and scopes: `opendesk status --app muvisafe [--json]`
-- List recent chat/all tickets: `opendesk chats --app muvisafe --limit 20 [--all] [--status open] [--q "..."]`
-- Read full conversation and `Why?` AI activities: `opendesk chat <ticketId> --app muvisafe [--no-activities] [--raw]`
+- Inspect workspace and scopes: `opendesk status [--json]`
+- List recent chat/all tickets: `opendesk chats --limit 20 [--all] [--status open] [--q "..."]`
+- Read full conversation and `Why?` AI activities: `opendesk chat <ticketId> [--no-activities] [--raw]`
 - Cross-address tickets and reports: `opendesk customer-tickets <ticketId>`, `opendesk reports [overview|agents]`
 - Respond or triage tickets:
   - Stage an unsent team draft: `opendesk draft <ticketId> --text "..." [--dry-run]`
@@ -20,17 +20,15 @@ Read the deployed server's `contracts/api.md` and `contracts/agent.md` when an o
   - `opendesk settings set <workspace|ai|brand|widget|bot> --patch '{"...":...}' [--dry-run]`
 - Knowledge sync and generic endpoints: `opendesk sync [--test]` and `opendesk api <METHOD> /v1/... [--body JSON] [--dry-run]`
 
-Install `opendesk` anywhere with a tiny executable shim in `~/.local/bin/opendesk` pointing `exec node /path/to/plugins/reusable-app-components/skills/opendesk-support/scripts/opendesk.mjs "$@"`.
-
 ## REST
 
-Management requests use `Authorization: Bearer <workspace API key>` and `OD-Workspace: <workspace ID>`. API keys are already workspace-bound. Keep one key per product and only grant the required scopes. Widget public keys and visitor tokens cannot administer the workspace.
+Management requests use `Authorization: Bearer <workspace API key>`. A key is bound to its workspace, so it needs no `OD-Workspace` header, which is for signed-in people. Keep one key per product and only grant the required scopes. Widget public keys and visitor tokens cannot administer the workspace.
 
-Use a secret-aware client that reads the app's ignored `.env` or an environment variable. Do not print authorization headers, interpolate secret values into shell commands, or log full raw responses by default. Retrieve only the requested workspace and conversations.
+Do not print authorization headers, interpolate secret values into shell commands, or log full raw responses by default. Retrieve only the requested workspace and conversations.
 
 | Task                             | Method and path                                                         | Role, scope and request                                                                      |
 | -------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Recent chat tickets              | `GET /v1/tickets?channel=chat&sort=last_message_at&order=desc&limit=20` | `tickets:read` (also `whatsapp`, `team_members=true`, `q=`)                                  |
+| Recent chat tickets              | `GET /v1/tickets?channel=chat&sort=last_message_at&order=desc&limit=20` | `tickets:read` (also `channel=whatsapp`, `team_id=...&team_members=true`, `q=`)              |
 | Ticket details                   | `GET /v1/tickets/{id}`                                                  | `tickets:read`                                                                               |
 | Cross-address ticket history     | `GET /v1/tickets/{id}/customer-tickets`                                 | `tickets:read` (`contacts:read` also required for API keys)                                  |
 | Messages                         | `GET /v1/tickets/{id}/messages`                                         | `tickets:read`, ascending order                                                              |
@@ -91,7 +89,7 @@ WhatsApp runs as ticket channel `"whatsapp"` via Meta's Cloud API (`contracts/wh
 
 ## MCP
 
-Connect the operator's MCP client to `https://<instance>/mcp` using Streamable HTTP and a workspace-scoped bearer API key or the server's OAuth flow. Keep authentication in the client's secret storage, not tracked configuration. The server is stateless and does not issue `Mcp-Session-Id`. GET and DELETE return 405 by design.
+Connect the operator's MCP client to `https://<instance>/mcp` using Streamable HTTP and a workspace-scoped bearer API key or the server's OAuth flow. Keep the key out of tracked configuration. The server is stateless and does not issue `Mcp-Session-Id`. GET and DELETE return 405 by design.
 
 Initialize the connection and call `tools/list` to discover tools allowed by the key. Useful tools include:
 
@@ -103,9 +101,3 @@ Initialize the connection and call `tools/list` to discover tools allowed by the
 MCP reply tools take Markdown `body`. The REST message endpoint takes `body_html`. Discover schemas rather than passing one format to both.
 
 This operator connection is different from `/v1/ai/mcp-servers`, which gives tools to the customer-facing bot. Do not attach the operator's helpdesk administration key or personal connectors to that bot. Enable only intended business tools with the appropriate read, confirmation and verified-visitor policies.
-
-## Existing Akyon Labs deployment
-
-The instance is `https://desk.akyonlabs.com`. MuviSafe (`01a1baf0-d692-7d66-bd91-b0627c9331b6`), Fast & Rational (`01a1baf0-d1b0-7a8e-8e23-b1d617c28a9f`) and My AI Patient (`01a1baf0-d501-7672-9383-2e1149f8c79b`) each keep current public IDs in their own `support/opendesk.json`, and credentials in their own ignored `.env` on both `fca-m5max` and `akyon-server` (`akyon-linux-5090`). The shared `Akyon Labs` workspace has no API key configured.
-
-Each product repo's `OPENDESK_API_KEY` grants `tickets:read`, `tickets:write`, `contacts:read`, `kb:read`, `kb:write`, `settings:read` and `settings:write`, while web app runtime containers on OpenShip receive only `OPENDESK_WIDGET_SECRET` for `/[lang]/support/identity` (`OPENDESK_API_KEY` stays in local gitignored `.env` and CI workflow secrets). Read `.env` files by field or run `opendesk status --app <muvisafe|fastrational|myaipatient>` rather than dumping the environment.

@@ -17,11 +17,11 @@ Compute `createHmac('sha256', widgetSecret).update(user.id).digest('hex')` on th
 
 Verified sessions (`user_hash` valid for `user_id`) also support three optional attributes:
 
-- `company: { "id": "<company-external-id>" }`: links the contact to the existing workspace company with that `external_id`. The hash signs `user_id` alone, so unknown IDs are ignored and companies are never created or modified from the widget.
+- `company: { "id": "<company-external-id>" }`: links the contact to the existing workspace company with that `external_id`. The `user_hash` signs `user_id` alone, so on its own an unknown ID links nothing. The server creates the company and sets its `widget_` fields only when the page also sends `company_hash` (hex HMAC-SHA256 of `user_id + "\n" + company.id` with the widget secret, computed on the server). An existing company's name and domain are never changed from the widget.
 - `fields`: sets contact custom fields whose key starts with `widget_` (for example `widget_plan`). Keys without that prefix, `user` fields, and mismatched values are ignored.
 - `avatar_url`: an HTTPS image URL fetched server-side (`avatar_source: "widget"`) unless an agent uploaded a picture.
 
-Anonymous or unverified sessions ignore `company`, `fields`, and `avatar_url`. Keep clinical content, answers, access tokens and private account metadata out of identity and chat context. The native session API does not accept arbitrary Tawk custom attributes. The SDK also sends the current page URL, so inspect query parameters as well as the message payload.
+Anonymous or unverified sessions ignore `company`, `fields`, and `avatar_url`. Keep sensitive content, access tokens and private account metadata out of identity and chat context. The SDK also sends the current page URL, so inspect query parameters as well as the message payload.
 
 ## Visitor email verification
 
@@ -50,7 +50,7 @@ Derive `accountKey`, `language` and `hidden` from the app's actual auth and rout
 
 The adapter loads `${url}/widget/v1.js` with `data-key` and `data-lang` and serializes SDK replacement. `OpenDeskSupport` passes `accountKey` inside `context` and skips duplicate initial syncs across mount effects. Guest sessions (`!accountKey`) skip `/api/support/identity` on initial mount and `window.focus`, mounting `{}` directly to avoid guest identity polling on public pages. Signed-in sessions fetch identity once on mount and throttle `window.focus` refreshes to 30 seconds only after a check succeeds, so unmounted failures and `shutdown` resets recover immediately on the next `focus`. Clearing or destroying the adapter calls `shutdown`, removes the script tag, and resets `window.opendesk` to `undefined`. Opening the chat panel (`on('open')`) forces an identity check even for guests (`forceIdentity: true`) so cross-tab login, logout, and account switches still isolate conversations. Account changes and logout must call `shutdown` and recreate the SDK before identifying the next account. `shutdown` revokes the visitor token. Do not replace this sequence with `identify({})`.
 
-The v0.4.20 SDK has `open`, `close`, `toggle`, `locale`, `identify`, `update`, `shutdown` and `on`. When verified `user_id` stays unchanged on a mounted session, `supportWidget` calls `opendesk("update", account)` in place (also supporting `avatar_url`, `name`, `email`, `company`, and `widget_` custom fields) without restarting chat, while account changes, logouts, or unverified changes run `shutdown` and remount. The SDK has no public hide/show API. The adapter closes the panel and hides `[data-opendesk-widget]` for private routes. Review that selector when upgrading the SDK. Language updates use the native `locale` command, including RTL languages.
+The SDK has `open`, `close`, `toggle`, `locale`, `identify`, `update`, `ticket`, `shutdown` and `on`. When verified `user_id` stays unchanged on a mounted session, `supportWidget` calls `opendesk("update", account)` in place (also supporting `avatar_url`, `name`, `email`, `company`, and `widget_` custom fields) without restarting chat, while account changes, logouts, or unverified changes run `shutdown` and remount. The SDK has no public hide/show API. The adapter closes the panel and hides `[data-opendesk-widget]` for private routes. Review that selector when upgrading the SDK. Language updates use the native `locale` command, including RTL languages.
 
 ## Migration checks
 
@@ -58,4 +58,4 @@ Remove the old loader, component imports and provider-specific identity route af
 
 Exercise guest → account A → account B → logout with separate conversation histories. Test a delayed identity request during logout and unmount, hidden → visible routes, focus refresh, EN/TR/AR, narrow viewports, and provider or identity failures. Reject invalid HMAC signatures and non-allowlisted origins through the real server. A foreign-workspace visitor token may create a new empty guest session rather than return an error, so assert isolation rather than a guessed status code.
 
-Production extraction: MuviSafe, Fast & Rational and My AI Patient migrated on 2026-11-08. The assets model their lifecycle adapter. They do not replace app-specific server authentication, route policy or production integration checks.
+The assets model the lifecycle adapter only. They do not replace app-specific server authentication, route policy or production integration checks.
