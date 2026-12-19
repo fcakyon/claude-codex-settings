@@ -81,6 +81,13 @@ xvfb-run -a --server-args="-screen 0 1280x900x24" uv run --no-project --with zen
   --headed
 ```
 
+- **Join a Meet, Zoom or Teams web call with a WAV file as the microphone and hold it** (see [meeting-tests.md](./references/meeting-tests.md) for hosting, admitting guests, and recording caption traffic):
+
+```bash
+xvfb-run -a --server-args="-screen 0 1280x900x24" uv run --no-project --with zendriver python <skill-dir>/scripts/zd_browse.py call \
+  https://app.zoom.us/wc/join/<meeting-id> --headed --name "Test Guest" --audio voice.wav --minutes 5
+```
+
 ## Additional Resources
 
-Consult [auth-and-totp.md](./references/auth-and-totp.md) for zero-leak `1Password` credential injection, verified Google passkey-to-TOTP selectors (`#identifierId`, `challenge/pk`, `#totpPin`), DOM vs CDP click rules, and shared-CDP escalation steps.
+Consult [auth-and-totp.md](./references/auth-and-totp.md) for zero-leak `1Password` credential injection, verified Google passkey-to-TOTP selectors (`#identifierId`, `challenge/pk`, `#totpPin`), DOM vs CDP click rules, and shared-CDP escalation steps. Follow [meeting-tests.md](./references/meeting-tests.md) for host and guest recipes per platform, reading `window.__rtcProbe`, and known join caveats.
