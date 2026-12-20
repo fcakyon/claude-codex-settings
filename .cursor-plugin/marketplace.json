@@ -9,7 +9,7 @@
       "name": "capture",
       "source": "./plugins/capture",
       "description": "Record, edit, and share demos and annotated screenshots.",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "license": "Apache-2.0"
     },
     {
@@ -212,7 +212,7 @@
       "name": "github-dev",
       "source": "./plugins/github-dev",
       "description": "Create issues, commits, and PRs, review diffs, babysit CI, and triage feedback.",
-      "version": "2.13.5",
+      "version": "2.13.6",
       "license": "Apache-2.0"
     },
     {
@@ -303,7 +303,7 @@
       "name": "qa",
       "source": "./plugins/qa",
       "description": "Test real app journeys and UI regressions with saved sessions and clear evidence.",
-      "version": "1.18.13",
+      "version": "1.18.14",
       "license": "Apache-2.0"
     },
     {

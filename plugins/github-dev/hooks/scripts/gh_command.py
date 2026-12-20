@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 _IMAGE_TARGET = re.compile(
@@ -62,6 +63,19 @@ _SUBCOMMAND_BOOLEAN_FLAGS = {
 _MERGE_CLOSE_VALUE_FLAGS = {"-b", "--body", "-F", "--body-file", "-c", "--comment", "-t", "--subject", "-R", "--repo"}
 
 _API_VALUE_FLAGS = {"-f", "--field", "-F", "--raw-field"}
+_ARTIFACT_VALUE_FLAGS = {
+    "-b",
+    "--body",
+    "-F",
+    "--body-file",
+    "--name",
+    "--type",
+    "--attach",
+    "--commit",
+    "--restore-version",
+    "-R",
+    "--repo",
+}
 
 _MCP_TOOL_SPECS = {
     "pull_request_create": ("pr", "create"),
@@ -105,6 +119,8 @@ class GhAction:
     target: str | None
     cwd: str
     body_dir: str | None = field(default=None, repr=False)
+    link_urls: list[str] = field(default_factory=list)
+    is_html: bool = False
     _attached_direct: set[str] | None = field(default=None, init=False, repr=False)
     _attached_real: set[str] | None = field(default=None, init=False, repr=False)
 
@@ -237,6 +253,26 @@ def strip_fenced_code(text: str) -> str:
     return "".join(out)
 
 
+def strip_html_comments(text: str) -> str:
+    """Blank out HTML comments in linear time, keeping line structure and removing an unclosed one through EOF."""
+    out: list[str] = []
+    pos = 0
+    while (start := text.find("<!--", pos)) != -1:
+        end = text.find("-->", start + 4)
+        stop = len(text) if end == -1 else end + 3
+        newlines = text.count("\n", start, stop)
+        out += (text[pos:start], "\n" * newlines if newlines else " ")
+        pos = stop
+    out.append(text[pos:])
+    return "".join(out)
+
+
+def has_html_comment(text: str) -> bool:
+    """Return True when text holds a closed HTML comment."""
+    start = text.find("<!--")
+    return start != -1 and text.find("-->", start + 4) != -1
+
+
 def _mask_inline_backticks(line: str) -> str:
     """Replace backtick code spans on one line with spaces."""
     if "`" not in line:
@@ -272,64 +308,39 @@ def _split_long_flag(arg: str) -> tuple[str, str | None]:
     return arg, None
 
 
-def _parse_cli_flags(entry: dict, kind: str, verb: str, rest: list[str]) -> GhAction | None:
-    """Parse gh pr/issue flags respecting subcommand option specs and clustered short flags, or None for help."""
-    from commit_message import expand_heredocs, join_dir, read_input_source
+def _split_path_suffix(raw: str, cwd: str) -> tuple[str, str]:
+    """Split a `<file>#<suffix>` operand, keeping the whole text when it names a real file or looks like a path."""
+    from commit_message import join_dir
 
-    title = ""
-    body: str | None = None
-    attaches: list[str] = []
-    base: str | None = None
-    target: str | None = None
-    body_dir: str | None = None
-    bodies = entry["bodies"]
+    if "#" not in raw or os.path.exists(join_dir(cwd, raw)):
+        return raw, ""
+    left, suffix = raw.rsplit("#", 1)
+    if os.path.exists(join_dir(cwd, left)) or not ("/" in suffix or "\\" in suffix):
+        return left, suffix
+    return raw, ""
 
-    booleans = _SUBCOMMAND_BOOLEAN_FLAGS.get((kind, verb), set())
-    if verb in ("merge", "close"):
-        value_flags = _MERGE_CLOSE_VALUE_FLAGS
-    else:
-        value_flags = (_SHARED_VALUE_FLAGS | (_EDIT_VALUE_FLAGS if verb == "edit" else set())) - booleans
 
-    short_value_chars = {f[1] for f in value_flags if len(f) == 2 and f.startswith("-")}
+def _scan_flags(rest: list[str], value_flags: set[str], apply_flag: Callable[[str, str], None]) -> list[str] | None:
+    """Apply every value flag in rest and return the positionals, or None when help was requested."""
+    short_value_chars = {f[1] for f in value_flags if len(f) == 2}
+    positionals: list[str] = []
     i = 0
     after_double_dash = False
-
-    def apply_flag(flag: str, val: str) -> None:
-        """Apply one resolved flag value onto parsed PR/issue fields."""
-        nonlocal title, body, base, body_dir
-        if flag in ("-t", "--title", "--subject"):
-            title = expand_heredocs(val, bodies)
-        elif flag in ("-b", "--body") or (flag in ("-c", "--comment") and verb in ("merge", "close")):
-            body = expand_heredocs(val, bodies)
-        elif flag in ("-F", "--body-file"):
-            if val != "-":
-                body_dir = os.path.dirname(join_dir(entry["cwd"], val))
-            body = read_input_source(val, entry["cwd"], entry["files"], entry["stdin"])
-        elif flag in ("-B", "--base"):
-            base = val
-        elif flag == "--attach":
-            attaches.append(val.split("#", 1)[0])
-
     while i < len(rest):
         arg = rest[i]
         if not after_double_dash and arg == "--":
             after_double_dash = True
             i += 1
-            continue
-
-        if not after_double_dash and arg.startswith("--"):
+        elif not after_double_dash and arg.startswith("--"):
             flag, eq_val = _split_long_flag(arg)
-            if flag in value_flags:
-                val = eq_val if eq_val is not None else (rest[i + 1] if i + 1 < len(rest) else "")
-                apply_flag(flag, val)
-                i += 1 if eq_val is not None else 2
-            elif flag == "--help":
+            if flag == "--help":
                 return None
+            if flag in value_flags:
+                apply_flag(flag, eq_val if eq_val is not None else (rest[i + 1] if i + 1 < len(rest) else ""))
+                i += 1 if eq_val is not None else 2
             else:
                 i += 1
-            continue
-
-        if not after_double_dash and arg.startswith("-") and len(arg) > 1:
+        elif not after_double_dash and arg.startswith("-") and len(arg) > 1:
             chars = arg[1:]
             step = 1
             for idx, ch in enumerate(chars):
@@ -345,12 +356,48 @@ def _parse_cli_flags(entry: dict, kind: str, verb: str, rest: list[str]) -> GhAc
                     apply_flag(f"-{ch}", val)
                     break
             i += step
-            continue
+        else:
+            positionals.append(arg)
+            i += 1
+    return positionals
 
-        if target is None and verb in ("edit", "comment", "review", "merge", "close"):
-            target = arg
-        i += 1
 
+def _parse_cli_flags(entry: dict, kind: str, verb: str, rest: list[str]) -> GhAction | None:
+    """Parse gh pr/issue flags respecting subcommand option specs and clustered short flags, or None for help."""
+    from commit_message import expand_heredocs, join_dir, read_input_source
+
+    title = ""
+    body: str | None = None
+    attaches: list[str] = []
+    base: str | None = None
+    body_dir: str | None = None
+    bodies = entry["bodies"]
+
+    booleans = _SUBCOMMAND_BOOLEAN_FLAGS.get((kind, verb), set())
+    if verb in ("merge", "close"):
+        value_flags = _MERGE_CLOSE_VALUE_FLAGS
+    else:
+        value_flags = (_SHARED_VALUE_FLAGS | (_EDIT_VALUE_FLAGS if verb == "edit" else set())) - booleans
+
+    def apply_flag(flag: str, val: str) -> None:
+        """Apply one resolved flag value onto parsed PR/issue fields."""
+        nonlocal title, body, base, body_dir
+        if flag in ("-t", "--title", "--subject"):
+            title = expand_heredocs(val, bodies)
+        elif flag in ("-b", "--body") or (flag in ("-c", "--comment") and verb in ("merge", "close")):
+            body = expand_heredocs(val, bodies)
+        elif flag in ("-F", "--body-file"):
+            if val != "-":
+                body_dir = os.path.dirname(join_dir(entry["cwd"], val))
+            body = read_input_source(val, entry["cwd"], entry["files"], entry["stdin"])
+        elif flag in ("-B", "--base"):
+            base = val
+        elif flag == "--attach":
+            attaches.append(_split_path_suffix(val, entry["cwd"])[0])
+
+    positionals = _scan_flags(rest, value_flags, apply_flag)
+    if positionals is None:
+        return None
     return GhAction(
         kind=kind,
         verb="comment" if verb in ("merge", "close") else verb,
@@ -358,7 +405,7 @@ def _parse_cli_flags(entry: dict, kind: str, verb: str, rest: list[str]) -> GhAc
         body=body,
         attaches=attaches,
         base=base,
-        target=target,
+        target=positionals[0] if positionals and verb in ("edit", "comment", "review", "merge", "close") else None,
         cwd=entry["cwd"],
         body_dir=body_dir,
     )
@@ -428,6 +475,77 @@ def _parse_api_flags(entry: dict, rest: list[str]) -> GhAction | None:
         base=None,
         target=endpoint or None,
         cwd=entry["cwd"],
+    )
+
+
+def _parse_artifact_flags(entry: dict, kind: str, subverb: str, rest: list[str]) -> GhAction | None:
+    """Parse gh issue/pr artifact create, publish, and edit flags, positional files, and link URLs."""
+    from commit_message import expand_heredocs, join_dir, read_input_source
+
+    cwd = entry["cwd"]
+    titles: list[str] = []
+    body_parts: list[str] = []
+    attaches: list[str] = []
+    files: list[str] = []
+    seen: set[str] = set()
+    artifact_type = ""
+    body_dir: str | None = None
+    bodies = entry["bodies"]
+
+    def read_file(path: str) -> None:
+        """Read one body or positional file once, tracking its folder and name."""
+        nonlocal body_dir
+        joined = path if path == "-" else join_dir(cwd, path)
+        if not path or joined in seen:
+            return
+        seen.add(joined)
+        files.append(path)
+        if path != "-" and body_dir is None:
+            body_dir = os.path.dirname(joined)
+        body_parts.append(read_input_source(path, cwd, entry["files"], entry["stdin"]))
+
+    def apply_flag(flag: str, val: str) -> None:
+        """Apply one artifact flag value to parsed action fields."""
+        nonlocal artifact_type
+        if flag == "--name":
+            titles.append(expand_heredocs(val, bodies))
+        elif flag == "--type":
+            artifact_type = val
+        elif flag in ("-b", "--body"):
+            body_parts.append(expand_heredocs(val, bodies))
+        elif flag in ("-F", "--body-file"):
+            read_file(val)
+        elif flag == "--attach":
+            path, alt = _split_path_suffix(val, cwd)
+            attaches.append(path)
+            if alt:
+                titles.append(alt)
+
+    positionals = _scan_flags(rest, _ARTIFACT_VALUE_FLAGS, apply_flag)
+    if positionals is None:
+        return None
+
+    if subverb in ("create", "new", "add", "publish"):
+        for raw_arg in positionals[1:]:
+            if not raw_arg.startswith(("http://", "https://")):
+                path, name = _split_path_suffix(raw_arg, cwd)
+                if name:
+                    titles.append(name)
+                read_file(path)
+
+    return GhAction(
+        kind=kind,
+        verb="artifact",
+        title="\n".join(titles),
+        body="\n\n".join(body_parts) if body_parts else None,
+        attaches=attaches,
+        base=None,
+        target=positionals[0] if positionals else None,
+        cwd=cwd,
+        body_dir=body_dir,
+        link_urls=[arg for arg in positionals if arg.startswith(("http://", "https://"))],
+        is_html=artifact_type == "embedded_html"
+        or (artifact_type not in ("generic", "plan") and any(f.lower().endswith((".html", ".htm")) for f in files)),
     )
 
 
@@ -523,33 +641,70 @@ def _mcp_actions(data: dict) -> list[GhAction]:
     ]
 
 
-def gh_actions_from_commands(entries: list[dict]) -> list[GhAction]:
+_PR_ISSUE_VERBS = ("create", "new", "edit", "comment", "review", "merge", "close")
+_ARTIFACT_COMMANDS = (
+    (("issue", "artifact"), "issue", ("create", "new", "add", "edit")),
+    (("pr-artifact",), "pr", ("publish", "edit")),
+    (("extension", "exec", "pr-artifact"), "pr", ("publish", "edit")),
+)
+
+
+def _leading_words(args: list[str]) -> tuple[list[str], list[int]]:
+    """Return up to four leading subcommand words and the index after each, skipping persistent gh flags."""
+    words: list[str] = []
+    ends: list[int] = []
+    i = 0
+    while i < len(args) and len(words) < 4:
+        flag, eq_val = _split_long_flag(args[i])
+        if flag in ("--repo", "--hostname") or args[i] == "-R":
+            i += 1 if eq_val is not None else 2
+        elif args[i].startswith("-R"):
+            i += 1
+        elif args[i].startswith("-"):
+            break
+        else:
+            i += 1
+            words.append(args[i - 1])
+            ends.append(i)
+    return words, ends
+
+
+def gh_actions_from_commands(entries: list[dict], include_artifacts: bool = False) -> list[GhAction]:
     """Build GhAction records from pre-parsed shell command entries."""
     actions: list[GhAction] = []
     for entry in entries:
         if entry["name"] != "gh":
             continue
         args = entry["args"]
-        if (
-            len(args) >= 2
-            and args[0] in ("pr", "issue")
-            and args[1] in ("create", "new", "edit", "comment", "review", "merge", "close")
-            and (action := _parse_cli_flags(entry, args[0], "create" if args[1] == "new" else args[1], args[2:]))
-        ):
+        words, ends = _leading_words(args)
+        action = None
+        if words[:1] in (["pr"], ["issue"]) and len(words) >= 2 and words[1] in _PR_ISSUE_VERBS:
+            action = _parse_cli_flags(
+                entry,
+                words[0],
+                "create" if words[1] == "new" else words[1],
+                args[ends[1] :],
+            )
+        elif words[:1] == ["api"]:
+            action = _parse_api_flags(entry, args[ends[0] :])
+        elif include_artifacts:
+            for prefix, kind, verbs in _ARTIFACT_COMMANDS:
+                n = len(prefix)
+                if tuple(words[:n]) == prefix and len(words) > n and words[n] in verbs:
+                    action = _parse_artifact_flags(entry, kind, words[n], args[ends[n] :])
+                    break
+        if action:
             actions.append(action)
-        elif args[:1] == ["api"]:
-            api_action = _parse_api_flags(entry, args[1:])
-            if api_action:
-                actions.append(api_action)
     return actions
 
 
-def gh_actions(data: dict, commands: list[dict] | None = None) -> list[GhAction]:
+def gh_actions(data: dict, commands: list[dict] | None = None, include_artifacts: bool = False) -> list[GhAction]:
     """Return normalized PR and issue write actions from CLI commands or MCP tool inputs.
 
     Args:
         data (dict): PreToolUse hook payload loaded from stdin.
         commands (list[dict] | None): Optional pre-parsed shell commands from commit_message.
+        include_artifacts (bool): Also return gh issue/PR artifact writes.
 
     Returns:
         (list[GhAction]): Parsed PR or issue actions.
@@ -563,5 +718,5 @@ def gh_actions(data: dict, commands: list[dict] | None = None) -> list[GhAction]
         from commit_message import shell_commands
 
         commands = shell_commands(command, data.get("cwd") or ".", names={"gh"})
-    actions.extend(gh_actions_from_commands(commands))
+    actions.extend(gh_actions_from_commands(commands, include_artifacts))
     return actions
