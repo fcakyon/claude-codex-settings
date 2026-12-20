@@ -274,7 +274,6 @@
   "enableWorkflows": true,
   "outputStyle": "Concise",
   "model": "opus",
-  "advisorModel": "fable",
   "autoScrollEnabled": false,
   "statusLine": {
     "type": "command",
