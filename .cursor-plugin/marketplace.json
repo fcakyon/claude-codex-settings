@@ -9,7 +9,7 @@
       "name": "capture",
       "source": "./plugins/capture",
       "description": "Record, edit, and share demos and annotated screenshots.",
-      "version": "1.0.2",
+      "version": "1.1.0",
       "license": "Apache-2.0"
     },
     {
@@ -135,7 +135,7 @@
       "name": "frontend-design-skills",
       "source": "./plugins/frontend-design-skills",
       "description": "Design frontends, test interactions, and write clear interface copy.",
-      "version": "1.8.2",
+      "version": "1.8.3",
       "license": "Apache-2.0"
     },
     {
@@ -331,7 +331,7 @@
       "name": "designmd-skills",
       "source": "./plugins/designmd-skills",
       "description": "Create, extract, and audit structured DESIGN.md design systems across repos.",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "license": "Apache-2.0"
     },
     {

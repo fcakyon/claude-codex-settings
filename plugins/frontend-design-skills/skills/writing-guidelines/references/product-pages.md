@@ -13,7 +13,8 @@ Review landing copy against these rules:
 - Headline states the outcome in 4 to 7 sharp words, not corporate boilerplate or mechanism jargon (`Fast local search, minus the setup.`, not `Unified Enterprise Search Infrastructure Platform`)
 - Supporting line names who it is for and what it works with in one crisp sentence
 - Keep modern, direct developer voice with zero corporate filler or buzzwords
-- Primary action label names the real artifact: **Download for Mac**, **Open playground**, or **Add to Chrome**, not **Get started** or **Learn more**
+- Primary action label names the real artifact: **Download for Mac**, **Open playground**, or **Add to Chrome**. Use **Get started** or **Sign in** only when the account itself is the product, and never **Learn more**
+- One entry action carries no rollout machinery: never **Request closed beta access**, **Apply for invite**, or **Sign in** beside **Request access**. Sign-in enrolls closed-beta and waitlist accounts and reports the result, so no **Join waitlist** gate comes first
 - Proof states only verified facts: real counts, integrations that work today and attributed quotes from real users. Remove a claim the repository or live product cannot confirm rather than soften it
 - A caption for an animated example names the one behavior it shows
 - Flag internal codenames, build names and roadmap items presented as shipped
@@ -43,4 +44,5 @@ Apply these checks when reviewing visible view headings, toolbar labels, and sta
 - Name the action in the user's words. Replace a database label like **Save 3 contacts as known people** with **Save 3 contacts** when the extra words only describe how records are stored. Replace **Queued** with **File received. You can close this tab.** if processing continues after they leave. Remove phrases from the prompt or project brief unless they help someone use the screen.
 - **Trim words, not meaning**: a universal icon such as `+`, search or close can stand alone with an accessible name and a tooltip. A count keeps a visible noun or sits in a row that already names it (`Pending 3`, not a bare `3`), because hover tooltips never appear on touch
 - **Name the item, not its default story**: drop copy that restates the default origin or what the app did not do, such as `Added by you` or `link saved, content not read`. Lead with what the item is (`Q3 budget`, `Google Doc`, `owner/repo#12`) and add a next step only when one exists (`Connect Drive to read it`)
+- **One line per modal**: follow a modal heading with at most one line of about 10 to 12 words (`We'll email you when your seat opens.`). Cut sentences that restate the heading or narrate obvious mechanics (`We are letting people in gradually`), and drop captions a mark already says, such as `Google account` under a Google `G`
 - **Keep loading wording off compact spinner buttons**: show the spinner alone (`aria-label="Syncing…"`) rather than squeezing `Syncing…` beside an icon inside a fixed-size toolbar button
