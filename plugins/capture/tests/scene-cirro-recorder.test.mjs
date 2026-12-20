@@ -104,33 +104,36 @@ test("every template escapes hostile strings", () => {
   assertEscaped(renderSpotlightCardHtml({ headline: "x", chips: [XSS], appName: XSS }));
 });
 
-test("onboarding renders presets, custom steps, grant buttons and the summary", () => {
+test("onboarding renders one centered step per permission with a single primary action and the summary", () => {
   const html = renderOnboardingPermissionHtml({ appName: "Acme", steps: Object.keys(PERMISSION_PRESETS) });
-  assert.equal(count(html, '<button class="btn line grant" data-action="grant"'), 5);
-  for (const preset of Object.values(PERMISSION_PRESETS)) assert.ok(html.includes(`<h2>${preset.title} `), preset.title);
+  assert.equal(count(html, '<section class="step'), 5);
+  assert.equal(count(html, '<button class="btn accent primary" data-action="primary"'), 1, "one action per screen, never a grant button per step");
+  for (const preset of Object.values(PERMISSION_PRESETS)) assert.ok(html.includes(`<h2>${preset.title}</h2>`), preset.title);
   for (const preview of ["pv-wave", "pv-cursor", "pv-banner", "pv-toolbar", "pv-agenda"]) assert.ok(html.includes(preview), preview);
-  assert.match(html, /data-granted-label="Added"/);
-  assert.match(html, /Step <b>1<\/b> of 5/);
+  assert.match(html, /data-action-label="Add" data-granted-label="Added"/);
   assert.match(html, /data-action="back" disabled/);
-  assert.match(html, /data-action="continue" data-next="Continue" data-finish="Finish" disabled/);
+  assert.match(html, /data-action="primary" data-next="Continue" data-finish="Finish"><span>Allow<\/span>/);
+  assert.match(html, /<main class="card frame" aria-label="Set up Acme">/);
   assert.match(html, /<section class="summary"/);
   assert.equal(count(html, "<li "), 5);
 
   const custom = renderOnboardingPermissionHtml({ steps: [{ title: "Screen Recording", subtitle: "Capture shared slides", actionLabel: "Open Settings", grantedLabel: "Enabled", icon: PNG }] });
-  assert.match(custom, /<h2>Screen Recording /);
+  assert.match(custom, /<h2>Screen Recording<\/h2>/);
   assert.match(custom, /class="pv pv-badge"/);
   assert.match(custom, /<img class="ic" src="data:image\/png;base64,/);
-  assert.match(custom, /data-granted-label="Enabled"/);
+  assert.match(custom, /data-action-label="Open Settings" data-granted-label="Enabled"/);
+  assert.match(custom, /data-action="primary"[^>]*><span>Open Settings<\/span>/);
   assert.match(renderOnboardingPermissionHtml({ steps: [{ type: "microphone", grantedLabel: "On" }] }), /data-granted-label="On"/);
 });
 
-test("onboarding stays compact: no default subheading, short preset copy, no empty paragraphs", () => {
+test("onboarding stays compact: no carousel, no heading or step counter, short preset copy, no empty paragraphs", () => {
   for (const preset of Object.values(PERMISSION_PRESETS)) assert.ok(preset.subtitle.split(" ").length <= 5, preset.subtitle);
-  const html = renderOnboardingPermissionHtml({ appName: "Acme" });
-  assert.match(html, /<div class="intro"><h1>Set up Acme<\/h1><\/div>/);
-  assert.match(html, /<div class="copy"><h2>Microphone [\s\S]*?<\/h2><p>Hear calls and voice notes<\/p><\/div>/);
-  assert.match(renderOnboardingPermissionHtml({ subheading: "Two clicks" }), /<h1>Set up Your app<\/h1><p>Two clicks<\/p>/);
-  assert.match(renderOnboardingPermissionHtml({ steps: [{ title: "Camera" }] }), /<\/h2><\/div>/);
+  const html = renderOnboardingPermissionHtml({ appName: "Acme", subheading: "Two clicks" });
+  assert.match(html, /<h2>Microphone<\/h2><p>Hear calls and voice notes<\/p>/);
+  for (const gone of ["<h1>", "Two clicks", "Step <b>", 'class="track"', "translateX(calc(${", "ghost-note", 'class="bar"']) assert.ok(!html.includes(gone), gone);
+  assert.ok(!/\.card \{[^}]*overflow: hidden/.test(html), "the card must clip, not scroll, so scrollIntoView cannot shift it");
+  assert.match(html, /Design review in 5 min/);
+  assert.match(renderOnboardingPermissionHtml({ steps: [{ title: "Camera" }] }), /<h2>Camera<\/h2>\n<div class="pv-slot"/);
   assert.match(html, /<ul style="--cols:1">/);
   assert.match(renderOnboardingPermissionHtml({ steps: Object.keys(PERMISSION_PRESETS) }), /<ul style="--cols:2">/);
   assert.match(html, /\.done \.pv-wave \.bars i, \.step:not\(\.active\) \.pv-wave \.bars i, \.done \.ring, \.step:not\(\.active\) \.ring \{ animation-play-state: paused; \}/);
@@ -231,17 +234,73 @@ test("before-after choreography pins the camera wide for wipes and zooms each pa
   assert.ok(!pair.calls.some(([name]) => name === "recordAction"), "a separate focus beat would reset the pinned zoom");
 });
 
-test("onboarding choreography walks the rendered steps and frames the whole card", async () => {
+test("onboarding choreography presses the one primary action twice per step and frames the whole card", async () => {
   const { session, calls } = fakeSession(2);
   await SCENE_TEMPLATES["onboarding-permission"].choreograph(session, { steps: ["microphone", { title: "Camera", dwellMs: 700 }], introMs: 1, outroMs: 2 });
   assert.deepEqual(calls, [
     ["hold", 1],
-    ["moveAndClick", '.step[data-step="0"] [data-action="grant"]', { dwellMs: 1500, focus: ".card" }],
-    ["moveAndClick", '[data-action="continue"]', { dwellMs: 900, focus: ".card" }],
-    ["moveAndClick", '.step[data-step="1"] [data-action="grant"]', { dwellMs: 700, focus: ".card" }],
-    ["moveAndClick", '[data-action="continue"]', { dwellMs: 600, focus: ".card" }],
+    ["moveAndClick", '[data-action="primary"]', { dwellMs: 1500, focus: ".card" }],
+    ["moveAndClick", '[data-action="primary"]', { dwellMs: 900, focus: ".card" }],
+    ["moveAndClick", '[data-action="primary"]', { dwellMs: 700, focus: ".card" }],
+    ["moveAndClick", '[data-action="primary"]', { dwellMs: 600, focus: ".card" }],
     ["hold", 2],
   ]);
+});
+
+test("onboarding in Chrome shows one centered step through the recorder's scroll, every transition and the summary", async (t) => {
+  const browser = await launchChromium();
+  if (!browser) return t.skip("Playwright Chromium is not installed (npm ci --prefix plugins/qa)");
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await page.setContent(renderOnboardingPermissionHtml({ steps: ["microphone", "notifications", "calendar"] }));
+    const primary = page.locator('[data-action="primary"]');
+    // Sample the live layout: steps that paint anything, how far the active preview sits off the card's center, and scrolled boxes.
+    const sample = () =>
+      page.evaluate(() => {
+        const card = document.querySelector(".card").getBoundingClientRect();
+        const painted = [...document.querySelectorAll(".step")].filter((s) => getComputedStyle(s).visibility === "visible" && Number(getComputedStyle(s).opacity) > 0.02);
+        const pv = document.querySelector(".step.active .pv").getBoundingClientRect();
+        return {
+          painted: painted.length,
+          offCenter: Math.abs(pv.x + pv.width / 2 - (card.x + card.width / 2)),
+          inside: pv.left >= card.left && pv.right <= card.right,
+          scrolled: [...document.querySelectorAll("*")].filter((el) => el.scrollLeft || el.scrollTop).length,
+          label: document.querySelector('[data-action="primary"]').textContent,
+          layer: Number(getComputedStyle(document.querySelector(".summary")).opacity),
+          title: Number(getComputedStyle(document.querySelector(".summary h2")).opacity),
+        };
+      });
+    const labels = [];
+    for (let press = 0; press < 6; press++) {
+      // Reproduce the original center scroll that displaced the carousel before the click.
+      await primary.evaluate((el) => el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }));
+      await primary.click();
+      for (let ms = 0; ms < 900; ms += 60) {
+        const now = await sample();
+        assert.ok(now.painted <= 1, `press ${press} at ${ms} ms painted ${now.painted} steps`);
+        assert.equal(now.scrolled, 0, `press ${press} scrolled a box`);
+        assert.ok(now.inside, `press ${press} pushed the preview past the card at ${ms} ms`);
+        // The opaque summary layer covers the last step before its copy fades in, so no text ever overlaps.
+        if (now.layer < 0.99) assert.ok(now.title < 0.05, `summary title at ${now.title} over a layer at ${now.layer}`);
+        await page.waitForTimeout(60);
+      }
+      const settled = await sample();
+      assert.ok(settled.offCenter < 1, `press ${press} settled ${settled.offCenter}px off center`);
+      labels.push(settled.label);
+    }
+    assert.deepEqual(labels, ["Continue", "Allow", "Continue", "Allow", "Finish", "Finish"]);
+    await page.waitForTimeout(800);
+    // Nothing from the last step may paint through the summary, which agenda rows on z-index 1 once did.
+    const covered = await page.evaluate(() => {
+      const card = document.querySelector(".card").getBoundingClientRect();
+      const hits = [];
+      for (let x = card.left + 8; x < card.right; x += 24) for (let y = card.top + 8; y < card.bottom; y += 24) if (!document.elementFromPoint(x, y)?.closest(".summary")) hits.push([x, y]);
+      return hits.length;
+    });
+    assert.equal(covered, 0, "a step element painted over the summary");
+  } finally {
+    await browser.close();
+  }
 });
 
 test("before-after rejects bad modes, fits, sweeps, starts and remote images", () => {
@@ -361,6 +420,8 @@ test("readImageDataUrl checks extension, magic bytes and size", async () => {
 });
 
 test("recordSceneDemo validates the template, spec and render target before opening a browser", async () => {
+  const features = Array(7).fill({ title: "Unused", media: { video: "/not-used.webm" } });
+  await assert.rejects(recordSceneDemo(null, { ...render, template: "spotlight-card", features }), /1 to 6 features/);
   await assert.rejects(recordSceneDemo(null, { ...render, template: "confetti" }), /template must be one of/);
   await assert.rejects(recordSceneDemo(null, { ...render }), /template must be one of/);
   await assert.rejects(recordSceneDemo(null, { ...render, template: "spotlight-card" }), /needs a headline/);
@@ -369,7 +430,7 @@ test("recordSceneDemo validates the template, spec and render target before open
   await assert.rejects(recordSceneDemo(null, { template: "onboarding-permission" }), /cirroPath, outDir and name/);
 });
 
-test("recordSceneDemo grabs video frames through a file-only ffmpeg and rejects unsafe inputs and frames", async () => {
+test("recordSceneDemo grabs still frames through a file-only ffmpeg and rejects unsafe inputs and frames", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "scene-video-"));
   try {
     const video = path.join(dir, "clip.mp4");
@@ -381,7 +442,7 @@ test("recordSceneDemo grabs video frames through a file-only ffmpeg and rejects 
       `fs.writeFileSync(${JSON.stringify(argsLog)}, JSON.stringify(process.argv.slice(2)));\nprocess.stdout.write(Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2]));`,
     );
     const textFfmpeg = await script(dir, "ffmpeg-text", 'process.stdout.write("not a png");');
-    const take = (media, ffmpegPath = pngFfmpeg) => recordSceneDemo(null, { template: "spotlight-card", headline: "x", media, ffmpegPath });
+    const take = (media, ffmpegPath = pngFfmpeg) => recordSceneDemo(null, { template: "spotlight-card", headline: "x", media: { still: true, ...media }, ffmpegPath });
     await assert.rejects(take({ video, atMs: 1500 }), /cirroPath, outDir and name/, "a good frame reaches the render step");
     const args = JSON.parse(await fs.readFile(argsLog, "utf8"));
     assert.deepEqual(args.slice(args.indexOf("-ss"), args.indexOf("-i") + 2), ["-ss", "1.5", "-protocol_whitelist", "file", "-i", video]);
@@ -392,6 +453,86 @@ test("recordSceneDemo grabs video frames through a file-only ffmpeg and rejects 
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
+});
+
+test("recordSceneDemo transcodes clips to a silent seekable WebM with trim, crop and rate, and rejects bad options", async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "scene-clip-"));
+  try {
+    const video = path.join(dir, "clip.mp4");
+    await fs.writeFile(video, "x");
+    const argsLog = path.join(dir, "args.json");
+    const webmFfmpeg = await script(dir, "ffmpeg-webm", `const args = process.argv.slice(2);\nfs.writeFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args));\nfs.writeFileSync(args.at(-1), Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 1, 2]));`);
+    const silentFfmpeg = await script(dir, "ffmpeg-silent", "");
+    const take = (media, ffmpegPath = webmFfmpeg) =>
+      recordSceneDemo(null, { template: "spotlight-card", headline: "x", features: [{ title: "Clip", media: { video, ...media } }], ffmpegPath });
+    await assert.rejects(take({ atMs: 500, clipMs: 4000, rate: 1.5, crop: { x: 0.1, y: 0.2, width: 0.8, height: 0.6 } }), /cirroPath, outDir and name/, "a good clip reaches the render step");
+    const args = JSON.parse(await fs.readFile(argsLog, "utf8"));
+    assert.deepEqual(args.slice(args.indexOf("-ss"), args.indexOf("-i") + 2), ["-ss", "0.5", "-t", "4", "-protocol_whitelist", "file", "-i", video]);
+    assert.ok(args.includes("-an") && args.includes("libvpx-vp9"));
+    assert.equal(args[args.indexOf("-vf") + 1], "crop=trunc(iw*0.8/2)*2:trunc(ih*0.6/2)*2:iw*0.1:ih*0.2,scale='trunc(min(1600,iw)/2)*2':-2,setpts=PTS/1.5,fps=30");
+    assert.match(args.at(-1), /\.webm$/, "a seekable file, not a pipe, so the clip keeps its duration");
+    await assert.rejects(take({}, silentFfmpeg), /no WebM clip/);
+    await assert.rejects(take({ rate: 8 }), /rate must be/);
+    await assert.rejects(take({ clipMs: 0 }), /clipMs must be/);
+    await assert.rejects(take({ crop: { x: 0.5, width: 0.8 } }), /crop needs/);
+    await assert.rejects(take({ video: "-i" }), /does not start with -/);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+const WEBM = `data:video/webm;base64,${Buffer.from([0x1a, 0x45, 0xdf, 0xa3]).toString("base64")}`;
+
+test("spotlight-card tours features as beats with device frames, one progress row and a closing CTA", () => {
+  const features = [
+    { title: "Terminal takes", text: "Secrets are scrubbed", media: { video: WEBM } },
+    { title: "Mac app", media: { image: PNG, frame: "window", title: "Pulse" } },
+    { title: "Web app", media: { image: PNG, frame: "browser", url: "pulse.test" } },
+    { title: "iPhone", media: { video: WEBM, frame: "phone" } },
+  ];
+  const html = renderSpotlightCardHtml({ headline: "Tour", features, cta: { label: "Try it" } });
+  assert.match(html, /<body class="scene-spotlight landscape devices">/);
+  assert.equal(count(html, '<section class="feature">'), 4);
+  assert.match(html, /<section class="feature"><h2>Terminal takes<\/h2><p>Secrets are scrubbed<\/p><\/section><section class="feature"><h2>Mac app<\/h2><\/section>/);
+  assert.match(html, /<figure class="device plain frame"><video class="screen" src="data:video\/webm;base64,[^"]+" muted playsinline preload="auto"/);
+  assert.match(html, /<figure class="device window frame"><div class="bar"><div class="lights">.*?<span>Pulse<\/span><span><\/span><\/div><img class="screen"/);
+  assert.match(html, /<span class="addr">.*?<span>pulse\.test<\/span><\/span>/);
+  assert.match(html, /<figure class="device phone"><video class="screen".*?<i class="island"><\/i><\/figure>/);
+  assert.match(renderSpotlightCardHtml({ headline: "x", features: [{ title: "a", media: { image: PNG, frame: "bare" } }] }), /<figure class="device bare"><img class="screen"/, "a bare scene carries no second frame");
+  assert.match(html, /<div class="progress in" style="--t:0.6" aria-hidden="true"><i><\/i><i><\/i><i><\/i><i><\/i><\/div>/);
+  assert.match(html, /<div class="cta tail"><span class="btn solid">Try it/, "the CTA waits for the last beat");
+  assert.doesNotMatch(html, /class="device[^"]* on/, "no beat shows before the choreography starts it");
+  assert.doesNotMatch(renderSpotlightCardHtml({ headline: "x", features: [features[0]] }), /class="progress/, "a single beat needs no progress row");
+  assert.match(renderSpotlightCardHtml({ headline: "x", aspect: "9:16", features }), /<body class="scene-spotlight portrait devices">/);
+  assert.match(renderSpotlightCardHtml({ headline: "x", media: { video: WEBM } }), /<figure class="device plain frame on in" style="--t:0.5"><video/, "a lone clip plays in place of the still");
+  assertEscaped(renderSpotlightCardHtml({ headline: "x", features: [{ title: XSS, text: XSS, media: { image: PNG, frame: "browser", url: XSS, alt: XSS } }] }));
+});
+
+test("spotlight-card rejects malformed features, frames and clips", () => {
+  const media = { image: PNG };
+  assert.throws(() => renderSpotlightCardHtml({ headline: "x", features: [] }), /1 to 6 features/);
+  assert.throws(() => renderSpotlightCardHtml({ headline: "x", features: Array.from({ length: 7 }, () => ({ title: "a", media })) }), /1 to 6 features/);
+  assert.throws(() => renderSpotlightCardHtml({ headline: "x", features: [{ media }] }), /features\[0\] needs a title/);
+  assert.throws(() => renderSpotlightCardHtml({ headline: "x", features: [{ title: "a" }] }), /needs a video or image/);
+  assert.throws(() => renderSpotlightCardHtml({ headline: "x", features: [{ title: "a", media: { ...media, frame: "tv" } }] }), /frame must be one of/);
+  assert.throws(() => renderSpotlightCardHtml({ headline: "x", features: [{ title: "a", media: { video: "data:video/mp4;base64,AAAA" } }] }), /WebM data URL/);
+  assert.throws(() => renderSpotlightCardHtml({ headline: "x", features: [{ title: "a", media: { video: `${WEBM}" onerror="x` } }] }), /WebM data URL/);
+});
+
+test("spotlight-card choreography paces each beat by its clip, then reveals the close", async () => {
+  const { session, calls } = fakeSession();
+  const evaluated = [];
+  session.page.evaluate = async (fn, arg) => {
+    evaluated.push(arg ?? String(fn).match(/spotlight\.(\w+)/)[1]);
+    return evaluated.length === 1 ? [4000, null] : undefined;
+  };
+  await SCENE_TEMPLATES["spotlight-card"].choreograph(session, { features: [{ dwellMs: 500 }, { durationMs: 2000 }], introMs: 10, outroMs: 20 });
+  assert.deepEqual(evaluated, ["ready", [0, 4500], [1, 2900], "finish"]);
+  assert.deepEqual(calls, [["hold", 10], ["hold", 500], ["hold", 2900], ["hold", 20]]);
+  const still = fakeSession();
+  still.session.page.evaluate = async () => [];
+  await SCENE_TEMPLATES["spotlight-card"].choreograph(still.session, { highlights: ["a"], outroMs: 5 });
+  assert.deepEqual(still.calls, [["hold", 4300], ["hold", 5]], "a card without devices keeps its fixed hold");
 });
 
 test("recordSceneDemo keeps a preset's own formats and defaults to mp4, gif and poster without one", async (t) => {

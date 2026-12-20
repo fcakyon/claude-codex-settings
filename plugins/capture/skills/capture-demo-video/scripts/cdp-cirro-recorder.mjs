@@ -46,7 +46,7 @@ const REDACTION_GUARD_MS = 50;
 const hostPlatform = () => ({ darwin: "macos", win32: "windows" })[process.platform] ?? "linux";
 
 /** Run fn over items with at most limit calls in flight, keeping result order. */
-async function mapLimit(items, limit, fn) {
+export async function mapLimit(items, limit, fn) {
   const results = new Array(items.length);
   let next = 0;
   const worker = async () => {
@@ -770,7 +770,6 @@ function resolveJob(options, defaults = {}) {
     renderHeight,
     fps: fpsValue,
     coverMs,
-    autoCover: coverMs === undefined && (cfg.name !== "classic" || formatList.includes("poster")),
   };
 }
 
@@ -839,7 +838,8 @@ async function renderOutputs(job, { rootDir, recordingPath, dimensions, sourceEn
     : job.autoZoom
       ? buildAutoCamera(storyActions, { viewport: dimensions, storyEndMs: storyEnd, wideZones, ...job.autoZoom })
       : [];
-  const coverMs = clampStory(job.coverMs ?? (job.autoCover ? autoCoverMs(camera, storyActions, storyEnd) : 0));
+  // Cirro inserts the cover before playback. Keep the settled poster out of the opening frame.
+  const coverMs = clampStory(job.coverMs ?? 0);
   const screenplay = {
     version: 1,
     recording: {
@@ -896,7 +896,7 @@ async function renderOutputs(job, { rootDir, recordingPath, dimensions, sourceEn
   const poster = async () => {
     if (!wants.has("poster")) return;
     try {
-      await frame(coverMs, posterFrame);
+      await frame(clampStory(job.coverMs ?? autoCoverMs(camera, storyActions, storyEnd)), posterFrame);
       if (stage) await applyStudioStage({ ...stage, input: posterFrame, output: output("-poster.png"), intro: undefined, outro: undefined });
       else await fs.copyFile(posterFrame, output("-poster.png"));
     } finally {
@@ -1304,7 +1304,7 @@ export async function createCdpCirroSession(browser, options = {}) {
     await sleep(beatMs + (holdMs ?? pacing.dwellMs) - Date.now());
   }
 
-  const scrollCenter = (locator) => locator.evaluate((el) => el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }));
+  const scrollCenter = (locator) => locator.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" }));
   async function locate(locator, opts = {}) {
     // Only a scroll moves the target, so only a scroll needs time to settle.
     if (opts.scroll !== false) {

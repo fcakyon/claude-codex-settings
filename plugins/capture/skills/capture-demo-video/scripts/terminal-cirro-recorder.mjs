@@ -360,6 +360,8 @@ function terminalRuntime() {
   const keys = document.querySelector(".keys");
   const win = document.querySelector(".window");
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, reduce ? 0 : ms));
+  // A short rest after output, so the last line, then its callout, read before the next prompt arrives.
+  const BEAT_MS = 260;
   let current = null;
   let scrollTarget = 0;
   let spinner = null;
@@ -447,13 +449,17 @@ function terminalRuntime() {
       el.firstChild.textContent = frames[0];
       follow();
     },
-    async print(lines, { delays = [], highlight = [], callout } = {}) {
+    // Spread long listings over 3.6 seconds in batches of at least one frame.
+    async print(lines, { lineDelayMs, highlight = [], callout } = {}) {
       const els = [];
-      for (const [i, tokens] of lines.entries()) {
-        els.push(line(tokens));
+      const each = reduce || !lines.length ? 0 : (lineDelayMs ?? Math.min(450, 3600 / lines.length));
+      const size = each > 0 ? Math.ceil(16 / each) : lines.length;
+      for (let i = 0; i < lines.length; i += size) {
+        if (i) await sleep(each * size);
+        for (const tokens of lines.slice(i, i + size)) els.push(line(tokens));
         follow();
-        await sleep(delays[i] ?? 0);
       }
+      if (each > 0 || callout) await sleep(BEAT_MS);
       // A failing command with no output still shows its exit badge, on a line of its own.
       if (callout && !els.length) {
         els.push(line([]));
@@ -463,7 +469,10 @@ function terminalRuntime() {
       const marked = els.filter((_, i) => marks.has(i));
       for (const el of marked) el.classList.add("hl");
       const anchor = marked.at(-1) ?? els.at(-1);
-      if (callout && anchor) anchor.append(Object.assign(document.createElement("span"), { className: `callout ${callout.tone ?? ""}`.trim(), textContent: callout.text }));
+      if (callout && anchor) {
+        anchor.append(Object.assign(document.createElement("span"), { className: `callout ${callout.tone ?? ""}`.trim(), textContent: callout.text }));
+        await sleep(BEAT_MS * 2);
+      }
       return { highlight: box(marked), printed: box(els) };
     },
     clear() {
@@ -553,10 +562,10 @@ body::before { content: ""; position: fixed; inset: 0; pointer-events: none; bac
 .title svg { flex: none; width: calc(13px * var(--s)); height: calc(13px * var(--s)); opacity: 0.75; }
 .badge { justify-self: end; padding: calc(2px * var(--s)) calc(7px * var(--s)); border: 1px solid var(--hairline); border-radius: calc(6px * var(--s)); color: var(--muted); font: 500 calc(11px * var(--s)) / 1.4 ${MONO_STACK}; letter-spacing: 0.02em; }
 .screen { position: relative; flex: 1; overflow: hidden; padding: calc(18px * var(--s)) calc(22px * var(--s)) calc(26px * var(--s)); color: var(--text); font: 400 var(--fs) / 1.62 ${MONO_STACK}; font-variant-ligatures: none; tab-size: 4; }
-.ln { min-height: 1.62em; margin: 0 calc(-8px * var(--s)); padding: 0 calc(8px * var(--s)); border-radius: calc(6px * var(--s)); white-space: pre-wrap; overflow-wrap: anywhere; transition: background-color 0.45s ease, box-shadow 0.45s ease; }
+.ln { min-height: 1.62em; margin: 0 calc(-8px * var(--s)); padding: 0 calc(8px * var(--s)); border-radius: calc(6px * var(--s)); white-space: pre-wrap; overflow-wrap: anywhere; transition: background-color 0.45s ease; }
 .ln.enter { animation: rise 0.26s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 .ln.cmd:not(:first-child) { margin-top: calc(8px * var(--s)); }
-.ln.hl { border-radius: 2px calc(6px * var(--s)) calc(6px * var(--s)) 2px; background: color-mix(in srgb, var(--accent) 12%, transparent); box-shadow: inset 2px 0 0 var(--accent); }
+.ln.hl { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .gap, .spin { color: var(--muted); }
 .gap { font-style: italic; }
 .ps { color: var(--accent); font-weight: 600; }
@@ -689,7 +698,7 @@ export async function recordTerminalDemo(browser, spec = {}) {
       const plain = lines.map(tokenText);
       const highlight = (step.highlightLines ?? []).flatMap((want) => (typeof want === "number" ? [want - 1] : plain.flatMap((textLine, i) => (textLine.includes(want) ? [i] : []))));
       const callout = typeof step.callout === "string" ? { text: step.callout } : step.callout;
-      const options = { delays: lines.map(() => step.lineDelayMs ?? 28), highlight, callout: callout && { ...callout, text: plainText(callout.text, on) } };
+      const options = { lineDelayMs: step.lineDelayMs, highlight, callout: callout && { ...callout, text: plainText(callout.text, on) } };
       const result = await term(([rows, opts]) => window.__term.print(rows, opts), [lines, options]);
       if (result.highlight) session.recordAction({ wallMs: session.stamp(), box: result.highlight, zoom: step.zoom, type: "output" });
       else if (result.printed && result.printed.height > height * 0.35) await overview();

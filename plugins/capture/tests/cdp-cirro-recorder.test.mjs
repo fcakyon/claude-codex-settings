@@ -939,6 +939,26 @@ test("waitForContentReady holds for reading time and scoped animations and skips
 });
 
 const hasVpx = hasFfmpeg && spawnSync("ffmpeg", ["-hide_banner", "-encoders"], { encoding: "utf8" }).stdout?.includes("libvpx");
+test("feature tours play a piped WebM to its end and close on the last feature with reduced motion", { skip: live.skip || !hasVpx }, async () => {
+  const bytes = execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=160x120:r=24:d=0.6", "-c:v", "libvpx", "-f", "webm", "pipe:1"]);
+  const media = { video: "data:video/webm;base64," + bytes.toString("base64") };
+  const spec = { template: "spotlight-card", headline: "Demo", cta: { label: "Open" }, keepOpen: true, introMs: 0, outroMs: 0, holdMs: 100 };
+  for (const reducedMotion of ["no-preference", "reduce"]) {
+    const first = reducedMotion === "reduce" ? { video: "/not-used.webm" } : media;
+    const features = [{ title: "First", media: first, dwellMs: 0 }, { title: "Last", media, dwellMs: 0 }];
+    const { session } = await recordSceneDemo(liveBrowser, { ...spec, features, reducedMotion });
+    try {
+      const page = session.page;
+      assert.equal(await page.locator(".feature.on h2").textContent(), "Last");
+      assert.equal(await page.locator(".device.on video").evaluate((clip) => clip.ended), reducedMotion !== "reduce");
+      assert.equal(await page.evaluate(() => document.body.classList.contains("finished")), true);
+      if (reducedMotion === "reduce") assert.equal(await page.locator(".tail").evaluate((el) => getComputedStyle(el).opacity), "1");
+    } finally {
+      await session.close();
+    }
+  }
+});
+
 test("waitForContentReady holds a looping video until it wraps, then settles", { skip: live.skip || (!hasVpx && "ffmpeg with libvpx is not installed") }, async () => {
   const dir = await tempDir("cirro-video-");
   execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=160x120:r=24:d=1", "-c:v", "libvpx", "-b:v", "200k", path.join(dir, "clip.webm")]);
@@ -952,6 +972,17 @@ test("waitForContentReady holds a looping video until it wraps, then settles", {
     await session.page.evaluate(() => document.body.replaceChildren(Object.assign(document.createElement("video"), { id: "still", src: "clip.webm", muted: true, width: 160, height: 120 })));
     const paused = await session.waitForContentReady("#still");
     assert.deepEqual([paused.mediaMs, paused.holdMs], [0, 950], "a paused video without autoplay never holds the beat");
+  } finally {
+    await session.close();
+  }
+});
+
+test("moveAndClick keeps an already visible control aligned inside a clipped panel", live, async () => {
+  const session = await createCdpCirroSession(liveBrowser, { width: 640, height: 400 });
+  try {
+    await session.page.setContent('<main style="width:320px;overflow:hidden"><div style="width:640px"><button style="margin-left:240px">Allow</button></div></main>');
+    await session.moveAndClick(session.page.locator("button"), { dwellMs: 0, settleMs: 0, glideMs: 40, preClickMs: 20, clickHoldMs: 20 });
+    assert.equal(await session.page.locator("main").evaluate((el) => el.scrollLeft), 0);
   } finally {
     await session.close();
   }
@@ -1000,7 +1031,9 @@ test("finishAndRender picks a settled poster without a preset and samples After 
     contactSheet: false,
   });
   const screenplay = JSON.parse(await fs.readFile(res.screenplayPath, "utf8"));
-  assert.ok(screenplay.edit.cover.at_ms > 0, `expected settled poster > 0, got ${screenplay.edit.cover.at_ms}`);
+  assert.equal(screenplay.edit.cover.at_ms, 0, "the video starts at the beginning without a flash of the poster");
+  const poster = (await tools.calls("cirro")).find((args) => args.includes(path.join(tools.dir, "reveal", "poster-frame.png")));
+  assert.ok(Number(poster[poster.indexOf("--at-ms") + 1]) > 0, "the separate poster shows the settled result");
   assert.ok(res.samples.some((sample) => path.basename(sample) === "at-950.png"), `expected After reveal sample at-950.png, got ${res.samples.join(", ")}`);
 });
 

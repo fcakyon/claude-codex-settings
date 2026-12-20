@@ -155,7 +155,7 @@ export const STUDIO_THEMES = deepFreeze({
 // characters of colors and gradients: no quotes, semicolons, braces, slashes or colons that could end the declaration.
 const CSS_VALUE = /^[a-z0-9#%.,()\s-]+$/i;
 const isCss = (value) => typeof value === "string" && CSS_VALUE.test(value);
-const isFraction = (value) => Number.isFinite(value) && value >= 0 && value <= 1;
+export const isFraction = (value) => Number.isFinite(value) && value >= 0 && value <= 1;
 const THEME_FIELDS = {
   backdrop: [isCss, "a CSS color or gradient"],
   ink: [isCss, "a CSS color"],

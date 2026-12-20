@@ -182,6 +182,8 @@ test("renderTerminalHtml draws the window chrome, caret and reduced-motion state
   assert.match(html, /"caret":"bar"/);
   assert.match(html, /--accent: #ff8800;/);
   assert.match(html, /@media \(prefers-reduced-motion: reduce\) \{[^}]*animation: none !important/);
+  assert.match(html, /\.ln\.hl \{ background: color-mix\(in srgb, var\(--accent\) 10%, transparent\); \}/, "a highlight is a quiet wash");
+  assert.doesNotMatch(html, /inset -?\d+px 0 0|border-left/, "no line draws a left edge accent");
   assert.doesNotMatch(renderTerminalHtml({ shell: null }), /class="badge"/);
   assert.match(renderTerminalHtml({ cwd: "~/app" }), /<span>~\/app<\/span>/);
 });
@@ -337,4 +339,85 @@ test("recordTerminalDemo swaps the first prompt, badges a silent failure and sur
   } finally {
     await session.close();
   }
+});
+
+// Stamp each line, callout and prompt as the page inserts it, so tests read real browser timing.
+function observeLines() {
+  const seen = (window.__seen = []);
+  new MutationObserver((records) => {
+    const t = performance.now();
+    for (const node of records.flatMap((r) => [...r.addedNodes])) {
+      if (node.nodeType !== 1) continue;
+      const kind = node.matches(".callout") ? "callout" : node.matches(".ln.cmd") ? "prompt" : node.matches(".ln:not(.running)") ? "line" : null;
+      if (kind) seen.push({ t, kind });
+    }
+  }).observe(document, { childList: true, subtree: true });
+}
+const fast = { enterDelayMs: 0, dwellMs: 0, charDelayMs: 1, jitterMs: 0 };
+
+async function recordSeen(spec) {
+  const browser = {
+    newContext: async (options) => {
+      const context = await liveBrowser.newContext(options);
+      await context.addInitScript(observeLines);
+      return context;
+    },
+  };
+  const { session } = await recordTerminalDemo(browser, { keepOpen: true, introMs: 0, outroMs: 0, ...spec });
+  try {
+    const { seen, color } = await session.page.evaluate(() => ({
+      seen: window.__seen,
+      color: [...document.querySelectorAll(".ln")].find((el) => el.textContent === "sk-••••••••")?.firstElementChild.style.color,
+    }));
+    return { commands: outputs(seen), color };
+  } finally {
+    await session.close();
+  }
+}
+const gaps = (marks) => marks.slice(1).map((m, i) => m.t - marks[i].t);
+/** Split stamps into each command's output: the lines and callout between its prompt and the next one. */
+const outputs = (seen) =>
+  seen.reduce((groups, mark) => {
+    if (mark.kind === "prompt") groups.push({ lines: [], callout: null, next: null });
+    else if (mark.kind === "line") groups.at(-1).lines.push(mark);
+    else groups.at(-1).callout = mark;
+    if (mark.kind === "prompt" && groups.length > 1) groups.at(-2).next = mark;
+    return groups;
+  }, []);
+
+test("recordTerminalDemo reveals scripted and exec output line by line, then its callout, then the prompt", live, async () => {
+  const five = Array.from({ length: 5 }, (_, i) => `step ${i + 1}`).join("\n");
+  const script = "for (let i = 1; i <= 4; i++) console.log('ok ' + i); console.log('\\x1b[31msk-proj-\\x1b[0mabcdefghijklmnopqrstuvwx')";
+  const run = await recordSeen({
+    steps: [
+      { type: "command", cmd: "build", output: five, callout: "done", ...fast },
+      { type: "exec", bin: process.execPath, args: ["-e", script], ...fast },
+    ],
+  });
+  // The first command reuses the page's initial prompt, so its output is the first group.
+  const [scripted, exec] = run.commands;
+  for (const [name, out] of Object.entries({ scripted, exec })) {
+    assert.equal(out.lines.length, 5, `${name} prints five lines`);
+    for (const gap of gaps(out.lines)) assert.ok(gap >= 420, `${name} lines arrive one at a time, got gaps ${gaps(out.lines).map(Math.round)}`);
+    assert.ok(out.next.t - out.lines.at(-1).t >= 240, `${name} rests on its last line before the prompt`);
+  }
+  assert.ok(scripted.callout.t - scripted.lines.at(-1).t >= 240, "the callout follows the last line after a beat");
+  assert.ok(scripted.next.t - scripted.callout.t >= 480, "the callout reads before the next prompt");
+  assert.equal(run.color, "var(--ansi-1)", "scrubbed exec output keeps its ANSI color");
+});
+
+test("recordTerminalDemo bounds the default reveal of large output, honors explicit delays and skips pacing under reduced motion", live, async () => {
+  const rows = (n) => Array.from({ length: n }, (_, i) => `row ${i + 1}`).join("\n");
+  const paced = await recordSeen({ steps: [{ type: "command", cmd: "seq 4000", output: rows(4000), ...fast }] });
+  const [pacedOutput] = paced.commands;
+  assert.equal(pacedOutput.lines.length, 4000);
+  const span = pacedOutput.lines.at(-1).t - pacedOutput.lines[0].t;
+  assert.ok(span >= 3000 && span < 6000, `4000 lines reveal within the shared budget, took ${Math.round(span)}ms`);
+  assert.ok(new Set(pacedOutput.lines.map((m) => m.t)).size <= 240, "large output arrives in frame-sized batches");
+  const explicit = await recordSeen({ steps: [{ type: "command", cmd: "seq 40", output: rows(40), lineDelayMs: 120, ...fast }] });
+  const [explicitOutput] = explicit.commands;
+  assert.ok(explicitOutput.lines.at(-1).t - explicitOutput.lines[0].t >= 39 * 115, "an explicit lineDelayMs paces every line past the default budget");
+  const still = await recordSeen({ reducedMotion: "reduce", steps: [{ type: "command", cmd: "ls", output: "a\nb\nc\nd", callout: "ok", ...fast }] });
+  const [stillOutput] = still.commands;
+  assert.ok(stillOutput.next.t - stillOutput.lines[0].t < 120, "reduced motion shows output, callout and prompt at once");
 });
