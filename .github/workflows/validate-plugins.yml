@@ -85,8 +85,8 @@ jobs:
           npm ci --prefix plugins/seo-skills/skills/seo-audit/scripts --ignore-scripts
           node --test .github/scripts/test_seo_audit.mjs
 
-      - name: Test test-audit surfacing and compliance audits
-        run: node --test plugins/test-audit/tests/*.test.mjs plugins/compliance/tests/*.test.mjs plugins/remote-mcp-skills/tests/*.test.mjs plugins/designmd-skills/tests/*.test.mjs plugins/designmd-skills/skills/extract-design-md/tests/*.test.mjs
+      - name: Test capture recorder, test-audit surfacing and compliance audits
+        run: node --test plugins/capture/tests/*.test.mjs plugins/test-audit/tests/*.test.mjs plugins/compliance/tests/*.test.mjs plugins/remote-mcp-skills/tests/*.test.mjs plugins/designmd-skills/tests/*.test.mjs plugins/designmd-skills/skills/extract-design-md/tests/*.test.mjs
 
       - name: Test frontend skill sync and UI-slop auditor
         run: node --test .github/scripts/test_frontend_skills_sync.mjs plugins/frontend-design-skills/tests/*.test.mjs

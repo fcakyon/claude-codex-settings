@@ -7,4 +7,4 @@ description: This skill should be used when the user asks to "plan a demo", "out
 
 Find the live change, the reviewer who needs to see it, and the smallest interaction that proves it. Confirm the relevant route, initial state, and test data. Use one still for a fixed state, a matched pair for a comparison, or a short video when actions or timing matter.
 
-Write a short sequence with the starting view, each visible action, the expected result, and where to pause. Keep the control and its result on screen. Describe the evidence as a recording plan until it has actually been captured.
+Write a short sequence with the starting view, each visible action, the expected result, and where to pause so each click can be read. Keep the control and its result on screen and show wide sections uncropped. Describe the evidence as a recording plan until it has actually been captured.
