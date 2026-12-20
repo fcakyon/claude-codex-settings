@@ -73,7 +73,7 @@ if (i >= 0) recent = `…[this is only the newest ${records.length} turns of a l
 if (records.length) {
   const token = randomUUID().slice(0, 8);
   const context = () =>
-    `You are reviewing an in-progress Claude Code session. Below is the recent conversation, most recent last, the same history the built-in advisor tool would see. Weigh the specific question in the caller's prompt against this actual context, not just the caller's summary of it.
+    `You are reviewing an in-progress Claude Code session. Below is the recent conversation, most recent last. Weigh the specific question in the caller's prompt against this actual context, not just the caller's summary of it.
 
 Confirmation token: ${token}
 
