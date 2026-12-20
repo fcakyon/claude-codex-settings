@@ -66,7 +66,7 @@ if (transcriptIndex !== -1) {
   if (recent.length > MAX) recent = "…[older turns truncated for length]\n" + recent.slice(-MAX);
   if (i >= 0) recent = `…[this is only the newest ${records.length} turns of a longer session]\n` + recent;
   if (records.length)
-    context = `You are reviewing an in-progress Claude Code session. Below is the recent conversation, most recent last, the same history the built-in advisor tool would see. Weigh the question against this actual context, not just the caller's summary of it.
+    context = `You are reviewing an in-progress Claude Code session. Below is the recent conversation, most recent last. Weigh the question against this actual context, not just the caller's summary of it.
 
 Long turns are shortened and marked \`…[truncated]\`. Full session: ${transcript}, one JSON record per line, newest last. Grep it for a term, number, or phrase you are chasing; never read it whole.
 
