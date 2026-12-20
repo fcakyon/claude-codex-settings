@@ -755,6 +755,35 @@ test('assertTextFit detects clipping, ellipsis, extrusion, and tight edges in tr
   assert.ok(extra.violations.some(({target}) => target === 'div#custom'));
 });
 
+test('default text fit catches boxed labels inside roomy controls and standalone badges', {skip: !process.env.QA_BROWSER_EXECUTABLE}, async t => {
+  const {assertTextFit, overflow} = await import('../scripts/layout.mjs');
+  const root = await mkdtemp(path.join(tmpdir(), 'qa-badge-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const context = await openBrowser({root, browser: {actionDelayMs: 0}}, root, []);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.setContent(`
+    <style>
+      button { width:260px }
+      span { display:inline-flex; font:16px/24px monospace; white-space:nowrap; width:18px }
+      #nested { border:1px solid green }
+      #solo, #grid { background:#eee; white-space:normal }
+      #grid { display:inline-block }
+    </style>
+    <button><span id="nested"><i></i>AHP</span></button>
+    <div style="display:flex"><span id="solo"><b>SHM</b></span></div>
+    <div style="display:grid"><span id="grid"><b>ABC</b></span></div>
+    <span>Unboxed</span>
+  `);
+  assert.deepEqual(await overflow(page), []);
+  await assertTextFit(page, {selector: 'button'});
+  const result = await assertTextFit(page, {}, noThrow);
+  assert.deepEqual(result.violations.map(v => [v.kind, v.label]), [['extruded-x', 'AHP'], ['extruded-x', 'SHM'], ['extruded-x', 'ABC']]);
+  await assert.rejects(assertTextFit(page, {root: 'button'}), /extruded-x span#nested "AHP"/);
+  await page.addStyleTag({content: 'span { width:max-content }'});
+  await assertTextFit(page);
+});
+
 test('assertLocaleFit checks each locale and viewport, restores the original viewport, and counts one suite assertion', {skip: !process.env.QA_BROWSER_EXECUTABLE}, async t => {
   const {assertLocaleFit} = await import('../scripts/layout.mjs');
   const root = await mkdtemp(path.join(tmpdir(), 'qa-locale-fit-'));
