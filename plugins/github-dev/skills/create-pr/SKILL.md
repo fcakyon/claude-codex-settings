@@ -86,12 +86,23 @@ Examples from merged PRs:
 
 ## Visual Proof
 
+- Before capturing, list every distinct rendered surface affected by the branch (including pages or modals affected by shared component or stylesheet edits) and confirm each one appears in at least one still or recording.
 - If Capture is installed, use `capture:capture-screenshot` for stills and `capture:capture-demo-video` for interactions. Keep the user's requested media format.
 - For a visible change, compare the same state before and after across the capture matrix in `frontend-testing-debugging` when installed, otherwise across every affected surface, viewport and theme. Put stills side by side in a Markdown table. For timing or interaction, link recordings at the action and say what to watch. A reviewer inspecting tab padding should see where the pointer lands and which tab becomes active. [Recorded interaction](https://github.com/pingdotgg/t3code/pull/47029)
 - To capture a clean `Before` baseline without losing local work, check out `origin/<base>` with `git worktree add --detach <tmp-dir> origin/<base>`, reuse dependencies when the lockfile matches `HEAD`, build and screenshot both revisions with deterministic inputs, then run `git worktree remove <tmp-dir>`.
 - **Never commit screenshots or assets into the repo** (including `.github/pr-assets/`) and **never upload visuals to GitHub releases (`releases/download/`)**.
-- Verify `gh --version` is `2.99.0` or newer (upgrade `gh` first when possible). Run `gh pr create` or `gh pr edit` from the repository root so visual hooks inspect the branch diff, repeat `--attach <path>` once per file (for example `--attach /tmp/pr-shots/before.png --attach /tmp/pr-shots/after.png`, never a glob like `--attach ./*.png`, up to 50 files per command), and reference the exact matching local path inline in `--body-file` so `gh` uploads each asset to GitHub `user-attachments`. Only pass `-R <owner>/<repo>` if running outside a Git checkout.
+- Verify `gh --version` is `2.99.0` or newer (upgrade `gh` first when possible). Run `gh pr create` or `gh pr edit` from the repository root so visual hooks inspect the branch diff, repeat `--attach <path>` once per file (for example `--attach /tmp/pr-shots/before.png --attach /tmp/pr-shots/after.png`, never a glob like `--attach ./*.png`, up to 50 files per command), and reference the exact matching local path inline in `--body-file` so `gh` uploads each asset to GitHub `user-attachments`. If `gh --attach` appends a video URL at the bottom instead of rewriting a local path on its own line, replace the local path and remove the appended duplicate with a follow-up `--body-file` edit without `--attach`. Only pass `-R <owner>/<repo>` if running outside a Git checkout.
 - If `gh >= 2.99.0` cannot be installed in this environment, write access is missing, or `--attach` fails, omit unuploaded local image paths from the published PR body, never invent attachment URLs, and return the local paths plus the Markdown table to the user for manual upload.
+
+## PR Artifacts
+
+Keep the PR body on the change summary and the decisive inline proof. When supporting evidence would crowd it (multi-screen visual comparison reports, interactive HTML galleries, long QA logs, benchmark tables, or design plans), publish it to the PR **Artifacts** tab with `gh pr-artifact` (`gh extension install github/gh-pr-artifact`, since core `gh` currently supports artifacts on issues only). See [Setup](../setup/SKILL.md) for CLI setup.
+
+- Use `generic` Markdown (`.md`) for screenshots, recordings, and visual tours. Repeat `--attach <file>` (up to 50 files) and put `![](./demo.mp4)` on its own blank-line-separated paragraph so GitHub rewrites it to a native player. If a video URL lands at the bottom instead, read the artifact back and fix it with `edit` by replacing the leftover local path and removing the duplicate.
+- Reserve `embedded_html` (`.html`) for self-contained inline HTML, CSS, SVG, or JS, or small `data:` URIs. GitHub shows it in a sandboxed iframe whose CSP blocks external or authenticated `user-attachments/assets` `<img>` and `<video>` loads, and `--attach` is Markdown-only.
+- Publish with `gh pr-artifact publish <pr> <file>[#<name>]`. Publishing again under the same name saves a new version for your account, bound to the PR head commit (pass `--commit ''` to keep it visible across new commits). Use `edit` to update a body or restore a version with `--restore-version`, and `list`, `view`, and `delete` to manage artifacts.
+- Link the published artifact (`https://github.com/<owner>/<repo>/pull/<pr>/artifacts/<n>`) from the PR body. When your host provides `pull_request_read` with `include: ["artifacts"]`, use it to read stored metadata.
+- Redact every artifact as in Step 3 before publishing.
 
 ## Example
 

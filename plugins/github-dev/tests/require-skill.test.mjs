@@ -51,6 +51,8 @@ test('PR edits need a skill only when they change the title or body', t => {
   assert.equal(run(bash("gh pr edit 5 --body 'new'")), '')
   assert.match(run(bash("gh issue create --title 'Bug' --body 'x'")), /create-issue/)
   assert.equal(run(bash('gh issue comment 5 --body ok')), '')
+  assert.equal(run(bash('gh pr-artifact publish 5 tour.md')), '')
+  assert.equal(run(bash('gh issue artifact create 5 report.md')), '')
 })
 
 test('session signals last 12 hours while cwd fallback signals expire after three hours', t => {

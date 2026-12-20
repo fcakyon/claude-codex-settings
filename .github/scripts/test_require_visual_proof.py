@@ -5,12 +5,20 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-HOOK = REPO_ROOT / "plugins" / "github-dev" / "hooks" / "scripts" / "require_visual_proof.py"
+SCRIPTS = REPO_ROOT / "plugins" / "github-dev" / "hooks" / "scripts"
+HOOK = SCRIPTS / "require_visual_proof.py"
+ASSET = "https://github.com/user-attachments/assets/00000000-0000-0000-0000-000000000001"
+RAW_IMAGE = "![b](https://raw.githubusercontent.com/o/r/main/b.png)"
+
+sys.path.insert(0, str(SCRIPTS))
+from gh_command import has_html_comment, strip_html_comments  # noqa: E402
 
 
 class RequireVisualProofTest(unittest.TestCase):
@@ -204,6 +212,94 @@ class RequireVisualProofTest(unittest.TestCase):
             self.run_hook('gh pr create --body "plain unicode PR"')["hookSpecificOutput"]["permissionDecision"],
             "deny",
         )
+
+    def run_body(self, body: str, subcommand: str = "create --title t") -> dict | None:
+        """Run the hook on a PR command whose body comes from a file written byte for byte."""
+        body_file = self.repo / "body.md"
+        body_file.write_bytes(body.encode())
+        return self.run_hook(f"gh pr {subcommand} --body-file {body_file}")
+
+    def test_standalone_lowercase_asset_url_counts_as_proof(self) -> None:
+        """Accept a lowercase user-attachments UUID alone in its paragraph with LF, CRLF, or three spaces of indent."""
+        for label, body in (
+            ("LF", f"Update spacing.\n\n{ASSET}\n"),
+            ("CRLF", f"Update spacing.\r\n\r\n{ASSET}\r\n"),
+            ("three-space indent", f"Update spacing.\n\n   {ASSET}  "),
+            ("asset only", ASSET),
+            ("asset between paragraphs", f"One.\n\n{ASSET}\n\nTwo.\n"),
+        ):
+            with self.subTest(label=label):
+                self.assertIsNone(self.run_body(body))
+
+    def test_other_asset_url_shapes_are_not_proof(self) -> None:
+        """Deny asset URLs that are malformed, inline, fenced, quoted, or hidden in comments and raw HTML blocks."""
+        uuid = "abcdef01-2345-6789-abcd-ef0123456789"
+        for label, body in (
+            ("all-zero non-UUID", "https://github.com/user-attachments/assets/" + "0" * 36),
+            ("lowercase UUID in the wrong path", f"https://github.com/user-attachments/files/{uuid}"),
+            ("uppercase UUID", f"https://github.com/user-attachments/assets/{uuid.upper()}"),
+            ("uppercase host", f"https://GITHUB.COM/user-attachments/assets/{uuid}"),
+            ("trailing suffix", f"{ASSET}-extra"),
+            ("trailing query", f"{ASSET}?raw=1"),
+            ("inline prose", f"See {ASSET} for the demo."),
+            ("adjacent line", f"Intro\n{ASSET}\n"),
+            ("four-space indent", f"Intro\n\n    {ASSET}\n"),
+            ("fenced", f"```\n{ASSET}\n```"),
+            ("inline backticks", f"`{ASSET}`"),
+            ("HTML comment", f"<!--\n{ASSET}\n-->"),
+            ("unclosed comment", f"Summary\n\n<!--\n{ASSET}\n"),
+            ("comment-split URL", f"{ASSET[:40]}<!-- x -->{ASSET[40:]}"),
+            ("pre block", f"<pre>\n{ASSET}\n</pre>"),
+            ("uppercase pre block", f"<PRE>\n{ASSET}\n</PRE>"),
+            ("unclosed pre block", f"Summary\n\n<pre>\n\n{ASSET}\n"),
+        ):
+            with self.subTest(label=label):
+                output = self.run_body(body)
+                self.assertEqual(output["hookSpecificOutput"]["permissionDecision"], "deny")
+                self.assertIn("visual proof", output["hookSpecificOutput"]["permissionDecisionReason"])
+        output = self.run_body(f"{ASSET}\n", "edit feat-branch")
+        self.assertIsNone(output)
+        output = self.run_body(f"<!--\n{ASSET}\n-->", "edit feat-branch")
+        self.assertEqual(output["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_comments_cannot_hide_a_forbidden_image(self) -> None:
+        """Strip comments before code spans and fences so neither can hide a forbidden image host."""
+        for label, body in (
+            ("backtick-masked close", f"<!-- note `-->` {RAW_IMAGE}"),
+            ("fence inside comment", f"<!--\n```\n-->\n{RAW_IMAGE}\n"),
+        ):
+            with self.subTest(label=label):
+                output = self.run_body(body)
+                self.assertEqual(output["hookSpecificOutput"]["permissionDecision"], "deny")
+                self.assertIn("raw.githubusercontent.com", output["hookSpecificOutput"]["permissionDecisionReason"])
+
+    def test_comment_helpers_keep_structure_and_run_in_linear_time(self) -> None:
+        """Blank comments without splicing neighbours and finish a long unclosed comment quickly."""
+        self.assertEqual(strip_html_comments("a<!-- x -->b"), "a b")
+        self.assertEqual(strip_html_comments("a<!--\nx\ny\n-->b"), "a\n\n\nb")
+        self.assertEqual(strip_html_comments("a<!-- x\ny"), "a\n")
+        self.assertEqual(strip_html_comments("no comment"), "no comment")
+        self.assertTrue(has_html_comment("a <!-- x --> b"))
+        self.assertFalse(has_html_comment("a <!-- x"))
+        self.assertFalse(has_html_comment("a --> <!--"))
+        hostile = "<!--" * 7500
+        started = time.perf_counter()
+        self.assertEqual(strip_html_comments(hostile).strip(), "")
+        self.assertFalse(has_html_comment(hostile))
+        self.assertLess(time.perf_counter() - started, 0.1)
+        output = self.run_body(hostile)
+        self.assertEqual(output["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_artifact_commands_do_not_trip_visual_proof(self) -> None:
+        """Leave issue and PR artifact writes alone on a branch that changes UI files."""
+        for command in (
+            "gh pr-artifact publish 5 tour.md",
+            "gh pr-artifact edit 5 --body 'plain'",
+            "gh issue artifact create 5 report.md",
+            "gh extension exec pr-artifact publish 5 tour.md",
+        ):
+            with self.subTest(command=command):
+                self.assertIsNone(self.run_hook(command))
 
 
 if __name__ == "__main__":
