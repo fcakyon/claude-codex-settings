@@ -772,8 +772,9 @@ for (const engine of process.env.QA_WEBKIT ? ['chromium', 'webkit'] : ['chromium
         #split { width:12ch }
         #rtl { width:max-content }
         #balanced { width:18ch }
+        .center { width:19ch; text-align:center }
       </style>
-      <header>
+      <header id="intro">
         <h1>Make room for more movie nights.</h1>
         <p>Choose what to skip. Keep love.</p>
       </header>
@@ -781,7 +782,14 @@ for (const engine of process.env.QA_WEBKIT ? ['chromium', 'webkit'] : ['chromium
       <div id="rtl" role="heading" dir="rtl">نختار هذا الفيلم</div>
       <h2 id="mixed" style="width:12ch">Visit <bdo dir="rtl">any alternative</bdo></h2>
       <h2 id="vertical" style="writing-mode:vertical-rl;height:12ch;width:auto">First second third</h2>
+      <h2 class="center" id="short">Your next meeting, now.</h2>
+      <h2 class="center" id="offset" style="text-align-last:left">Your next meeting, remembered.</h2>
+      <h2 class="center" id="three">Bring everyone to your next meeting, remembered.</h2>
+      <header><h3>Why it matters</h3><p class="center" id="subtitle">Your next meeting, remembered.</p></header>
       <section>
+        <h2 class="center">Your next meeting, remembered.</h2>
+        <h2 class="center" style="width:16ch">Keep this draft available</h2>
+        <div class="center" role="heading">Your <em>next</em> meeting, <b>remem</b>bered.</div>
         <h3>Choose any <span style="display:flex">plan</span></h3>
         <h3>Choose any <span style="display:grid">plan</span></h3>
         <h3>Choose any <span style="display:inline-block;width:4ch">free plan</span></h3>
@@ -807,12 +815,15 @@ for (const engine of process.env.QA_WEBKIT ? ['chromium', 'webkit'] : ['chromium
       ['stranded-word', 'h1', 'nights.'], ['stranded-word', 'p', 'love.'],
       ['stranded-word', 'h2#split', 'izle'], ['stranded-word', 'div#rtl', 'الفيلم'],
       ['stranded-word', 'h2#mixed', 'alternative'], ['stranded-word', 'h2#vertical', 'third'],
+      ['stranded-word', 'h2#short.center', 'now.'], ['stranded-word', 'h2#offset.center', 'remembered.'],
+      ['stranded-word', 'h2#three.center', 'remembered.'],
+      ['stranded-word', 'p#subtitle.center', 'remembered.'],
     ]);
     await assert.rejects(assertLayout(page, {root: 'header', viewports: [390]}), /390x900.*stranded-word.*nights.*text-wrap: balance/);
     await assertTextFit(page, {root: 'section'});
     await assertTextFit(page, {root: 'header', allowStrandedWordSelector: 'header'});
     await page.addStyleTag({content: 'header { text-wrap: balance }'});
-    await assertLocaleFit(page, {root: 'header', locales: ['en'], switchLocale: async () => {}});
+    await assertLocaleFit(page, {root: '#intro', locales: ['en'], switchLocale: async () => {}});
   });
 }
 
