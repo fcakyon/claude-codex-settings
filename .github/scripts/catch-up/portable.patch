@@ -1,0 +1,75 @@
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -2,3 +2,3 @@
+ name: catch-up
+-description: Trigger this if the user says 'catch up' or 'catch me up'.
++description: This skill should be used when the user says "catch up", "catch me up", or "where did we leave off?" about an earlier task, branch, or pull request.
+ ---
+@@ -10,6 +10,5 @@
+
+-A "catch up" request authorizes closing this thread's own PRs/issues, posting
+-the teammate handoff comment, rebasing with `--force-with-lease`, cleaning up
+-task-started resources, and settling on Drop. Never merge or close a teammate's
+-PR. Use `leaving-pr-comments` for every GitHub comment.
++A catch-up request alone asks for a summary. Recommend actions unless the
++user has authorized them. Follow repository review and approval rules.
++Never merge or close a teammate's PR.
+
+@@ -17,4 +16,7 @@
+
+-Fetch latest `origin` and verify against live GitHub and the current default
+-branch:
++Recover the original goal and latest decisions from the conversation. Inspect
++the current branch, working tree and relevant changes. If there's a remote,
++fetch the current base and default branch. Check live PRs, issues, CI and
++reviews through the host's tools or `gh` on GitHub. When evidence is missing,
++say what you couldn't verify and continue with the available context.
+
+@@ -30,3 +32,5 @@
+
+-## 2A. DROP — close, notify, clean up, settle
++## 2A. DROP if the work is obsolete
++
++Explain what superseded the work and link the evidence. For authorized actions:
+
+@@ -41,25 +45,24 @@
+    recorded handle (task ID, PID after checking its command line, DB/branch
+-   name) — never by port, process name, or pattern. Leave shared data,
++   name). Never select by port, process name, or pattern. Leave shared data,
+    unhandled items, and user-owned dirty worktree files untouched and note
+    them. In T3 Code, call `unwatch_pull_request` if watching.
+-4. **Settle:** If every close and comment succeeded, call `t3_thread_organize`
+-   with `settle` as your last tool call when in T3 Code, then post a brief
+-   receipt. On any failure, report the blocker and leave the thread unsettled.
++4. **Settle:** Only when requested in T3 Code, call `t3_thread_organize`
++   with `settle` as your last tool call after all requested actions succeed.
++   Report any blocker and leave the thread unsettled on failure.
+
+-## 2B. CONTINUE — modernize and ELI5
++## 2B. CONTINUE if the work still matters
+
+-1. **Modernize:**
++1. **Check the approach:**
+    - Check base-branch changes since divergence for conceptual conflicts
+-     (changed APIs, invariants, or deleted/moved paths) — a clean rebase does
++     (changed APIs, invariants, or deleted/moved paths). A clean rebase does
+      not prove the implementation still fits.
+    - If the goal still holds but the implementation no longer fits, stop before
+-     pushing and note the smallest credible rewrite in the ELI5.
+-   - Otherwise rebase onto the freshly fetched base (use a disposable worktree
+-     if the active one has uncommitted user edits), verify intent with
+-     `git range-diff`, run focused checks for the touched area, and push with
+-     `--force-with-lease` against the pre-rebase head SHA.
+-   - With no PR yet, rebase a clean local branch onto latest base and leave
+-     dirty edits untouched.
+-2. **ELI5:** Leave the thread unsettled and summarize in plain English so the
+-   user can scan it in 15 seconds (no commit logs or diff play-by-play):
++     pushing and explain the smallest credible rewrite.
++   - For a requested refresh, rebase a clean task branch onto the freshly
++     fetched base, verify intent with `git range-diff` and run focused checks.
++     Preserve dirty edits. Only rewrite a published branch with authorization
++     and `--force-with-lease` pinned to the verified pre-rebase remote SHA.
++   - When installed, use `github-dev:resolve-pr-comments` for requested review
++     fixes and `github-dev:update-pr-summary` for requested PR description edits.
++2. **Summarize** in plain English so the user can scan it in 15 seconds:
+    - **What this is:** one sentence on the problem and why it still matters.

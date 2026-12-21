@@ -115,6 +115,9 @@ enabled = true
 [plugins."modern-web-guidance@claude-settings"]
 enabled = true
 
+[plugins."catch-up@claude-settings"]
+enabled = true
+
 [plugins."test-audit@claude-settings"]
 enabled = true
 

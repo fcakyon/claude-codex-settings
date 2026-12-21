@@ -467,6 +467,18 @@
       "category": "deployment"
     },
     {
+      "name": "catch-up",
+      "source": {
+        "source": "local",
+        "path": "./plugins/catch-up"
+      },
+      "policy": {
+        "installation": "INSTALLED_BY_DEFAULT",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "developer-tools"
+    },
+    {
       "name": "test-audit",
       "source": {
         "source": "local",

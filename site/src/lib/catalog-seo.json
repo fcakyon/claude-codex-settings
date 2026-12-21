@@ -175,6 +175,10 @@
       "title": "OpenShip deployment and app configuration skills",
       "description": "Deploy apps through OpenShip MCP and configure repositories through openship.json. Investigate builds and manage domains, storage, backups and upgrades."
     },
+    "catch-up": {
+      "title": "Pick up a coding task after a break",
+      "description": "Get a short recap of an old coding task. See what changed in the repository, whether someone already fixed the problem and what to do next."
+    },
     "test-audit": {
       "title": "Review test quality and remove duplicate coverage",
       "description": "Keep tests that protect real behavior and independent contracts. Audit weak or duplicate coverage and remove tests that only restate implementation details."
@@ -1064,6 +1068,11 @@
       "title": "Search the web and extract pages with Tavily",
       "description": "Choose Tavily search for discovery and extraction for known URLs. Retrieve website content with the tool suited to the information you need.",
       "related": ["tavily-tools/setup"]
+    },
+    "catch-up/catch-up": {
+      "title": "Check whether to resume a branch or pull request",
+      "description": "Compare the original goal with current code, open pull requests and review feedback. Find remaining blockers or see why the work can stop.",
+      "related": ["github-dev/resolve-pr-comments", "github-dev/update-pr-summary"]
     },
     "test-audit/test-audit": {
       "title": "Audit tests and remove low value coverage",

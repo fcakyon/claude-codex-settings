@@ -216,6 +216,7 @@
     "designmd-skills@claude-settings": true,
     "modern-web-guidance@claude-settings": true,
     "seo-skills@claude-settings": true,
+    "catch-up@claude-settings": true,
     "test-audit@claude-settings": true,
     "agent-browser@claude-settings": true,
     "intelligent-compact@claude-settings": false,
