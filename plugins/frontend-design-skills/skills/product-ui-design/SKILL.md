@@ -9,7 +9,7 @@ description: This skill should be used when the user asks to "polish the UI", "i
 
 Walk the shortest real path to the user's result, including Back, interruptions and one failure. Ask what each visible control lets the user decide, and delete controls for work the app can do itself during connection, save or sync. See [account controls and background work](references/control-examples.md#account-identity-and-action).
 
-Carry place, selection, focus and draft through sign-in, navigation, panels and retries. Retry in place only where a retry can succeed, otherwise name the cause and the fixing action, such as **Sign in**. Keep progress visible until the destination renders. See [resume after sign-in](references/control-examples.md#resume-after-sign-in) and [save and retry](references/control-examples.md#save-and-retry).
+Carry place, selection, focus and draft through sign-in, navigation, panels and retries. Retry in place only where a retry can succeed. Otherwise the message holds the button that fixes it, such as **Reconnect** or **Sign in**, never just **Dismiss** or directions to another page. See [notices that carry their fix](references/control-examples.md#bad-vs-good-notices-that-carry-their-fix). Keep progress visible until the destination renders. See [resume after sign-in](references/control-examples.md#resume-after-sign-in) and [save and retry](references/control-examples.md#save-and-retry).
 
 Keep [owner, due date and meaningful state](references/control-examples.md#bad-vs-good-row-metadata) visible. A checkmark means complete. Follow [row actions](references/control-examples.md#bad-vs-good-row-actions) for rest, hover and touch.
 
@@ -82,7 +82,7 @@ Show position in long sequences with a quiet count such as `4/35`. Use motion to
 ## Verify the journey
 
 1. Test with linked sample records that produce realistic outcomes, plus long labels, crowded lists and empty states. Show actual captures, label recreations and state what remains unverified.
-2. Exercise success, failure and recovery with keyboard, pointer and touch. A drag must not also trigger a click. Check focus after dismissal, selection after Back, and draft after a panel closes.
+2. Exercise success, failure and recovery with keyboard, pointer and touch. For every error a person can settle, press its button and count the steps to the fix. One is right. Repeat it from each surface that starts the action, since a list, a detail view and a native app often show the same failure differently or not at all. A drag must not also trigger a click. Check focus after dismissal, selection after Back, and draft after a panel closes.
 3. Check light and dark on each platform at supported sizes, including the first paint after a theme switch. Use the capture matrix in `frontend-testing-debugging` and [narrow rails](references/control-examples.md#bad-vs-good-narrow-rails-and-translated-labels).
 4. Compare actual before and after captures at the same viewport and state. Check for clipped labels, stuck hover states and overlays blocking controls.
 5. Demonstrate a useful result. Aim at the live control, hold on the change long enough to read it, hide the idle cursor and skip clicks that only tour tabs.
@@ -97,6 +97,7 @@ node scripts/audit-ui-slop.mjs <dir-or-file...> [--json] [--rule <id[,id...]>] [
 
 - Skips dependencies, build output and minified assets. Use `--include-tests` to scan tests.
 - Comments are masked. Add `ui-slop-ignore` or `ui-slop-ignore <rule-id>` on the finding's line or the line above for intentional exceptions.
+- `dead-end-notice` reads static JSX and HTML text only. Read messages that come from a server, and native Swift or Kotlin views, yourself.
 - Exit `1` means findings at or above `--fail-on` (default `review`), `0` none at that threshold, `2` usage error. `--fail-on fix` passes CI on review-only findings.
 
 ### Rules
@@ -119,6 +120,7 @@ node scripts/audit-ui-slop.mjs <dir-or-file...> [--json] [--rule <id[,id...]>] [
 | `text-only-feature-grid`  | review       | Multi-column bordered card grids with only heading and body text                                                      | Cards with icons, images, readouts or controls                                 | One live product surface or a table                                   |
 | `unaligned-inline-icon`   | review       | Horizontal icon plus text controls without center alignment (verify library triggers with `qa.assertInlineAlignment`) | Column stacks, icon-only controls, multi-line cards                            | `items-center`                                                        |
 | `detached-account-logout` | review       | Dead avatars in header, aside or nav and detached icon-only logout buttons                                            | Menu-trigger avatars, labeled **Sign out**                                     | Avatar menu with identity and **Sign out**                            |
+| `dead-end-notice`         | review       | Alerts that say reconnect, sign in again or allow access but only close                                               | Notices that hold or receive an action                                         | The fixing action beside a small close mark                           |
 | `crowded-row-actions`     | review       | Rows with two labeled buttons, three buttons, or two non-icon buttons and a link                                      | Decision pairs, full-row triggers, hidden actions, up to two named icons       | [Row actions](references/control-examples.md#bad-vs-good-row-actions) |
 | `tight-label-box`         | review       | Fixed narrow rails or controls with visible labels, unwrapped labeled button rows, multi-column date grids            | Icon-only, short codes, rows that wrap, stack or scroll, mobile 1-column grids | Room for translations, wrapping rows                                  |
 | `layout-containment-trap` | review       | Layout or paint containment, or a blur, transform or filter above a fixed descendant                                  | `contain: none`, `size`, `inline-size`, `style`, `::before` blur layers        | Remove containment, `overflow-x: clip`, `::before` blur               |

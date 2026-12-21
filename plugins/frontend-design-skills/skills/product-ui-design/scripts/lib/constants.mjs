@@ -19,6 +19,7 @@ export const RULES = [
   "tight-label-box",
   "unaligned-inline-icon",
   "detached-account-logout",
+  "dead-end-notice",
   "layout-containment-trap",
 ];
 
@@ -154,6 +155,7 @@ export const STRUCTURAL_RULES = new Set([
   "tight-label-box",
   "unaligned-inline-icon",
   "detached-account-logout",
+  "dead-end-notice",
 ]);
 export const HTML_VOID_TAGS = new Set([
   "area",
@@ -407,6 +409,10 @@ export const RULE_REMEDIES = {
   "unaligned-inline-icon": {
     suggestion: "Needs human context: add `items-center` (or `align-items: center`) to horizontal flex controls pairing an icon or logo with text.",
     example: '<button type="button" className="inline-flex items-center gap-2"><SearchIcon className="size-4" /> Search</button>',
+  },
+  "dead-end-notice": {
+    suggestion: "Put the fixing action in the notice, for the exact account and access the error names, and keep closing as a small secondary mark. See notices that carry their fix in control-examples.md.",
+    example: '<div role="alert"><p>Allow replies as {email}</p><button type="button" onClick={reconnect}>Reconnect</button><button type="button" aria-label="Dismiss" onClick={dismiss}><XIcon aria-hidden="true" /></button></div>',
   },
   "detached-account-logout": {
     logout: {

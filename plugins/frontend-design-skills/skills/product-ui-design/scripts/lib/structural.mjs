@@ -1690,6 +1690,50 @@ function checkDetachedAccountLogout(roots, masked, emit) {
   for (const root of roots) scanTightLogout(root, []);
 }
 
+const NOTICE_TAG_RE = /^(?:Inline)?(?:Alert|Banner|Callout|Notice|Toast|Snackbar)$/;
+const NOTICE_ROLES = new Set(["alert", "alertdialog", "status"]);
+// The person must act: "Reconnect your calendar", "Sign in again", "Allow microphone access", "Grant permission"
+const NOTICE_FIX_RE =
+  /\b(?:reconnect|re-?authenticate|re-?authori[sz]e|(?:sign|log) in again|(?:allow|enable|grant|restore|update)\b[^.!?]{0,40}\b(?:access|permissions?))\b/i;
+// The whole label must read as closing, since "Close and sign in" also carries the fix
+const NOTICE_CLOSE_RE =
+  /^(?:(?:dismiss|close|cancel|hide|ok|okay|got it|not now|later|x)(?: (?:(?:this|the) )?(?:alert|banner|dialog|message|notice|notification|toast))?|[×✕]|&times;)$/i;
+// An action the notice receives from elsewhere may be the fix
+const NOTICE_SLOT_RE = /\b(?:actions?|children|cta|buttons?|footer|link)\b/i;
+
+function checkDeadEndNotice(node, ancestors, emit) {
+  const isNotice = (n) => NOTICE_TAG_RE.test(n.tagName) || hasNodeRole(n, NOTICE_ROLES);
+  if (!isNotice(node) || ancestors.some(isNotice)) return;
+  const controlsIn = (n) => n.children.flatMap((c) => (isInteractiveElement(c) ? [c] : controlsIn(c)));
+  // An alert role often sits on the message alone, with its controls beside it
+  const holder = controlsIn(node).length ? node : (ancestors.at(-1) ?? node);
+  if ([node, holder].some((n) => NOTICE_SLOT_RE.test(n.tagText))) return;
+  if (getSubtreeExprs(holder).some((expr) => NOTICE_SLOT_RE.test(expr))) return;
+  const labels = controlsIn(holder).map((n) => {
+    const named = extractAttrValues(n.tagText, ["aria-label", "label", "title"])
+      .map((v) => (v.kind === "quoted" ? v.body : staticLiteralExpr(v.body)))
+      .find(Boolean);
+    return getSubtreeText(n) || named || "";
+  });
+  const message = [];
+  const visit = (n) => {
+    if (n !== node && isInteractiveElement(n)) return;
+    message.push(...n.ownTexts.map((t) => t.text), ...n.ownExprs.flatMap((e) => extractJsStringChunks(e.expr)));
+    n.children.forEach(visit);
+  };
+  visit(node);
+  const asks = message.join(" ").replace(/\s+/g, " ").match(NOTICE_FIX_RE);
+  // A control without a static label may be the fix, so only known close controls count against the notice
+  if (!asks || !labels.length || !labels.every((label) => NOTICE_CLOSE_RE.test(label.trim()))) return;
+  emit(
+    node.openOffset,
+    "dead-end-notice",
+    "review",
+    `Notice asks the person to "${asks[0]}" but its only control closes it.`,
+    RULE_REMEDIES["dead-end-notice"],
+  );
+}
+
 export function scanMarkupStructure(masked, ext, ruleFilter, emit) {
   if (!masked.includes("<")) return;
   const on = (rule) => !ruleFilter || ruleFilter.has(rule);
@@ -1707,6 +1751,7 @@ export function scanMarkupStructure(masked, ext, ruleFilter, emit) {
       checkRowActions(node, iconSymbols, emit);
     }
     if (on("unaligned-inline-icon")) checkUnalignedFlexControl(node, iconSymbols, emit);
+    if (on("dead-end-notice")) checkDeadEndNotice(node, ancestors, emit);
     if (on("tight-label-box")) checkTightLabelBox(node, ancestors, emit, hiddenBaseAbove);
     ancestors.push(node);
     for (const ch of node.children) walk(ch, hidden, hiddenBase);
