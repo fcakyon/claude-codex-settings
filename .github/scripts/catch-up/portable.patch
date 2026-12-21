@@ -1,101 +1,21 @@
 --- a/SKILL.md
 +++ b/SKILL.md
-@@ -2,3 +2,3 @@
- name: catch-up
--description: Trigger this if the user says 'catch up' or 'catch me up'.
-+description: This skill should be used when the user says "catch up", "catch me up", or "where did we leave off?" about an earlier task, branch, or pull request.
- ---
-@@ -10,6 +10,5 @@
-
--A "catch up" request authorizes closing this thread's own PRs/issues, posting
--the teammate handoff comment, rebasing with `--force-with-lease`, cleaning up
--task-started resources, and settling on Drop. Never merge or close a teammate's
+@@ -13,3 +13,3 @@
+ task-started resources, and settling on Drop. Never merge or close a teammate's
 -PR. Use `leaving-pr-comments` for every GitHub comment.
-+A catch-up request alone asks for a summary. Recommend actions unless the
-+user has authorized them. Follow repository review and approval rules.
-+Never merge or close a teammate's PR.
++PR. Follow the repository's rules for GitHub comments.
 
-@@ -17,4 +16,7 @@
-
--Fetch latest `origin` and verify against live GitHub and the current default
--branch:
-+Recover the original goal and latest decisions from the conversation. Inspect
-+the current branch, working tree and relevant changes. For authorized cleanup,
-+run `git fetch --prune <remote>` for each relevant remote without limiting the
-+fetch to specific branches. Otherwise fetch the base and default branch if available.
-+Check live PRs, issues, CI and reviews via host tools or `gh`. Note any gaps.
-
-@@ -30,3 +32,5 @@
-
--## 2A. DROP — close, notify, clean up, settle
-+## 2A. DROP if the work is obsolete
-+
-+Explain what superseded the work and link the evidence. For authorized actions:
-
-@@ -38,28 +42,45 @@
-    the user know directly if theirs won't merge.
--3. **Clean up:** Stop task-started processes and resources (dev servers,
--   watchers, tunnels, preview processes, temp databases/branches) strictly by
--   recorded handle (task ID, PID after checking its command line, DB/branch
--   name) — never by port, process name, or pattern. Leave shared data,
--   unhandled items, and user-owned dirty worktree files untouched and note
--   them. In T3 Code, call `unwatch_pull_request` if watching.
--4. **Settle:** If every close and comment succeeded, call `t3_thread_organize`
--   with `settle` as your last tool call when in T3 Code, then post a brief
--   receipt. On any failure, report the blocker and leave the thread unsettled.
-+3. **Stop resources:** Stop only this task's processes, watchers, tunnels and
-+   temporary databases by recorded handle. Verify a PID's command line first.
-+   Never select by port, process name or pattern. Leave shared resources alone.
-+   In T3 Code, call `unwatch_pull_request` if watching.
-+4. **Clean up Git:** Limit cleanup to this thread's recorded paths and branches.
-+   - Use `github-dev:clean-gone-branches` if installed for this task's gone
-+     branches. Reuse the fetch and inspection results across both skills.
-+     In `git branch -vv` and `git worktree list`, also check branches without
-+     an upstream, including worktrees recreated at the base after merge.
-+     Apply these checks to both groups before removing anything.
-+   - Verify each tip against the freshly fetched intended base with
-+     `git merge-base --is-ancestor <tip> <base>`. For a squash merge, verify
-+     the exact local tip was the merged PR head, the squash commit is on the
-+     base and its patch matches the PR. Preserve any extra local work.
-+   - Check `git status --short --ignored` in each candidate. Keep dirty, locked,
-+     shared or unverified copies and any user files. Protect primary checkouts
-+     and default branches throughout.
-+   - From a surviving checkout, remove verified clean linked worktrees with
-+     `git worktree remove <path>` before deleting their local branches with
-+     `git branch -d`. Never force deletion without explicit approval.
-+   - Remove a redundant standalone checkout only if it was created for this
-+     task and has no unique refs, stashes, files or other worktrees.
-+5. **Verify and settle:** Recheck branch refs, worktree registrations and paths.
-+   Report what was removed and what remains. If any requested action failed or
-+   remains unverified, explain the blocker and leave the thread unsettled.
-+   Only when requested in T3 Code, call `t3_thread_organize` with `settle` as
-+   the last tool call after verification.
-
--## 2B. CONTINUE — modernize and ELI5
-+## 2B. CONTINUE if the work still matters
-
--1. **Modernize:**
-+1. **Check the approach:**
-    - Check base-branch changes since divergence for conceptual conflicts
--     (changed APIs, invariants, or deleted/moved paths) — a clean rebase does
-+     (changed APIs, invariants, or deleted/moved paths). A clean rebase does
-      not prove the implementation still fits.
-    - If the goal still holds but the implementation no longer fits, stop before
--     pushing and note the smallest credible rewrite in the ELI5.
--   - Otherwise rebase onto the freshly fetched base (use a disposable worktree
--     if the active one has uncommitted user edits), verify intent with
--     `git range-diff`, run focused checks for the touched area, and push with
--     `--force-with-lease` against the pre-rebase head SHA.
--   - With no PR yet, rebase a clean local branch onto latest base and leave
--     dirty edits untouched.
--2. **ELI5:** Leave the thread unsettled and summarize in plain English so the
--   user can scan it in 15 seconds (no commit logs or diff play-by-play):
-+     pushing and explain the smallest credible rewrite.
-+   - For a requested refresh, rebase a clean task branch onto the freshly
-+     fetched base, verify intent with `git range-diff` and run focused checks.
-+     Preserve dirty edits. Only rewrite a published branch with authorization
-+     and `--force-with-lease` pinned to the verified pre-rebase remote SHA.
-+   - When installed, use `github-dev:resolve-pr-comments` for requested review
-+     fixes and `github-dev:update-pr-summary` for requested PR description edits.
-+2. **Summarize** in plain English so the user can scan it in 15 seconds:
-    - **What this is:** one sentence on the problem and why it still matters.
+@@ -44,2 +44,13 @@
+    them. In T3 Code, call `unwatch_pull_request` if watching.
++   Automatically remove this thread's verified Git resources. Include
++   `--prune` in step 1's fetch and reuse `github-dev:clean-gone-branches`
++   for gone branch checks if available. Also check worktrees recreated
++   without an upstream. Verify each tip is in the fetched base or is the
++   exact merged PR head whose patch matches the squash commit on the base.
++   Check `git status --short --ignored`. Preserve dirty, locked, shared or
++   unverified work, primary checkouts and default branches. From a surviving
++   checkout, remove clean task worktrees before deleting their local branches
++   (use `git branch -D` for verified squash merges). Remove redundant task
++   checkouts only if they have no unique refs, stashes, files or linked
++   worktrees. Verify removals before settling.
+ 4. **Settle:** If every close and comment succeeded, call `t3_thread_organize`

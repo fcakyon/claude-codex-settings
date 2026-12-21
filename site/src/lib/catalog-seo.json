@@ -181,7 +181,7 @@
     },
     "catch-up": {
       "title": "Pick up a coding task after a break",
-      "description": "Get a short recap of an old coding task. See what changed in the repository, whether someone already fixed the problem and what to do next."
+      "description": "Check whether an old task still matters. Refresh active branches or close obsolete pull requests, clean up worktrees and settle finished threads in T3 Code."
     },
     "test-audit": {
       "title": "Review test quality and remove duplicate coverage",
@@ -1080,8 +1080,8 @@
     },
     "catch-up/catch-up": {
       "title": "Check whether to resume a branch or pull request",
-      "description": "Compare the original goal with current code, open pull requests and review feedback. Find remaining blockers or see why the work can stop.",
-      "related": ["github-dev/resolve-pr-comments", "github-dev/update-pr-summary"]
+      "description": "Catch Up rebases and pushes active work. For finished tasks, it closes obsolete pull requests, notifies teammates and removes verified branches and checkouts.",
+      "related": ["github-dev/clean-gone-branches", "github-dev/update-pr-summary"]
     },
     "test-audit/test-audit": {
       "title": "Audit tests and remove low value coverage",

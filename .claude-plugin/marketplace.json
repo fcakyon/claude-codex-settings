@@ -586,8 +586,8 @@
     {
       "name": "catch-up",
       "source": "./plugins/catch-up",
-      "description": "Pick up an old task with a short summary of what changed and what to do next.",
-      "version": "1.1.0",
+      "description": "Refresh active branches or close obsolete pull requests and clean up their worktrees.",
+      "version": "2.0.0",
       "license": "MIT",
       "keywords": ["resume", "context", "pull-requests"],
       "category": "developer-tools",
