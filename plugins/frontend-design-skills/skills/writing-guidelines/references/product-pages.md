@@ -11,13 +11,21 @@ Lead with what happened or what the reader needs to do. Cut generic greetings, w
 Review landing copy against these rules:
 
 - Headline states the outcome in 4 to 7 sharp words, not corporate boilerplate or mechanism jargon (`Fast local search, minus the setup.`, not `Unified Enterprise Search Infrastructure Platform`)
-- Supporting line names who it is for and what it works with in one crisp sentence
+- Supporting line names who it is for and what it works with in one crisp sentence, kept to 1 or 2 balanced lines with no single-word orphan line
 - Keep modern, direct developer voice with zero corporate filler or buzzwords
+- For section subtitles, keep one only when it states a real reading rule (`Lower is better. Each metric has its own scale.`)
+- Name compact hero stats with concrete nouns (`6 OAuth2`, `1 binary`) instead of cryptic shorthand (`6 + 6`), and omit raw URL slugs (`/docs/slug/`) beside titled doc links
 - Primary action label names the real artifact: **Download for Mac**, **Open playground**, or **Add to Chrome**. Use **Get started** or **Sign in** only when the account itself is the product, and never **Learn more**
 - One entry action carries no rollout machinery: never **Request closed beta access**, **Apply for invite**, or **Sign in** beside **Request access**. Sign-in enrolls closed-beta and waitlist accounts and reports the result, so no **Join waitlist** gate comes first
 - Proof states only verified facts: real counts, integrations that work today and attributed quotes from real users. Remove a claim the repository or live product cannot confirm rather than soften it
 - A caption for an animated example names the one behavior it shows
 - Flag internal codenames, build names and roadmap items presented as shipped
+
+## Comparison matrices and cost charts
+
+- Write each feature-matrix row as a 3 to 7 word concrete outcome (`Sign-in in the same tab`, `Two Google accounts on one user`), never an abstract category (`Sign-in flow`) paired with a datasheet sentence
+- Keep comparison cells scannable: use checkmarks, horizontal dashes, or 1 to 3 word distinctions (`Popup`, `Links only`, `Manual`, `Automatic`) instead of multi-clause sentences or `"Not included"`
+- Pair each metric in a cost or footprint chart with a short plain takeaway (`40–80× less than Supabase`, `No database server`) and put caveats in one bottom footnote instead of repeating them per row
 
 ## SEO and share snippets
 

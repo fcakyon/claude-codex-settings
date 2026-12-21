@@ -1353,3 +1353,134 @@ Native `date`, `month`, and `time` inputs enforce wider intrinsic widths in iOS 
 | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | A list of window titles to choose what to capture.        | Highlight the window under the pointer and capture on click, with Escape to cancel and the list kept as a keyboard fallback.     |
 | A text field that expects a language code such as `tr-TR`. | A searchable popover with recent and preferred languages pinned first, each shown by name, and `Auto` as the default.            |
+
+## Bad vs good: connected accounts
+
+Listing every unconnected provider as a permanent row with `Connect` or `Connect another` bloats settings screens. Show only connected accounts, and place a compact `+` button in the card header to toggle inline provider tiles.
+
+```tsx
+// Bad: uppercase section kickers and permanent Connect rows for every provider
+<section>
+  <h2>Sign-in accounts</h2>
+  <h3>CONNECTED</h3>
+  <ul>{accounts.map(renderConnectedRow)}</ul>
+  <h3>ADD A SIGN-IN</h3>
+  <ul>
+    {providers.map((p) => (
+      <li key={p.id}>
+        <ProviderLogo provider={p.id} />
+        <span>{p.label}</span>
+        <button>{countOf(p.id) ? "Connect another" : "Connect"}</button>
+      </li>
+    ))}
+  </ul>
+</section>
+
+// Good: compact + toggle in header, auto-opened only when empty, Escape and connect restore focus
+<section>
+  <header className="flex items-start justify-between gap-3">
+    <h2>Sign-in accounts</h2>
+    {hasConnectable && accounts.length > 0 && (
+      <button
+        ref={addRef}
+        type="button"
+        aria-label="Add a sign-in"
+        aria-expanded={pickerOpen}
+        aria-controls="signin-picker"
+        onClick={() => setPickerOpen((open) => !open)}
+      >
+        <PlusIcon aria-hidden="true" />
+      </button>
+    )}
+  </header>
+  {(pickerOpen || accounts.length === 0) && hasConnectable && (
+    <div
+      id="signin-picker"
+      role="region"
+      aria-label="Add a sign-in"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && accounts.length > 0) {
+          setPickerOpen(false);
+          addRef.current?.focus();
+        }
+      }}
+    >
+      {providers.map((p) => renderCompactProviderTile(p))}
+    </div>
+  )}
+  <ul>{accounts.map(renderConnectedRow)}</ul>
+</section>
+```
+
+## Bad vs good: comparison matrix and cost chart
+
+Keep comparison tables scannable with a tinted product column, concrete outcome rows, and checkmarks or 1 to 3 word alternatives. Keep cost charts together in one card with one shared top legend, direct bar-end labels, discrete blocks for counts, and one bottom methodology footnote.
+
+```tsx
+// Bad: filler "Capability" column, multi-clause datasheet prose, and a redundant H2 subtitle
+<p>Every row compares our tool with the baseline using the same database.</p>
+<table>
+  <thead><tr><th>Capability</th><th>Product</th><th>Baseline</th></tr></thead>
+  <tbody>
+    <tr><th>Sign-in flow</th><td>Same-tab PKCE S256, HttpOnly cookie, 60s single-use ticket</td><td>Popup window</td></tr>
+    <tr><th>MCP server</th><td>CIMD, DCR, consent card, and client setup helpers</td><td>Not included</td></tr>
+  </tbody>
+</table>
+
+// Good: highlighted product column, outcome rows, short alternatives, and CSS-contained sr-only wrappers
+<div className="relative overflow-x-auto rounded-2xl border p-3">
+  <table className="matrix">
+    <thead>
+      <tr>
+        <th scope="col" className="relative"><span className="sr-only">Feature</span></th>
+        <th scope="col" className="matrix-us"><ProductMark /> Product</th>
+        <th scope="col"><BaselineMark /> Baseline</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><th scope="row">Sign-in in the same tab</th><td className="matrix-us"><CheckIcon /></td><td>Popup</td></tr>
+      <tr><th scope="row">Apple client secret renewal</th><td className="matrix-us">Automatic</td><td>Manual</td></tr>
+      <tr><th scope="row">OAuth 2.1 and MCP server</th><td className="matrix-us"><CheckIcon /></td><td><DashIcon /></td></tr>
+    </tbody>
+  </table>
+</div>
+
+// Good: one cost-chart card with shared legend, direct bar-end labels, and discrete unit blocks
+<section className="rounded-2xl border p-6">
+  <h2>What it costs to self-host</h2>
+  <p>Lower is better. Each metric has its own scale.</p>
+  <ul className="flex flex-wrap gap-6">{stacks.map((s) => <li key={s.id}>{s.logo} {s.name}</li>)}</ul>
+  <div className="grid gap-4 py-5 md:grid-cols-[260px_1fr]">
+    <div><h3>Idle RAM, 1 app</h3><p>40–80× less than Stack C</p></div>
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center gap-3"><span className="bar" style={{ ["--ratio"]: 0.012 }} /><span>37 MiB</span></div>
+      <div className="flex items-center gap-3"><span className="bar" style={{ ["--ratio"]: 1 }} /><span>1.5–3 GB</span></div>
+    </div>
+  </div>
+  <p className="text-xs text-muted">Stack A measured on Linux x86_64. Others are typical self-hosted estimates.</p>
+</section>
+```
+
+## Bad vs good: tabbed hero stage and dark-mode theme sync
+
+Top-align split hero columns beside variable-height tabbed previews, keep all panels mounted with `hidden`, and drive embedded widget themes and theme-toggle icons from CSS so SSR and external toggles stay aligned.
+
+```tsx
+// Bad: items-center jumps vertically on tab switch, unmounting replays loading spinners, React state desyncs theme icon
+<div className="grid items-center lg:grid-cols-12">
+  <HeroCopy />
+  <div className="lg:col-span-7">
+    {tab === "consent" && <ConsentCard theme={dark ? "dark" : "light"} />}
+    {tab === "mcp" && <MCPSetupCard theme={dark ? "dark" : "light"} />}
+  </div>
+</div>
+
+// Good: items-start, stable min-height, persistent hidden panels, and CSS theme="auto"
+<div className="grid items-start lg:grid-cols-12">
+  <HeroCopy />
+  <div className="lg:col-span-7 sm:min-h-[496px]">
+    <div hidden={tab !== "consent"}><ConsentCard theme="auto" /></div>
+    <div hidden={tab !== "mcp"}><MCPSetupCard theme="auto" /></div>
+  </div>
+</div>
+```

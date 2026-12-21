@@ -586,8 +586,8 @@ function hidesRowActions(node) {
     !tokens.some((t) => /^(?:sm|md|lg|xl|2xl):(?:flex|inline-flex|block|inline|grid|visible|opacity-100)$/.test(t));
 }
 
-const ROW_POSITIVE_DECISION_RE = /^(?:accept|approve|confirm|allow|merge|save|apply|restore)$/i;
-const ROW_NEGATIVE_DECISION_RE = /^(?:dismiss|decline|reject|deny|cancel|ignore|discard|keep separate|skip)$/i;
+const ROW_POSITIVE_DECISION_RE = /^(?:accept|approve|confirm|allow|merge|save|apply|restore|unlink|remove|delete|disconnect|revoke)$/i;
+const ROW_NEGATIVE_DECISION_RE = /^(?:dismiss|decline|reject|deny|cancel|ignore|discard|keep separate|keep|skip)$/i;
 
 function isBinaryDecisionPair(rowButtons) {
   if (rowButtons.length !== 2) return false;
@@ -605,38 +605,62 @@ function isFullRowNavigationButton(node) {
   return base.has("w-full") && (base.has("text-left") || base.has("text-start")) && hasSubtreeVisibleText(node);
 }
 
+function rowBranchViolates(subset) {
+  const btns = subset.filter((item) => item.kind !== "link");
+  const buttons = btns.length;
+  const labeled = btns.filter((item) => item.kind === "labeled").length;
+  const namedIcons = btns.filter((item) => item.kind === "namedIcon").length;
+  const links = subset.length - buttons;
+  if (buttons <= 2 && buttons === namedIcons) return false;
+  if (links === 0 && isBinaryDecisionPair(btns.map((item) => item.node))) return false;
+  return labeled >= 2 || buttons >= 3 || (buttons - namedIcons >= 2 && links >= 1);
+}
+
+function firstConflictTernaryId(items) {
+  const seen = new Map();
+  for (const { node } of items) {
+    for (const [id, arm] of node.branchPath ?? []) {
+      const prev = seen.get(id);
+      if (prev === undefined) seen.set(id, arm);
+      else if (prev !== arm) return id;
+    }
+  }
+  return null;
+}
+
+function hasViolatingRowBranch(items, depth = 0) {
+  const ternaryId = firstConflictTernaryId(items);
+  if (ternaryId === null) return rowBranchViolates(items);
+  const keepArm = (arm) =>
+    items.filter(({ node }) => !node.branchPath?.some(([id, a]) => id === ternaryId && a !== arm));
+  return hasViolatingRowBranch(keepArm(0), depth + 1) || (depth < 8 && hasViolatingRowBranch(keepArm(1), depth + 1));
+}
+
 function checkRowActions(row, iconSymbols, emit) {
-  const rowButtons = [];
-  let buttons = 0;
-  let labeled = 0;
-  let namedIcons = 0;
-  let links = 0;
+  const items = [];
   const visit = (node) => {
     if (isListRow(node) || hidesRowActions(node)) return;
     if (/\srole\s*=\s*["'](?:navigation|checkbox|switch|radio|tab)["']/i.test(node.tagText)) return;
     if (isFullRowNavigationButton(node)) {
-      links++;
+      items.push({ node, kind: "link" });
       return;
     }
     if (isButtonControl(node) || node.tagName.endsWith("Button") || getNodeBaseSet(node).has("button")) {
-      rowButtons.push(node);
-      buttons++;
-      if (hasVisibleButtonText(node)) labeled++;
+      if (hasVisibleButtonText(node)) items.push({ node, kind: "labeled" });
       else if (
         (extractAttrValues(node.tagText, ["aria-label", "aria-labelledby"]).some((v) => v.kind === "expr" ? hasMeaningfulButtonExpr(v.body) : v.body.trim()) ||
-          hasSubtreeTag(node, (child) => (getNodeBaseSet(child).has("sr-only") || getNodeBaseSet(child).has("visually-hidden")) && hasVisibleButtonText(child))) &&
+          hasSubtreeTag(node, (child) => isSrOnlyNode(child) && hasVisibleButtonText(child))) &&
         (node.tagName.endsWith("IconButton") || hasDirectInlineIcon(node, iconSymbols))
-      ) namedIcons++;
+      ) items.push({ node, kind: "namedIcon" });
+      else items.push({ node, kind: "other" });
     } else if (node.tagLow === "a" || node.tagName.endsWith("Link")) {
-      links++;
+      items.push({ node, kind: "link" });
     } else {
       node.children.forEach(visit);
     }
   };
   row.children.forEach(visit);
-  if (buttons <= 2 && buttons === namedIcons) return;
-  if (links === 0 && isBinaryDecisionPair(rowButtons)) return;
-  if (labeled >= 2 || buttons >= 3 || (buttons - namedIcons >= 2 && links >= 1)) {
+  if (hasViolatingRowBranch(items)) {
     emit(row.openOffset, "crowded-row-actions", "review",
       "Several controls share a list row. Check whether each needs to be visible on every item.",
       RULE_REMEDIES["crowded-row-actions"]);
@@ -738,10 +762,14 @@ function isAriaHiddenAttr(tagText) {
   return /\baria-hidden(?:\s*=\s*(?:["']true["']|\{\s*true\s*\})|(?=\s+(?:[A-Za-z_:@]|$)|\s*\/?>))/i.test(tagText);
 }
 
+function isSrOnlyNode(node, classes = getNodeBaseSet(node)) {
+  return classes.has("sr-only") || classes.has("visually-hidden");
+}
+
 function isHiddenTextNode(node, classes = getNodeBaseSet(node)) {
   if (node.tagLow === "svg" || node.tagLow === "title") return true;
   if (isAriaHiddenAttr(node.tagText)) return true;
-  return classes.has("sr-only") || classes.has("visually-hidden");
+  return isSrOnlyNode(node, classes);
 }
 
 function hasMeaningfulButtonExpr(expr) {
