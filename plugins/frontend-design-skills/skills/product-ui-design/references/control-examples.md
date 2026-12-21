@@ -330,6 +330,28 @@ async function submit() {
 }
 ```
 
+## Bad vs good: notices that carry their fix
+
+When the app knows what settles a problem, the notice holds that action. Take the account, provider and missing access from the error response, and open the provider's consent for exactly that. A general settings page where someone has to find the account and press Connect again is a second dead end.
+
+```tsx
+// Bad: the response named the account, the notice drops it and can only be closed
+<p role="alert">Reconnect calendar permission on the web to respond.</p>
+<button onClick={dismiss}>Dismiss</button>
+
+// Good: one press reaches consent for that account, and closing is secondary
+<p role="alert">Allow replies as {error.accountEmail}</p>
+<button onClick={() => startConsent({ provider: error.provider, email: error.accountEmail, access: "write" })}>
+  Reconnect
+</button>
+<button aria-label="Dismiss" onClick={dismiss}><XIcon aria-hidden="true" /></button>
+```
+
+- Show **Reconnect** only for errors that reconnecting settles. A conflict such as "The event changed" keeps its own message, even when it shares a status code.
+- Ask again for the access the account already had, so repairing sync does not remove replies.
+- Offer **Try again** for the same account after consent is cancelled or fails.
+- Consent must start in the browser that finishes it. An embedded web view that hands only the provider's page to the system browser loses its sign-in cookie, so hand over a link that starts the whole flow there.
+
 ## Resume after sign-in
 
 Return someone to the item and action they chose. This client-side example uses the host's sign-in route. Its handler validates the return path and stores it with the login transaction before leaving the site.

@@ -270,6 +270,7 @@ export function Landing() {
     "crowded-row-actions",
     "unaligned-inline-icon",
     "detached-account-logout",
+    "dead-end-notice",
     "sticky-viewport-gap",
     "layout-containment-trap",
   ]);
@@ -751,6 +752,28 @@ export function Controls() {
     "Controls.tsx:16:review",
     "Template.vue:3:review",
   ]);
+});
+
+test("dead-end-notice flags a notice that names a fix but only closes, sparing ones that hold or receive the action", (t) => {
+  const { findings } = runAudit(t, {
+    "Bad.tsx": [
+      '<div role="alert"><p>Reconnect calendar permission on the web to respond.</p><button onClick={close}>Dismiss</button></div>',
+      '<Alert><Alert.Title>Your session expired. Sign in again.</Alert.Title><Button isIconOnly aria-label="Close" onPress={close}><XIcon /></Button></Alert>',
+      '<Banner><p>Allow microphone access to record.</p><Button>Got it</Button></Banner>',
+      '<div role="alert"><p>Reconnect your calendar to reply.</p><button onClick={close}>×</button></div>',
+      '<div><p role="alert">Reconnect your calendar to reply.</p><button onClick={close}>Dismiss</button></div>',
+    ].join("\n"),
+    "Good.tsx": [
+      '<div role="alert"><p>Allow replies as {email}</p><button onClick={reconnect}>Reconnect</button><button aria-label="Dismiss" onClick={close}><XIcon /></button></div>',
+      '<Alert><p>Reconnect your calendar to reply.</p>{action}<Button>Dismiss</Button></Alert>',
+      '<Alert><p>Reconnect your calendar to reply.</p><Button onPress={run}>{label}</Button><Button>Dismiss</Button></Alert>',
+      '<div role="alert"><p>The event changed. Try again.</p><button>Dismiss</button></div>',
+      '<p>Reconnect your calendar to reply.</p>',
+      '<div role="alert"><p>Your session expired. Sign in again.</p><button onClick={go}>Close and sign in</button></div>',
+      '<div><p role="alert">Reconnect your calendar to reply.</p><button onClick={run}>Reconnect</button><button onClick={close}>Dismiss</button></div>',
+    ].join("\n"),
+  }, { rules: new Set(["dead-end-notice"]) });
+  assert.deepEqual(findings.map((f) => [path.basename(f.file), f.line]), [1, 2, 3, 4, 5].map((line) => ["Bad.tsx", line]));
 });
 
 test("detached-account-logout catches non-interactive chrome avatars and detached icon-only logout buttons while sparing menu triggers, tables, forms, and labeled sign-out", (t) => {
