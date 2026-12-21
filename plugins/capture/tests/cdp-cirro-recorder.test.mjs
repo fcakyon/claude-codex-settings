@@ -17,6 +17,7 @@ import {
   computeAdaptiveDwell,
   computeReadingDwell,
   createCdpCirroSession,
+  cursorOpacity,
   mapWallMsToEncodedMs,
   normalizeOverlayRect,
   parseJpegDimensions,
@@ -37,6 +38,8 @@ import {
   computeStageLayout,
   exportContactSheet,
   exportGif,
+  exportCursorVideo,
+  writeCursorLayer,
   validateStageOptions,
 } from "../skills/capture-demo-video/scripts/studio-stage.mjs";
 import { recordSceneDemo } from "../skills/capture-demo-video/scripts/scene-cirro-recorder.mjs";
@@ -708,6 +711,56 @@ test("wrapNativeRecording validates every argument before reading the source", a
   await assert.rejects(() => wrapNativeRecording({ ...base, events: [{ type: "click", source_ms: 0, position: { x: 1, y: 1 }, box: { x: 0, y: 0, width: -1, height: 2 } }] }), /events\[0\] needs a box/);
   await assert.rejects(() => wrapNativeRecording({ ...base, stage: { aspect: "2:1" } }), /Unknown aspect/);
   await assert.rejects(() => wrapNativeRecording(base), /ENOENT/);
+});
+
+test("idle pointer fades on story time and returns for the next real action", () => {
+  const position = { x: 4, y: 6 };
+  const alpha = cursorOpacity([
+    { type: "click", source_ms: 1000, position },
+    { type: "move", source_ms: 2100, position },
+    { type: "typing", source_ms: 2600 },
+    { type: "scroll", source_ms: 4000, position },
+    { type: "drag", source_ms: 5800, from: position, to: { x: 22, y: 10 } },
+    { type: "double_click", source_ms: 7800, position },
+  ], [{ start_ms: 0, end_ms: 6000, speed: 2 }, { start_ms: 8000, end_ms: 10000 }], 5000, 100, 1500);
+  const at = (ms) => alpha[1 + ms / 10];
+  assert.equal(alpha[0], 0, "cover in a quiet moment");
+  assert.deepEqual([at(0), at(500), at(1200), at(1380), at(1600)], [0, 255, 255, 0, 0]);
+  assert.ok(at(1290) > 0 && at(1290) < 255);
+  assert.ok(at(1950) > 0 && at(1950) < 255);
+  assert.deepEqual([at(2000), at(2800), at(2900), at(3900)], [255, 255, 255, 0]);
+});
+
+test("the fade mask keeps every WebM frame in sync at 30 fps", { skip: !hasFfmpeg }, async () => {
+  const dir = await tempDir("cursor-clock-");
+  const input = path.join(dir, "input.webm");
+  const output = path.join(dir, "out.mp4");
+  const cursorLayer = await writeCursorLayer(dir, { width: 64, height: 48, fps: 30 }, Buffer.alloc(30, 255));
+  execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "nullsrc=s=64x48:r=30:d=1,geq=lum='20+6*N':cb=128:cr=128", "-c:v", "libvpx-vp9", "-lossless", "1", input]);
+  await fs.copyFile(input, cursorLayer.video);
+  await exportCursorVideo({ ffmpegPath: "ffmpeg", input, outputs: [output], cursorLayer });
+  const frames = execFileSync("ffmpeg", ["-v", "error", "-i", output, "-vf", "scale=1:1,format=gray", "-f", "rawvideo", "-"]);
+  assert.equal(frames.length, 30);
+  assert.ok(frames.every((value, i) => i === 0 || value > frames[i - 1]));
+});
+
+test("cursor modes preserve keyboard events and skip unnecessary renders", async () => {
+  const tools = await fakeTools();
+  const sourcePath = path.join(tools.dir, "input.mp4");
+  await fs.writeFile(sourcePath, "");
+  const shortcut = { type: "shortcut", source_ms: 300, key: "A", modifiers: ["Control"] };
+  const options = { cirroPath: tools.cirro, ffmpegPath: tools.ffmpeg, sourcePath, outDir: tools.dir, name: "demo", formats: ["mp4"], stage: false, contactSheet: false, sampleFrames: false };
+  const events = [shortcut, { type: "move", source_ms: 500, position: { x: 1, y: 2 } }];
+  await assert.rejects(() => wrapNativeRecording({ ...options, cursor: "wrong" }), /cursor must/);
+  for (const cursor of ["always", "hidden", "auto"]) {
+    const take = await wrapNativeRecording({ ...options, cursor, events });
+    const script = JSON.parse(await fs.readFile(take.screenplayPath, "utf8"));
+    assert.deepEqual(script.recording.events, cursor === "hidden" ? [shortcut] : events);
+    assert.deepEqual((await fs.readdir(path.dirname(take.screenplayPath))).sort(), ["demo.mp4", "screenplay.json"]);
+  }
+  await wrapNativeRecording({ ...options, events: [shortcut] });
+  assert.equal((await tools.calls("cirro")).filter(([verb]) => verb === "render").length, 5);
+  assert.equal((await tools.calls("ffmpeg")).filter((args) => args.join(" ").includes("maskedmerge")).length, 1);
 });
 
 test("wrapNativeRecording strips hints, keeps an absolute source path and frames pointer beats", async () => {

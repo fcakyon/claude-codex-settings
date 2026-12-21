@@ -363,17 +363,41 @@ function fallbackFrameArgs(layout, theme, output) {
   return [...FFMPEG_HEAD, "-filter_complex", graph, "-map", "[out]", ...STILL_FLAGS, output];
 }
 
+// Each opacity sample fills all three planes of one 2x2 yuv420p frame.
+export async function writeCursorLayer(dir, render, alpha) {
+  const mask = path.join(dir, "opacity.yuv");
+  const pixels = Buffer.alloc(alpha.length * 6);
+  alpha.forEach((value, i) => pixels.fill(value, i * 6, i * 6 + 6));
+  await fs.writeFile(mask, pixels);
+  return { ...render, video: path.join(dir, "clean.webm"), mask };
+}
+
+// Both Cirro passes share the same crop, camera, redactions and timeline. Fade only the pointer.
+function cursorInputs({ video, mask, width, height, fps }) {
+  return {
+    args: [...fileInput(video), "-f", "rawvideo", "-pixel_format", "yuv420p", "-video_size", "2x2", "-framerate", String(fps), ...fileInput(mask)],
+    // Match WebM millisecond timestamps so maskedmerge never inserts a frame between source frames.
+    graph: `[2:v]settb=1/1000,scale=${width}:${height}:flags=neighbor[alpha];[1:v][0:v][alpha]maskedmerge`,
+  };
+}
+
+export async function exportCursorVideo({ ffmpegPath, input, outputs, cursorLayer, audio, draft }) {
+  const { args, graph } = cursorInputs(cursorLayer);
+  await run(ffmpegPath, [...FFMPEG_HEAD, ...fileInput(input), ...args, ...encodeOutputs([graph + "[video]"], "video", outputs, audio, draft, 0)]);
+}
+
 /**
  * One filtergraph: pad the video into place, lay the frame over it, then join any slates and split per output.
  * A positive fadeMs crossfades each slate, and 0 cuts with concat, because xfade at zero length restarts timestamps.
  */
-function compositeArgs({ input, framePng, layout, outputs, fps, still, padColor, intro, outro, fadeMs, videoDurationMs, audio, draft }) {
+function compositeArgs({ input, framePng, layout, outputs, fps, still, padColor, intro, outro, fadeMs, videoDurationMs, audio, draft, cursorLayer }) {
   const { width: W, height: H, video } = layout;
-  const inputs = [...fileInput(input), ...fileInput(framePng)];
-  let inputCount = 2;
+  const layer = cursorLayer && cursorInputs(cursorLayer);
+  const inputs = [...fileInput(input), ...(layer?.args ?? []), ...fileInput(framePng)];
+  let inputCount = layer ? 4 : 2;
   const resize = layout.scale === 1 ? "" : `scale=${video.width}:${video.height}:flags=lanczos,`;
   const fit = `${resize}format=rgba,pad=${W}:${H}:${video.x}:${video.y}:color=${hex(padColor, "padColor")}`;
-  const graph = [`[0:v]${still ? "" : `fps=${fps},`}${fit}[p]`, `[p][1:v]overlay=0:0:format=auto,format=${still ? "rgb24" : "yuv420p"},setsar=1,settb=AVTB[s0]`];
+  const graph = [`${layer ? layer.graph + "," : "[0:v]"}${still ? "" : `fps=${fps},`}${fit}[p]`, `[p][${inputCount - 1}:v]overlay=0:0:format=auto,format=${still ? "rgb24" : "yuv420p"},setsar=1,settb=AVTB[s0]`];
   let last = "s0";
   let lengthMs = videoDurationMs;
   for (const [label, slate] of [
@@ -390,6 +414,10 @@ function compositeArgs({ input, framePng, layout, outputs, fps, still, padColor,
     last = `${label}x`;
   }
   if (audio) inputs.push("-itsoffset", seconds(intro ? intro.durationMs - fadeMs : 0), ...fileInput(input));
+  return [...FFMPEG_HEAD, ...inputs, ...encodeOutputs(graph, last, outputs, audio, draft, inputCount)];
+}
+
+function encodeOutputs(graph, last, outputs, audio, draft, inputCount) {
   const labels = outputs.map((_, i) => `o${i}`);
   graph.push(outputs.length > 1 ? `[${last}]split=${outputs.length}${labels.map((l) => `[${l}]`).join("")}` : `[${last}]null[o0]`);
   const perOutput = outputs.flatMap((output, i) => {
@@ -397,7 +425,7 @@ function compositeArgs({ input, framePng, layout, outputs, fps, still, padColor,
     const encode = ext === ".png" ? STILL_FLAGS : [...(audio ? ["-map", `${inputCount}:a:0`] : []), ...VIDEO_ENCODERS[ext](audio, draft)];
     return ["-map", `[${labels[i]}]`, ...encode, output];
   });
-  return [...FFMPEG_HEAD, ...inputs, "-filter_complex", graph.join(";"), ...perOutput];
+  return ["-filter_complex", graph.join(";"), ...perOutput];
 }
 
 /**
@@ -428,6 +456,7 @@ export async function applyStudioStage({
   draft = false,
   frameCache,
   workDir,
+  cursorLayer,
 }) {
   const source = await inputFile(input, "applyStudioStage input");
   const still = /\.(png|jpe?g)$/i.test(source);
@@ -465,6 +494,7 @@ export async function applyStudioStage({
     if (pages.length) await renderPages(browser, layout, pages);
     const args = compositeArgs({
       input: source,
+      cursorLayer,
       framePng: await frame,
       layout,
       outputs,

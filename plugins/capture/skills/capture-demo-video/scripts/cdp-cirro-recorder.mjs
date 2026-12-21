@@ -14,6 +14,8 @@ import {
   deepFreeze,
   exportContactSheet,
   exportGif,
+  exportCursorVideo,
+  writeCursorLayer,
   isPlainObject,
   run,
   validateStageOptions,
@@ -364,14 +366,14 @@ export function buildFastForwardClips(segments, sourceEndMs, { minMs = 600 } = {
 }
 
 /** Map a source time through clips to story time. A time inside a cut snaps to the next kept frame. */
-export function sourceToStoryMs(sourceMs, clips) {
+export function sourceToStoryMs(sourceMs, clips, snap = true) {
   let storyMs = 0;
   for (const { start_ms: start, end_ms: end, speed = 1 } of clips) {
-    if (sourceMs < start) return storyMs;
+    if (sourceMs < start) return snap ? storyMs : null;
     if (sourceMs < end) return storyMs + (sourceMs - start) / speed;
     storyMs += (end - start) / speed;
   }
-  return storyMs;
+  return snap ? storyMs : null;
 }
 
 const AUTO_CAMERA = { maxZoom: 1.55, minTargetRatio: 0.16, wideRatio: 0.6, minZoom: 1.15, compactZoom: 1.25, marginPx: 24, leadMs: 900, holdMs: 1300, releaseMs: 900, mergeGapMs: 1200 };
@@ -704,7 +706,7 @@ function placeholderRule(placeholder) {
 }
 
 /** Every option finishAndRender, wrapNativeRecording and recordHtmlDemo read, in one list so forwarding cannot drift. */
-const RENDER_KEYS = ["cirroPath", "ffmpegPath", "outDir", "name", "preset", "autoZoom", "camera", "stage", "formats", "gifOptions", "contactSheet", "audio", "platform", "edit", "sampleFrames", "keepFrames", "renderWidth", "renderHeight", "fps", "coverMs"];
+const RENDER_KEYS = ["cirroPath", "ffmpegPath", "outDir", "name", "preset", "autoZoom", "camera", "stage", "formats", "gifOptions", "contactSheet", "audio", "platform", "edit", "sampleFrames", "keepFrames", "renderWidth", "renderHeight", "fps", "coverMs", "cursor"];
 // Working files in outDir, so an output named after one would be overwritten or deleted with it.
 const RESERVED_NAMES = ["source", "render", "stage", "screenplay", "poster-frame", "concat", "frames", "samples"];
 
@@ -717,6 +719,8 @@ function resolveJob(options, defaults = {}) {
   }
   if (typeof cirroPath !== "string" || !cirroPath) throw new Error("A render needs cirroPath, the cached Cirro executable");
   const cfg = resolvePreset(preset);
+  const cursor = options.cursor ?? cfg.cursor ?? "auto";
+  if (!["auto", "always", "hidden"].includes(cursor)) throw new Error("cursor must be auto, always or hidden");
   const formatList = formats ?? cfg.formats;
   if (!Array.isArray(formatList) || !formatList.length || formatList.some((format) => !FORMATS.includes(format)) || new Set(formatList).size !== formatList.length) {
     throw new Error(`formats must be a non-empty list drawn from ${FORMATS.join(", ")}`);
@@ -764,6 +768,7 @@ function resolveJob(options, defaults = {}) {
     browser: options.browser ?? defaults.browser,
     outDir,
     name,
+    cursor,
     formats: formatList,
     stage: stageOptions,
     autoZoom: zoomOptions,
@@ -810,6 +815,38 @@ function autoCoverMs(camera, actions, storyEnd) {
 }
 
 const describeEvent = (event) => (event.type === "shortcut" ? `Shortcut ${[...(event.modifiers ?? []), event.key].join("+")}` : SAMPLE_LABELS[event.type]);
+
+// Cirro prepends one cover frame. The remaining frames follow the edited story clock.
+export function cursorOpacity(events, clips, storyEnd, fps, coverMs = 0) {
+  const fadeIn = 100, idle = 700, fadeOut = 180;
+  const spans = [];
+  let previous;
+  for (const event of events) {
+    const point = event.position ?? event.to;
+    if (!point) continue;
+    const at = sourceToStoryMs(event.source_ms, clips, false);
+    if (at === null) continue;
+    if (event.type === "move" && point.x === previous?.x && point.y === previous?.y) continue;
+    previous = point;
+    const last = spans.at(-1);
+    // Keep the pointer steady through a short pause instead of blinking between actions.
+    if (last && at - last.end < 1050) last.end = at;
+    else spans.push({ start: at, end: at });
+  }
+  const alpha = Buffer.alloc(Math.ceil(storyEnd * fps / 1000) + 1);
+  for (const { start, end } of spans) {
+    const fadeEnd = end + idle + fadeOut;
+    const first = Math.max(0, Math.floor((start - fadeIn) * fps / 1000));
+    for (let i = first; i + 1 < alpha.length; i++) {
+      const ms = i * 1000 / fps;
+      if (ms >= fadeEnd) break;
+      const level = Math.min((ms - start + fadeIn) / fadeIn, (fadeEnd - ms) / fadeOut);
+      alpha[i + 1] = Math.round(255 * easeInOut(clamp(level, 0, 1)));
+    }
+  }
+  alpha[0] = alpha[1 + Math.floor(coverMs * fps / 1000)];
+  return alpha;
+}
 
 /** Shared by finishAndRender and wrapNativeRecording: screenplay, Cirro render, studio stage and every export. */
 async function renderOutputs(job, { rootDir, recordingPath, dimensions, sourceEndMs, platform, events, actions = [], captions = [], highlights = [], redactions = [], speedSegments = [], wideZones = [], frames }) {
@@ -871,6 +908,14 @@ async function renderOutputs(job, { rootDir, recordingPath, dimensions, sourceEn
     // yuv420p needs even sides, so an odd render size rounds down a pixel.
     render: { width: evenFloor(job.renderWidth ?? dimensions.width), height: evenFloor(job.renderHeight ?? dimensions.height), fps: job.fps },
   };
+  const journal = screenplay.recording.events;
+  const clean = journal.filter((event) => !event.position && !event.to);
+  const auto = job.cursor === "auto" && clean.length !== journal.length;
+  const alpha = auto ? cursorOpacity(journal, clips, storyEnd, job.fps, coverMs) : null;
+  const cleanPath = path.join(stageDir, "clean.json");
+  const visible = alpha?.some(Boolean);
+  const fade = visible && alpha.some((value) => value < 255);
+  if (job.cursor === "hidden" || visible === false) screenplay.recording.events = clean;
   await fs.writeFile(screenplayPath, JSON.stringify(screenplay, null, 2));
   await run(cirroPath, ["validate", screenplayPath, "--json"]);
 
@@ -879,26 +924,28 @@ async function renderOutputs(job, { rootDir, recordingPath, dimensions, sourceEn
   // One frame overlay serves the video and the poster, since both come out of the same render size.
   const stage = job.stage && { ffmpegPath, browser, fps: job.fps, ...job.stage, workDir: stageDir, frameCache: new Map() };
   const frame = async (atMs, file) => {
-    await run(cirroPath, ["frame", screenplayPath, "--at-ms", String(atMs), "--output", file, "--json"]);
+    const hide = fade && alpha[1 + Math.floor(atMs * job.fps / 1000)] < 128;
+    await run(cirroPath, ["frame", hide ? cleanPath : screenplayPath, "--at-ms", String(atMs), "--output", file, "--json"]);
     return file;
   };
   const result = { screenplayPath, webm: undefined, mp4: undefined, gif: undefined, poster: undefined, contactSheet: undefined, samples: [], frames };
 
-  const videos = async () => {
+  const videos = async (cursorLayer) => {
     if (!needsVideo) return;
     let gifSource = renderPath;
-    if (stage) {
+    if (stage || cursorLayer) {
       const targets = [wants.has("mp4") && output(".mp4"), wants.has("webm") && output(".webm")].filter(Boolean);
       // A GIF-only take stages into a throwaway mp4, so it encodes fast instead of small.
       const draft = !targets.length;
       if (draft) targets.push(stagePath);
-      await applyStudioStage({ ...stage, input: renderPath, output: targets, videoDurationMs: storyEnd, draft });
+      if (stage) await applyStudioStage({ ...stage, input: renderPath, output: targets, videoDurationMs: storyEnd, draft, cursorLayer });
+      else await exportCursorVideo({ ffmpegPath, input: renderPath, outputs: targets, cursorLayer, audio: Boolean(job.audio), draft });
       gifSource = targets[0];
     } else if (wants.has("mp4")) {
       await run(ffmpegPath, [...FFMPEG_HEAD, "-i", renderPath, ...VIDEO_ENCODERS[".mp4"](false), output(".mp4")]);
     }
     if (wants.has("gif")) result.gif = await exportGif({ ffmpegPath, input: gifSource, output: output(".gif"), ...job.gif });
-    if (!stage && wants.has("webm")) await fs.rename(renderPath, output(".webm"));
+    if (!stage && !cursorLayer && wants.has("webm")) await fs.rename(renderPath, output(".webm"));
     result.mp4 = wants.has("mp4") ? output(".mp4") : undefined;
     result.webm = wants.has("webm") ? output(".webm") : undefined;
   };
@@ -936,8 +983,18 @@ async function renderOutputs(job, { rootDir, recordingPath, dimensions, sourceEn
   };
   try {
     // A poster-only take needs single frames from the screenplay, so it skips the full render.
-    if (needsVideo) await run(cirroPath, ["render", screenplayPath, "--output", renderPath, "--json"]);
-    await Promise.all([videos(), poster(), stills()]);
+    let cursorLayer;
+    if (fade) {
+      await fs.mkdir(stageDir, { recursive: true });
+      const recording = { ...screenplay.recording, path: path.resolve(rootDir, recordingPath), events: clean };
+      await fs.writeFile(cleanPath, JSON.stringify({ ...screenplay, recording, edit: { ...screenplay.edit, audio: undefined } }));
+      if (needsVideo) cursorLayer = await writeCursorLayer(stageDir, screenplay.render, alpha);
+    }
+    if (needsVideo) {
+      const render = (script, file) => run(cirroPath, ["render", script, "--output", file, "--json"]);
+      await Promise.all([render(screenplayPath, renderPath), cursorLayer && render(cleanPath, cursorLayer.video)]);
+    }
+    await Promise.all([videos(cursorLayer), poster(), stills()]);
   } finally {
     if (!job.keepFrames) await Promise.all([renderPath, stagePath, stageDir].map((file) => fs.rm(file, { recursive: true, force: true })));
   }
