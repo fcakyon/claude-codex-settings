@@ -1319,7 +1319,18 @@ export async function createCdpCirroSession(browser, options = {}) {
       await scrollCenter(locator);
       if (opts.settleMs) await sleep(opts.settleMs);
     }
-    const box = await locator.boundingBox();
+    // Clipped native inputs can report a box outside their clickable label.
+    const box = await locator.evaluate?.((el) => {
+      const rect = el.getBoundingClientRect();
+      if (el.matches('input[type="checkbox"], input[type="radio"]')) {
+        const hit = el.getRootNode().elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        if (hit !== el && ![...el.labels].some((label) => label.contains(hit))) {
+          throw new Error("Target the visible checkbox or radio control instead of its hidden input");
+        }
+      }
+      // Playwright translates frame coordinates to the top-level viewport.
+      if (window === window.top && rect.width && rect.height) return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+    }) ?? await locator.boundingBox();
     if (!box) throw new Error("The target has no bounding box, so it is hidden or detached");
     const center = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
     if (center.x < 0 || center.x > width - 1 || center.y < 0 || center.y > height - 1) throw new Error(`Target center ${center.x},${center.y} is outside the ${width}x${height} viewport`);

@@ -1018,6 +1018,24 @@ test("moveAndClick keeps an already visible control aligned inside a clipped pan
   }
 });
 
+test("moveAndClick rejects a missed checkbox before emitting input and accepts its visible control", live, async () => {
+  const session = await createCdpCirroSession(liveBrowser, { width: 640, height: 400 });
+  try {
+    const { page } = session;
+    await page.setContent(`<label><span style="position:absolute;top:120px;clip-path:inset(50%)">
+      <input type="checkbox" aria-label="Complete task"></span>
+      <span data-slot="checkbox-control" style="display:block;width:16px;height:16px"></span></label>`);
+    const input = page.getByRole("checkbox");
+    await assert.rejects(session.moveAndClick(input, { scroll: false }), /visible checkbox/);
+    await session.moveAndClick(page.locator("[data-slot]"), { scroll: false, dwellMs: 0 });
+    assert.deepEqual(session.actions.at(-1).box, await page.locator("[data-slot]").boundingBox());
+    assert.equal(await input.isChecked(), true);
+    assert.equal(session.events.filter((event) => event.type === "click").length, 1);
+  } finally {
+    await session.close();
+  }
+});
+
 test("moveAndClick frames the focus target with the trigger and holds the camera through the wait", live, async () => {
   const session = await createCdpCirroSession(liveBrowser, { width: 640, height: 400, pacing: { glideMs: 40, preClickMs: 20, clickHoldMs: 20 } });
   try {
