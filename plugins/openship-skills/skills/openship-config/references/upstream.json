@@ -1,63 +1,63 @@
 {
   "repository": "https://github.com/oblien/openship",
-  "ref": "v0.9.5",
-  "commit": "c4e440e6eba4975d348c95d8432148f2951a58a9",
+  "ref": "v2.1.2",
+  "commit": "b38d5a3586b3ce5ff679a0dd01330674260b694b",
   "files": {
     ".claude/skills/openship-config/SKILL.md": {
-      "url": "https://github.com/oblien/openship/blob/c4e440e6eba4975d348c95d8432148f2951a58a9/.claude/skills/openship-config/SKILL.md",
+      "url": "https://github.com/oblien/openship/blob/b38d5a3586b3ce5ff679a0dd01330674260b694b/.claude/skills/openship-config/SKILL.md",
       "sha256": "a3f86d4b417ea06eb67c3e648b835c013ea6ac4b6f7fc25732363cbaf8a66df6"
     },
     ".claude/skills/openship-config/references/fields.md": {
-      "url": "https://github.com/oblien/openship/blob/c4e440e6eba4975d348c95d8432148f2951a58a9/.claude/skills/openship-config/references/fields.md",
+      "url": "https://github.com/oblien/openship/blob/b38d5a3586b3ce5ff679a0dd01330674260b694b/.claude/skills/openship-config/references/fields.md",
       "sha256": "4f7e761a6267a2bd1f0b54bdda684ef80db7defaa49fd930048e332343db0728"
     },
     "LICENSE": {
-      "url": "https://github.com/oblien/openship/blob/c4e440e6eba4975d348c95d8432148f2951a58a9/LICENSE",
+      "url": "https://github.com/oblien/openship/blob/b38d5a3586b3ce5ff679a0dd01330674260b694b/LICENSE",
       "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
     },
     "apps/cli/src/commands/config.ts": {
-      "url": "https://github.com/oblien/openship/blob/c4e440e6eba4975d348c95d8432148f2951a58a9/apps/cli/src/commands/config.ts",
+      "url": "https://github.com/oblien/openship/blob/b38d5a3586b3ce5ff679a0dd01330674260b694b/apps/cli/src/commands/config.ts",
       "sha256": "c2d10f0af7968969054e395dbb4603afb0844698e8a02866df8dd8716314e90a"
     },
     "apps/cli/src/commands/server.ts": {
-      "url": "https://github.com/oblien/openship/blob/c4e440e6eba4975d348c95d8432148f2951a58a9/apps/cli/src/commands/server.ts",
-      "sha256": "2be23808c312b48c5205b0887b3a8c2576c6a4b6ce14160b96a8058b9ee75f36"
+      "url": "https://github.com/oblien/openship/blob/b38d5a3586b3ce5ff679a0dd01330674260b694b/apps/cli/src/commands/server.ts",
+      "sha256": "ab909977b657a6351f05d227489182dfed7f0b4656d203033b82987ba3830d3d"
     },
     "apps/cli/src/commands/service.ts": {
-      "url": "https://github.com/oblien/openship/blob/c4e440e6eba4975d348c95d8432148f2951a58a9/apps/cli/src/commands/service.ts",
-      "sha256": "72b7ad47a3941768463e03226548c399022b397c2ae9544c8e9f4c190585a89c"
+      "url": "https://github.com/oblien/openship/blob/b38d5a3586b3ce5ff679a0dd01330674260b694b/apps/cli/src/commands/service.ts",
+      "sha256": "e8ed2b49d1a71759838ce1453eee72aec9646e75f92e99a63a786aacc9d02882"
     },
     "apps/web/content/docs/guides/compose-multi-service.mdx": {
-      "url": "https://github.com/oblien/openship/blob/c4e440e6eba4975d348c95d8432148f2951a58a9/apps/web/content/docs/guides/compose-multi-service.mdx",
-      "sha256": "fa03bf3c96f1a33f7c98ff03f856f1f50fd493aae900843dffbbc2fac76eeef9"
+      "url": "https://github.com/oblien/openship/blob/b38d5a3586b3ce5ff679a0dd01330674260b694b/apps/web/content/docs/guides/compose-multi-service.mdx",
+      "sha256": "350961f58983eafb739619c423f0f53d17dd5916a4dc4c24ceb6a0f73ca8020c"
     },
     "apps/web/content/docs/guides/environment-variables.mdx": {
-      "url": "https://github.com/oblien/openship/blob/c4e440e6eba4975d348c95d8432148f2951a58a9/apps/web/content/docs/guides/environment-variables.mdx",
-      "sha256": "07df423a85953b029b2e6a585be32a23116fa297f4da95d0963caffcc729bae5"
+      "url": "https://github.com/oblien/openship/blob/b38d5a3586b3ce5ff679a0dd01330674260b694b/apps/web/content/docs/guides/environment-variables.mdx",
+      "sha256": "3a2cb5c60938fb16b70ced09dd31702abe07812488fbdf5e7de030e9d5cd2eb8"
     },
     "apps/web/content/docs/guides/openship-json.mdx": {
-      "url": "https://github.com/oblien/openship/blob/c4e440e6eba4975d348c95d8432148f2951a58a9/apps/web/content/docs/guides/openship-json.mdx",
+      "url": "https://github.com/oblien/openship/blob/b38d5a3586b3ce5ff679a0dd01330674260b694b/apps/web/content/docs/guides/openship-json.mdx",
       "sha256": "dc19b399c628bb539289ce48633a44e8f16afaf21ff964bfe7b5bd833d175a46"
     },
     "apps/web/public/openship.schema.json": {
-      "url": "https://github.com/oblien/openship/blob/c4e440e6eba4975d348c95d8432148f2951a58a9/apps/web/public/openship.schema.json",
-      "sha256": "63e90b74179d9bc48e1122696632b78675ab2600e8f97bed36f8162368d81647"
+      "url": "https://github.com/oblien/openship/blob/b38d5a3586b3ce5ff679a0dd01330674260b694b/apps/web/public/openship.schema.json",
+      "sha256": "567acf8b6224d549034f5bf0efcc88941fadb826662536bdab7ff53a61a75e82"
     },
     "packages/core/src/openship-config/parse.test.ts": {
-      "url": "https://github.com/oblien/openship/blob/c4e440e6eba4975d348c95d8432148f2951a58a9/packages/core/src/openship-config/parse.test.ts",
-      "sha256": "39100b4b81aaa239b90266b1c183551bce4dd4ac92662dbfc8239ff53a2cbc73"
+      "url": "https://github.com/oblien/openship/blob/b38d5a3586b3ce5ff679a0dd01330674260b694b/packages/core/src/openship-config/parse.test.ts",
+      "sha256": "a0d80fea4e4afa8c2b62dd892e4ec1c29c6a263c76a2ed3a6264ca6f1371206d"
     },
     "packages/core/src/openship-config/parse.ts": {
-      "url": "https://github.com/oblien/openship/blob/c4e440e6eba4975d348c95d8432148f2951a58a9/packages/core/src/openship-config/parse.ts",
-      "sha256": "17994e57237aad7d2c8f756c0c312cc434ea6f5cd6b283b2627bcff9fccd00a5"
+      "url": "https://github.com/oblien/openship/blob/b38d5a3586b3ce5ff679a0dd01330674260b694b/packages/core/src/openship-config/parse.ts",
+      "sha256": "77ac4659c7fff201aff7cdeab39566952b5b82f580ff0ea52877e94ef60610cc"
     },
     "packages/core/src/openship-config/schema.ts": {
-      "url": "https://github.com/oblien/openship/blob/c4e440e6eba4975d348c95d8432148f2951a58a9/packages/core/src/openship-config/schema.ts",
-      "sha256": "20abc63d2c45c222bd0f60bce39324338e95aa92090bfb3a5f6420345d7996f7"
+      "url": "https://github.com/oblien/openship/blob/b38d5a3586b3ce5ff679a0dd01330674260b694b/packages/core/src/openship-config/schema.ts",
+      "sha256": "34994cb4c6b7b0987e5ca6b95a104f8f64e0104a5b26904bb1bc239e5a66456c"
     },
     "packages/platform/src/engine/modules/deployments/prepare.service.ts": {
-      "url": "https://github.com/oblien/openship/blob/c4e440e6eba4975d348c95d8432148f2951a58a9/packages/platform/src/engine/modules/deployments/prepare.service.ts",
-      "sha256": "22a650e2356ed60fc1a4746b080099e638b6081aa53e3de84be40a8adb398f4e"
+      "url": "https://github.com/oblien/openship/blob/b38d5a3586b3ce5ff679a0dd01330674260b694b/packages/platform/src/engine/modules/deployments/prepare.service.ts",
+      "sha256": "d9652cef3585a87733c76daefd48e80f303d0d6b2ce0ee50bdca86f402a7a9e3"
     }
   }
 }
