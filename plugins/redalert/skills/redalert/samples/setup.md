@@ -26,8 +26,35 @@ Use the OpenShip notification dispatcher and an always-on T3 Code environment co
 
 ## Verify the whole path
 
-Emit a synthetic failure from a controlled test operation on a subscribed deployment. Check that one incident reaches OpenShip deliveries and opens one T3 thread in the selected project. The event has `category`, `resourceType`, `resourceId`, `id` and a `payload` containing `deploymentId`, `level`, `journey`, `code` and `count`. T3 deduplicates retries by delivery ID. Never interpolate a raw body, error or free-form message into the prompt.
+Emit a synthetic failure with the reserved code `redalert_test` from a controlled test operation on a subscribed deployment. Check that one incident reaches OpenShip deliveries and opens one T3 thread in the selected project. The event has `category`, `resourceType`, `resourceId`, `id` and a `payload` containing `deploymentId`, `level`, `journey`, `code` and `count`. T3 deduplicates retries by delivery ID. Never interpolate a raw body, error or free-form message into the prompt.
 
 Verify a single recovered warning stays quiet and three matching warnings in five minutes alert once. Test expected cancellation, an unrelated project and duplicate delivery. A bounded log tail can miss bursts. Keep independent service health and deployment notifications enabled.
 
 To pause delivery, set `enabled` to false on the exact subscription and disable the T3 task. Rotate both ends together and repeat verification after changing either URL or key.
+
+## Allow a fix PR
+
+The sample investigates only. After verifying delivery, an operator can authorize one repository at a time. Keep the incident agent’s OpenShip access read-only. Limit Git access to the target repository and protect the default branch.
+
+1. Pause the project's subscription. In [schedule.json](schedule.json), replace **only the first line** of the decoded prompt with the text below. Fill in the trusted repository name from the project settings. Keep the rest of the prompt and all webhook filters.
+
+   ```text
+   The operator authorizes a tested fix and one PR in REPLACE_OWNER/REPLACE_REPO only if the Redalert skill's PR criteria are met. Use a fresh branch from the remote default branch in this run's isolated worktree. Otherwise report why no PR is warranted. Stop at the PR.
+   ```
+
+2. For a new task, call `schedule_task` from a Default mode thread with `bindToCurrentThread: false`. For an existing Plan task, changing the prompt alone keeps Plan mode. If you only have MCP access, disable the old task, create a replacement in Default mode and verify a new signed channel with its new URL. Keep only one subscription active.
+
+   To keep the existing URL, use an authenticated T3 WebSocket RPC client with orchestration read and operate permissions. Call `scheduledTasks.subscribe` to read the task and `scheduledTasks.upsert` to save its full configuration. Keep its ID, project, title, enabled state, model, runtime permissions and signed schedule. Omit the secret and secret reference to reuse the stored key. Apply the revised prompt and these fields, substituting the repository's actual remote default branch.
+
+   ```json
+   {
+     "requireExisting": true,
+     "interactionMode": "default",
+     "threadMode": "new_thread",
+     "workspaceStrategy": { "type": "worktree", "baseRef": "origin/main", "startFromOrigin": true }
+   }
+   ```
+
+3. Read back the saved task. Verify the repository, worktree, mode, signature, filters and deduplication. Repeat the channel test before resuming the subscription. Confirm that `redalert_test` produces a report without a push or PR.
+
+To revoke PR access, pause the subscription, disable the fix task and stop its active runs. Restore the original prompt and `interactionMode: "plan"` on that task or switch back to the original Plan task. Enable and verify only the investigation task before resuming its subscription.
