@@ -5,6 +5,7 @@ export const RULES = [
   "left-accent-bar",
   "pulsing-kicker-badge",
   "gradient-text",
+  "sticky-viewport-gap",
   "ambient-gradient-blob",
   "heavy-glass-panel",
   "neon-glow-shadow",
@@ -306,6 +307,10 @@ export const RULE_REMEDIES = {
   "gradient-text": {
     suggestion: "Needs human context: use solid high-contrast foreground text on headlines and reserve accent color for interactive actions.",
     example: '<h1 className="text-4xl font-semibold tracking-tight text-foreground">',
+  },
+  "sticky-viewport-gap": {
+    suggestion: "Check the gap from the intro to the preview before it sticks on tall screens. Size the sticky box to its content and center it with a top offset.",
+    example: ".preview { position: sticky; top: clamp(1rem, (100svh - var(--preview-height)) / 2, 10rem); }",
   },
   "ambient-gradient-blob": {
     suggestion: "Needs human context: remove large decorative blurred background orbs and let spacing and clean surface contrast frame the layout.",

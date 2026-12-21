@@ -270,6 +270,7 @@ export function Landing() {
     "crowded-row-actions",
     "unaligned-inline-icon",
     "detached-account-logout",
+    "sticky-viewport-gap",
     "layout-containment-trap",
   ]);
   for (const rule of RULES) {
@@ -1263,6 +1264,30 @@ test("folders named analysis or output are audited and indented Sass is not coun
   });
   assert.equal(files, 2);
   assert.deepEqual(findings.map((f) => `${path.basename(f.file)}:${f.rule}`), ["a.css:transition-all", "b.css:transition-all"]);
+});
+
+test("sticky-viewport-gap reviews centered viewport tracks and spares content-sized previews and ordinary heroes", (t) => {
+  const { findings } = runAudit(t, {
+    "demo.css": [
+      "@media (min-width: 1024px) { .pin { position: sticky; align-items: center; height: 100vh; } }",
+      ".pin { position: sticky; place-items: center; min-height: 100svh; }",
+      ".pin { position: sticky; align-items: center; height: min(600px, 100vh); }",
+      ".hero { display: grid; align-items: center; height: 100vh; }",
+      ".pin { position: sticky; align-items: start; height: 100vh; }",
+    ].join("\n"),
+    "Tour.tsx": [
+      '<div className="sticky top-0 grid h-dvh place-items-center" />',
+      '<div className="lg:sticky lg:h-screen flex flex-col justify-center" />',
+      '<div className="sticky h-screen flex flex-col items-center" />',
+      '<div className="lg:sticky max-md:h-screen grid items-center" />',
+    ].join("\n"),
+    "column.css": [
+      ".pin { position: sticky; display: flex; flex-direction: column; justify-content: center; height: 100vh; }",
+      ".pin { position: sticky; display: flex; flex-direction: column; align-items: center; height: 100vh; }",
+    ].join("\n"),
+  });
+  assert.equal(findings.length, 5);
+  assert.ok(findings.every((f) => f.rule === "sticky-viewport-gap" && f.confidence === "review" && f.line <= 2));
 });
 
 test("ambient-gradient-blob flags colored blur orbs positioned elsewhere and spares media and plain blurs", (t) => {

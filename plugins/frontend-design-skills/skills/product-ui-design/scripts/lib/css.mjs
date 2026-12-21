@@ -26,6 +26,8 @@ import {
   skipRegexLiteral,
 } from "./mask.mjs";
 
+const STICKY_GAP = "Centering content in a full-height sticky box can leave a large gap below the intro.";
+
 export function parseLengthPx(raw) {
   if (!raw) return null;
   const s = raw.trim().toLowerCase();
@@ -594,6 +596,16 @@ export function checkDeclarations(decls, { selector = "", tagName = "", syntax =
 
   // 7. ambient-gradient-blob
   const pos = last("position")?.value?.toLowerCase();
+  if (pos === "sticky") {
+    const viewport = ["height", "min-height", "block-size", "min-block-size"].map(last).find((decl) => /^100[sdl]?vh$/i.test(decl?.value));
+    const column = /^column/i.test(last("flex-direction")?.value);
+    const align = column ? ["justify-content"] : ["align-items", "align-content", "place-items", "place-content"];
+    const centered = align.some((prop) => /^center\b/i.test(last(prop)?.value));
+    if (viewport && centered) {
+      emit(viewport.offset, "sticky-viewport-gap", "review", STICKY_GAP, RULE_REMEDIES["sticky-viewport-gap"]);
+    }
+  }
+
   const filterDecl = last("filter");
   const filterBlur = extractBlurPx(filterDecl);
   if (
@@ -955,6 +967,19 @@ export function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagT
 
   if (hasHugeBlur && !MEDIA_TAGS.has(tagLow) && (baseSet.has("rounded-full") || baseSet.has("pointer-events-none") || baseSet.has("absolute") || baseSet.has("fixed"))) {
     emit(offset, "ambient-gradient-blob", "review", "Large blurred decorative background blob.", RULE_REMEDIES["ambient-gradient-blob"]);
+  }
+
+  if (baseSet.has("sticky")) {
+    // Only combine utilities that can apply together in the same variant.
+    for (const token of tokens.filter((t) => /(?:^|:)sticky$/.test(t))) {
+      const prefix = token.slice(0, token.lastIndexOf("sticky"));
+      const has = (key) => tokens.includes(key) || tokens.includes(prefix + key);
+      const column = has("flex-col") || has("flex-col-reverse");
+      const centered = column ? has("justify-center") : ["items-center", "content-center", "place-items-center", "place-content-center"].some(has);
+      if (!centered || !tokens.some((t) => /^(?:min-)?h-(?:screen|[sdl]vh|\[100[sdl]?vh\])$/.test(t.startsWith(prefix) ? t.slice(prefix.length) : t))) continue;
+      emit(offset, "sticky-viewport-gap", "review", STICKY_GAP, RULE_REMEDIES["sticky-viewport-gap"]);
+      break;
+    }
   }
 
   const isChromeOrScrim = tagLow === "header" || tagLow === "nav" || baseSet.has("sticky") || baseSet.has("fixed") || baseSet.has("inset-0") || hasBlackAlphaBg;

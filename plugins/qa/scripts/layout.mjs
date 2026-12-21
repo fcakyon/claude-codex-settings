@@ -154,6 +154,17 @@ async function evaluateLayout(target, options) {
     };
     await waitForFonts();
 
+    if (options.verticalGap) {
+      const {from, to, maxPx} = options.verticalGap;
+      if (!Number.isFinite(maxPx) || maxPx < 0) throw new Error('verticalGap needs a non-negative maxPx');
+      const [intro, preview] = [from, to].map(selector => {
+        const matches = [...collectTargets(options.root, selector)].filter(el => !isElementHidden(el) && rectOf(el).height > 0 && rectOf(el).width > 0);
+        if (matches.length !== 1) throw new Error(`Expected one visible verticalGap target for ${selector}, found ${matches.length}`);
+        return rectOf(matches[0]);
+      });
+      context.verticalGap = {from, to, maxPx, px: round1(preview.top - intro.bottom)};
+    }
+
     const requestedLabel = options.textFit && options.selector;
     let measuredLabel = !requestedLabel;
     const range = document.createRange();
@@ -1047,6 +1058,7 @@ async function inspect(page, options, checks, record) {
   } = options;
   const withExtra = fallback => [selector || fallback, extraSelector].filter(Boolean).join(', ');
   const row = await evaluateLayout(page, {
+    verticalGap: checks.matrix && options.verticalGap,
     root, selector, ignoreSelector, locale, overflow: checks.overflow,
     textFit: checks.text && {
       root, selector: withExtra(DEFAULT_TEXT_FIT_SELECTOR), boxedLabels: !selector,
@@ -1061,7 +1073,7 @@ async function inspect(page, options, checks, record) {
     inlineAlignment: checks.align && {root, selector: checks.matrix ? ALIGN_SELECTOR : selector || ALIGN_SELECTOR, maxDeltaPx},
   });
   const messages = layoutFailures(row, checks.matrix);
-  const measured = row.textFit?.checked || row.controlFit?.checked || row.controlFit?.hitChecked || row.inlineAlignment?.checked;
+  const measured = row.verticalGap || row.textFit?.checked || row.controlFit?.checked || row.controlFit?.hitChecked || row.inlineAlignment?.checked;
   if (!row.measuredLabel || (!measured && (checks.matrix || options.root || selector))) {
     messages.push(`No visible layout targets in ${[root, selector].filter(Boolean).join(' ')}`);
   }

@@ -22,6 +22,10 @@ export function layoutFailures(row, matrix) {
     const scope = result === inlineAlignment ? `(${total}/${result.checked}):` : matrix ? '' : `[${locale || 'default'} ${viewport}]`;
     messages.push(`${name} failed${scope ? ' ' + scope : ''} ${details}${total > 5 ? ' (+' + (total - 5) + ' more)' : ''}`);
   }
+  const gap = row.verticalGap;
+  if (gap && (gap.px < 0 || gap.px > gap.maxPx)) {
+    messages.push(`Vertical gap from ${gap.from} to ${gap.to} is ${gap.px}px, expected 0..${gap.maxPx}px`);
+  }
   if (overflow.length) messages.push(`Viewport overflow: ${overflow.join(', ')}`);
   return messages;
 }
