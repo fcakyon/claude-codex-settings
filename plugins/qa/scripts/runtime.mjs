@@ -19,7 +19,7 @@ import {withNetwork} from './network.mjs';
 import {createMediaChecks} from './media.mjs';
 import {emulateTouch, gestures, touchGesture} from './touch.mjs';
 import {assertScrollReachable} from './scroll.mjs';
-import {assertControlFit, assertInlineAlignment, assertLocaleFit, assertTextFit, overflow} from './layout.mjs';
+import {assertLayout, assertLabelFitsHeight, assertControlFit, assertInlineAlignment, assertLocaleFit, assertTextFit, overflow} from './layout.mjs';
 import {captureAudio} from './audio.mjs';
 
 export function privateDirectory(root, config) {
@@ -325,6 +325,21 @@ export async function runSuite(root, {browser, filter = [], exclude = [], readOn
         failedRequests.push({url: scrub(response.url()), status: response.status()});
       }
     });
+  const failureShot = (page, file) => page.screenshot({path: file, timeout: 5000}).then(() => file, () => undefined);
+  const layoutCheck = run => (page, options) => run(page, options, qa.assert, async (target, row, failed) => {
+    const history = qa.current.layout ??= [];
+    const entry = {
+      locale: scrub(row.locale), viewport: row.viewport, failed,
+      text: row.textFit?.checked, controls: row.controlFit?.checked,
+      hits: row.controlFit?.hitChecked, alignment: row.inlineAlignment?.checked,
+    };
+    history.push(entry);
+    // Save the failing size before the matrix restores the viewport or the case closes its page.
+    if (failed) {
+      const file = path.join(outputDir, `${qa.current.id}-layout-${history.length}.png`);
+      entry.screenshot = await failureShot(target, file);
+    }
+  });
   const qa = {
     root, config, stateDir, outputDir, Blocked, command, androidInstrumentation, sqliteQuery, macos,
     assert: new Proxy(assert, {apply: (target, self, args) => { qa.current.assertions++; return Reflect.apply(target, self, args); }, get: (target, key) => typeof target[key] === 'function' ? (...args) => { qa.current.assertions++; return target[key](...args); } : target[key]}),
@@ -332,10 +347,11 @@ export async function runSuite(root, {browser, filter = [], exclude = [], readOn
     signIn: page => signIn(qa, page),
     assertDirectRedirect: (response, target) => assertDirectRedirect(response, target, qa.assert),
     assertScrollReachable: (page, opts) => assertScrollReachable(page, opts, qa.assert),
-    assertInlineAlignment: (page, opts) => assertInlineAlignment(page, opts, qa.assert),
-    assertTextFit: (page, opts) => assertTextFit(page, opts, qa.assert),
-    assertControlFit: (page, opts) => assertControlFit(page, opts, qa.assert),
-    assertLocaleFit: (page, opts) => assertLocaleFit(page, opts, qa.assert),
+    assertLayout: layoutCheck(assertLayout),
+    assertInlineAlignment: layoutCheck(assertInlineAlignment),
+    assertTextFit: layoutCheck(assertTextFit),
+    assertControlFit: layoutCheck(assertControlFit),
+    assertLocaleFit: layoutCheck(assertLocaleFit),
     checkOAuthRedirect: opts => checkOAuthRedirect(qa, opts),
     assertRequestBudget: (page, opts, run) => assertRequestBudget(page, opts, run, qa.assert),
     network: (args, run) => withNetwork(qa, args, run),
@@ -371,25 +387,7 @@ export async function runSuite(root, {browser, filter = [], exclude = [], readOn
       return cookies.length;
     },
     evidence: (name, value) => { qa.current.evidence[name] = value; },
-    assertLabelFitsHeight: async (control, labelSelector) => {
-      const bounds = await control.evaluate((element, selector) => {
-        const label = element.querySelector(selector);
-        if (!label) throw new Error('Control label was not found');
-        const nodes = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
-        const range = document.createRange();
-        const rects = [];
-        for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
-          if (!node.textContent.trim() || getComputedStyle(node.parentElement).visibility !== 'visible') continue;
-          range.selectNodeContents(node);
-          rects.push(...Array.from(range.getClientRects()).filter(rect => rect.width && rect.height));
-        }
-        if (!rects.length) throw new Error('Expected rendered label text');
-        const box = element.getBoundingClientRect();
-        return {top: Math.min(...rects.map(rect => rect.top)), bottom: Math.max(...rects.map(rect => rect.bottom)), controlTop: box.top, controlBottom: box.bottom};
-      }, labelSelector);
-      qa.assert.ok(bounds.top >= bounds.controlTop - 1 && bounds.bottom <= bounds.controlBottom + 1,
-        `Label spans y=${bounds.top}..${bounds.bottom}, control spans y=${bounds.controlTop}..${bounds.controlBottom}`);
-    },
+    assertLabelFitsHeight: (control, selector) => assertLabelFitsHeight(control, selector, qa.assert),
     overflow,
     screenshot: async (page, name) => {
       const filename = path.join(outputDir, `${qa.current.id}-${name}.png`);
@@ -448,7 +446,7 @@ export async function runSuite(root, {browser, filter = [], exclude = [], readOn
             const file = path.join(outputDir, `${item.id}-failure-${index + 1}.png`);
             if (page.isClosed()) return {url};
             const [screenshot, pageState, visibleControls] = await Promise.all([
-              page.screenshot({path: file, timeout: 5000}).then(() => file, () => undefined),
+              failureShot(page, file),
               capturePageState(page),
               error.name === 'TimeoutError' ? captureVisibleControls(page) : [],
             ]);
@@ -466,6 +464,7 @@ export async function runSuite(root, {browser, filter = [], exclude = [], readOn
         `${status.toUpperCase()} ${item.id}${reason ? ': ' + reason : ''}`,
         ...at.map(line => `  at ${line}`),
         ...detail.map(line => `  ${line}`),
+        ...(qa.current.layout || []).filter(entry => entry.screenshot).map(entry => '  layout ' + entry.screenshot),
         ...pages.flatMap(page => [
           `  page ${page.url}${page.screenshot ? ' ' + page.screenshot : ''}`,
           ...(page.visibleControls?.length ? [`  controls: ${page.visibleControls.join(' | ')}`] : []),

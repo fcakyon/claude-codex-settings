@@ -518,6 +518,8 @@ test("desktop-only overflow checks flag once while mobile-checked suites pass", 
       "export const cases = [",
       "  {id: 'landing', surface: 'website', async run(qa) { await page.setViewportSize({ width: 1280, height: 800 }); qa.assert.deepEqual(await qa.overflow(page), []) }},",
       "  // await qa.emulateTouch(page)",
+      "  {id: 'skipped', surface: 'website', async run(qa) { await qa.assertLayout(page, { viewports: [320], checkOverflow: false }) }},",
+      "  {id: 'desktop', surface: 'website', async run(qa) { await qa.assertLocaleFit(page, { locales: ['en'], switchLocale() {} }) }},",
       "  {id: 'pricing', surface: 'website', async run(qa) { qa.assert.ok('page.setViewportSize({ width: 390, height: 844 })'); qa.assert.deepEqual(await qa.overflow(page), []) }},",
       "  {id: 'tablet', surface: 'website', async run(qa) { await browser.newContext({ viewport: { width: 501, height: 800 } }) }},",
       "]",
@@ -527,9 +529,17 @@ test("desktop-only overflow checks flag once while mobile-checked suites pass", 
     { suiteFile: ".agents/qa/suite.mjs", line: 2, id: "landing", reason: "Check overflow at a mobile viewport too" },
   ]);
 
+  for (const [options, count] of [["{}", 1], ["{ checkOverflow: false }", 0], ["{ viewports: [320, 1280] }", 0]]) {
+    const repo = fixture(t, {
+      ".agents/qa/suite.mjs": `export const cases = [{id: 'panel', surface: 'website', async run(qa) { await qa.assertLayout(page, ${options}) }}]`,
+    });
+    assert.equal(surfaceCandidates(repo).qaBrowserProofGaps.length, count);
+  }
+
   for (const mobileCheck of [
     "await qa.emulateTouch(page)",
-    "await qa.assertLocaleFit(page, { locales: ['en'], switchLocale: async () => {} })",
+    "await qa.assertLayout(page, { viewports: [1280, 390] })",
+    "await qa.assertLocaleFit(page, { locales: ['en'], viewports: [320], switchLocale() {} })",
     "await page.setViewportSize({ width: 390, height: 844 })",
     "await browser.newContext({ viewport: { width: 500, height: 800 } })",
   ]) {

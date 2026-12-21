@@ -485,11 +485,12 @@ function envGuardsIn(code, masked, family) {
 }
 
 function hasNarrowViewport(calls) {
-  if (/\b(?:emulateTouch|assertLocaleFit)\s*\(/.test(calls)) return true;
+  if (/\bemulateTouch\s*\(/.test(calls)) return true;
   for (const match of calls.matchAll(/\b(?:setViewportSize\s*\(|viewports?\s*[:=]\s*[[{])/g)) {
     const open = match.index + match[0].length - 1;
     const end = closingIndex(calls, open);
     const span = calls.slice(open, end === -1 ? calls.length : end + 1);
+    if (span.startsWith("[") && span.slice(1, -1).split(",").some((value) => Number(value) > 0 && Number(value) <= 500)) return true;
     for (const [, width] of span.matchAll(/\bwidth\s*:\s*(\d+)\b/g)) {
       const px = Number(width);
       if (px > 0 && px <= 500) return true;
@@ -498,12 +499,27 @@ function hasNarrowViewport(calls) {
   return false;
 }
 
+function overflowCalls(calls) {
+  const matrices = /\.assert(?:Layout|LocaleFit)\s*\(/g;
+  let result = "";
+  let from = 0;
+  for (const match of calls.matchAll(matrices)) {
+    const start = match.index + match[0].length - 1;
+    const end = closingIndex(calls, start);
+    if (end > start && /\bcheckOverflow\s*:\s*false\b/.test(calls.slice(start, end))) {
+      result += calls.slice(from, match.index);
+      from = end + 1;
+    }
+  }
+  return result + calls.slice(from);
+}
+
 // Keep evidence within one literal journey. Helpers and generated cases still need manual review.
 function browserProofGaps(suiteFile, code) {
   let line = 1;
   let scanned = 0;
   const gaps = [];
-  let checkedMobileOverflow = hasNarrowViewport(code.replace(STRING_LITERAL, ""));
+  let checkedMobileOverflow = hasNarrowViewport(overflowCalls(code.replace(STRING_LITERAL, "")));
   for (const match of code.matchAll(CASE_ID)) {
     const start = code.lastIndexOf("{", match.index);
     const end = closingIndex(code, start);
@@ -520,7 +536,7 @@ function browserProofGaps(suiteFile, code) {
     if (scroll && ((!input && scripted) || unchecked) && !/\.assertScrollReachable\s*\(/.test(calls)) {
       add("Check real scroll input and reachable controls");
     }
-    if (!checkedMobileOverflow && /\.overflow\s*\(/.test(calls)) {
+    if (!checkedMobileOverflow && /\.(?:overflow|assertLayout|assertLocaleFit)\s*\(/.test(overflowCalls(calls))) {
       checkedMobileOverflow = true;
       add("Check overflow at a mobile viewport too");
     }
