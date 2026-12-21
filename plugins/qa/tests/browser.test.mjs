@@ -845,6 +845,24 @@ test('default text fit catches boxed labels inside roomy controls and standalone
   await assertTextFit(page);
 });
 
+test('layout measures the preview inside a sticky wrapper at each viewport height', {skip: !process.env.QA_BROWSER_EXECUTABLE}, async t => {
+  const {assertLayout} = await import('../scripts/layout.mjs');
+  const root = await mkdtemp(path.join(tmpdir(), 'qa-gap-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const context = await openBrowser({root, browser: {actionDelayMs: 0}}, root, []);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.setContent('<main><p style="margin:0">Tour</p><div style="position:sticky;top:0;display:grid;align-items:center;height:100vh"><section style="height:500px"></section></div></main>');
+  const options = {root: 'main', viewports: [{width: 1200, height: 600}, {width: 1200, height: 1000}],
+    verticalGap: {from: 'p', to: 'section', maxPx: 64}};
+  await assert.rejects(assertLayout(page, options), /1200x1000.*Vertical gap from p to section is 250px/);
+  await page.addStyleTag({content: 'main > div {height:auto !important;margin-top:40px}'});
+  const result = await assertLayout(page, options);
+  assert.deepEqual(result.locales.map(row => row.verticalGap.px), [40, 40]);
+  await page.locator('section').evaluate(el => { el.hidden = true; });
+  await assert.rejects(assertLayout(page, options), /visible verticalGap target/);
+});
+
 test('layout rejects empty scopes, runs requested hit tests and restores numeric viewports', {skip: !process.env.QA_BROWSER_EXECUTABLE}, async t => {
   const {assertLayout, assertLocaleFit, assertTextFit, assertControlFit, assertInlineAlignment} = await import('../scripts/layout.mjs');
   const root = await mkdtemp(path.join(tmpdir(), 'qa-layout-'));
