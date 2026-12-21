@@ -1,5 +1,6 @@
 {
   "$schema": "https://antigravity.google/schemas/v1/settings.json",
+  "model": "Orchestrator (Neon)",
   "agentMode": "auto",
   "enableTerminalSandbox": false,
   "altScreenMode": "always",
