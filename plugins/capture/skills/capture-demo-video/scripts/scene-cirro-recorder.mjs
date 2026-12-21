@@ -664,8 +664,8 @@ export function renderMacInstallHtml(spec = {}) {
 async function choreographInstall(session, spec) {
   const { page } = session;
   await session.hold(spec.introMs ?? 800);
-  await session.moveAndClick(page.locator('[data-action="download"]'), { dwellMs: 2000 });
-  await session.moveAndClick(page.locator('[data-action="downloads"]'), { dwellMs: 700 });
+  await session.moveAndClick(page.locator('[data-action="download"]'), { dwellMs: 550, zoom: 1.15 });
+  await session.moveAndClick(page.locator('[data-action="downloads"]'), { glideMs: 1100, dwellMs: 1850, focus: ".popover", zoom: 1.5 });
   await session.moveAndClick(page.locator('[data-action="open-dmg"]'), { dwellMs: 1100 });
   if (spec.selfInstalling) await session.doubleClick(page.locator('[data-action="install"]'), { dwellMs: 2100 });
   else await session.drag(page.locator('[data-action="drag-app"]'), page.locator(".apps-target .folder"), { dwellMs: 2100 });

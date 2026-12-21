@@ -213,10 +213,22 @@ export function mapWallMsToEncodedMs(wallMs, timeline) {
   return Math.round(a.encodedMs + ((wallMs - a.wallMs) / (b.wallMs - a.wallMs)) * (b.encodedMs - a.encodedMs));
 }
 
-/**
- * Anchor, arrival, optional click, then a hold so the pointer stays put while the click glow plays.
- * Returns the planned events plus endMs, the moment the beat is over.
- */
+// Two endpoints alone let the renderer snap across the screen. Send the same eased path to the page and the video.
+function pointerMoves(from, to, startMs, minimumMs, intervalMs = 32) {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const distance = Math.hypot(dx, dy);
+  const duration = Math.max(minimumMs, Math.round(350 + distance * 1.25));
+  const steps = Math.max(1, Math.min(Math.ceil(distance), Math.ceil(duration / intervalMs)));
+  return Array.from({ length: steps + 1 }, (_, i) => {
+    const t = i / steps;
+    const progress = t * t * (3 - 2 * t);
+    const position = i === 0 ? from : i === steps ? to : { x: Math.round(from.x + dx * progress), y: Math.round(from.y + dy * progress) };
+    return { type: "move", position, wallMs: startMs + Math.round(duration * t) };
+  });
+}
+
+/** Plan the glide, hover, optional click and hold. Longer trips extend the preset's minimum glide. */
 export function buildClickChoreography({
   from,
   to,
@@ -236,11 +248,8 @@ export function buildClickChoreography({
   }
   if (!Number.isFinite(startMs)) throw new Error("startMs must be finite");
   assertNonNegative({ glideMs, preClickMs, clickHoldMs, dwellMs, hoverHoldMs });
-  const arriveMs = startMs + glideMs;
-  const events = [
-    { type: "move", position: from, wallMs: startMs },
-    { type: "move", position: to, wallMs: arriveMs },
-  ];
+  const events = pointerMoves(from, to, startMs, glideMs);
+  const arriveMs = events.at(-1).wallMs;
   if (!doClick) {
     const holdMs = arriveMs + hoverHoldMs;
     return { events: [...events, { type: "move", position: to, wallMs: holdMs }], endMs: holdMs + dwellMs };
@@ -1021,12 +1030,12 @@ const smoothScrollInPage = (el, block) =>
   new Promise((resolve) => {
     el.scrollIntoView({ behavior: "smooth", block, inline: "nearest" });
     const started = performance.now();
-    let lastTop = Number.NaN;
+    let last;
     let still = 0;
     const tick = () => {
-      const top = el.getBoundingClientRect().top;
-      still = Math.abs(top - lastTop) < 0.5 ? still + 1 : 0;
-      lastTop = top;
+      const rect = el.getBoundingClientRect();
+      still = last && Math.hypot(rect.left - last.left, rect.top - last.top) < 0.5 ? still + 1 : 0;
+      last = rect;
       if (still >= 4 || performance.now() - started > 2500) resolve();
       else requestAnimationFrame(tick);
     };
@@ -1304,12 +1313,11 @@ export async function createCdpCirroSession(browser, options = {}) {
     await sleep(beatMs + (holdMs ?? pacing.dwellMs) - Date.now());
   }
 
-  const scrollCenter = (locator) => locator.evaluate((el) => el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" }));
+  const scrollCenter = (locator) => locator.evaluate(smoothScrollInPage, "center");
   async function locate(locator, opts = {}) {
-    // Only a scroll moves the target, so only a scroll needs time to settle.
     if (opts.scroll !== false) {
       await scrollCenter(locator);
-      await sleep(opts.settleMs ?? 350);
+      if (opts.settleMs) await sleep(opts.settleMs);
     }
     const box = await locator.boundingBox();
     if (!box) throw new Error("The target has no bounding box, so it is hidden or detached");
@@ -1354,6 +1362,25 @@ export async function createCdpCirroSession(browser, options = {}) {
     return { ...probe, words, readingMs, holdMs };
   }
 
+  // Shift the remaining path after a late input instead of firing several moves in a burst.
+  async function playPointer(plan, kind, label) {
+    let delay = 0;
+    for (const planned of plan) {
+      await sleep(planned.wallMs + delay - Date.now());
+      const wallMs = Date.now();
+      delay = wallMs - planned.wallMs;
+      const { x, y } = planned.position;
+      if (planned.type === "click") {
+        await (kind === "double_click" ? page.mouse.dblclick(x, y) : page.mouse.click(x, y));
+        events.push({ type: kind, position: planned.position, wallMs, label });
+      } else {
+        await page.mouse.move(x, y);
+        events.push({ ...planned, wallMs: Date.now() });
+      }
+    }
+    return delay;
+  }
+
   /**
    * One pointer beat. waitForContent (a selector, a locator or true for the viewport) holds through what the beat
    * revealed, and presets with waitForAnimations do so unless dwellMs is explicit. Passed together, dwellMs is the
@@ -1368,24 +1395,12 @@ export async function createCdpCirroSession(browser, options = {}) {
     const textBefore = adaptive ? await textLength() : undefined;
     if (waitFor === true) await rememberVisibleText();
     const { events: plan, endMs } = buildClickChoreography({ ...pace, from: last, to: target.center, startMs: Date.now(), doClick: kind !== "hover" });
-    let beatMs = plan[1].wallMs;
-    for (const planned of plan) {
-      await sleep(planned.wallMs - Date.now());
-      const wallMs = Date.now();
-      const { x, y } = planned.position;
-      if (planned.type === "click") {
-        beatMs = wallMs;
-        await (kind === "double_click" ? page.mouse.dblclick(x, y) : page.mouse.click(x, y));
-        events.push({ type: kind, position: planned.position, wallMs, label: opts.label });
-      } else {
-        await page.mouse.move(x, y);
-        events.push({ type: "move", position: planned.position, wallMs });
-      }
-    }
+    const delay = await playPointer(plan, kind, opts.label);
+    const beatMs = events.at(-2).wallMs;
     last = target.center;
     if (waitFor !== false) await waitForContentReady(waitFor === true ? undefined : waitFor, { sinceMs: beatMs, changedOnly: waitFor === true, minMs: opts.dwellMs });
     else if (adaptive) await dwellFrom(beatMs, kind, { textBefore });
-    else await sleep(endMs - Date.now());
+    else await sleep(endMs + delay - Date.now());
     let box = target.box;
     if (opts.focus !== undefined) {
       const focusBox = await toLocator(opts.focus, "focus").boundingBox({ timeout: 2000 });
@@ -1449,24 +1464,12 @@ export async function createCdpCirroSession(browser, options = {}) {
     const b = await locatePoint(to, { ...opts, scroll: false, settleMs: 0 });
     const pace = { ...pacing, ...defined(opts) };
     const { events: plan } = buildClickChoreography({ ...pace, from: last, to: a.center, startMs: Date.now(), doClick: false, hoverHoldMs: pace.preClickMs, dwellMs: 0 });
-    for (const planned of plan) {
-      await sleep(planned.wallMs - Date.now());
-      await page.mouse.move(planned.position.x, planned.position.y);
-      events.push({ type: "move", position: planned.position, wallMs: Date.now() });
-    }
+    await playPointer(plan);
     await page.mouse.down();
     const downMs = Date.now();
     // Release the button even when a move fails, or the page keeps a pressed pointer for the rest of the take.
     try {
-      const steps = Math.max(8, Math.round(dragMs / 16));
-      for (let i = 1; i <= steps; i++) {
-        const t = easeInOut(i / steps);
-        const cx = a.center.x + (b.center.x - a.center.x) * t;
-        const cy = a.center.y + (b.center.y - a.center.y) * t;
-        await page.mouse.move(cx, cy);
-        if (i % 4 === 0 && i < steps) events.push({ type: "move", position: { x: Math.round(cx), y: Math.round(cy) }, wallMs: Date.now() });
-        await sleep(downMs + (i * dragMs) / steps - Date.now());
-      }
+      await playPointer(pointerMoves(a.center, b.center, downMs, dragMs, 16).slice(1));
     } finally {
       await page.mouse.up();
     }

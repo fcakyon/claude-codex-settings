@@ -174,6 +174,19 @@ test("macos-install renders drag-to-Applications or a single-click installer", (
   assert.match(renderMacInstallHtml({ appName: "Acme", fileSize: "84 MB" }), /<small>84 MB · Done<\/small>/);
 });
 
+test("macos-install moves toward Downloads promptly and holds the file menu open for reading", async () => {
+  const { session, calls } = fakeSession();
+  await SCENE_TEMPLATES["macos-install"].choreograph(session, {});
+  const [, download, downloads, file] = calls;
+  assert.equal(download[1], '[data-action="download"]');
+  assert.ok(download[2].dwellMs < 800);
+  assert.equal(downloads[1], '[data-action="downloads"]');
+  assert.ok(download[2].dwellMs + downloads[2].glideMs >= 1600, "finish the download even on small screens");
+  assert.ok(downloads[2].dwellMs >= 1600);
+  assert.equal(downloads[2].focus, ".popover");
+  assert.equal(file[1], '[data-action="open-dmg"]');
+});
+
 test("macos-install shows no filler copy unless the caller passes it", () => {
   const html = renderMacInstallHtml({ appName: "Acme" });
   assert.match(html, /<h1>Acme<\/h1><button class="btn solid cta"/);

@@ -287,34 +287,40 @@ test("mapWallMsToEncodedMs rejects bad input and handles one-entry and zero-span
   assert.equal(mapWallMsToEncodedMs(150, zeroSpan), 31);
 });
 
-test("buildClickChoreography orders anchor, arrival, click and hold", () => {
-  const from = { x: 10, y: 20 };
-  const to = { x: 640, y: 400 };
-  const { events, endMs } = buildClickChoreography({ from, to, startMs: 5000 });
-  assert.deepEqual(
-    events.map((e) => [e.type, e.wallMs]),
-    [
-      ["move", 5000],
-      ["move", 5480],
-      ["click", 5740],
-      ["move", 5920],
-    ],
-  );
-  assert.equal(endMs, 5740 + 1300);
-  assert.deepEqual(events[0].position, from);
-  for (const event of events.slice(1)) assert.deepEqual(event.position, to);
-  assert.ok(events[2].wallMs - events[1].wallMs >= 250, "hover pause before the click is too short");
+test("pointer glides ease into and out of each target and take longer across the screen", () => {
+  const from = { x: 640, y: 400 };
+  let previousMs = 0;
+  for (const to of [{ x: 640, y: 566 }, { x: 696, y: 49 }, { x: 1250, y: 20 }]) {
+    const { events, endMs } = buildClickChoreography({ from, to, startMs: 5000, glideMs: 40 });
+    const moves = events.slice(0, -2);
+    const [arrival, click, hold] = events.slice(-3);
+    assert.deepEqual(moves[0], { type: "move", position: from, wallMs: 5000 });
+    assert.deepEqual([arrival.type, click.type, hold.type], ["move", "click", "move"]);
+    for (const event of [arrival, click, hold]) assert.deepEqual(event.position, to);
+    assert.equal(click.wallMs - arrival.wallMs, 260);
+    assert.equal(hold.wallMs - click.wallMs, 180);
+    assert.equal(endMs, click.wallMs + 1300);
+    const duration = arrival.wallMs - moves[0].wallMs;
+    assert.ok(duration > previousMs);
+    previousMs = duration;
+    const distances = moves.slice(1).map(({ position, wallMs }, i) => {
+      const prev = moves[i];
+      assert.ok(wallMs > prev.wallMs && wallMs - prev.wallMs <= 32);
+      return Math.hypot(position.x - prev.position.x, position.y - prev.position.y);
+    });
+    const peak = Math.max(...distances);
+    assert.ok(peak < 40 && distances[0] < peak / 3 && distances.at(-1) < peak / 3);
+  }
 });
 
 test("buildClickChoreography without a click ends on a hover hold", () => {
-  const { events, endMs } = buildClickChoreography({ from: { x: 0, y: 0 }, to: { x: 50, y: 60 }, startMs: 0, doClick: false, dwellMs: 700 });
-  assert.deepEqual(
-    events.map((e) => e.type),
-    ["move", "move", "move"],
-  );
+  const from = { x: 0, y: 0 };
+  const to = { x: 50, y: 60 };
+  const { events, endMs } = buildClickChoreography({ from, to, startMs: 0, doClick: false, dwellMs: 700 });
+  assert.ok(events.every((event) => event.type === "move"));
   assert.equal(events.at(-1).wallMs, 480 + 260);
   assert.equal(endMs, 480 + 260 + 700);
-  const { events: slow } = buildClickChoreography({ from: { x: 0, y: 0 }, to: { x: 50, y: 60 }, startMs: 0, doClick: false, hoverHoldMs: 400 });
+  const { events: slow } = buildClickChoreography({ from, to, startMs: 0, doClick: false, hoverHoldMs: 400 });
   assert.equal(slow.at(-1).wallMs, 480 + 400);
 });
 
@@ -972,6 +978,30 @@ test("waitForContentReady holds a looping video until it wraps, then settles", {
     await session.page.evaluate(() => document.body.replaceChildren(Object.assign(document.createElement("video"), { id: "still", src: "clip.webm", muted: true, width: 160, height: 120 })));
     const paused = await session.waitForContentReady("#still");
     assert.deepEqual([paused.mediaMs, paused.holdMs], [0, 950], "a paused video without autoplay never holds the beat");
+  } finally {
+    await session.close();
+  }
+});
+
+test("moveAndClick scrolls smoothly and records the same intermediate positions the page sees", live, async () => {
+  const session = await createCdpCirroSession(liveBrowser, { width: 640, height: 400 });
+  try {
+    await session.page.setContent('<button style="margin:1200px 0">Metrics</button><footer style="position:fixed;inset:auto 0 0;height:48px"></footer>');
+    await session.page.evaluate(() => {
+      window.moves = [];
+      window.offsets = [];
+      addEventListener("pointermove", (e) => moves.push([e.clientX, e.clientY]));
+      addEventListener("scroll", () => offsets.push(scrollY));
+      document.querySelector("button").onclick = () => { window.clicked = true };
+    });
+    await session.moveAndClick(session.page.locator("button"), { dwellMs: 0 });
+    const { moves, offsets, clicked } = await session.page.evaluate(() => ({ moves, offsets, clicked }));
+    assert.ok(clicked && offsets.length > 1);
+    const path = session.events.slice(0, -2);
+    assert.ok(path.length > 10);
+    // Playwright moves to the same coordinates again for the click and hold.
+    assert.deepEqual(moves.slice(0, path.length), path.map(({ position: { x, y } }) => [x, y]));
+    assert.equal(session.actions[0].wallMs, session.events.at(-2).wallMs);
   } finally {
     await session.close();
   }
