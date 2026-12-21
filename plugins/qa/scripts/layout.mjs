@@ -83,11 +83,13 @@ async function evaluateLayout(page, mode, options) {
     const isElementHidden = (el, style = styleOf(el)) =>
       style.visibility === 'hidden' || style.visibility === 'collapse' || isSubtreeHidden(el, style);
 
-    const collectTargets = (rootSelector, selector) => {
+    const collectTargets = (rootSelector, selector, also) => {
       const targets = new Set();
       for (const scope of document.querySelectorAll(rootSelector)) {
-        if (scope.matches(selector)) targets.add(scope);
-        for (const match of scope.querySelectorAll(selector)) targets.add(match);
+        if (scope.matches(selector) || also?.(scope)) targets.add(scope);
+        for (const el of scope.querySelectorAll(also ? '*' : selector)) {
+          if (!also || el.matches(selector) || also(el)) targets.add(el);
+        }
       }
       return targets;
     };
@@ -97,7 +99,7 @@ async function evaluateLayout(page, mode, options) {
     const transparent = color =>
       !color ||
       color === 'transparent' ||
-      /^rgba?\(.*?,\s*0(?:\.0+)?\)$/.test(color) ||
+      /^rgba\(.*?,\s*0(?:\.0+)?\)$/.test(color) ||
       /\/\s*0(?:\.0+)?\s*\)$/.test(color);
     const visibleShadow = shadow => shadow !== 'none' &&
       shadow.replace(/(?:rgba?|color)\([^)]*\)/g, color => transparent(color) ? '' : color)
@@ -147,7 +149,13 @@ async function evaluateLayout(page, mode, options) {
       } = options;
 
       const range = document.createRange();
-      const targets = collectTargets(root, selector);
+      // A badge can spill past its own edge while its label still fits inside the surrounding control.
+      const boxedLabel = el => {
+        if (!el.firstChild || !(el instanceof HTMLElement) || !el.matches('body *')) return false;
+        const style = styleOf(el);
+        return hasVisibleBorder(style) || hasDistinctBackground(el, style);
+      };
+      const targets = collectTargets(root, selector, options.boxedLabels ? boxedLabel : undefined);
       const violations = [];
       let checked = 0;
 
@@ -990,6 +998,7 @@ export async function assertTextFit(page, options = {}, check = assert) {
   } = options ?? {};
   const result = await evaluateLayout(page, 'textFit', {
     root, selector: [selector, extraSelector].filter(Boolean).join(', '), ignoreSelector, allowEllipsisSelector,
+    boxedLabels: selector === DEFAULT_TEXT_FIT_SELECTOR,
     minEdgePx, maxOverflowPx, checkVertical, checkEllipsis, locale, interactiveSelector: INTERACTIVE_TEXT_FIT_SELECTOR,
   });
   const details = result.violations.map(({kind, target, label, px}) => `${kind} ${target} "${label}" (${px}px)`);
