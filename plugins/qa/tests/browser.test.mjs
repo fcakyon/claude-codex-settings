@@ -312,6 +312,9 @@ test('uncaught page errors fail a case unless it allows them, and overflow names
         await qa.assert.rejects(qa.assertLabelFitsHeight(control, 'span'), /Expected rendered label text/);
         await control.locator('span').evaluate(el => el.innerHTML = '<b>A long label with several words in it</b><i style="position:absolute;top:500px;height:8px"></i>');
         await qa.assertLabelFitsHeight(control, 'span');
+        await control.locator('i').evaluate(el => el.textContent = 'suffix');
+        await qa.assert.rejects(qa.assertLabelFitsHeight(control, 'span'), /Label spans y=/);
+        await control.locator('i').evaluate(el => el.remove());
         await control.locator('span').evaluate(el => el.style.whiteSpace = 'normal');
         qa.assert.deepEqual(await qa.overflow(page), [], 'The broken control still fits the viewport');
         await qa.assertLabelFitsHeight(control, 'span');
@@ -332,7 +335,7 @@ test('uncaught page errors fail a case unless it allows them, and overflow names
     assert.deepEqual(error.pageErrors, [{url: `${base}/error`, message: 'boom'}], 'Errors keep their page address without the query');
     assert.match(result.stdout, new RegExp(`^ {2}pageerror ${base}/error boom$`, 'm'));
     assert.equal(allowed.status, 'pass');
-    assert.equal(labelHeight.assertions, 4);
+    assert.equal(labelHeight.assertions, 6);
     assert.match(labelHeight.reason, /Label spans y=/);
     assert.equal(overflow.reason, `AssertionError: The page fits (actual [ 'div#wide.strip.row right=2000' ], expected [])`);
   } finally {
@@ -784,6 +787,48 @@ test('default text fit catches boxed labels inside roomy controls and standalone
   await assertTextFit(page);
 });
 
+test('layout rejects empty scopes, runs requested hit tests and restores numeric viewports', {skip: !process.env.QA_BROWSER_EXECUTABLE}, async t => {
+  const {assertLayout, assertLocaleFit, assertTextFit, assertControlFit, assertInlineAlignment} = await import('../scripts/layout.mjs');
+  const root = await mkdtemp(path.join(tmpdir(), 'qa-layout-'));
+  t.after(() => rm(root, {recursive: true, force: true}));
+  const context = await openBrowser({root, browser: {actionDelayMs: 0}}, root, []);
+  t.after(() => context.close());
+  const page = await context.newPage();
+  await page.setContent('<main><button>Save</button></main><aside hidden><button>Hidden</button></aside>');
+  for (const run of [assertTextFit, assertControlFit, assertInlineAlignment, assertLayout]) {
+    await assert.rejects(run(page, {root: 'aside'}), /No visible/);
+    await assert.rejects(run(page, {selector: '.missing'}), /No visible/);
+  }
+  await assert.rejects(assertLayout(page, {selector: '.missing', extraSelector: 'button'}), /No visible/);
+  await page.locator('main').evaluate(el => el.insertAdjacentHTML('beforeend', '<div class="empty" style="height:10px"></div>'));
+  await assert.rejects(assertLayout(page, {selector: '.empty'}), /No visible/);
+  const original = page.viewportSize();
+  const result = await assertLayout(page, {root: 'main', viewports: [320, 390, 768, 1280]});
+  assert.deepEqual(result.locales.map(row => row.viewport), [320, 390, 768, 1280].map(width => width + 'x' + original.height));
+  for (const row of result.locales) {
+    assert.equal(row.textFit.checked, 1);
+    assert.equal(row.controlFit.hitChecked, 1);
+    assert.ok(row.inlineAlignment);
+  }
+  assert.deepEqual(page.viewportSize(), original);
+  await page.addStyleTag({content: 'main:after { content:""; position:fixed; inset:0; background:#aaa }'});
+  await assert.rejects(assertLocaleFit(page, {locales: ['en'], switchLocale() {}, checkHitTarget: true}), /occluded/);
+  await assert.rejects(assertLayout(page, {viewports: [320]}), /occluded/);
+  await page.setContent('<button>Background</button><dialog><button>Close</button></dialog>');
+  await page.locator('dialog').evaluate(dialog => dialog.showModal());
+  const modal = await assertLayout(page);
+  assert.equal(modal.locales[0].controlFit.hitChecked, 1);
+  await page.setContent('<h2>Title</h2><button style="display:flex;align-items:start"><svg height="36" width="12"></svg>Save</button>');
+  await assert.rejects(assertLayout(page, {selector: 'h2'}), /alignment failed/);
+  await page.setContent('<details><summary>Expand</summary></details><button style="pointer-events:none">Save</button>');
+  await assert.rejects(assertLayout(page), /occluded button/);
+  await page.addStyleTag({content: 'details:after { content:""; position:fixed; inset:0 }'});
+  await assert.rejects(assertLayout(page), /occluded summary/);
+  await page.setContent('<h2>Title</h2><button>Save</button><div style="position:fixed;inset:0"></div>');
+  await assert.rejects(assertLocaleFit(page, {locales: ['en'], switchLocale() {}, selector: 'h2', checkHitTarget: true}), /occluded button/);
+  assert.deepEqual(page.viewportSize(), original);
+});
+
 test('assertLocaleFit checks each locale and viewport, restores the original viewport, and counts one suite assertion', {skip: !process.env.QA_BROWSER_EXECUTABLE}, async t => {
   const {assertLocaleFit} = await import('../scripts/layout.mjs');
   const root = await mkdtemp(path.join(tmpdir(), 'qa-locale-fit-'));
@@ -861,7 +906,19 @@ test('assertLocaleFit checks each locale and viewport, restores the original vie
     {id: 'fit-fail', surface: 'website', async run(qa) {
       const page = await (await qa.browser()).newPage()
       await page.setContent('<button style="width:24px;white-space:nowrap;overflow:hidden">Settings</button>')
-      await qa.assertLocaleFit(page, {locales: ['en', 'tr'], switchLocale: async () => {}})
+      try {
+        await qa.assertLayout(page, {locales: ['en', 'tr'], viewports: [320], switchLocale: async () => {}})
+      } finally { await page.close() }
+    }},
+    {id: 'locale-error', surface: 'website', async run(qa) {
+      const page = await (await qa.browser()).newPage()
+      try {
+        await qa.assertLayout(page, {locales: ['tr'], viewports: [390], switchLocale() { throw new Error('Unloaded') }})
+      } finally { await page.close() }
+    }},
+    {id: 'measurement-error', surface: 'website', async run(qa) {
+      const page = await (await qa.browser()).newPage()
+      try { await qa.assertTextFit(page, {root: '['}) } finally { await page.close() }
     }},
   ]`);
   const cli = new URL('../scripts/qa.mjs', import.meta.url).pathname;
@@ -874,7 +931,18 @@ test('assertLocaleFit checks each locale and viewport, restores the original vie
   assert.equal(report.results[0].assertions, 2);
   assert.equal(report.results[1].status, 'fail');
   assert.equal(report.results[1].assertions, 1);
-  assert.match(report.results[1].reason, /Locale fit failed[\s\S]*\[en 1365x900\][\s\S]*\[tr 1365x900\]/);
+  assert.match(report.results[1].reason, /Layout failed.*\[en 320x900\].*\[tr 320x900\]/);
+  const [en, tr] = report.results[1].layout;
+  assert.equal(en.text, 1);
+  assert.equal(en.hits, 1);
+  assert.equal(tr.locale, 'tr');
+  assert.equal(tr.viewport, '320x900');
+  const shot = await readFile(en.screenshot);
+  assert.equal(shot.readUInt32BE(16), 320);
+  assert.match(report.results[2].reason, /Locale switch failed.*Unloaded/);
+  assert.equal((await readFile(report.results[2].layout[0].screenshot)).readUInt32BE(16), 390);
+  assert.equal(report.results[3].status, 'fail');
+  assert.ok((await stat(report.results[3].layout[0].screenshot)).size > 0);
 });
 
 test('text fit reports clipping at nested targets and ancestors on the physical start edges', {skip: !process.env.QA_BROWSER_EXECUTABLE}, async t => {
