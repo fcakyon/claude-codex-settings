@@ -4,6 +4,7 @@ function describe(v) {
     const anchor = v.kind === 'label-off-center' ? `boxCenterY=${v.boxCenterY}` : `graphicCenterY=${v.graphicCenterY}`;
     return `${v.target} "${v.label}" deltaY=${v.deltaY > 0 ? '+' : ''}${v.deltaY}px (${anchor}, textCenterY=${v.textCenterY}, ${v.diagnosis})`;
   }
+  if (v.kind === 'stranded-word') return `stranded-word ${v.target} "${v.word}" sits alone on the last line. Try text-wrap: balance or adjust the heading width or type size.`;
   if (v.other) return `${v.kind} ${v.target} "${v.label}" overlaps ${v.other} "${v.otherLabel}" (${v.overlapX}x${v.overlapY}px)`;
   if (v.kind === 'fixed-in-contain') return `fixed-in-contain ${v.target} inside ${v.container} (contain: ${v.contain})`;
   if (v.kind === 'occluded') return `occluded ${v.target} "${v.label}" blocked by ${v.blocker}`;

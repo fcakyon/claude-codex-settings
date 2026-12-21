@@ -758,6 +758,64 @@ test('assertTextFit detects clipping, ellipsis, extrusion, and tight edges in tr
   assert.ok(extra.violations.some(({target}) => target === 'div#custom'));
 });
 
+for (const engine of process.env.QA_WEBKIT ? ['chromium', 'webkit'] : ['chromium']) {
+  test(`text fit detects stranded words in rendered headings and subtitles in ${engine}`, {skip: engine === 'chromium' && !process.env.QA_BROWSER_EXECUTABLE}, async t => {
+    const {assertLayout, assertTextFit, assertLocaleFit, overflow} = await import('../scripts/layout.mjs');
+    const root = await mkdtemp(path.join(tmpdir(), 'qa-stranded-'));
+    t.after(() => rm(root, {recursive: true, force: true}));
+    const context = await openBrowser({root, browser: {actionDelayMs: 0}}, root, [], undefined, engine);
+    t.after(() => context.close());
+    const page = await context.newPage();
+    await page.setContent(`
+      <style>
+        h1,h2,h3,p,div { font: 16px/24px monospace; margin:0; width:25ch }
+        #split { width:12ch }
+        #rtl { width:max-content }
+        #balanced { width:18ch }
+      </style>
+      <header>
+        <h1>Make room for more movie nights.</h1>
+        <p>Choose what to skip. Keep love.</p>
+      </header>
+      <h2 id="split">Hemen <em>film</em> <b>iz<span hidden> </span>le</b><span style="position:absolute"><br>badge</span><br hidden><span hidden> hidden words</span></h2>
+      <div id="rtl" role="heading" dir="rtl">نختار هذا الفيلم</div>
+      <h2 id="mixed" style="width:12ch">Visit <bdo dir="rtl">any alternative</bdo></h2>
+      <h2 id="vertical" style="writing-mode:vertical-rl;height:12ch;width:auto">First second third</h2>
+      <section>
+        <h3>Choose any <span style="display:flex">plan</span></h3>
+        <h3>Choose any <span style="display:grid">plan</span></h3>
+        <h3>Choose any <span style="display:inline-block;width:4ch">free plan</span></h3>
+        <h3 style="white-space:pre-line">Choose any\nplan</h3>
+        <h3>Choose <span style="vertical-align:1em">any</span> plan</h3>
+        <h2 id="balanced">Make room for more movie nights.</h2>
+        <h2>Make room for more movie<br>nights.</h2>
+        <h3>Make room for more movie <span style="display:block">nights.</span></h3>
+        <h2 style="width:18ch">Make room for mo<em>vie</em> nights.</h2>
+        <h3 style="width:7ch">Monthly plans</h3>
+        <p>Make room for more movie nights.</p>
+      </section>
+    `);
+    await page.locator('#rtl').evaluate(el => {
+      const range = document.createRange();
+      range.setStart(el.firstChild, 0);
+      range.setEnd(el.firstChild, el.textContent.lastIndexOf(' '));
+      el.style.width = Math.ceil(range.getBoundingClientRect().width + 1) + 'px';
+    });
+    assert.deepEqual(await overflow(page), []);
+    const result = await assertTextFit(page, {}, noThrow);
+    assert.deepEqual(result.violations.map(v => [v.kind, v.target, v.word]), [
+      ['stranded-word', 'h1', 'nights.'], ['stranded-word', 'p', 'love.'],
+      ['stranded-word', 'h2#split', 'izle'], ['stranded-word', 'div#rtl', 'الفيلم'],
+      ['stranded-word', 'h2#mixed', 'alternative'], ['stranded-word', 'h2#vertical', 'third'],
+    ]);
+    await assert.rejects(assertLayout(page, {root: 'header', viewports: [390]}), /390x900.*stranded-word.*nights.*text-wrap: balance/);
+    await assertTextFit(page, {root: 'section'});
+    await assertTextFit(page, {root: 'header', allowStrandedWordSelector: 'header'});
+    await page.addStyleTag({content: 'header { text-wrap: balance }'});
+    await assertLocaleFit(page, {root: 'header', locales: ['en'], switchLocale: async () => {}});
+  });
+}
+
 test('default text fit catches boxed labels inside roomy controls and standalone badges', {skip: !process.env.QA_BROWSER_EXECUTABLE}, async t => {
   const {assertTextFit, overflow} = await import('../scripts/layout.mjs');
   const root = await mkdtemp(path.join(tmpdir(), 'qa-badge-'));
