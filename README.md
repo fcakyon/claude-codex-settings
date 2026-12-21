@@ -1365,6 +1365,33 @@ Pairs naturally with `qa` and `remote-mcp-skills`.
 </details>
 
 <details>
+<summary><strong>catch-up</strong> - Pick up an old task with a short summary of what changed and what to do next</summary>
+
+| Claude Code | Codex CLI | Cursor | Antigravity CLI |
+| --- | --- | --- | --- |
+| `claude plugin install catch-up@claude-settings` | `codex plugin add catch-up@claude-settings` | Run `agent`, enter `/plugin`, and install by name | `uv run .github/scripts/antigravity.py install catch-up` |
+
+**Skills CLI**
+
+```bash
+npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/catch-up --skill '*'
+```
+
+Ask “catch me up” when you return to an old task. Adapted from [Tstack's Catch Up](https://github.com/t3dotgg/tstack/tree/main/skills/catch-up).
+
+- Checks the original goal against the latest code, pull requests and reviews.
+- Explains whether the work still matters and recommends one next step.
+- Leaves your branch and pull requests alone unless you authorize changes.
+
+**Skills** (ZIP for claude.ai, Claude Code, Cursor, Codex, VS Code):
+
+| Skill | Description | ZIP |
+| --- | --- | --- |
+| [`catch-up`](./plugins/catch-up/skills/catch-up/SKILL.md) | Check whether to resume a task and what to do next | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/catch-up.zip) |
+
+</details>
+
+<details>
 <summary><strong>test-audit</strong> - Keep only tests that catch real bugs, and prune ones that just restate the code</summary>
 
 | Claude Code                                        | Codex CLI                                     | Cursor                                            | Antigravity CLI                                            |

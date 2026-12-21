@@ -72,6 +72,9 @@
     "swift-skills": {
       "enabled": true
     },
+    "catch-up": {
+      "enabled": true
+    },
     "test-audit": {
       "enabled": true
     },

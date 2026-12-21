@@ -475,6 +475,7 @@ bash .github/scripts/sync-dokploy-skills.sh
 bash .github/scripts/sync-openship-skills.sh
 bash .github/scripts/sync-openobserve-skills.sh
 bash .github/scripts/sync-openclaw-skills.sh
+bash .github/scripts/sync-tstack-skills.sh
 ```
 
 Adding a new vendor: create `sync-<name>-skills.sh`, source `_helpers.sh`, list repos + skill paths.
@@ -484,6 +485,8 @@ Modern Web Guidance syncs both GoogleChrome skills from the npm release pinned i
 `frontend-testing-debugging` is maintained locally. The frontend sync packages it without replacing it from upstream.
 `writing-guidelines/SKILL.md` is regenerated from the Vercel import by `frontend-design-skills/patch-writing-guidelines.mjs`. Keep custom writing rules in its repo-owned `references/` directory, which the sync never replaces. `test_frontend_skills_sync.mjs` runs the sync twice against local fixture upstreams and fails if custom content changes.
 OpenClaw test-audit keeps its detailed checklist in `references/audit.md`. Sync it alongside `SKILL.md` and `CAMPAIGN.md`, and adapt repository-specific workflow links in both the skill and checklist.
+
+Catch Up syncs from t3dotgg/tstack at the optional ref argument or main. Keep local changes in `.github/scripts/catch-up/portable.patch`. Sync applies it in a temporary directory before replacing the skill. If the patch no longer applies, review the upstream changes and refresh the patch.
 
 The Capture plugin installs the matching Cirro build from OpenAI on first use. To refresh the pin, run `sync-cirro-skills.sh <version>-<commit12>`, review the checksum changes, and bump Capture's version. CCS releases package the setup instructions and lock in `cirro-setup.zip`.
 

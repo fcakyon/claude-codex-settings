@@ -584,6 +584,16 @@
       "tags": ["deployment", "self-hosted"]
     },
     {
+      "name": "catch-up",
+      "source": "./plugins/catch-up",
+      "description": "Pick up an old task with a short summary of what changed and what to do next.",
+      "version": "1.0.0",
+      "license": "MIT",
+      "keywords": ["resume", "context", "pull-requests"],
+      "category": "developer-tools",
+      "tags": ["workflow", "git"]
+    },
+    {
       "name": "test-audit",
       "source": "./plugins/test-audit",
       "description": "Keep only tests that catch real bugs, and prune ones that just restate the code.",
