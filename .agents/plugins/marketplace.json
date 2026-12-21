@@ -479,6 +479,18 @@
       "category": "developer-tools"
     },
     {
+      "name": "redalert",
+      "source": {
+        "source": "local",
+        "path": "./plugins/redalert"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "deployment"
+    },
+    {
       "name": "test-audit",
       "source": {
         "source": "local",

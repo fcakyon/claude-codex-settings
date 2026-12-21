@@ -1243,6 +1243,29 @@ References are tied to one upstream release. The two skills work together and ca
 </details>
 
 <details>
+<summary><strong>redalert</strong> - Route OpenShip alerts to T3 Code</summary>
+
+| Claude Code                                             | Codex CLI                                          | Cursor                                            | Antigravity CLI                                                 |
+| ------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------------------- |
+| `claude plugin install redalert@claude-settings` | `codex plugin add redalert@claude-settings` | Run `agent`, enter `/plugin`, and install by name | `uv run .github/scripts/antigravity.py install redalert` |
+
+**Skills CLI**
+
+```bash
+npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/redalert --skill '*'
+```
+
+Send failed user journeys from OpenShip to signed T3 Code webhooks.
+
+**Skills** (ZIP for claude.ai, Claude Code, Cursor, Codex, VS Code):
+
+| Skill                                                                          | Description                             | ZIP                                                                                                                                                                    |
+| ------------------------------------------------------------------------------ | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`redalert`](./plugins/redalert/skills/redalert/SKILL.md) | Monitor user journeys and triage failures | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/redalert.zip) |
+
+</details>
+
+<details>
 <summary><strong>reusable-app-components</strong> - Reuse tested app journeys with code, design and integration checks</summary>
 
 | Claude Code                                                     | Codex CLI                                                  | Cursor                                            | Antigravity CLI                                                         |

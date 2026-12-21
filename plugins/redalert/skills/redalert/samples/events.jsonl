@@ -1,0 +1,6 @@
+{"openship":"application.failure","level":"error","journey":"POST /api/items/{id}","code":"http_502"}
+{"openship":"application.failure","level":"error","journey":"llm:openai","code":"quota_billing"}
+{"openship":"application.failure","level":"warn","journey":"refresh","code":"collector_failed"}
+{"openship":"application.failure","level":"warn","journey":"refresh","code":"collector_failed"}
+{"openship":"application.failure","level":"warn","journey":"refresh","code":"collector_failed"}
+{"openship":"application.failure","level":"warn","journey":"import","code":"conversion_failed"}
