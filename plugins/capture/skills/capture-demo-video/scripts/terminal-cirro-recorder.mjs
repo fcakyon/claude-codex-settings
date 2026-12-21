@@ -362,6 +362,7 @@ function terminalRuntime() {
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, reduce ? 0 : ms));
   // A short rest after output, so the last line, then its callout, read before the next prompt arrives.
   const BEAT_MS = 260;
+  const DEFAULT_LINE_MS = 450;
   let current = null;
   let scrollTarget = 0;
   let spinner = null;
@@ -449,14 +450,18 @@ function terminalRuntime() {
       el.firstChild.textContent = frames[0];
       follow();
     },
-    // Spread long listings over 3.6 seconds in batches of at least one frame.
+    // Catch up late frames against one clock for long listings. Keep short and explicit delays intact.
     async print(lines, { lineDelayMs, highlight = [], callout } = {}) {
       const els = [];
-      const each = reduce || !lines.length ? 0 : (lineDelayMs ?? Math.min(450, 3600 / lines.length));
+      const each = reduce || !lines.length ? 0 : (lineDelayMs ?? Math.min(DEFAULT_LINE_MS, 3600 / lines.length));
       const size = each > 0 ? Math.ceil(16 / each) : lines.length;
-      for (let i = 0; i < lines.length; i += size) {
-        if (i) await sleep(each * size);
-        for (const tokens of lines.slice(i, i + size)) els.push(line(tokens));
+      const budgeted = lineDelayMs == null && each > 0 && each < DEFAULT_LINE_MS;
+      const start = performance.now();
+      while (els.length < lines.length) {
+        if (els.length) await sleep(each * size);
+        const due = budgeted ? Math.floor((performance.now() - start) / each) + 1 : 0;
+        const end = Math.min(lines.length, Math.max(els.length + size, due));
+        while (els.length < end) els.push(line(lines[els.length]));
         follow();
       }
       if (each > 0 || callout) await sleep(BEAT_MS);

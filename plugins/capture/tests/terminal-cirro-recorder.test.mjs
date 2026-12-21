@@ -342,7 +342,11 @@ test("recordTerminalDemo swaps the first prompt, badges a silent failure and sur
 });
 
 // Stamp each line, callout and prompt as the page inserts it, so tests read real browser timing.
-function observeLines() {
+function observeLines(timerLagMs) {
+  if (timerLagMs) {
+    const schedule = window.setTimeout;
+    window.setTimeout = (fn, ms, ...args) => schedule(fn, ms + timerLagMs, ...args);
+  }
   const seen = (window.__seen = []);
   new MutationObserver((records) => {
     const t = performance.now();
@@ -355,11 +359,11 @@ function observeLines() {
 }
 const fast = { enterDelayMs: 0, dwellMs: 0, charDelayMs: 1, jitterMs: 0 };
 
-async function recordSeen(spec) {
+async function recordSeen(spec, timerLagMs = 0) {
   const browser = {
     newContext: async (options) => {
       const context = await liveBrowser.newContext(options);
-      await context.addInitScript(observeLines);
+      await context.addInitScript(observeLines, timerLagMs);
       return context;
     },
   };
@@ -408,7 +412,8 @@ test("recordTerminalDemo reveals scripted and exec output line by line, then its
 
 test("recordTerminalDemo bounds the default reveal of large output, honors explicit delays and skips pacing under reduced motion", live, async () => {
   const rows = (n) => Array.from({ length: n }, (_, i) => `row ${i + 1}`).join("\n");
-  const paced = await recordSeen({ steps: [{ type: "command", cmd: "seq 4000", output: rows(4000), ...fast }] });
+  // An extra 18 ms per timer would more than double the reveal time if delays accumulated.
+  const paced = await recordSeen({ steps: [{ type: "command", cmd: "seq 4000", output: rows(4000), ...fast }] }, 18);
   const [pacedOutput] = paced.commands;
   assert.equal(pacedOutput.lines.length, 4000);
   const span = pacedOutput.lines.at(-1).t - pacedOutput.lines[0].t;
