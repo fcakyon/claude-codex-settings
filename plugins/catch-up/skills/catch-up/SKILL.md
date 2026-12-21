@@ -15,10 +15,10 @@ Never merge or close a teammate's PR.
 ## 1. Check if the work is still needed
 
 Recover the original goal and latest decisions from the conversation. Inspect
-the current branch, working tree and relevant changes. If there's a remote,
-fetch the current base and default branch. Include `--prune` when cleanup is
-authorized. Check live PRs, issues, CI and reviews through the host tools or
-`gh` on GitHub. Say what you could not verify and use the available context.
+the current branch, working tree and relevant changes. For authorized cleanup,
+run `git fetch --prune <remote>` for each relevant remote without limiting the
+fetch to specific branches. Otherwise fetch the base and default branch if available.
+Check live PRs, issues, CI and reviews via host tools or `gh`. Note any gaps.
 
 - Was our PR already merged or closed?
 - Does the problem still exist on the default branch (not fixed, removed, or
