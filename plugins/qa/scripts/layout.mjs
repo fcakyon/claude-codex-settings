@@ -178,7 +178,26 @@ async function evaluateLayout(target, options) {
       return textRects.get(node);
     };
 
-    function strandedWord({text, runs}, style) {
+    // A long final word can balance a centered heading. Include every inline fragment on each line.
+    function balancedHeading(rects, start, lastCenter) {
+      const firstCenter = (rects[start].top + rects[start].bottom) / 2;
+      if (firstCenter >= lastCenter) return false;
+      let left = Infinity, right = -Infinity, endLeft = Infinity, endRight = -Infinity;
+      for (let i = start; i < rects.length; i++) {
+        const r = rects[i];
+        if (r.top <= firstCenter && firstCenter <= r.bottom) {
+          left = Math.min(left, r.left);
+          right = Math.max(right, r.right);
+        } else if (r.top <= lastCenter && lastCenter <= r.bottom) {
+          endLeft = Math.min(endLeft, r.left);
+          endRight = Math.max(endRight, r.right);
+        } else return false;
+      }
+      const centerOffset = (left + right - endLeft - endRight) / 2;
+      return Math.abs(centerOffset) <= 1 && round1(endRight - endLeft - 0.6 * (right - left)) >= 0;
+    }
+
+    function strandedWord({text, runs}, style, element, rects, first) {
       const words = [...text.matchAll(/\S+/gu)].filter(match => /[\p{L}\p{N}]/u.test(match[0]));
       if (words.length < 3) return;
       const last = words.at(-1);
@@ -204,6 +223,8 @@ async function evaluateLayout(target, options) {
           if (rect[low] <= center && center <= rect[high]) return;
         }
       }
+      if (style.textAlign === 'center' && style.writingMode === 'horizontal-tb' &&
+        element.matches(options.textFit.headingSelector) && balancedHeading(rects, first, center)) return;
       return last[0];
     }
 
@@ -304,7 +325,7 @@ async function evaluateLayout(target, options) {
         if (checkVertical && clipY && overflowY > maxOverflowPx && !multilineClamp) report('clipped-y', overflowY);
         if (target) {
           if (checkWrap && !flow.forced && !multilineClamp && out.length - start > 1) {
-            const word = strandedWord(flow, style);
+            const word = strandedWord(flow, style, element, out, start);
             if (word) violations.push({kind: 'stranded-word', target: describeEl(element), word: word.slice(0, 80)});
           }
           if (extrudedX > maxOverflowPx && !scrollableX && !clipX) report('extruded-x', extrudedX);
@@ -1063,7 +1084,7 @@ async function inspect(page, options, checks, record) {
     textFit: checks.text && {
       root, selector: withExtra(DEFAULT_TEXT_FIT_SELECTOR), boxedLabels: !selector,
       allowEllipsisSelector, minEdgePx, maxOverflowPx, checkVertical, checkEllipsis,
-      interactiveSelector: INTERACTIVE_TEXT_FIT_SELECTOR, displayTextSelector: DISPLAY_TEXT_SELECTOR,
+      interactiveSelector: INTERACTIVE_TEXT_FIT_SELECTOR, displayTextSelector: DISPLAY_TEXT_SELECTOR, headingSelector: HEADING_SELECTOR,
       allowStrandedWordSelector: options.allowStrandedWordSelector,
     },
     controlFit: checks.controls && {
