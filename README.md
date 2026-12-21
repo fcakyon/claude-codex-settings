@@ -75,7 +75,7 @@ Install one plugin instead:
 uv run .github/scripts/antigravity.py install simplify
 ```
 
-Requires [Antigravity CLI](https://antigravity.google/docs/getting-started) and [uv](https://docs.astral.sh/uv/getting-started/installation/). `sync` installs the curated Antigravity plugins and merges [`.gemini/config/config.json`](./.gemini/config/config.json) and [`.gemini/antigravity-cli/settings.json`](./.gemini/antigravity-cli/settings.json) into `~/.gemini` while keeping local plugins and `trustedWorkspaces`. Shell and file-edit hooks come along, while agents, commands, output styles, and Claude-only hooks stay with their original tools. Add more plugin names to `install` to install several at once.
+Requires [Antigravity CLI](https://antigravity.google/docs/getting-started) and [uv](https://docs.astral.sh/uv/getting-started/installation/). `sync` installs the curated Antigravity plugins and merges [`.gemini/config/config.json`](./.gemini/config/config.json) and [`.gemini/antigravity-cli/settings.json`](./.gemini/antigravity-cli/settings.json) into `~/.gemini` while keeping local plugins, your selected model and `trustedWorkspaces`. Shell and file-edit hooks come along, while agents, commands, output styles, and Claude-only hooks stay with their original tools. Add more plugin names to `install` to install several at once.
 
 </details>
 
@@ -1509,7 +1509,7 @@ Pairs naturally with [`zendriver`](./plugins/zendriver).
 
 Configuration in [`.claude/settings.json`](./.claude/settings.json):
 
-- **Model**: Opus 5.5 with high effort, always-on thinking, and ultracode (multi-agent workflows)
+- **Model**: Opus 5.6 with medium effort, always-on thinking, and ultracode (multi-agent workflows)
 - **Environment**: bash working directory, telemetry disabled, MCP output limits
 - **Permissions**: bash commands, git operations, MCP tools
 - **Auto mode**: `auto` permission mode with a custom `autoMode` classifier block in [`.claude/settings.json`](./.claude/settings.json) - see the [auto mode config reference](https://code.claude.com/docs/en/auto-mode-config) for what each rule section does, and run `claude auto-mode defaults` to print the current built-in block and allow rules
@@ -1589,7 +1589,7 @@ For Codex CLI, see the recipe at [`.codex/config-minimax.toml`](./.codex/config-
 
 Configuration in [`~/.codex/config.toml`](./.codex/config.toml):
 
-- **Model**: `gpt-6.2-sol` with `model_reasoning_effort` set to "high"
+- **Model**: `gpt-6.3-astra` with `model_reasoning_effort` set to "medium"
 - **Sandbox**: `workspace-write` with network access enabled
 - **Auto mode**: the "Approve for me" option under `/approvals`, set by `approvals_reviewer = "auto_review"`. A reviewer subagent judges each escalation against the `[auto_review] policy` block in [`.codex/config.toml`](./.codex/config.toml) instead of stopping to ask you, so it trades tokens for far fewer prompts. The policy mirrors the `autoMode` block in [`.claude/settings.json`](./.claude/settings.json)
 - **Plugins**: a curated set enabled from this marketplace (`simplify`, `github-dev`, `python-skills`, and more)
@@ -1601,10 +1601,11 @@ Configuration in [`~/.codex/config.toml`](./.codex/config.toml):
 
 Configuration in [`.gemini/config/config.json`](./.gemini/config/config.json) and [`.gemini/antigravity-cli/settings.json`](./.gemini/antigravity-cli/settings.json):
 
+- **Model**: Orchestrator (Neon) by default
 - **Mode & Sandbox**: `auto` mode with `proceed-in-sandbox`, terminal sandbox enabled, always-on alt-screen rendering, and desktop notifications
 - **Permissions**: allow rules for selected Git, GitHub CLI, search and developer commands, trusted URLs, and reads of `~/.local/bin` and installed plugin skills, plus `deny` rules blocking force pushes and `git rebase`
 - **Plugins**: curated Antigravity-compatible plugin set enabled in `.gemini/config/config.json` (`agent-browser`, `apple-app-skills`, `code-review`, `codex-advisor`, `compliance`, `fable-advisor`, `frontend-design-skills`, `github-dev`, `google-telemetry`, `heroui-skills`, `humanize`, `modern-web-guidance`, `onepassword-skills`, `openai-office-skills`, `python-skills`, `qa`, `remote-mcp-skills`, `reusable-app-components`, `seo-skills`, `simplify`, `swift-skills`, `typescript-skills`, `ultralytics-dev`, `zendriver`)
-- **Sync**: run `uv run .github/scripts/antigravity.py sync` to install the enabled plugins and merge settings into `~/.gemini` without removing existing local plugins or `trustedWorkspaces`
+- **Sync**: run `uv run .github/scripts/antigravity.py sync` to install the enabled plugins and merge settings into `~/.gemini` while keeping local plugins, your selected model and `trustedWorkspaces`
 
 </details>
 

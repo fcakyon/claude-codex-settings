@@ -18,7 +18,8 @@ Ask yourself: "What can I delete instead of add, and does this trace to what was
 
 ## Working Rules
 
-- Reflect on tool results, run independent operations in parallel, and verify before finishing.
+- Run independent operations in parallel and verify before finishing.
+- Use Claude Opus 5.6 (`claude-opus-5-6`) at low or medium effort for design, UI and visual tasks. Delegate these tasks when running a different model. For other subtasks, including reviews, use Codex Sol 6.2 (`gpt-6.2-sol`) at high effort, Claude Sonnet 5.6 (`claude-sonnet-5-6`) at low or medium effort, or Antigravity Orchestrator (Neon) (`gemini-pro-orchestrator-neon`).
 - Before committing to an approach, and after two failed attempts at the same problem, get a second opinion with `/codex-advisor` if installed.
 - Prefer editing existing files, use `rg` over `grep`, and check related code for consistency. Never create docs (*.md, README) unless asked. Keep verified findings in tracked AGENTS.md, CLAUDE.md or skill files, not tool memory.
 - **Use zendriver first for unattended browser work, agent-browser as fallback.** Prefer the `zendriver` plugin (`uv run --no-project --with zendriver`, under `xvfb-run -a` with `headless=False` for logins or BotGuard on headless Linux) paired with `onepassword-skills` (`op --otp`) and isolated or per-host Chrome profiles for testing, scraping, and authenticated navigation. Fall back to `agent-browser` only for interactive `@eN` snapshots, Electron/WebMCP/API derivation, or shared CDP attachment (`ws_url` + `--pin-tab`), giving each task its own `--session <name>` and closing only its own tabs (`tab close`) and session (`--session <name> close`), never `close --all`.

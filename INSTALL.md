@@ -116,7 +116,7 @@ To install a single plugin instead:
 uv run .github/scripts/antigravity.py install simplify
 ```
 
-`sync` installs the curated plugins and merges [`.gemini/config/config.json`](.gemini/config/config.json) and [`.gemini/antigravity-cli/settings.json`](.gemini/antigravity-cli/settings.json) into `~/.gemini` while keeping local plugins and `trustedWorkspaces`. Point `~/.gemini/config/AGENTS.md` at `~/.claude/CLAUDE.md` so Antigravity loads the shared user guidance:
+`sync` installs the curated plugins and merges [`.gemini/config/config.json`](.gemini/config/config.json) and [`.gemini/antigravity-cli/settings.json`](.gemini/antigravity-cli/settings.json) into `~/.gemini` while keeping local plugins, your selected model and `trustedWorkspaces`. Point `~/.gemini/config/AGENTS.md` at `~/.claude/CLAUDE.md` so Antigravity loads the shared user guidance:
 
 ```bash
 ln -sfn ~/.claude/CLAUDE.md ~/.gemini/config/AGENTS.md
