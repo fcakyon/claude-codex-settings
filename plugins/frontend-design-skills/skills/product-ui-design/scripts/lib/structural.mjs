@@ -629,12 +629,11 @@ function firstConflictTernaryId(items) {
 }
 
 function hasViolatingRowBranch(items, depth = 0) {
-  if (depth >= 8) return rowBranchViolates(items);
   const ternaryId = firstConflictTernaryId(items);
   if (ternaryId === null) return rowBranchViolates(items);
   const keepArm = (arm) =>
     items.filter(({ node }) => !node.branchPath?.some(([id, a]) => id === ternaryId && a !== arm));
-  return hasViolatingRowBranch(keepArm(0), depth + 1) || hasViolatingRowBranch(keepArm(1), depth + 1);
+  return hasViolatingRowBranch(keepArm(0), depth + 1) || (depth < 8 && hasViolatingRowBranch(keepArm(1), depth + 1));
 }
 
 function checkRowActions(row, iconSymbols, emit) {
