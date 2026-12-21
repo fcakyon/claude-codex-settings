@@ -16,9 +16,9 @@ Never merge or close a teammate's PR.
 
 Recover the original goal and latest decisions from the conversation. Inspect
 the current branch, working tree and relevant changes. If there's a remote,
-fetch the current base and default branch. Check live PRs, issues, CI and
-reviews through the host's tools or `gh` on GitHub. When evidence is missing,
-say what you couldn't verify and continue with the available context.
+fetch the current base and default branch. Include `--prune` when cleanup is
+authorized. Check live PRs, issues, CI and reviews through the host tools or
+`gh` on GitHub. Say what you could not verify and use the available context.
 
 - Was our PR already merged or closed?
 - Does the problem still exist on the default branch (not fixed, removed, or
@@ -40,15 +40,33 @@ Explain what superseded the work and link the evidence. For authorized actions:
 2. **Notify:** If closed in favor of a teammate's open PR, comment on their PR
    saying ours (link it) was closed in favor of theirs and asking them to let
    the user know directly if theirs won't merge.
-3. **Clean up:** Stop task-started processes and resources (dev servers,
-   watchers, tunnels, preview processes, temp databases/branches) strictly by
-   recorded handle (task ID, PID after checking its command line, DB/branch
-   name). Never select by port, process name, or pattern. Leave shared data,
-   unhandled items, and user-owned dirty worktree files untouched and note
-   them. In T3 Code, call `unwatch_pull_request` if watching.
-4. **Settle:** Only when requested in T3 Code, call `t3_thread_organize`
-   with `settle` as your last tool call after all requested actions succeed.
-   Report any blocker and leave the thread unsettled on failure.
+3. **Stop resources:** Stop only this task's processes, watchers, tunnels and
+   temporary databases by recorded handle. Verify a PID's command line first.
+   Never select by port, process name or pattern. Leave shared resources alone.
+   In T3 Code, call `unwatch_pull_request` if watching.
+4. **Clean up Git:** Limit cleanup to this thread's recorded paths and branches.
+   - Use `github-dev:clean-gone-branches` if installed for this task's gone
+     branches. Reuse the fetch and inspection results across both skills.
+     In `git branch -vv` and `git worktree list`, also check branches without
+     an upstream, including worktrees recreated at the base after merge.
+     Apply these checks to both groups before removing anything.
+   - Verify each tip against the freshly fetched intended base with
+     `git merge-base --is-ancestor <tip> <base>`. For a squash merge, verify
+     the exact local tip was the merged PR head, the squash commit is on the
+     base and its patch matches the PR. Preserve any extra local work.
+   - Check `git status --short --ignored` in each candidate. Keep dirty, locked,
+     shared or unverified copies and any user files. Protect primary checkouts
+     and default branches throughout.
+   - From a surviving checkout, remove verified clean linked worktrees with
+     `git worktree remove <path>` before deleting their local branches with
+     `git branch -d`. Never force deletion without explicit approval.
+   - Remove a redundant standalone checkout only if it was created for this
+     task and has no unique refs, stashes, files or other worktrees.
+5. **Verify and settle:** Recheck branch refs, worktree registrations and paths.
+   Report what was removed and what remains. If any requested action failed or
+   remains unverified, explain the blocker and leave the thread unsettled.
+   Only when requested in T3 Code, call `t3_thread_organize` with `settle` as
+   the last tool call after verification.
 
 ## 2B. CONTINUE if the work still matters
 

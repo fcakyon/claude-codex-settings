@@ -1,7 +1,7 @@
 {
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "catch-up",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Pick up an old task with a short summary of what changed and what to do next.",
   "license": "MIT"
 }
