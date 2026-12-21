@@ -416,12 +416,12 @@ export const RULE_REMEDIES = {
   },
   "detached-account-logout": {
     logout: {
-      suggestion: "Needs human context: move the detached icon-only logout button inside a clickable avatar menu trigger (`aria-haspopup=\"menu\"`) with user identity and a labeled Sign out item.",
-      example: '<button type="button" aria-haspopup="menu" aria-expanded={open} aria-label="Account menu" onClick={toggle}><UserAvatar user={user} /></button>{open ? <div role="menu"><p>{user.name}</p><button type="button" role="menuitem" onClick={signOut}>Sign out</button></div> : null}',
+      suggestion: "Needs human context: move the detached icon-only logout button inside a clickable avatar menu trigger (`aria-haspopup=\"menu\"`) with Settings and a labeled Sign out item.",
+      example: '<button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`Account menu for ${user.email}`} onClick={toggle}><UserAvatar user={user} /></button>{open ? <div role="menu"><a role="menuitem" href="/settings">Settings</a><button type="button" role="menuitem" onClick={signOut}>Sign out</button></div> : null}',
     },
     avatar: {
-      suggestion: "Needs human context: turn this chrome avatar into an interactive menu trigger (`<button aria-haspopup=\"menu\">` or `<Dropdown.Trigger>`) opening an account popover with profile info and Sign out.",
-      example: '<button type="button" aria-haspopup="menu" aria-expanded={open} aria-label="Account menu" onClick={toggle}><UserAvatar user={user} /></button>{open ? <div role="menu"><p>{user.name}</p><button type="button" role="menuitem" onClick={signOut}>Sign out</button></div> : null}',
+      suggestion: "Needs human context: turn this chrome avatar into an interactive menu trigger (`<button aria-haspopup=\"menu\">` or `<Dropdown.Trigger>`) opening an account menu with Settings and Sign out.",
+      example: '<button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`Account menu for ${user.email}`} onClick={toggle}><UserAvatar user={user} /></button>{open ? <div role="menu"><a role="menuitem" href="/settings">Settings</a><button type="button" role="menuitem" onClick={signOut}>Sign out</button></div> : null}',
     },
   },
 };

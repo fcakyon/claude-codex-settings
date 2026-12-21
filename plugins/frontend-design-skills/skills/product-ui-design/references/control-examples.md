@@ -175,7 +175,7 @@ On a page, never nest a fixed-height scroll box. It traps the wheel and hides mo
 </div>
 
 // Good: a summary line, then collapsed groups with readable counts
-<p className="text-xs tabular-nums text-muted">{enabled} of {total} allowed</p>
+<p className="text-sm tabular-nums text-muted">{enabled} of {total} allowed</p>
 <div className="divide-y">
   {groups.map((g) => (
     <section key={g.id} aria-label={g.label}>
@@ -246,26 +246,69 @@ Use the same sync path for a manual refresh and a scheduled run, and let the bac
 
 ## Bad vs good: sidebar and topbar user menu
 
-People expect their avatar to open account details and session controls, while a bare exit icon makes them guess what it signs out of. Turn the avatar into the trigger of the design system's menu, with the user's identity, settings and a labeled `Sign out`.
+People expect their avatar to open settings and session controls, while a bare exit icon makes them guess what it signs out of. They know who they are, so the menu starts with its first action and the email lives in Settings. Show accounts in the menu only when it switches between them.
 
 ```tsx
-// Bad: a non-interactive avatar beside a detached icon-only sign-out button
-<span title={user.name}><UserAvatar user={user} /></span>
+// Bad: a detached exit icon, or a menu with an identity header, captions, a divider per group and a red Sign out
 <Button isIconOnly variant="ghost" aria-label="Sign out" onPress={signOut}><LogOutIcon aria-hidden="true" /></Button>
+<Dropdown.Popover className="min-w-60">
+  <div className="border-b px-3 py-2.5"><p>{user.name}</p><p className="text-xs text-muted">{user.email}</p></div>
+  <Dropdown.Menu aria-label="Account">
+    <Dropdown.Item id="update"><Label>Restart to update</Label><Description>Version {version} is ready</Description></Dropdown.Item>
+    <Separator />
+    <Dropdown.Item href="/settings">Settings</Dropdown.Item>
+    <Separator />
+    <Dropdown.Item id="sign-out" variant="danger">Sign out</Dropdown.Item>
+  </Dropdown.Menu>
+</Dropdown.Popover>
 
-// Good: the avatar opens a menu that handles keys, Escape and focus return
+// Good: one-line rows of one size, one divider, and the same dot on the avatar and the row that clears it
 <Dropdown>
-  <Dropdown.Trigger aria-label={`Account menu for ${user.name}`}><UserAvatar user={user} /></Dropdown.Trigger>
-  <Dropdown.Popover>
-    <Dropdown.Menu aria-label="Account" onAction={(key) => key === "sign-out" && signOut()}>
-      <Dropdown.Item href="/settings/profile">Profile and settings</Dropdown.Item>
-      <Dropdown.Item id="sign-out" variant="danger">Sign out</Dropdown.Item>
+  <Dropdown.Trigger aria-label={`Account menu for ${user.email}${updateReady ? ", update ready" : ""}`} className="relative">
+    <UserAvatar user={user} />
+    {updateReady && <span className="update-dot absolute -top-px -right-px" aria-hidden="true" />}
+  </Dropdown.Trigger>
+  <Dropdown.Popover className="account-menu">
+    <Dropdown.Menu aria-label="Account" onAction={runAccountAction}>
+      {updateReady && (
+        <Dropdown.Item id="update" textValue="Restart to update">
+          <Label>Restart to update</Label>
+          <span className="update-dot ms-auto" aria-hidden="true" />
+        </Dropdown.Item>
+      )}
+      <Dropdown.Item id="settings"><Label>Settings</Label></Dropdown.Item>
+      <Dropdown.Item id="connect"><Label>Connect apps</Label></Dropdown.Item>
+      <Separator />
+      <Dropdown.Item id="sign-out"><Label>Sign out</Label></Dropdown.Item>
     </Dropdown.Menu>
   </Dropdown.Popover>
 </Dropdown>
 ```
 
-When a page renders no user avatar, such as an onboarding screen with only a brand link, a labeled text `Sign out` button works on its own.
+```css
+/* Theme tokens carry light and dark, so the menu needs no dark rules of its own */
+.account-menu {
+  min-width: 200px;
+  padding: 4px;
+  border-radius: 12px;
+}
+.account-menu [role="menuitem"] {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 15px;
+  line-height: 20px;
+}
+.update-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--foreground);
+}
+```
+
+When an action must wait, disable its row and let its one label say when it returns, such as `Updates after this call`. Sign out loses nothing, so it stays neutral. Red is for actions that delete.
 
 ## Bulk selection
 
@@ -809,7 +852,7 @@ Notes are one document that saves as people type, not a write box above a stack 
   onChange={(e) => { setDoc(e.target.value); saveSoon(e.target.value) }}
   className="input-shell min-h-40 w-full p-4 text-base leading-normal"
 />
-<p role="status" className="text-xs text-muted">{saveState}</p>
+<p role="status" className="text-sm text-muted">{saveState}</p>
 ```
 
 When a non-modal panel such as a live transcript floats over the page, measure its height and reserve that space at the end of the scroller, so the last line and the caret stay above it. Move the caret into view with `scrollIntoView({ block: "nearest" })`, the smallest scroll that works.
@@ -924,7 +967,7 @@ A `Reschedule` button under an overdue date repeats the date, doubles the row he
 </div>
 <DuePicker value={task.due} onChange={(due) => reschedule(task.id, due)}>
   <button
-    className="-ms-1 inline-flex items-center gap-1 rounded-md px-1 text-xs text-muted hover:bg-subtle data-overdue:text-danger"
+    className="-ms-1 inline-flex items-center gap-1 rounded-md px-1 text-sm text-muted hover:bg-subtle data-overdue:text-danger"
     data-overdue={overdue || undefined}
     aria-label={`Due ${dueLabel}, change`}
   >
@@ -1015,7 +1058,7 @@ People scan a list for who owns each item, so never hide the owner behind a clic
 const showAssignee = scope.personId !== task.assignee?.id
 const assigneeName = !task.assignee ? "Unassigned" : task.assignee.isSelf ? "You" : task.assignee.name
 
-<div className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
+<div className="flex min-w-0 items-center gap-1.5 text-sm text-muted">
   {showAssignee ? (
     <span className="inline-flex min-w-0 items-center gap-1">
       {task.assignee ? <PersonAvatar person={task.assignee} className="size-4" /> : null}
@@ -1062,7 +1105,7 @@ A saved link leads with the provider icon and a readable title in the foreground
   <ProviderIcon url={link.url} className="size-5 shrink-0" aria-hidden="true" />
   <span className="min-w-0">
     <span className="line-clamp-2 wrap-anywhere text-foreground">{link.title ?? offlineName(link.url)}</span>
-    <span className="block truncate text-xs text-muted">{new URL(link.url).hostname}</span>
+    <span className="block truncate text-sm text-muted">{new URL(link.url).hostname}</span>
   </span>
 </a>
 ```
@@ -1479,7 +1522,7 @@ Keep comparison tables scannable with a tinted product column, concrete outcome 
       <div className="flex items-center gap-3"><span className="bar" style={{ ["--ratio"]: 1 }} /><span>1.5–3 GB</span></div>
     </div>
   </div>
-  <p className="text-xs text-muted">Stack A measured on Linux x86_64. Others are typical self-hosted estimates.</p>
+  <p className="text-sm text-muted">Stack A measured on Linux x86_64. Others are typical self-hosted estimates.</p>
 </section>
 ```
 

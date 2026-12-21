@@ -37,6 +37,7 @@ Keep copy that identifies an item, explains a consequence or helps recovery. Cut
 | Change a choice already made      | The chosen answer with a quiet way to reopen options. [Answered choices](references/control-examples.md#bad-vs-good-answered-choices)                                                                                    |
 | Add to a record or take notes     | One capture field or one autosaving document. [Adding to a record](references/control-examples.md#bad-vs-good-adding-to-a-record), [notes editors](references/control-examples.md#bad-vs-good-notes-editors)             |
 | Pick a window, region or language | A direct or searchable picker, never a raw code field. [Direct pickers](references/control-examples.md#bad-vs-good-direct-pickers)                                                                                       |
+| Reach settings or sign out        | An avatar menu of one-line rows with no name, email, version or captions. [User menu](references/control-examples.md#bad-vs-good-sidebar-and-topbar-user-menu)                                                           |
 | Remove a record                   | `Delete` with Undo when restorable, a one-line confirm only when not. [Reversible deletion](references/control-examples.md#bad-vs-good-reversible-deletion)                                                              |
 
 Let independent setup steps run in any order, and resume the task after provider or OS consent.
@@ -51,7 +52,7 @@ Let independent setup steps run in any order, and resume the task after provider
 - **Toolbars.** One height and gap for peer controls, named buttons for frequent commands, [visible nouns beside counts](references/control-examples.md#bad-vs-good-compact-count-triggers), tab strips that scroll on one line on phones, no `H1` repeating the active tab. See [view headings and toolbars](references/control-examples.md#bad-vs-good-view-headings-and-toolbars) and [desktop detail headers](references/control-examples.md#bad-vs-good-desktop-detail-headers).
 - **Composers.** Dock dictation, attachment, mode and send inside the input's single border. See [embedded input actions](references/control-examples.md#bad-vs-good-embedded-input-and-composer-actions).
 
-See [control examples](references/control-examples.md) for menus, consent notes, saved links, hover previews, calendars, floating docks and streaming activity.
+See [control examples](references/control-examples.md) for consent notes, saved links, hover previews, calendars, floating docks and streaming activity.
 
 ## Visual language
 
@@ -61,7 +62,7 @@ Read the design document and shipping screens first, or for a new product start 
 - **Icons need names.** Icon-only buttons get an `aria-label` and a tooltip. Use the actual provider’s logo and name the choices in a picker.
 - **Restraint.** Remove decorative pills and edge stripes. Review the [auditor rules](#rules) in context. See [alerts and callouts](references/control-examples.md#bad-vs-good-alerts-callouts-and-status-blocks).
 - **Legible contrast.** Text at 4.5:1 and control boundaries at 3:1 in every theme. Send and primary actions keep the brand color and a legible foreground on the first paint after a theme switch. Inspect focus rings and checked and mixed marks on the actual surface. Pair status colors with a symbol or text.
-- **Type.** Few sizes, assigned by role, so peer views share one title size.
+- **Type.** Few sizes, assigned by role, so peer views share one title size. Text people read or press is at least `14px`, metadata included.
 - **Charts.** Label sparse points directly and drop a legend that repeats those labels. Leave room for labels at the axis limits. See [comparison matrix and cost chart](references/control-examples.md#bad-vs-good-comparison-matrix-and-cost-chart).
 - **References are interaction evidence.** Borrow how a reference behaves, never its branding, colors or copy.
 
@@ -119,7 +120,7 @@ node scripts/audit-ui-slop.mjs <dir-or-file...> [--json] [--rule <id[,id...]>] [
 | `decorative-brand-pill`   | review       | Dot eyebrow pills above headings and static brand pills beside header logos                                           | Interactive triggers, status pills, pills in lists, tables and dialogs         | Plain heading or clean logo lockup                                    |
 | `text-only-feature-grid`  | review       | Multi-column bordered card grids with only heading and body text                                                      | Cards with icons, images, readouts or controls                                 | One live product surface or a table                                   |
 | `unaligned-inline-icon`   | review       | Horizontal icon plus text controls without center alignment (verify library triggers with `qa.assertInlineAlignment`) | Column stacks, icon-only controls, multi-line cards                            | `items-center`                                                        |
-| `detached-account-logout` | review       | Dead avatars in header, aside or nav and detached icon-only logout buttons                                            | Menu-trigger avatars, labeled **Sign out**                                     | Avatar menu with identity and **Sign out**                            |
+| `detached-account-logout` | review       | Dead avatars in header, aside or nav and detached icon-only logout buttons                                            | Menu-trigger avatars, labeled **Sign out**                                     | Avatar menu with **Settings** and **Sign out**                        |
 | `dead-end-notice`         | review       | Alerts that say reconnect, sign in again or allow access but only close                                               | Notices that hold or receive an action                                         | The fixing action beside a small close mark                           |
 | `crowded-row-actions`     | review       | Rows with two labeled buttons, three buttons, or two non-icon buttons and a link                                      | Decision pairs, full-row triggers, hidden actions, up to two named icons       | [Row actions](references/control-examples.md#bad-vs-good-row-actions) |
 | `tight-label-box`         | review       | Fixed narrow rails or controls with visible labels, unwrapped labeled button rows, multi-column date grids            | Icon-only, short codes, rows that wrap, stack or scroll, mobile 1-column grids | Room for translations, wrapping rows                                  |
