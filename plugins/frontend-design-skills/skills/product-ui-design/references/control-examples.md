@@ -64,6 +64,44 @@ A thick single-side border on a rounded box bends into a crescent. Use a uniform
 </div>
 ```
 
+## Bad vs good: closed-beta and status modals
+
+Sign-in already enrolled the account, so the modal reports one result. The mark names the provider, one line explains it, and the footer holds a quiet action and one compact solid action.
+
+```tsx
+// Bad: a callout under the heading, a caption the logo already says, a text blob and stacked full-width buttons
+<dialog open aria-labelledby="beta-title">
+  <h2 id="beta-title">Request closed beta access</h2>
+  <div className="rounded-xl border border-warning/30 bg-warning/8 p-4">
+    <p className="font-semibold">Acme is currently in closed beta.</p>
+  </div>
+  <div className="flex items-center gap-3 rounded-xl border p-3">
+    <GoogleMark className="size-5" />
+    <div>
+      <p>ada@example.com</p>
+      <p className="text-xs text-muted">Google account</p>
+    </div>
+  </div>
+  <p>We are letting people in gradually while we polish the product. Join the waitlist and we will email you as soon as a spot opens for this account.</p>
+  <Button fullWidth onPress={joinWaitlist}>Join waitlist</Button>
+  <Button fullWidth variant="secondary" onPress={switchAccount}>Use another account</Button>
+</dialog>
+
+// Good: one heading, one line, a borderless account row and one footer row
+<dialog open aria-labelledby="waitlist-title" className="grid gap-4 p-6">
+  <h2 id="waitlist-title">You're on the waitlist</h2>
+  <p className="text-sm text-muted">We'll email you when your seat opens.</p>
+  <p className="flex min-w-0 items-center gap-2 text-sm">
+    <GoogleMark role="img" aria-label="Google" className="size-4 shrink-0" />
+    <span className="truncate" translate="no">ada@example.com</span>
+  </p>
+  <footer className="flex items-center justify-between gap-3">
+    <Button variant="ghost" size="sm" onPress={switchAccount}>Switch account</Button>
+    <Button size="sm" onPress={close}>Done</Button>
+  </footer>
+</dialog>
+```
+
 ## Bad vs good: consent notes
 
 A note that always appears teaches people to skip it. Show a caution such as the return address only when it is unusual or unverified, and keep raw codes behind a disclosure.

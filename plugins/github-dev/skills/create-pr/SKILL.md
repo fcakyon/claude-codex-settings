@@ -87,7 +87,7 @@ Examples from merged PRs:
 ## Visual Proof
 
 - Before capturing, list every distinct rendered surface affected by the branch (including pages or modals affected by shared component or stylesheet edits) and confirm each one appears in at least one still or recording.
-- If Capture is installed, use `capture:capture-screenshot` for stills and `capture:capture-demo-video` for interactions. Keep the user's requested media format.
+- For UI or UX changes, prefer `capture:capture-demo-video` to show the shortest user journey from the first action through the result. Use `capture:capture-screenshot` for a single state. Honor the user's requested format.
 - For a visible change, compare the same state before and after across the capture matrix in `frontend-testing-debugging` when installed, otherwise across every affected surface, viewport and theme. Put stills side by side in a Markdown table. For timing or interaction, link recordings at the action and say what to watch. A reviewer inspecting tab padding should see where the pointer lands and which tab becomes active. [Recorded interaction](https://github.com/pingdotgg/t3code/pull/47029)
 - To capture a clean `Before` baseline without losing local work, check out `origin/<base>` with `git worktree add --detach <tmp-dir> origin/<base>`, reuse dependencies when the lockfile matches `HEAD`, build and screenshot both revisions with deterministic inputs, then run `git worktree remove <tmp-dir>`.
 - **Never commit screenshots or assets into the repo** (including `.github/pr-assets/`) and **never upload visuals to GitHub releases (`releases/download/`)**.

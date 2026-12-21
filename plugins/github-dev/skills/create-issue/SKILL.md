@@ -46,7 +46,7 @@ For an intermittent failure, give the conditions and frequency you observed. Att
 
 ## Redaction and Publishing
 
-For a visual reproduction, use `capture:capture-screenshot` or `capture:capture-demo-video` if Capture is installed. Show the observed failure and the action that triggered it.
+For UI or UX issues, prefer `capture:capture-demo-video` for a short recording from the triggering action through the observed result. Use `capture:capture-screenshot` for a single state.
 
 1. **Sanitize before publishing**: Scrub tokens, API keys, passwords, `Bearer` headers, `file://` URIs, and personal home directories (`/Users/<name>/`, `/home/<name>/`) to `~/` or `<repo>/`, including inside stack traces. Strip unused `<!-- ... -->` HTML template comments on create.
 2. **Attach visuals cleanly**: Verify `gh --version >= 2.99.0` (upgrade `gh` if older). Pass screenshots, plots, or recordings via `gh issue create|edit --body-file <path> --attach <img1>` (up to 50 files per command) and reference the exact local path inline (for example `![Failure](./shot.png)`) so `gh` uploads to `user-attachments`. Never commit screenshots or upload them to releases. If `gh >= 2.99.0` cannot be used or `--attach` fails, omit unuploaded local image links, never invent URLs, and hand the local file paths to the user for manual upload. If `--attach` appends a video URL at the bottom instead of rewriting the local path on its own line, read the body back, replace the leftover local path with the uploaded `user-attachments/assets` URL, and remove the appended copy with a follow-up `--body-file` edit without `--attach`.
