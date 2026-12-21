@@ -635,7 +635,7 @@ On desktop, set the list column on `--background` and the open item on `--surfac
 
 ## Bad vs good: chips and calendar grids
 
-Give every chip one grammar: a `28px` `999px` pill on `--default` with no border, `32px` under a coarse pointer. An edit or remove action is a `24px` round button inside the pill at its trailing end with no divider line. It shows on hover or focus for fine pointers and always on touch.
+Give the chips in a view one shape, height and fill, taller under a coarse pointer. Put an edit or remove action inside the chip at its trailing end with no divider line. It shows on hover or focus for fine pointers and always on touch. The example uses the product's pill and control-height tokens.
 
 ```tsx
 // Bad: a split pill with a divider between the value and its pencil
@@ -658,10 +658,10 @@ Give every chip one grammar: a `28px` `999px` pill on `--default` with no border
 
 | Avoid                                                                              | Prefer                                                                                                                               |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| A title row with the calendar chooser, then a second row of Today, steps and views. | One toolbar row: Today, the steps and the range title on the left, a Day, Week and Month segmented track, calendars, Sync and Create on the right. |
+| A title row with the calendar chooser, then a second row of Today, steps and views. | One toolbar row, with navigation and the range title on one side and view, filter and create controls on the other.                            |
 | A week grid that always opens at 07:30 while the first meeting starts at 06:35.    | Scroll to one hour before the earlier of the first event in view and the current time, or to `08:00` when the range is empty.         |
 | Today marked by a filled circle, a tinted column and a ring on the selected cell.  | The filled circle alone. The selected Month cell takes `--selected`.                                                                 |
-| An orange **Join** on every joinable event.                                       | Orange **Join** only on the next joinable event, and a secondary **Join** with the call mark on the rest.                           |
+| An accent **Join** on every joinable event.                                       | The accent fill only on the next joinable event, and a secondary **Join** on the rest.                                              |
 
 ```ts
 // Bad: a fixed scroll hides early meetings
@@ -1241,7 +1241,7 @@ textarea {
 }
 ```
 
-A side panel docks beside the page on desktop, where the page reflows and never overflows. On phones it rises as a bottom sheet over a scrim that closes it, with a grab handle, rounded top corners and safe-area padding.
+On desktop, a side panel can dock beside the page so the page reflows and never overflows. On phones, one option is a bottom sheet over a scrim that closes it, with a grab handle, rounded top corners and safe-area padding.
 
 ```css
 /* Bad: a 380 px side panel is wider than a 360 px phone */
@@ -1264,7 +1264,7 @@ A side panel docks beside the page on desktop, where the page reflows and never 
 
 ## Bad vs good: floating docks and concentric corners
 
-A phone dock is one floating capsule with an icon over a short label per destination. Nested corners stay concentric: the outer radius equals the inner radius plus the gap and border between them, so a `20px` capsule with a `4px` inset and `1px` border holds a `15px` active indicator. `border-radius: 999px` clamps to half the height, which turns a 44-60 px wide indicator into a pinched oval. Keep `999px` for a detached circular icon button, such as Ask beside the dock.
+When a phone dock floats, keep nested corners concentric. The outer radius equals the inner radius plus the gap and border between them, so in the example a `20px` dock with a `4px` inset and `1px` border holds a `15px` active indicator. `border-radius: 999px` clamps to half the height, which turns a wide indicator into a pinched oval. Keep `999px` for detached circular buttons.
 
 ```css
 /* Bad: a pill inside a pill, and a blurred header that owns the fixed dock */
@@ -1282,10 +1282,10 @@ header .dock { position: fixed; bottom: 12px; border-radius: 999px; }
   backdrop-filter: blur(16px);
 }
 .dock [aria-current="page"] { border-radius: 15px; }
-.ask-button { border-radius: 999px; }
+.round-button { border-radius: 999px; }
 ```
 
-`backdrop-filter`, `transform` and `filter` make an element the containing block for its `position: fixed` descendants, so a dock inside a blurred `<header>` scrolls and clips with it. Render the dock as a sibling of the header, or blur a `::before` layer instead. Check the dock at `320 px` as well as `390 px`, where neighbors such as `Meetings` and `Calendar` must still read as separate labels.
+`backdrop-filter`, `transform` and `filter` make an element the containing block for its `position: fixed` descendants, so a dock inside a blurred `<header>` scrolls and clips with it. Render the dock as a sibling of the header, or blur a `::before` layer instead. Check the dock at `320 px` as well as `390 px`, where neighboring labels must still read as separate.
 
 ## Bad vs good: label target controls
 
