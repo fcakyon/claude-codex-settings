@@ -1388,7 +1388,7 @@ Pairs naturally with `qa` and `remote-mcp-skills`.
 </details>
 
 <details>
-<summary><strong>catch-up</strong> - Pick up an old task with a short summary of what changed and what to do next</summary>
+<summary><strong>catch-up</strong> - Refresh active branches or close obsolete pull requests and clean up their worktrees</summary>
 
 | Claude Code | Codex CLI | Cursor | Antigravity CLI |
 | --- | --- | --- | --- |
@@ -1402,15 +1402,17 @@ npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugin
 
 Ask “catch me up” when you return to an old task. Adapted from [Tstack's Catch Up](https://github.com/t3dotgg/tstack/tree/main/skills/catch-up).
 
-- Checks the original goal against the latest code, pull requests and reviews.
-- Explains whether the work still matters and recommends one next step.
-- Leaves your branch and pull requests alone unless you authorize changes.
+- Checks current code and pull requests to see whether the task still matters.
+- If the approach still fits, rebases the branch, runs focused checks and updates an open PR with `--force-with-lease`.
+- If the task is obsolete, closes its own PRs and obsolete issues, posts any handoff, removes clean task worktrees and settles the thread in T3 Code.
+
+Saying “catch up” authorizes these actions automatically.
 
 **Skills** (ZIP for claude.ai, Claude Code, Cursor, Codex, VS Code):
 
 | Skill | Description | ZIP |
 | --- | --- | --- |
-| [`catch-up`](./plugins/catch-up/skills/catch-up/SKILL.md) | Check whether to resume a task and what to do next | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/catch-up.zip) |
+| [`catch-up`](./plugins/catch-up/skills/catch-up/SKILL.md) | Refresh active work or clean up a finished task | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/catch-up.zip) |
 
 </details>
 
