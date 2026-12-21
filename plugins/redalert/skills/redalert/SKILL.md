@@ -41,6 +41,7 @@ Filter with `--category <name>`, `--confidence evidence|heuristic`, or `--max-fi
 
 ### Manual verification
 
+- Check each Next.js app and PocketBase server separately. The scanner recognizes direct serve hooks and one named middleware adapter. Verify custom registrations and dynamic values in actual stderr.
 - Check `evidence` findings first. A matching code pattern can be intentional. Confirm a failure path with a synthetic input before changing behavior.
 - Review `heuristic` findings at `file:line` and confirm who owns the final outcome before adding logs. Avoid logging the same failure twice across layers.
 - Keep expected validation errors, sign-in denials, user cancellations, and normal 404s quiet. Emit Redalert warnings only for recovered fallbacks or retries, and errors when an operation fails or shared auth/billing breaks.

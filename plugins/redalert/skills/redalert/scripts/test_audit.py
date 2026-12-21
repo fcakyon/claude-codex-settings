@@ -2,13 +2,14 @@
 
 import io
 import json
-import re
 import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 
 import audit
+
+SAMPLES = Path(__file__).parent.parent / "samples"
 
 
 class AuditTests(unittest.TestCase):
@@ -177,31 +178,28 @@ class AuditTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             go_app = Path(tmp) / "goapp"
             go_app.mkdir()
-            (go_app / "redalert.go").write_text(
+            (go_app / "redalert.go").write_bytes((SAMPLES / "redalert.go").read_bytes())
+            main = go_app / "main.go"
+            main.write_text("package main\nfunc main() { _ = pocketbase.New() }\n", encoding="utf-8")
+            unbound = audit.scan_repo("goapp", go_app)
+            self.assertFalse(unbound["instrumentation"]["go_redalert"])
+            self.assertEqual([f["rule"] for f in unbound["findings"]], ["missing_go_redalert_middleware"])
+            main.write_text(
                 "package main\n"
-                'import ("encoding/json"\n"os"\n"github.com/pocketbase/pocketbase/core")\n'
-                "func redalert(level, journey, code string) {\n"
-                '    _ = json.NewEncoder(os.Stderr).Encode(map[string]any{"openship": "application.failure", "level": level, "journey": journey, "code": code})\n'
-                "}\n"
-                "func bindRedalert(se *core.ServeEvent) {}\n",
-                encoding="utf-8",
-            )
-            (go_app / "main.go").write_text(
-                "package main\n"
-                'import "github.com/pocketbase/pocketbase"\n'
-                "func save(app *pocketbase.PocketBase) error {\n"
-                "    if err := app.Save(nil)\x3b err != nil {\n"
-                "        return nil, err\n"
-                "    }\n"
-                "    return nil\n"
-                "}\n"
                 "func main() {\n"
                 "    app := pocketbase.New()\n"
-                "    bindRedalert(nil)\n"
-                "    _ = app\n"
+                "    app.OnServe().BindFunc(func(se *core.ServeEvent) error {\n"
+                "        bindRedalert(se)\n"
+                "        return se.Next()\n"
+                "    })\n"
                 "}\n",
                 encoding="utf-8",
             )
+            active = main.read_text(encoding="utf-8")
+            for dormant in (active.replace("package main\nfunc main()", "func unused()"), "/*" + active + "*/"):
+                main.write_text("package main\nfunc main() { _ = pocketbase.New() }\n" + dormant, encoding="utf-8")
+                self.assertFalse(audit.scan_repo("goapp", go_app)["instrumentation"]["go_redalert"])
+            main.write_text(active, encoding="utf-8")
             (go_app / "model.py").write_text("def load(m):\n    return m.eval()\n", encoding="utf-8")
             go_lib = Path(tmp) / "golib"
             go_lib.mkdir()
@@ -209,12 +207,7 @@ class AuditTests(unittest.TestCase):
 
             next_app = Path(tmp) / "nextapp"
             (next_app / "app" / "api" / "demo").mkdir(parents=True)
-            (next_app / "instrumentation.ts").write_text(
-                "export const onRequestError = (_e: unknown, _r: unknown, ctx: { routePath: string }) => {\n"
-                '  console.error(JSON.stringify({ openship: "application.failure", level: "error", journey: ctx.routePath, code: "request_failed" }))\n'
-                "}\n",
-                encoding="utf-8",
-            )
+            (next_app / "instrumentation.ts").write_bytes((SAMPLES / "instrumentation.ts").read_bytes())
             (next_app / "app" / "api" / "demo" / "route.ts").write_text(
                 "export async function POST() {\n"
                 '  console.error(JSON.stringify({ openship: "application.failure", level: "error", journey: "demo", code: "failed" }))\n'
@@ -286,8 +279,8 @@ class AuditTests(unittest.TestCase):
                 encoding="utf-8",
             )
             report = audit.scan_repo("custom", custom)
-            self.assertEqual(report["findings"], [])
-            self.assertTrue(report["instrumentation"]["go_redalert"])
+            self.assertEqual([f["rule"] for f in report["findings"]], ["missing_go_redalert_middleware"])
+            self.assertFalse(report["instrumentation"]["go_redalert"])
 
             legacy = Path(tmp) / "legacy"
             legacy.mkdir()
@@ -307,9 +300,111 @@ class AuditTests(unittest.TestCase):
                 {f["rule"] for f in legacy_report["findings"]},
             )
 
+    def test_named_go_middleware(self):
+        """Trace registration and named handlers across packages within one server."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "hooks").mkdir()
+            (root / "main.go").write_text(
+                "package main\nfunc main() {\n    app := pocketbase.New()\n"
+                "    app.OnServe().BindFunc(hooks.Register)\n}\n", encoding="utf-8",
+            )
+            (root / "hooks/register.go").write_text(
+                "package hooks\nfunc Register(se *core.ServeEvent) error {\n"
+                "    se.Router.BindFunc(logFailure)\n    return se.Next()\n}\n", encoding="utf-8",
+            )
+            (root / "hooks/log.go").write_text(
+                "package hooks\nfunc logFailure(e *core.RequestEvent) error {\n"
+                '    emit(map[string]string{"openship":"application.failure","level":"error","journey":"sync","code":"failed"})\n'
+                "    return e.Next()\n}\n", encoding="utf-8",
+            )
+            self.assertTrue(audit.scan_repo("named", root)["instrumentation"]["go_redalert"])
+            main = root / "main.go"
+            main.write_text(main.read_text(encoding="utf-8").replace(
+                "BindFunc(hooks.Register)", "Bind(&hook.Handler[*core.ServeEvent]{Func: hooks.Register})"
+            ), encoding="utf-8")
+            self.assertTrue(audit.scan_repo("named", root)["instrumentation"]["go_redalert"])
+
+    def test_event_fields_match_openship(self):
+        """Check the shipped examples, field limits, missing fields, shorthand and invalid literals."""
+        examples = SAMPLES / "events.jsonl"
+        valid = dict(openship="application.failure", level="error", journey="GET /" + "a" * 159, code="b" * 48)
+        good = [
+            *examples.read_text(encoding="utf-8").splitlines(),
+            json.dumps(valid),
+            '{openship: "application.failure", level, journey, code}',
+            '{openship: "application.failure", // close }\nlevel, journey, /* fixed */ code, // done\n}',
+        ]
+        bad = [json.dumps({k: v for k, v in valid.items() if k != field}) for field in ("level", "journey", "code")]
+        for field, values in {
+            "code": [["bad"], {"bad": True}, "%s", "quota-exceeded", "A", "a" * 49, "", 500, None],
+            "journey": ["https://example.test", "GET /a?x=1", "a" * 161, "", False],
+        }.items():
+            bad.extend(json.dumps({**valid, field: value}) for value in values)
+        for event in good + bad:
+            with self.subTest(event=event):
+                self.assertEqual(
+                    audit.has_event_contract_violation([event], 0, helper_call_re=None, helpers={}),
+                    event in bad,
+                )
+
+    def test_warning_in_separate_branch(self):
+        """Keep cancellations separate from real failures in the other branch."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            handler = root / "auth.go"
+            warning = 'notify("warn", "login", "failed")'
+            for noisy in (False, True):
+                handler.write_text(
+                    "package auth\n"
+                    "func notify(level, journey, code string) {\n"
+                    '    emit(map[string]string{"openship":"application.failure","level":level,"journey":journey,"code":code})\n'
+                    "}\n"
+                    "func login() {\n"
+                    '    if reason == "cancelled" {\n'
+                    f"        {warning if noisy else 'return'}\n"
+                    "    } else {\n"
+                    f"        {'return' if noisy else warning}\n"
+                    "    }\n"
+                    "}\n",
+                    encoding="utf-8",
+                )
+                rules = {f["rule"] for f in audit.scan_repo("auth", root)["findings"]}
+                self.assertEqual("noisy_warn_on_expected_or_loop" in rules, noisy)
+
+    def test_warning_context(self):
+        """Keep multi-line events in their branch and respect explicit cancellation exclusions."""
+        self.assertTrue(audit._expected_warning(['  level: "warn",', '}))', 'return json({}, {status: 401})'], 0))
+        self.assertFalse(audit._expected_warning(['if (err.name !== "AbortError") {', '  notify("warn")'], 1))
+        self.assertFalse(audit._expected_warning(["if cancelled:", "    return", "notify('warn')"], 2))
+
+    def test_next_coverage_is_per_app(self):
+        """Check sibling apps with config files, src routes, and a route-only project."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for app in ("api", "admin", "portal", "src"):
+                base = root / app if app == "src" else root / app / "src"
+                route = base / "app/api/items/route.ts"
+                route.parent.mkdir(parents=True)
+                route.touch()
+                if app in {"admin", "src"}:
+                    (root / app / "next.config.mjs").touch()
+            nested = root / "api/src/app/app/route.ts"
+            nested.parent.mkdir()
+            nested.touch()
+            (root / "next.config.ts").touch()
+            (root / "admin/instrumentation.ts").write_bytes(b"/*" + (SAMPLES / "instrumentation.ts").read_bytes() + b"*/")
+            for target in ("instrumentation.ts", "api/src/instrumentation.ts", "src/instrumentation.ts"):
+                (root / target).write_bytes((SAMPLES / "instrumentation.ts").read_bytes())
+            report = audit.scan_repo("repo", root)
+            self.assertFalse(report["instrumentation"]["next_instrumentation"])
+            missing = [f["file"].split("/")[0] for f in report["findings"] if f["rule"] == "missing_next_instrumentation"]
+            self.assertCountEqual(missing, ["admin", "portal"])
+
     def test_contract_violations_for_templates_multiline_levels_and_fprintf(self):
         """Flag extra keys after {id}, multiline records, invalid levels, and Go fmt.Fprintf leaks."""
-        helper_re = re.compile(r"\breportEvent\s*\(")
+        helpers = {"reportEvent": ["level", "journey", "code"]}
+        _, helper_re, _ = audit._compile_helper_regexes(helpers)
         go_cases = {
             "extra_after_template": [
                 'fmt.Fprintf(os.Stderr, `{"openship":"application.failure","level":"error","journey":"GET /users/{id}","code":"http_500","extra":"x"}`+"\\n")'
@@ -320,18 +415,24 @@ class AuditTests(unittest.TestCase):
             "fprintf_err_error": [
                 'fmt.Fprintf(os.Stderr, `{"openship":"application.failure","level":"error","journey":"auth","code":"%s"}`+"\\n", err.Error())'
             ],
+            "fprintf_literal": [
+                'fmt.Fprintf(os.Stderr, `{"openship":"application.failure","level":"%s","journey":"auth","code":"x"}`, "info")'
+            ],
+            "helper_commented_arg": ['reportEvent("error", "sync", // final, stable code', '"bad-code")'],
+            "helper_invalid_code": ['reportEvent("error", "sync", "bad-code")'],
+            "helper_invalid_journey": ['reportEvent("warn", "https://example.test", "failed")'],
             "helper_invalid_level": ['reportEvent("ERROR", "sync", "bad_level")'],
         }
         for name, lines in go_cases.items():
             self.assertTrue(
-                audit.has_event_contract_violation(lines, 0, helper_call_re=helper_re, level_helper_call_re=helper_re),
+                audit.has_event_contract_violation(lines, 0, helper_call_re=helper_re, helpers=helpers),
                 f"expected violation for {name}",
             )
         valid_go = [
             'fmt.Fprintf(os.Stderr, `{"openship":"application.failure","level":"%s","journey":"%s","code":"%s"}`+"\\n", level, journey, code)'
         ]
         self.assertFalse(
-            audit.has_event_contract_violation(valid_go, 0, helper_call_re=helper_re, level_helper_call_re=helper_re)
+            audit.has_event_contract_violation(valid_go, 0, helper_call_re=helper_re, helpers=helpers)
         )
 
         ts_cases = {
@@ -362,9 +463,15 @@ class AuditTests(unittest.TestCase):
         for name, lines in ts_cases.items():
             marker_idx = next(i for i, text in enumerate(lines) if "openship" in text)
             self.assertTrue(
-                audit.has_event_contract_violation(lines, marker_idx, helper_call_re=None, level_helper_call_re=None),
+                audit.has_event_contract_violation(lines, marker_idx, helper_call_re=None, helpers={}),
                 f"expected violation for {name}",
             )
+
+        for code in ("http_%d", r"\u0061"):
+            event = '{"openship":"application.failure","level":"error","journey":"auth","code":"' + code + '"}'
+            args = ", 500" if code == "http_%d" else ""
+            line = f'fmt.Fprintf(os.Stderr, `{event}`{args})'
+            self.assertFalse(audit.has_event_contract_violation([line], 0, helper_call_re=None, helpers={}))
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "contracts"

@@ -14,7 +14,13 @@ from typing import Any, NamedTuple
 SCHEMA_VERSION = 1
 MAX_FILE_BYTES = 512 * 1024
 DEFAULT_TEXT_MAX_FINDINGS = 25
-ALLOWED_EVENT_KEYS = {"openship", "level", "journey", "code"}
+# Keep literal checks aligned with OpenShip's parseApplicationFailureLine.
+EVENT_FIELDS = {
+    "openship": re.compile(r"application\.failure"),
+    "level": re.compile(r"warn|error"),
+    "code": re.compile(r"[a-z][a-z0-9_]{0,47}"),
+    "journey": re.compile(r"[A-Z]{2,12} /[/a-zA-Z0-9_.:{}\[\]$()-]{0,159}|[/a-zA-Z0-9_.:{}\[\]$()-]{1,160}"),
+}
 
 CATEGORIES = (
     "user_friction",
@@ -151,10 +157,11 @@ SERVER_JS_PARTS = {"api", "server", "backend", "scripts", "lib", "auth", "routes
 UI_JS_PARTS = {"web", "components", "ui", "pages"}
 
 NATIVE_MARKER_RE = re.compile(r"""(?:\\?["']openship\\?["']|\bopenship)\s*:\s*\\?["']application\.failure\\?["']""")
+GO_FUNC_HEADER = r"func\s+(?:\([^)]*\)\s*)?(?P<go_name>[A-Za-z_]\w*)\s*(?:\[[^\]]*\])?\s*\((?P<go_params>[^)]*)\)"
 FUNC_HEADER_RE = re.compile(
     r"^(?P<indent>[ \t]*)(?:export\s+)?(?:async\s+)?(?:"
-    r"func\s+(?:\([^)]*\)\s*)?(?P<go_name>[A-Za-z_]\w*)\s*(?:\[[^\]]*\])?\s*\((?P<go_params>[^)]*)\)"
-    r"|function\s+(?P<fn_name>[A-Za-z_$][\w$]*)\s*\((?P<fn_params>[^)]*)\)"
+    + GO_FUNC_HEADER
+    + r"|function\s+(?P<fn_name>[A-Za-z_$][\w$]*)\s*\((?P<fn_params>[^)]*)\)"
     r"|(?:const|let|var)\s+(?P<var_name>[A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?\((?P<var_params>[^)]*)\)\s*(?::[^=]+)?=>"
     r"|def\s+(?P<py_name>[A-Za-z_]\w*)\s*\((?P<py_params>[^)]*)\)"
     r")"
@@ -179,13 +186,19 @@ ERROR_BOUNDARY_RE = re.compile(r"\b(?:ErrorBoundary|componentDidCatch)\b")
 
 # api_failures
 GO_PACKAGE_MAIN_RE = re.compile(r"(?m)^\s*package\s+main\b")
-GO_PB_SERVER_RE = re.compile(r"\b(?:OnServe\s*\(|pocketbase\.New\b)")
+GO_PB_SERVER_RE = re.compile(r"\b(?:OnServe\s*\(|pocketbase\.New(?:WithConfig)?\b)")
+GO_SERVE_BIND_RE = re.compile(r"\.OnServe\s*\(\s*\)\.Bind(?:Func)?\s*\(")
+GO_ROUTER_BIND_RE = re.compile(r"\.Router\.Bind(?:Func)?\s*\(")
+GO_CALL_RE = re.compile(r"\b(\w+)\s*\(")
+GO_FUNCTION_RE = re.compile(r"(?m)^[ \t]*" + GO_FUNC_HEADER + r"[^{\n]*\{")
+GO_HANDLER_FUNC_RE = re.compile(r"\bFunc\s*:\s*(?:\w+\.)?(\w+)\s*[,}]")
+NEXT_ROUTE_RE = re.compile(
+    r"^(?P<base>(?:.*/)?src/|(?:[^/]+/)*?)(?:app/(?:.*/)?route\.[jt]s|pages/api/.*\.[jt]s)$"
+)
 NEXT_ON_REQUEST_ERR_RE = re.compile(r"\bonRequestError\b")
 FMT_FPRINT_RE = re.compile(r"\bfmt\.F(?:print|printf|println)\s*\(")
 EVENT_BAD_ARG_RE = re.compile(r"\b(?:URL\.Path|req\.url|request\.url|String\s*\(\s*err)\b|\.Error\s*\(\s*\)|\.message\b")
 EVENT_BAD_TEMPLATE_RE = re.compile(r"(?<!http_)\$\{")
-EVENT_LEVEL_OBJ_RE = re.compile(r"""(?:["']level["']|\blevel)\s*:\s*(?:["']([^"']*)["']|(\d+|true|false|null)\b)""")
-EVENT_LEVEL_CALL_ARG_RE = re.compile(r"""^\s*(?:["']([^"']*)["']|(\d+|true|false|null)\b)""")
 LEVEL_WARN_OBJ_RE = re.compile(r"""(?:["']level["']|\blevel)\s*:\s*["']warn["']""")
 NEXT_5XX_RE = re.compile(r"\b(?:status\s*:\s*50[0-4]|statusCode\s*=\s*50[0-4])\b")
 MCP_FILE_RE = re.compile(r"\b(?:AddTool|registerTool|mcp\.NewServer|McpServer)\b")
@@ -245,7 +258,11 @@ SENSITIVE_ID_RE = re.compile(
 )
 SCRUBBER_RE = re.compile(r"\b(?:scrub|redact|sanitize)\w*\b", re.I)
 QUOTED_STR_RE = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
+NON_STRING_RE = re.compile(r"-?\d+(?:\.\d+)?|true|false|null|nil|None|True|False")
 TEMPLATE_STR_RE = re.compile(r"`[^`]*`")
+EVENT_TOKEN_RE = re.compile(
+    rf"{QUOTED_STR_RE.pattern}|{TEMPLATE_STR_RE.pattern}|(?P<comment>//[^\n]*|#[^\n]*|/\*[\s\S]*?\*/)"
+)
 TEMPLATE_EXPR_RE = re.compile(r"\$\{([^}]*)\}")
 KV_SENSITIVE_RE = re.compile(
     r"""["'](?:authorization|cookie|password|passwd|access_token|refresh_token|id_token"""
@@ -365,9 +382,9 @@ RULES: dict[str, RuleSpec] = {
     ),
     "missing_go_redalert_middleware": RuleSpec(
         "api_failures",
-        "evidence",
+        "heuristic",
         "high",
-        "PocketBase Go server lacks native OpenShip application.failure middleware.",
+        "Could not trace PocketBase serve registration to failure middleware.",
         "Bind serve middleware emitting openship 'application.failure' before DefaultPanicRecoverMiddlewarePriority.",
     ),
     "missing_next_instrumentation": RuleSpec(
@@ -554,7 +571,7 @@ def is_excluded_file(path: Path) -> str | None:
     return None
 
 
-def iter_source_files(root: Path) -> tuple[list[Path], Counter[str], str]:
+def iter_source_files(root: Path) -> tuple[list[Path], Counter[str]]:
     """Walk source files under root while pruning hidden, excluded, and symlinked paths.
 
     Args:
@@ -563,11 +580,9 @@ def iter_source_files(root: Path) -> tuple[list[Path], Counter[str], str]:
     Returns:
         (list[Path]): Sorted source file paths to inspect.
         (Counter[str]): Skip counts by reason.
-        (str): First detected Next.js config relative path, or empty string.
     """
     files: list[Path] = []
     skipped: Counter[str] = Counter()
-    first_next_config = ""
     stack = [root]
 
     while stack:
@@ -589,8 +604,6 @@ def iter_source_files(root: Path) -> tuple[list[Path], Counter[str], str]:
                 continue
             if not entry.is_file():
                 continue
-            if entry.name.lower() in NEXT_CONFIG_NAMES and not first_next_config:
-                first_next_config = entry.relative_to(root).as_posix()
             reason = is_excluded_file(entry)
             if reason is not None:
                 skipped[reason] += 1
@@ -605,7 +618,7 @@ def iter_source_files(root: Path) -> tuple[list[Path], Counter[str], str]:
             files.append(entry)
 
     files.sort()
-    return files, skipped, first_next_config
+    return files, skipped
 
 
 def is_ui_file(rel: str, suffix: str) -> bool:
@@ -777,40 +790,6 @@ def _enclosing_string_literal(text: str, target_pos: int) -> tuple[str, int, int
     return None
 
 
-def _extract_embedded_json_object(raw: str, delim: str, marker_offset: int) -> str | None:
-    """Extract JSON object around marker_offset from a string literal body.
-
-    Args:
-        raw (str): Content inside a string literal without outer delimiters.
-        delim (str): Outer quote delimiter.
-        marker_offset (int): Approximate marker start offset inside raw.
-
-    Returns:
-        (str | None): Unescaped JSON object text, or None if not found.
-    """
-    unescaped = raw.replace('\\"', '"') if delim == '"' else raw.replace("\\'", "'") if delim == "'" else raw
-    m = NATIVE_MARKER_RE.search(unescaped)
-    anchor = m.start() if m else max(0, min(marker_offset, len(unescaped)))
-    brace_stack: list[int] = []
-    quote = ""
-    for pos in range(min(anchor, len(unescaped))):
-        ch = unescaped[pos]
-        if quote:
-            quote = _advance_quote(unescaped, pos, quote)
-            continue
-        if ch in ('"', "'", "`"):
-            quote = ch
-        elif ch == "{":
-            brace_stack.append(pos)
-        elif ch == "}" and brace_stack:
-            brace_stack.pop()
-    if not brace_stack:
-        return None
-    open_idx = brace_stack[-1]
-    close_idx = _find_matching_delimiter(unescaped, open_idx, "{", "}")
-    return unescaped[open_idx : close_idx + 1] if close_idx != -1 else unescaped[open_idx:]
-
-
 def extract_object_literal(lines: list[str], index: int, limit: int = 12) -> str | None:
     """Extract the object literal or string-embedded JSON object containing index's marker.
 
@@ -829,7 +808,7 @@ def extract_object_literal(lines: list[str], index: int, limit: int = 12) -> str
 
     start_line = max(0, index - 4)
     end_line = min(len(lines), index + limit)
-    snippet = "\n".join(lines[start_line:end_line])
+    snippet = _without_comments("\n".join(lines[start_line:end_line]))
     line_offset = sum(len(lines[i]) + 1 for i in range(start_line, index))
     target_pos = line_offset + match.start()
 
@@ -837,7 +816,11 @@ def extract_object_literal(lines: list[str], index: int, limit: int = 12) -> str
     str_info = _enclosing_string_literal(snippet, target_pos)
     if str_info is not None:
         delim, open_q, close_q = str_info
-        return _extract_embedded_json_object(snippet[open_q + 1 : close_q], delim, target_pos - open_q - 1)
+        snippet = snippet[open_q + 1 : close_q].replace("\\" + delim, delim)
+        marker = NATIVE_MARKER_RE.search(snippet)
+        if not marker:
+            return None
+        target_pos = marker.start()
 
     brace_stack: list[int] = []
     quote = ""
@@ -859,86 +842,41 @@ def extract_object_literal(lines: list[str], index: int, limit: int = 12) -> str
     return snippet[open_idx : close_idx + 1] if close_idx != -1 else snippet[open_idx:]
 
 
-def extract_object_keys(obj_text: str) -> set[str]:
-    """Extract top-level keys from a JSON, JS, Python, or Go map object literal.
+def _without_comments(text: str) -> str:
+    """Keep quoted literals intact when removing source comments."""
+    return EVENT_TOKEN_RE.sub(lambda token: " " * len(token[0]) if token["comment"] else token[0], text)
 
-    Args:
-        obj_text (str): Object literal starting with '{'.
 
-    Returns:
-        (set[str]): Top-level key names found at brace depth 1.
-    """
-    keys: set[str] = set()
-    n = len(obj_text)
-    pos = obj_text.find("{")
-    if pos == -1:
-        return keys
-    pos += 1
-    brace_depth = 1
-    paren_depth = 0
-    bracket_depth = 0
-    expect_key = True
-
-    while pos < n and brace_depth > 0:
-        ch = obj_text[pos]
-        if ch in " \t\r\n":
-            pos += 1
-            continue
-        if ch == ",":
-            if brace_depth == 1 and paren_depth == 0 and bracket_depth == 0:
-                expect_key = True
-            pos += 1
-            continue
-        if ch in ('"', "'"):
-            delim = ch
+def _event_items(expr: str) -> list[str]:
+    """Split a delimited object or call at top-level commas, preserving nested expressions."""
+    items = []
+    start = 1
+    quote = ""
+    depth = 0
+    for pos, ch in enumerate(expr[1:-1], 1):
+        if quote or ch in ('"', "'", "`"):
+            quote = _advance_quote(expr, pos, quote)
+        elif ch in "({[":
+            depth += 1
+        elif ch in ")}]":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            items.append(expr[start:pos].strip())
             start = pos + 1
-            pos += 1
-            while pos < n and not (obj_text[pos] == delim and not _is_escaped(obj_text, pos)):
-                pos += 1
-            token = obj_text[start:pos]
-            pos += 1
-            if expect_key and brace_depth == 1 and paren_depth == 0 and bracket_depth == 0:
-                look = pos
-                while look < n and obj_text[look] in " \t\r\n":
-                    look += 1
-                if look < n and obj_text[look] == ":":
-                    keys.add(token)
-                    expect_key = False
-                    pos = look + 1
-            continue
-        if ch == "`":
-            pos += 1
-            while pos < n and obj_text[pos] != "`":
-                pos += 1
-            pos += 1
-            continue
-        if ch == "{":
-            brace_depth += 1
-        elif ch == "}":
-            brace_depth -= 1
-        elif ch == "(":
-            paren_depth += 1
-        elif ch == ")":
-            paren_depth = max(0, paren_depth - 1)
-        elif ch == "[":
-            bracket_depth += 1
-        elif ch == "]":
-            bracket_depth = max(0, bracket_depth - 1)
-        elif expect_key and brace_depth == 1 and paren_depth == 0 and bracket_depth == 0 and (ch.isalpha() or ch == "_"):
-            start = pos
-            while pos < n and (obj_text[pos].isalnum() or obj_text[pos] in "_$"):
-                pos += 1
-            token = obj_text[start:pos]
-            look = pos
-            while look < n and obj_text[look] in " \t\r\n":
-                look += 1
-            if look < n and obj_text[look] == ":":
-                keys.add(token)
-                expect_key = False
-                pos = look + 1
-            continue
-        pos += 1
-    return keys
+    last = expr[start:-1].strip()
+    if last:
+        items.append(last)
+    return items
+
+
+def _invalid_literal(field: str, value: str) -> bool:
+    """Check literal values, leaving expressions and format arguments for runtime verification."""
+    if not QUOTED_STR_RE.fullmatch(value) and not TEMPLATE_STR_RE.fullmatch(value):
+        return bool(NON_STRING_RE.fullmatch(value)) or (value.startswith(("[", "{")) and value.endswith(("]", "}")))
+    literal = re.sub(r"\\u([0-9A-Fa-f]{4})", lambda m: chr(int(m[1], 16)), value[1:-1])
+    if value.startswith("`") and "${" in literal:
+        return False
+    return "://" in literal or not EVENT_FIELDS[field].fullmatch(literal)
 
 
 def extract_call_expr(lines: list[str], index: int, start_col: int = 0, limit: int = 8) -> str:
@@ -954,7 +892,7 @@ def extract_call_expr(lines: list[str], index: int, start_col: int = 0, limit: i
         (str): Substring covering from the opening '(' through its matching ')' (or end of window).
     """
     end = min(len(lines), index + limit)
-    snippet = "\n".join([lines[index][start_col:], *lines[index + 1 : end]])
+    snippet = _without_comments("\n".join([lines[index][start_col:], *lines[index + 1 : end]]))
     open_idx = snippet.find("(")
     if open_idx == -1:
         return ""
@@ -1023,18 +961,16 @@ def python_block_closes_within(lines: list[str], index: int, limit: int = 16) ->
     return False
 
 
-def discover_alert_helpers(loaded: list[tuple[Path, str, str, str]]) -> tuple[set[str], set[str]]:
+def discover_alert_helpers(loaded: list[tuple[Path, str, str, str]]) -> dict[str, list[str]]:
     """Discover repo-local compact helper functions that emit the native OpenShip marker.
 
     Args:
         loaded (list[tuple[Path, str, str, str]]): Loaded (path, rel, suffix, text) entries.
 
     Returns:
-        (set[str]): All discovered helper function names.
-        (set[str]): Subset of helper names whose first parameter is named 'level'.
+        (dict[str, list[str]]): Parameter names by helper, in call order.
     """
-    helpers: set[str] = set()
-    level_helpers: set[str] = set()
+    helpers = {}
     for _, _, suffix, text in loaded:
         if not NATIVE_MARKER_RE.search(text):
             continue
@@ -1064,11 +1000,10 @@ def discover_alert_helpers(loaded: list[tuple[Path, str, str, str]]) -> tuple[se
                     else brace_closes_within(lines, back, limit=16)
                 )
                 if compact:
-                    helpers.add(name)
-                    if re.match(r"^\s*(?:self\s*,\s*)?level\b", params):
-                        level_helpers.add(name)
+                    params = re.sub(r"^\s*self\s*,", "", params)
+                    helpers[name] = [re.split(r"[:\s]", param.strip(), maxsplit=1)[0] for param in params.split(",")]
                 break
-    return helpers, level_helpers
+    return helpers
 
 
 def is_empty_js_catch(lines: list[str], index: int) -> bool:
@@ -1119,47 +1054,12 @@ def has_sensitive_log_arg(call_args: str) -> bool:
     return bool(SENSITIVE_ID_RE.search(stripped))
 
 
-def _has_invalid_object_level(obj_text: str) -> bool:
-    """Return whether an object literal declares an invalid severity level.
-
-    Args:
-        obj_text (str): Object literal text.
-
-    Returns:
-        (bool): True when level is non-string or outside warn/error (ignoring format verbs).
-    """
-    match = EVENT_LEVEL_OBJ_RE.search(obj_text)
-    if not match:
-        return False
-    if match.group(2) is not None:
-        return True
-    level = match.group(1)
-    return not level.startswith("%") and level not in {"warn", "error"}
-
-
-def _has_invalid_call_level(call_text: str) -> bool:
-    """Return whether the first argument in call_text is an invalid literal severity level.
-
-    Args:
-        call_text (str): Parenthesized call expression text starting with '('.
-
-    Returns:
-        (bool): True when the first literal argument is not 'warn' or 'error'.
-    """
-    match = EVENT_LEVEL_CALL_ARG_RE.match(call_text[1:])
-    if not match:
-        return False
-    if match.group(2) is not None:
-        return True
-    return match.group(1) not in {"warn", "error"}
-
-
 def has_event_contract_violation(
     lines: list[str],
     index: int,
     *,
     helper_call_re: re.Pattern[str] | None,
-    level_helper_call_re: re.Pattern[str] | None,
+    helpers: dict[str, list[str]],
 ) -> bool:
     """Check whether a native failure event or helper call violates the four-field schema.
 
@@ -1167,39 +1067,54 @@ def has_event_contract_violation(
         lines (list[str]): Source file lines.
         index (int): Zero-based line index to inspect.
         helper_call_re (re.Pattern[str] | None): Compiled regex matching discovered helper calls.
-        level_helper_call_re (re.Pattern[str] | None): Compiled regex matching level-first helper calls.
+        helpers (dict[str, list[str]]): Parameter names by helper, in call order.
 
     Returns:
-        (bool): True when extra keys, invalid levels, or dynamic arguments appear.
+        (bool): True for incorrect fields, invalid literals, or unsafe dynamic arguments.
     """
     line = lines[index]
-    if FUNC_HEADER_RE.match(line):
-        return False
-
     if NATIVE_MARKER_RE.search(line):
-        obj_text = extract_object_literal(lines, index) or line
-        keys = extract_object_keys(obj_text)
-        if "openship" in keys and keys - ALLOWED_EVENT_KEYS:
-            return True
-        if _has_invalid_object_level(obj_text):
-            return True
-        if EVENT_BAD_ARG_RE.search(obj_text) or EVENT_BAD_TEMPLATE_RE.search(obj_text):
-            return True
+        format_args = None
         for back in range(index, max(-1, index - 4), -1):
             fmt_match = FMT_FPRINT_RE.search(lines[back])
             if fmt_match:
                 call_text = extract_call_expr(lines, back, fmt_match.start(), limit=8)
+                if not NATIVE_MARKER_RE.search(call_text):
+                    continue
+                if fmt_match[0].startswith("fmt.Fprintf"):
+                    format_args = iter(_event_items(call_text)[2:])
                 if EVENT_BAD_ARG_RE.search(call_text) or EVENT_BAD_TEMPLATE_RE.search(call_text):
                     return True
                 break
 
-    if helper_call_re is not None:
+        obj_text = extract_object_literal(lines, index) or line
+        if obj_text.startswith("{") and obj_text.endswith("}"):
+            fields = {}
+            for item in _event_items(obj_text):
+                key, _, value = item.partition(":")
+                fields[key.strip(" '\"")] = value.strip()
+            if fields.keys() != EVENT_FIELDS.keys():
+                return True
+            for field, value in fields.items():
+                if format_args is not None and "%" in value:
+                    if value == '"%s"':
+                        value = next(format_args, "nil")
+                    else:
+                        for _ in re.finditer(r"%[a-zA-Z]", value):
+                            next(format_args, None)
+                        continue
+                if _invalid_literal(field, value):
+                    return True
+        if EVENT_BAD_ARG_RE.search(obj_text) or EVENT_BAD_TEMPLATE_RE.search(obj_text):
+            return True
+
+    if helper_call_re is not None and not FUNC_HEADER_RE.match(line):
         for match in helper_call_re.finditer(line):
             call_text = extract_call_expr(lines, index, match.start(), limit=6)
             if EVENT_BAD_ARG_RE.search(call_text) or EVENT_BAD_TEMPLATE_RE.search(call_text):
                 return True
-            if level_helper_call_re is not None and level_helper_call_re.match(line, match.start()):
-                if _has_invalid_call_level(call_text):
+            for field, arg in zip(helpers[match[1]], _event_items(call_text)):
+                if field in EVENT_FIELDS and _invalid_literal(field, arg):
                     return True
     return False
 
@@ -1259,6 +1174,33 @@ def _has_nearby_server_log(window: str, alert_re: re.Pattern[str]) -> bool:
     return bool(SERVER_LOG_RE.search(window) or alert_re.search(window))
 
 
+def _expected_warning(lines: list[str], index: int) -> bool:
+    """Check nearby denial or cancellation signals within the warning's branch."""
+    indent = len(lines[index]) - len(lines[index].lstrip())
+    for step in (-1, 1):
+        for offset in range(0 if step == -1 else 1, 5):
+            pos = index + step * offset
+            if not 0 <= pos < len(lines):
+                break
+            text = lines[pos].strip()
+            if not text or COMMENT_LINE_RE.match(text):
+                continue
+            depth = len(lines[pos]) - len(lines[pos].lstrip())
+            if step == 1 and text.startswith("})"):
+                indent = depth
+                continue
+            if step == -1 and depth > indent:
+                break
+            outer = depth < indent
+            if offset and (text.startswith(("}", "else", "default:")) or text.endswith("}") or (step == 1 and outer)):
+                break
+            if EXPECTED_STATUS_RE.search(text):
+                return "!=" not in text
+            if outer or text.startswith(("case ", "elif ")):
+                break
+    return False
+
+
 def scan_file(
     rel: str,
     suffix: str,
@@ -1268,7 +1210,7 @@ def scan_file(
     *,
     alert_re: re.Pattern[str],
     helper_call_re: re.Pattern[str] | None,
-    level_helper_call_re: re.Pattern[str] | None,
+    helpers: dict[str, list[str]],
     warn_helper_re: re.Pattern[str] | None,
 ) -> None:
     """Run all line-level and window-level audit rules on one source file.
@@ -1281,7 +1223,7 @@ def scan_file(
         last_seen (dict[tuple[str, str], int]): Per-file rule deduplication tracker.
         alert_re (re.Pattern[str]): Compiled regex matching native marker or repo helpers.
         helper_call_re (re.Pattern[str] | None): Compiled regex matching discovered helper calls.
-        level_helper_call_re (re.Pattern[str] | None): Compiled regex matching level-first helper calls.
+        helpers (dict[str, list[str]]): Parameter names by helper, in call order.
         warn_helper_re (re.Pattern[str] | None): Compiled regex matching warn-level helper calls.
     """
     is_helper = Path(rel).name.lower() in HELPER_FILENAMES
@@ -1330,7 +1272,7 @@ def scan_file(
                 lines,
                 idx,
                 helper_call_re=helper_call_re,
-                level_helper_call_re=level_helper_call_re,
+                helpers=helpers,
             )
         ):
             emit("redalert_contract_violation", ln)
@@ -1460,7 +1402,7 @@ def scan_file(
         is_warn_event = bool(warn_helper_re and warn_helper_re.search(line)) or (
             bool(LEVEL_WARN_OBJ_RE.search(line)) and _has_nearby_alert(window_text(lines, idx, 4, 2), alert_re)
         )
-        if is_warn_event and EXPECTED_STATUS_RE.search(window_text(lines, idx, 4, 5)):
+        if is_warn_event and _expected_warning(lines, idx):
             emit("noisy_warn_on_expected_or_loop", ln)
 
         if DEPRECATED_API_RE.search(line):
@@ -1489,38 +1431,62 @@ def scan_file(
             emit("ignored_fallible_return", ln)
 
 
-def _compile_helper_regexes(helpers: set[str], level_helpers: set[str]) -> tuple[
-    re.Pattern[str],
-    re.Pattern[str] | None,
-    re.Pattern[str] | None,
-    re.Pattern[str] | None,
-]:
-    """Build per-repository compiled regexes for native marker and discovered helpers.
-
-    Args:
-        helpers (set[str]): Discovered helper function names.
-        level_helpers (set[str]): Subset of helpers accepting level as their first parameter.
-
-    Returns:
-        (re.Pattern[str]): Regex matching native markers or helper names.
-        (re.Pattern[str] | None): Regex matching helper call sites, if any.
-        (re.Pattern[str] | None): Regex matching level-first helper calls, if any.
-        (re.Pattern[str] | None): Regex matching warn-level helper calls, if any.
-    """
+def _compile_helper_regexes(
+    helpers: dict[str, list[str]],
+) -> tuple[re.Pattern[str], re.Pattern[str] | None, re.Pattern[str] | None]:
+    """Match native markers, helper calls and warnings from level-first helpers."""
     if not helpers:
-        return NATIVE_MARKER_RE, None, None, None
-    helper_alt = "|".join(re.escape(name) for name in sorted(helpers, key=lambda s: (-len(s), s)))
+        return NATIVE_MARKER_RE, None, None
+    names = sorted(helpers)
+    helper_alt = "|".join(map(re.escape, names))
     alert_re = re.compile(rf"(?:{NATIVE_MARKER_RE.pattern}|\b(?:{helper_alt})\b)")
-    helper_call_re = re.compile(rf"\b(?:{helper_alt})\s*\(")
-    if not level_helpers:
-        return alert_re, helper_call_re, None, None
-    level_alt = "|".join(re.escape(name) for name in sorted(level_helpers, key=lambda s: (-len(s), s)))
-    return (
-        alert_re,
-        helper_call_re,
-        re.compile(rf"\b(?:{level_alt})\s*\("),
-        re.compile(rf"""\b(?:{level_alt})\s*\(\s*["']warn["']"""),
-    )
+    helper_call_re = re.compile(rf"\b({helper_alt})\s*\(")
+    level_alt = "|".join(re.escape(name) for name in names if helpers[name][0] == "level")
+    warn_re = re.compile(rf"""\b(?:{level_alt})\s*\(\s*["']warn["']""") if level_alt else None
+    return alert_re, helper_call_re, warn_re
+
+
+def _go_middleware_bound(sources: list[str], alert_re: re.Pattern[str]) -> bool:
+    """Look for a serve hook that binds an emitting handler directly or through a named adapter."""
+
+    if not any(GO_ROUTER_BIND_RE.search(s) for s in sources) or not any(alert_re.search(s) for s in sources):
+        return False
+    functions = {}
+    for source in sources:
+        for match in GO_FUNCTION_RE.finditer(source):
+            functions[match["go_name"]] = (source, match.end() - 1)
+
+    def body(name: str) -> str:
+        source, start = functions[name]
+        end = _find_matching_delimiter(source, start, "{", "}")
+        return source[start:end] if end != -1 else ""
+
+    def bindings(pattern: re.Pattern[str], text: str):
+        for match in pattern.finditer(text):
+            start = match.end() - 1
+            end = _find_matching_delimiter(text, start, "(", ")")
+            if end != -1:
+                arg = text[start + 1 : end].strip()
+                handler = GO_HANDLER_FUNC_RE.search(arg) if arg.startswith("&") else None
+                name = handler[1] if handler else arg.rsplit(".", 1)[-1]
+                yield body(name) if name in functions else arg
+
+    def emits(text: str) -> bool:
+        return any(alert_re.search(handler) for handler in bindings(GO_ROUTER_BIND_RE, text))
+
+    calls = set()
+    pending = {"main", "init"} & functions.keys()
+    visited = set()
+    while pending:
+        name = pending.pop()
+        visited.add(name)
+        source = body(name)
+        pending.update((set(GO_CALL_RE.findall(source)) & functions.keys()) - visited)
+        for hook in bindings(GO_SERVE_BIND_RE, source):
+            if emits(hook):
+                return True
+            calls.update(GO_CALL_RE.findall(hook))
+    return any(emits(body(name)) for name in calls & functions.keys())
 
 
 def scan_repo(label: str, root: Path) -> dict[str, Any]:
@@ -1533,8 +1499,9 @@ def scan_repo(label: str, root: Path) -> dict[str, Any]:
     Returns:
         (dict[str, Any]): Per-repository report without absolute paths or raw code lines.
     """
-    files, skipped, first_next_config = iter_source_files(root)
-    has_next_config = bool(first_next_config)
+    files, skipped = iter_source_files(root)
+    servers: dict[Path, str] = {}
+    next_apps: dict[Path, str] = {}
     loaded: list[tuple[Path, str, str, str]] = []
     for path in files:
         try:
@@ -1542,44 +1509,49 @@ def scan_repo(label: str, root: Path) -> dict[str, Any]:
         except OSError:
             skipped["unreadable"] += 1
             continue
-        loaded.append((path, path.relative_to(root).as_posix(), path.suffix.lower(), text))
+        rel = path.relative_to(root).as_posix()
+        suffix = path.suffix.lower()
+        if path.name.lower() in NEXT_CONFIG_NAMES:
+            next_apps[path.parent] = rel
+        if suffix == ".go" and GO_PACKAGE_MAIN_RE.search(text) and GO_PB_SERVER_RE.search(text):
+            servers.setdefault(path.parent, rel)
+        loaded.append((path, rel, suffix, text))
 
-    helpers, level_helpers = discover_alert_helpers(loaded)
-    alert_re, helper_call_re, level_helper_call_re, warn_helper_re = _compile_helper_regexes(helpers, level_helpers)
+    helpers = discover_alert_helpers(loaded)
+    alert_re, helper_call_re, warn_helper_re = _compile_helper_regexes(helpers)
 
     findings: list[dict[str, Any]] = []
     last_seen: dict[tuple[str, str], int] = {}
-    has_pb_main = False
-    has_go_redalert = False
+    go_sources: dict[Path, list[str]] = {}
+    has_next_config = bool(next_apps)
+
+    def next_root(base: Path) -> Path:
+        return base.parent if base.name == "src" and base not in next_apps else base
+
+    instrumented: set[Path] = set()
     has_next_api = False
-    has_next_instrumentation = False
     ui_file_count = 0
     has_error_boundary = False
-    first_pb_main_file = ""
-    first_next_api_file = ""
     first_ui_file = ""
 
     for path, rel, suffix, text in loaded:
-        rel_lower = rel.lower()
         name_lower = path.name.lower()
 
-        if suffix == ".go":
-            if GO_PACKAGE_MAIN_RE.search(text) and GO_PB_SERVER_RE.search(text):
-                has_pb_main = True
-                if not first_pb_main_file:
-                    first_pb_main_file = rel
-            if NATIVE_MARKER_RE.search(text):
-                has_go_redalert = True
-
-        if (name_lower in {"route.ts", "route.js"} and ("/api/" in f"/{rel_lower}" or "/app/" in f"/{rel_lower}")) or (
-            "/pages/api/" in f"/{rel_lower}" and suffix in {".ts", ".js"}
+        if servers and suffix == ".go" and (
+            "func main(" in text or "func init(" in text or ".OnServe" in text or ".Router" in text or alert_re.search(text)
         ):
-            has_next_api = True
-            if not first_next_api_file:
-                first_next_api_file = rel
+            owner = next((parent for parent in path.parents if parent in servers), None)
+            if owner:
+                go_sources.setdefault(owner, []).append(text)
 
-        if name_lower in INSTRUMENTATION_NAMES and NEXT_ON_REQUEST_ERR_RE.search(text) and alert_re.search(text):
-            has_next_instrumentation = True
+        if (name_lower in {"route.ts", "route.js"} or "pages/api/" in rel) and (route := NEXT_ROUTE_RE.match(rel)):
+            has_next_api = True
+            next_apps.setdefault(next_root(root / route["base"]), rel)
+
+        if name_lower in INSTRUMENTATION_NAMES:
+            code = _without_comments(text)
+            if NEXT_ON_REQUEST_ERR_RE.search(code) and alert_re.search(code):
+                instrumented.add(next_root(path.parent))
 
         if name_lower in ERROR_BOUNDARY_FILENAMES or (suffix in JS_EXTENSIONS and ERROR_BOUNDARY_RE.search(text)):
             has_error_boundary = True
@@ -1597,15 +1569,20 @@ def scan_repo(label: str, root: Path) -> dict[str, Any]:
             last_seen,
             alert_re=alert_re,
             helper_call_re=helper_call_re,
-            level_helper_call_re=level_helper_call_re,
+            helpers=helpers,
             warn_helper_re=warn_helper_re,
         )
 
-    if has_pb_main and not has_go_redalert:
-        add_finding(findings, last_seen, first_pb_main_file, 1, "missing_go_redalert_middleware")
+    bound = {
+        server
+        for server, sources in go_sources.items()
+        if _go_middleware_bound([_without_comments(s) for s in sources], alert_re)
+    }
+    for server in servers.keys() - bound:
+        add_finding(findings, last_seen, servers[server], 1, "missing_go_redalert_middleware")
 
-    if (has_next_api or has_next_config) and not has_next_instrumentation:
-        add_finding(findings, last_seen, first_next_api_file or first_next_config, 1, "missing_next_instrumentation")
+    for app in next_apps.keys() - instrumented:
+        add_finding(findings, last_seen, next_apps[app], 1, "missing_next_instrumentation")
 
     if ui_file_count >= 5 and not has_error_boundary:
         add_finding(findings, last_seen, first_ui_file, 1, "web_missing_error_boundary")
@@ -1625,11 +1602,11 @@ def scan_repo(label: str, root: Path) -> dict[str, Any]:
         "files_scanned": len(files),
         "files_skipped": dict(sorted(skipped.items())),
         "instrumentation": {
-            "go_pb_server": has_pb_main,
-            "go_redalert": has_go_redalert,
+            "go_pb_server": bool(servers),
+            "go_redalert": bool(servers) and servers.keys() == bound,
             "next_api_routes": has_next_api,
             "next_config": has_next_config,
-            "next_instrumentation": has_next_instrumentation,
+            "next_instrumentation": bool(instrumented) and next_apps.keys() <= instrumented,
             "ui_error_boundary": has_error_boundary,
         },
         "counts": summarize_findings(findings),
