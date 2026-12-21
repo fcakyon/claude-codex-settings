@@ -594,6 +594,16 @@
       "tags": ["workflow", "git"]
     },
     {
+      "name": "redalert",
+      "description": "Send failed user journeys from OpenShip to signed T3 Code webhooks.",
+      "version": "1.0.0",
+      "license": "Apache-2.0",
+      "source": "./plugins/redalert",
+      "keywords": ["monitoring", "webhooks", "logging", "incident-response"],
+      "category": "deployment",
+      "tags": ["deployment", "on-call"]
+    },
+    {
       "name": "test-audit",
       "source": "./plugins/test-audit",
       "description": "Keep only tests that catch real bugs, and prune ones that just restate the code.",

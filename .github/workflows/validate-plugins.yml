@@ -136,6 +136,9 @@ jobs:
       - name: Test format hook
         run: python .github/scripts/test_post_write.py
 
+      - name: Test Redalert logging audit
+        run: python -m unittest discover -s plugins/redalert/skills/redalert/scripts
+
       - name: Test 1Password vault audit
         run: python plugins/onepassword-skills/tests/test_audit_vault.py
 

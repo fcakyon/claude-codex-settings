@@ -171,6 +171,10 @@
       "title": "SEO, AI search (AEO), schema and site planning skills",
       "description": "Audit search metadata and crawl signals, improve AI search visibility, plan useful pages, validate JSON-LD and structure site links cleanly."
     },
+    "redalert": {
+      "title": "Redalert logging audits and on-call webhooks",
+      "description": "Find application errors that stay hidden behind healthy services. Route structured OpenShip notifications to a signed T3 Code webhook for triage."
+    },
     "openship-skills": {
       "title": "OpenShip deployment and app configuration skills",
       "description": "Deploy apps through OpenShip MCP and configure repositories through openship.json. Investigate builds and manage domains, storage, backups and upgrades."
@@ -807,6 +811,11 @@
       "title": "Create and validate OpenShip deployment config",
       "description": "Write openship.json for a deployable repository and fix configuration errors. Match app build settings, services and domains to the OpenShip contract.",
       "related": ["openship-skills/openship-deploy"]
+    },
+    "redalert/redalert": {
+      "title": "Audit logging gaps and trace failed user journeys",
+      "description": "Scan for swallowed errors, report failed operations without customer data and configure project-specific notifications for a T3 Code agent.",
+      "related": ["openship-skills/openship-deploy", "openship-skills/openship-config"]
     },
     "openship-skills/openship-deploy": {
       "title": "Deploy apps and manage OpenShip infrastructure",
