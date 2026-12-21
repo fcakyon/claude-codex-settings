@@ -4,7 +4,9 @@ import {layoutFailures} from './layout-report.mjs';
 const ALIGN_SELECTOR = 'button, a, [role="button"], [role="combobox"], [role="tab"], [role="menuitem"], summary';
 const CONTROL_FIT_SELECTOR = 'button, a, [role="button"], [role="tab"], input:not([type="hidden"]), select, textarea, summary';
 const INTERACTIVE_TEXT_FIT_SELECTOR = 'button, a, [role="tab"], [role="menuitem"], [role="option"], [role="button"], summary';
-const DEFAULT_TEXT_FIT_SELECTOR = `${INTERACTIVE_TEXT_FIT_SELECTOR}, label, th, h1, h2, h3`;
+const HEADING_SELECTOR = 'h1, h2, h3, [role="heading"]';
+const DISPLAY_TEXT_SELECTOR = `${HEADING_SELECTOR}, header > :is(${HEADING_SELECTOR}) + p`;
+const DEFAULT_TEXT_FIT_SELECTOR = `${INTERACTIVE_TEXT_FIT_SELECTOR}, label, th, ${DISPLAY_TEXT_SELECTOR}`;
 
 export const overflow = page => evaluateLayout(page, {onlyOverflow: true});
 
@@ -165,6 +167,35 @@ async function evaluateLayout(target, options) {
       return textRects.get(node);
     };
 
+    function strandedWord({text, runs}, style) {
+      const words = [...text.matchAll(/\S+/gu)].filter(match => /[\p{L}\p{N}]/u.test(match[0]));
+      if (words.length < 3) return;
+      const last = words.at(-1);
+      const run = runs.findLast(run => run.start <= last.index);
+      const offset = last.index - run.start;
+      range.setStart(run.node, offset);
+      range.setEnd(run.node, offset + 1);
+      const box = range.getBoundingClientRect();
+      // A row (or vertical column) can have several fragments in any reading order.
+      const [low, high] = style.writingMode === 'horizontal-tb' ? ['top', 'bottom'] : ['left', 'right'];
+      const center = (box[low] + box[high]) / 2;
+      for (const {node, start} of runs) {
+        if (start >= last.index) break;
+        const prefix = node === run.node ? node.data.slice(0, offset) : node.data;
+        if (!prefix.trim()) continue;
+        let rects = rectsOfText(node);
+        if (node === run.node) {
+          range.setStart(node, prefix.search(/\S/));
+          range.setEnd(node, prefix.trimEnd().length);
+          rects = range.getClientRects();
+        }
+        for (const rect of rects) {
+          if (rect[low] <= center && center <= rect[high]) return;
+        }
+      }
+      return last[0];
+    }
+
     function textFit(options) {
       const {
         root, selector, allowEllipsisSelector, minEdgePx, maxOverflowPx, checkVertical,
@@ -186,17 +217,27 @@ async function evaluateLayout(target, options) {
         for (let element = target; element && !paths.has(element); element = element.parentElement) paths.add(element);
       }
 
-      const visit = (element, inTarget = false, style = styleOf(element), out = []) => {
+      const visit = (element, inTarget = false, style = styleOf(element), out = [], parentFlow) => {
         if (isSubtreeHidden(element, style)) return;
         const box = rectOf(element);
         const visible = !isElementHidden(element, style);
         const target = targets.has(element) && visible && box.width > 0 && box.height > 0;
         const start = out.length;
+        if (parentFlow && visible && (element.localName === 'br' || !['inline', 'contents'].includes(style.display))) parentFlow.forced = true;
+        const checkWrap = target && element.matches(options.displayTextSelector) &&
+          !(options.allowStrandedWordSelector && element.closest(options.allowStrandedWordSelector));
+        const flow = checkWrap ? {text: '', runs: []} : parentFlow;
         for (const child of element.childNodes) {
           if (child.nodeType === Node.TEXT_NODE && visible && (inTarget || target)) {
             const text = child.textContent.trim();
-            if (!text) continue;
-            for (const {left, right, top, bottom} of rectsOfText(child)) {
+            const rects = text ? rectsOfText(child) : [];
+            // Keep spaces between inline elements and preserve offsets across styled word fragments.
+            if (flow && (!text || rects.length)) {
+              if (child.data.includes('\n') && /^(pre|break-spaces)/.test(style.whiteSpace)) flow.forced = true;
+              flow.runs.push({node: child, start: flow.text.length});
+              flow.text += child.data;
+            }
+            for (const {left, right, top, bottom} of rects) {
               out.push({left, right, top, bottom, child, text});
             }
           } else if (child.nodeType === Node.ELEMENT_NODE && child.namespaceURI === 'http://www.w3.org/1999/xhtml' &&
@@ -204,7 +245,7 @@ async function evaluateLayout(target, options) {
             const childStyle = styleOf(child);
             const positioned = isOutOfFlow(childStyle);
             if (positioned && !paths.has(child)) continue;
-            visit(child, !positioned && (inTarget || target), childStyle, positioned ? [] : out);
+            visit(child, !positioned && (inTarget || target), childStyle, positioned ? [] : out, positioned ? undefined : flow);
           }
         }
 
@@ -251,6 +292,10 @@ async function evaluateLayout(target, options) {
         if (clipX && overflowX > maxOverflowPx && !allowedEllipsis) report(ellipsis ? 'truncated-ellipsis' : 'clipped-x', overflowX);
         if (checkVertical && clipY && overflowY > maxOverflowPx && !multilineClamp) report('clipped-y', overflowY);
         if (target) {
+          if (checkWrap && !flow.forced && !multilineClamp && out.length - start > 1) {
+            const word = strandedWord(flow, style);
+            if (word) violations.push({kind: 'stranded-word', target: describeEl(element), word: word.slice(0, 80)});
+          }
           if (extrudedX > maxOverflowPx && !scrollableX && !clipX) report('extruded-x', extrudedX);
           if (checkVertical && extrudedY > maxOverflowPx && !scrollableY && !clipY &&
             (element.scrollHeight - element.clientHeight > maxOverflowPx || extrudedY > parseFloat(style.fontSize) * 0.25)) {
@@ -1006,7 +1051,8 @@ async function inspect(page, options, checks, record) {
     textFit: checks.text && {
       root, selector: withExtra(DEFAULT_TEXT_FIT_SELECTOR), boxedLabels: !selector,
       allowEllipsisSelector, minEdgePx, maxOverflowPx, checkVertical, checkEllipsis,
-      interactiveSelector: INTERACTIVE_TEXT_FIT_SELECTOR,
+      interactiveSelector: INTERACTIVE_TEXT_FIT_SELECTOR, displayTextSelector: DISPLAY_TEXT_SELECTOR,
+      allowStrandedWordSelector: options.allowStrandedWordSelector,
     },
     controlFit: checks.controls && {
       root, selector: checks.matrix ? CONTROL_FIT_SELECTOR : withExtra(CONTROL_FIT_SELECTOR),

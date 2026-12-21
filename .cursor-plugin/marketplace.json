@@ -303,7 +303,7 @@
       "name": "qa",
       "source": "./plugins/qa",
       "description": "Test real app journeys and UI regressions with saved sessions and clear evidence.",
-      "version": "1.19.0",
+      "version": "1.20.0",
       "license": "Apache-2.0"
     },
     {
