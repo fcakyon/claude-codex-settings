@@ -85,7 +85,8 @@ For full Python guidelines, install and enable the `python-skills` plugin (`pyth
 - PR titles: follow the Title rule in `github-dev:create-pr`
 - Analyze ALL commits with `git diff <base-branch>...HEAD`, not just latest
 - PR body: concise trigger, actual/expected behavior, fix, and verified results written via `--body-file`. Strip template HTML comments and redact tokens, `file://` URIs, and personal home paths
-- Include completed checks and material limits, not future test plans or changed file lists. Attach Before/After visuals via `gh --attach` (`gh >= 2.99.0`), never committed assets or release uploads, and preserve existing media and bot context when editing
+- Include completed checks and limits. Skip test plans and file lists. Preserve existing media and bot context when editing.
+- For UI or UX changes, use `capture:capture-demo-video` to show the user journey from action to result in PRs and issues. Use `capture:capture-screenshot` for a single state. Attach before and after visuals via `gh --attach` (2.99.0+), never committed assets or release uploads.
 - Run `/code-review high --fix` on every PR, whatever its base, and list each review run in Verification, both per `github-dev:create-pr`
 - Self-assign with `-a @me`
 - Find reviewers: `gh pr list --repo <owner>/<repo> --author @me --limit 5`

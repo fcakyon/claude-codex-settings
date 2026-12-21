@@ -422,7 +422,7 @@
       "name": "github-dev",
       "source": "./plugins/github-dev",
       "description": "Create issues, commits, and PRs, review diffs, babysit CI, and triage feedback.",
-      "version": "2.13.6",
+      "version": "2.13.7",
       "author": {
         "name": "Fatih C. Akyon"
       },
