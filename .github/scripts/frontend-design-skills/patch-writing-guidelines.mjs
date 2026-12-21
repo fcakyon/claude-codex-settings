@@ -14,7 +14,10 @@ const lineDrops = [
   /^- Curly quotes.*\n/gm,
   /^- Non-breaking spaces in.*\n/gm,
   /^- For image generation default:.*\n/gm,
+  /^- Every page opens with a one-paragraph summary of what the page covers.*\n/gm,
+  /^- Define every term the first time it appears, link to its conceptual page.*\n/gm,
   /^content\/docs\/sandbox\.mdx:1 - missing meta\.contentType\n/gm,
+  /^content\/docs\/ai-gateway\.mdx:18 - acronym AI Gateway used before being spelled out\n/gm,
   // Review and AI workflow cover team process, not copy, and the anti-pattern list repeats the rules above it.
   ...['Review', 'AI workflow', 'Anti-patterns \\(flag these\\)'].map((title) => new RegExp(`^### ${title}\\n[\\s\\S]*?(?=\\n#{2,3} |(?![\\s\\S]))`, 'm')),
 ]
@@ -23,6 +26,12 @@ const replacements = [
   [/^argument-hint: (.*)$/m, 'metadata:\n  argument-hint: $1'],
   [/^Review these files for compliance: \$ARGUMENTS$/m, intro],
   [/^### Planning & content type$/m, '### Planning'],
+  [/^- Title is user-shaped \(the user's question\), not feature-shaped \(the engineer's name\)$/m, '- Guide titles are task-shaped ("Configure environment variables"), while product and reference surfaces name the surface directly'],
+  [/^- Every major section opens with a summary sentence$/m, '- Long-form docs open with a short summary. Skip section subtitles whenever the heading and the visual, table, tabs or controls below already explain themselves'],
+  [/^- Acronyms spelled out on first use: "Content Security Policy \(CSP\) blocks inline scripts"$/m, '- Spell out unfamiliar domain acronyms on first use ("Content Security Policy (CSP)"), never ubiquitous ones like API, URL, HTML, CSS, SQL, OAuth, OTP, RTL, RAM or AI'],
+  [/^- Define every term the first time you use it \(link to its conceptual page\)$/m, '- Define unfamiliar domain terms on first use and link to their conceptual page'],
+  [/^- Explain what every code block does in text \(don't drop and run\)$/m, '- Explain non-obvious code blocks in one short line. Skip captions that merely restate a tab label or self-evident install command'],
+  [/topics start with summaries/, 'section openings add information rather than restating headings'],
   [/only for deliberate Vercel actions/, 'only for deliberate organization actions'],
   [/Caveats when self-hosting on Cloudflare/, 'Caveats when running behind a reverse proxy'],
   [/^- Never em dashes.*$/m, '- Never em dashes (`—`), semicolons in text, or dashes (`-`) as punctuation. Use colons, commas, periods, or rephrase'],

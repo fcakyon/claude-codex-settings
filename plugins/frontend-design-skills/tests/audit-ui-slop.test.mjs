@@ -1687,6 +1687,8 @@ test("structural audit spares multiline block-span buttons, literal ternaries, m
       '<li><span>Suggested update</span><div><Button>Accept</Button><Button>Dismiss</Button></div></li>',
       '<li><span>Item</span><div><Button>Edit</Button><Button>Remove</Button></div></li>',
       '<li><span>Suggested update</span><a href="/s">Source</a><div><Button>Accept</Button><Button>Dismiss</Button></div></li>',
+      '<li><span>Google</span>{confirming ? <><Button>Unlink</Button><Button>Keep</Button></> : <Button>Unlink…</Button>}</li>',
+      '<li><span>Google</span>{confirming ? <><Button>Unlink</Button><Button>Keep</Button></> : <><Button>Edit</Button><Button>Remove</Button></>}</li>',
     ].join("\n"),
   }, { rules: ["unaligned-inline-icon", "tight-label-box", "crowded-row-actions"] });
   assert.deepEqual(
@@ -1700,6 +1702,7 @@ test("structural audit spares multiline block-span buttons, literal ternaries, m
       "RowCases.tsx:3:crowded-row-actions",
       "RowCases.tsx:5:crowded-row-actions",
       "RowCases.tsx:6:crowded-row-actions",
+      "RowCases.tsx:8:crowded-row-actions",
     ],
   );
 });

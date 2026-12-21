@@ -18,7 +18,7 @@ Read files, check against rules below. Output concise but complete: sacrifice gr
 
 ### Planning
 
-- Title is user-shaped (the user's question), not feature-shaped (the engineer's name)
+- Guide titles are task-shaped ("Configure environment variables"), while product and reference surfaces name the surface directly
 - Page does one job: tutorial OR how-to OR reference, not three at once
 - Goal is verb-driven (Bloom's taxonomy): "configure", "explain", "debug" (testable)
 - Multi-audience pages: short shared opener, then technical subsections
@@ -73,10 +73,9 @@ Read files, check against rules below. Output concise but complete: sacrifice gr
 
 ### Structure
 
-- Every page opens with a one-paragraph summary of what the page covers
-- Every major section opens with a summary sentence
-- Acronyms spelled out on first use: "Content Security Policy (CSP) blocks inline scripts"
-- Define every term the first time you use it (link to its conceptual page)
+- Long-form docs open with a short summary. Skip section subtitles whenever the heading and the visual, table, tabs or controls below already explain themselves
+- Spell out unfamiliar domain acronyms on first use ("Content Security Policy (CSP)"), never ubiquitous ones like API, URL, HTML, CSS, SQL, OAuth, OTP, RTL, RAM or AI
+- Define unfamiliar domain terms on first use and link to their conceptual page
 - Reference docs organized by surface. Education docs organized by reader task
 - Keep paragraphs to 2 to 4 sentences. Split anything longer or covering two ideas
 
@@ -97,7 +96,7 @@ Read files, check against rules below. Output concise but complete: sacrifice gr
 - ≤25 lines per snippet. Split longer blocks with text
 - Omit defaults. Don't repeat variable definitions, use shared var
 - Minimal comments in code blocks. Prefer text explanation
-- Explain what every code block does in text (don't drop and run)
+- Explain non-obvious code blocks in one short line. Skip captions that merely restate a tab label or self-evident install command
 - Don't reference full example files at the end of guides ("See `train.py`"). The guide is the deliverable
 
 ### Placeholders
@@ -142,7 +141,6 @@ Read files, check against rules below. Output concise but complete: sacrifice gr
 
 ### Links
 
-- Define every term the first time it appears, link to its conceptual page
 - Anchor text names the destination. Never bare URLs or `here`/`link`
 - Dashboard links should open the exact destination and preserve required context in the URL.
 - Link to canonical product documentation when relevant.
@@ -159,7 +157,7 @@ Read files, check against rules below. Output concise but complete: sacrifice gr
 - **Relevance**: code samples included where applicable (inline runnable snippets where applicable)
 - **Clarity**: overview addresses who/what/where/why, high-level use cases laid out, quickstart for new products, prerequisites listed on tutorials, a sample repository for multi-step tutorials, steps detailed not vague, visual aids in confusing sections, simplest path recommended when multiple exist
 - **Completeness**: limits documented, all-limits tables updated, content plan followed and goals addressed
-- **Readability**: nav names scannable and use action verbs, content types accurately used, subheadings descriptive, topics start with summaries, code blocks formatted correctly, active voice where warranted
+- **Readability**: nav names scannable and use action verbs, content types accurately used, subheadings descriptive, section openings add information rather than restating headings, code blocks formatted correctly, active voice where warranted
 
 ## Output Format
 
@@ -181,7 +179,6 @@ content/docs/sandbox.mdx:118 - em dash in text, replace with colon/comma
 ## content/docs/ai-gateway.mdx
 
 content/docs/ai-gateway.mdx:5 - title case in H1. Sentence case only
-content/docs/ai-gateway.mdx:18 - acronym AI Gateway used before being spelled out
 content/docs/ai-gateway.mdx:34 - bold for emphasis, not UI element
 content/docs/ai-gateway.mdx:52 - `anthropic/claude-sonnet-4` outdated, name the current model from the provider catalog
 content/docs/ai-gateway.mdx:71 - hard-wrapped paragraph (lines 71-74)

@@ -29,9 +29,10 @@ For landing pages and docs, inspect the production build as visitors receive it 
 1. Header keyboard Tab order, plus focus visibility, Escape dismissal and focus return on any sign-in overlay.
 2. Primary action destination URL or downloaded filename and type.
 3. Artwork bounds vs containers, mobile `scrollWidth <= clientWidth` on `documentElement` and inner bars (headings, `[role="tablist"]`, `<code>` bars, nav), single-line tabs, and active mobile tab scrolled into view.
-4. Static still frame under `prefers-reduced-motion: reduce`.
-5. `audit-design-md.mjs` (`DESIGN.md` present), plus `seo-audit` (`check_head.mjs`, `check_llms_txt.mjs`) and `schema` (`validate_schema.mjs`) on landing, docs or OG changes.
-6. Docs screenshots and quoted UI labels matching the current UI.
+4. Interactive tabbed preview stability: click through every tab and assert `0 px` vertical shift on the tablist and sibling column across `raf1`, `50 ms`, and `300 ms`. Inspect computed `fontFamily` / `fontSize` distribution and theme-toggle icon state in both light and dark themes.
+5. Static still frame under `prefers-reduced-motion: reduce`.
+6. `audit-design-md.mjs` (`DESIGN.md` present), plus `seo-audit` (`check_head.mjs`, `check_llms_txt.mjs`) and `schema` (`validate_schema.mjs`) on landing, docs or OG changes.
+7. Docs screenshots and quoted UI labels matching the current UI.
 
 When text shifts across locales or screens, trace source value, translation, Unicode normalization, JS casing, CSS transforms, inherited `lang`, text direction and font fallback. Fix the owning transform or layout rule instead of stripping accents or forcing one language.
 
