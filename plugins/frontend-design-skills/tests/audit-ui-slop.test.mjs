@@ -271,6 +271,7 @@ export function Landing() {
     "unaligned-inline-icon",
     "detached-account-logout",
     "dead-end-notice",
+    "version-in-copy",
     "sticky-viewport-gap",
     "layout-containment-trap",
   ]);
@@ -1728,4 +1729,22 @@ test("structural audit spares multiline block-span buttons, literal ternaries, m
       "RowCases.tsx:8:crowded-row-actions",
     ],
   );
+});
+
+test("version-in-copy flags update messages that name a version", (t) => {
+  const { findings } = runAudit(t, {
+    "Bad.tsx": `
+<button>Update to {latestVersion}</button>
+<button>Update to 2.4.1</button>
+<Toast title={\`Version \${app.version} is ready\`} />
+`,
+    "Good.tsx": `
+<button>Update</button>
+<dl><dt>Version</dt><dd>{version}</dd></dl>
+<p>Upgrade to 2.5 GB of storage</p>
+<button>Update to {conversion}</button>
+`,
+    "Update.swift": 'LabeledContent("Version \\(version) is ready")\nText("Alim \\(version)")\n',
+  }, { rules: ["version-in-copy"] });
+  assert.deepEqual(findings.map((f) => `${path.basename(f.file)}:${f.line}`).sort(), ["Bad.tsx:2", "Bad.tsx:3", "Bad.tsx:4", "Update.swift:1"]);
 });

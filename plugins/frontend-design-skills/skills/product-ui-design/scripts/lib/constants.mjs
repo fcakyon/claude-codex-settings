@@ -20,6 +20,7 @@ export const RULES = [
   "unaligned-inline-icon",
   "detached-account-logout",
   "dead-end-notice",
+  "version-in-copy",
   "layout-containment-trap",
 ];
 
@@ -157,6 +158,9 @@ export const STRUCTURAL_RULES = new Set([
   "detached-account-logout",
   "dead-end-notice",
 ]);
+// An update message that names a version, written as x.y.z or as an interpolated `version`, `latestVersion` or `app.version`
+const VERSION = String.raw`v?(?:\d+\.\d+\.\d+|(?:\$?\{|\\\()(?:[\w.]*\.)?(?:version|\w*Version)[})])`;
+export const VERSION_COPY_RE = new RegExp(`["'\`>]\\s*(?:(?:[Uu]pdate|[Uu]pgrade) to ${VERSION}|[Vv]ersion ${VERSION} is (?:ready|available))`, "g");
 export const HTML_VOID_TAGS = new Set([
   "area",
   "base",
@@ -409,6 +413,10 @@ export const RULE_REMEDIES = {
   "unaligned-inline-icon": {
     suggestion: "Needs human context: add `items-center` (or `align-items: center`) to horizontal flex controls pairing an icon or logo with text.",
     example: '<button type="button" className="inline-flex items-center gap-2"><SearchIcon className="size-4" /> Search</button>',
+  },
+  "version-in-copy": {
+    suggestion: "Name the action alone. Keep the version in About and diagnostics.",
+    example: "<button>Update</button>",
   },
   "dead-end-notice": {
     suggestion: "Put the fixing action in the notice, for the exact account and access the error names, and keep closing as a small secondary mark. See notices that carry their fix in control-examples.md.",

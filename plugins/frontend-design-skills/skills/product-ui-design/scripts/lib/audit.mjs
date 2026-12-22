@@ -20,6 +20,7 @@ import {
   TACTICAL_KICKER_RE,
   TEST_DIRS,
   TEST_FILE_RE,
+  VERSION_COPY_RE,
 } from "./constants.mjs";
 import {
   analyzeClassTokens,
@@ -296,6 +297,9 @@ function checkFile(file, src, ruleFilter, findings) {
     if (!ruleFilter || [...STRUCTURAL_RULES].some((r) => ruleFilter.has(r))) {
       scanMarkupStructure(masked, ext, ruleFilter, emit);
     }
+  }
+  if (MARKUP_EXTS.has(ext) || ext === ".swift") {
+    for (const m of masked.matchAll(VERSION_COPY_RE)) emit(m.index, "version-in-copy", "review", "People cannot act on a version number.", RULE_REMEDIES["version-in-copy"]);
   }
   if (ext === ".swift") checkSwiftFile(masked, emit);
   if (ext === ".svg") checkSvgFile(masked, emit);

@@ -9,9 +9,11 @@ description: This skill should be used when the user asks to "polish the UI", "i
 
 Walk the shortest real path to the user's result, including Back, interruptions and one failure. Ask what each visible control lets the user decide, and delete controls for work the app can do itself during connection, save or sync. See [account controls and background work](references/control-examples.md#account-identity-and-action).
 
-Carry place, selection, focus and draft through sign-in, navigation, panels and retries. Retry in place only where a retry can succeed. Otherwise the message holds the button that fixes it, such as **Reconnect** or **Sign in**, never just **Dismiss** or directions to another page. See [notices that carry their fix](references/control-examples.md#bad-vs-good-notices-that-carry-their-fix). Keep progress visible until the destination renders. See [resume after sign-in](references/control-examples.md#resume-after-sign-in) and [save and retry](references/control-examples.md#save-and-retry).
+Carry place, selection, focus and draft through sign-in, navigation, panels and retries. Retry temporary failures without asking. Otherwise name the cause, never a bare `3 failed`, and the message holds the button that fixes it, such as **Reconnect** or **Sign in**, never just **Dismiss** or directions to another page. See [notices that carry their fix](references/control-examples.md#bad-vs-good-notices-that-carry-their-fix). Keep progress visible until the destination renders. See [resume after sign-in](references/control-examples.md#resume-after-sign-in) and [save and retry](references/control-examples.md#save-and-retry).
 
-Keep list rows to one line where it fits: mark, title, then the [owner, time or state](references/control-examples.md#bad-vs-good-row-metadata) at the trailing edge, where a time may give way to the row's shortcut on hover. A checkmark means complete. Follow [row actions](references/control-examples.md#bad-vs-good-row-actions) for rest, hover and touch.
+**The row is the control.** At rest a list row is one line of facts: mark or time, title, then the [owner or date](references/control-examples.md#bad-vs-good-row-metadata). Clicking the title opens the item, where every other action lives. The one frequent shortcut takes the time's or date's place on hover and keyboard focus, so nothing moves, and shows by itself when its moment comes, such as **Join** just before a call. In a wide list keep facts and shortcut beside the title, never across empty space. A checkmark means complete. See [row actions](references/control-examples.md#bad-vs-good-row-actions).
+
+**Let the app act.** Before adding a button, ask whether the app can do it by itself (paste a link and it joins, drop a file and it uploads, an update installs while idle), then whether the item's own page already holds it. Motion shows what changed, such as a finished todo striking through before the next one slides up.
 
 ## One intent, one control
 
@@ -19,9 +21,9 @@ Keep list rows to one line where it fits: mark, title, then the [owner, time or 
 - **Label the next result.** Name the action, including side effects like recording or sending. Test both directions of a toggle. Keep its accessible name stable with `aria-pressed`, or use explicit commands such as **Mute** and **Unmute**.
 - **Confirm once.** Show the changed item or a single confirmation. **Undo** must reverse that exact change. See [single toast slot](references/control-examples.md#bad-vs-good-single-toast-slot-and-editor-states).
 - **Hit targets.** Click both the checkbox and its label. Each must toggle it exactly once. See [label target controls](references/control-examples.md#bad-vs-good-label-target-controls).
-- **Consistency.** Verify the shipped name, logo, copy and state on each surface that shows them.
+- **Consistency.** Share one component where web, extension and native shells show the same view. Verify the shipped name, logo, copy and state on each.
 
-Keep copy that identifies an item, explains a consequence or helps recovery. Cut hints that repeat the control. Propagate changes to every affected view. Never show a missing or delayed value as zero. For copy, use writing-guidelines and its `references/product-pages.md`.
+**Show only what changes a decision.** Keep what identifies an item, explains a consequence or helps recovery, and cut the rest, including hints that repeat the control. Versions, IDs, sync logs and queue counts belong in About or an admin page, so an update button says **Update**. Endpoints, models and other expert options go under **Advanced** or to admins. See [details and boxes](references/control-examples.md#bad-vs-good-details-and-boxes-nobody-needs). Propagate changes to every affected view. Never show a missing or delayed value as zero. For copy, use writing-guidelines and its `references/product-pages.md`.
 
 ## Choose the smallest surface
 
@@ -37,8 +39,12 @@ Keep copy that identifies an item, explains a consequence or helps recovery. Cut
 | Change a choice already made           | The chosen answer with a quiet way to reopen options. [Answered choices](references/control-examples.md#bad-vs-good-answered-choices)                                                                                    |
 | Add to a record or take notes          | One capture field or one autosaving document. [Adding to a record](references/control-examples.md#bad-vs-good-adding-to-a-record), [notes editors](references/control-examples.md#bad-vs-good-notes-editors)             |
 | Pick a window, region or language      | A direct or searchable picker, never a raw code field. [Direct pickers](references/control-examples.md#bad-vs-good-direct-pickers)                                                                                       |
-| Reach settings or sign out             | An avatar menu of one-line rows with no name, email, version or captions. Expert options sit under **Advanced** in Settings. [User menu](references/control-examples.md#bad-vs-good-sidebar-and-topbar-user-menu)                                                           |
-| Begin on an empty or signed-out screen | At most one short line, then the next real actions as buttons, naming the item in progress.                                                                                         |
+| Reach settings or sign out             | An avatar menu of one-line rows with no name, email, version or captions. [User menu](references/control-examples.md#bad-vs-good-sidebar-and-topbar-user-menu)                                                           |
+| Land on home with nothing open         | One box that starts the main task, then at most two short lists of what comes next, never "Select an item". [Landing views](references/control-examples.md#bad-vs-good-landing-views-and-empty-panes)                    |
+| Connect or install another app         | Its logo and one button that does the setup, with manual steps folded away.                                                                                                                                              |
+| Choose a look, such as a theme         | Small live pictures of each choice, the current one marked.                                                                                                                                                              |
+| Begin on an empty or signed-out screen | At most one short line, then the next real actions as buttons, naming the item in progress.                                                                                                                              |
+| Read a screenshot or attachment        | A full-size viewer with zoom, opened on click.                                                                                                                                                                           |
 | Remove a record                        | `Delete` with Undo when restorable, a one-line confirm only when not. [Reversible deletion](references/control-examples.md#bad-vs-good-reversible-deletion)                                                              |
 
 Let independent setup steps run in any order, and resume the task after provider or OS consent.
@@ -49,11 +55,13 @@ Let independent setup steps run in any order, and resume the task after provider
 
 - **Stable panel triggers.** Keep a frequent panel toggle in place. A docked panel meets the edge when open and gives back its width when closed. Restore focus, draft and selection. For example, a workspace can keep destinations in a collapsible left sidebar, open its AI panel from a top-right icon, and raise that panel as a phone bottom sheet. See [touch sizes and phone sheets](references/control-examples.md#bad-vs-good-touch-sizes-and-phone-sheets).
 - **Sticky previews.** Check the gap from heading to preview at short and tall heights. Size sticky blocks to their contents and prevent tab changes from shifting controls. See [tabbed hero stage](references/control-examples.md#bad-vs-good-tabbed-hero-stage-and-dark-mode-theme-sync).
-- **Split panes.** Align each pane to one left edge. Keep owner colors on hover and selection. Active rows must look distinct from disabled rows. See [selection and split panes](references/control-examples.md#bad-vs-good-selection-and-split-panes).
+- **Boxes fit their contents.** Group with a small heading and spacing first. Add a border only for something people fill in, drag or open as one thing, and size it to what it holds.
+- **Split panes.** Put a [draggable divider](references/control-examples.md#draggable-pane-divider) between side-by-side panes. Align each pane to one left edge. Keep owner colors on hover and selection. Active rows must look distinct from disabled rows. See [selection and split panes](references/control-examples.md#bad-vs-good-selection-and-split-panes).
+- **Scroll bars and long names.** Scroll bars are [thin and hidden at rest](references/control-examples.md#bad-vs-good-scroll-bars). A truncated name shows in full on [hover and keyboard focus](references/control-examples.md#bad-vs-good-hover-previews).
 - **Toolbars.** One height and gap for peer controls, named buttons for frequent commands, [visible nouns beside counts](references/control-examples.md#bad-vs-good-compact-count-triggers), tab strips that scroll on one line on phones, no `H1` repeating the active tab. See [view headings and toolbars](references/control-examples.md#bad-vs-good-view-headings-and-toolbars) and [desktop detail headers](references/control-examples.md#bad-vs-good-desktop-detail-headers).
 - **Composers.** Dock dictation, attachment, mode and send inside the input's single border. See [embedded input actions](references/control-examples.md#bad-vs-good-embedded-input-and-composer-actions).
 
-See [control examples](references/control-examples.md) for consent notes, saved links, hover previews, calendars, floating docks and streaming activity.
+See [control examples](references/control-examples.md) for consent notes, saved links, calendars, floating docks and streaming activity.
 
 ## Visual language
 
@@ -83,11 +91,12 @@ Show position in long sequences with a quiet count such as `4/35`. Use motion to
 
 ## Verify the journey
 
-1. Test with linked sample records that produce realistic outcomes, plus long labels, crowded lists and empty states. Show actual captures, label recreations and state what remains unverified.
-2. Exercise success, failure and recovery with keyboard, pointer and touch. For every error a person can settle, press its button and count the steps to the fix. One is right. Repeat it from each surface that starts the action, since a list, a detail view and a native app often show the same failure differently or not at all. A drag must not also trigger a click. Check focus after dismissal, selection after Back, and draft after a panel closes.
-3. Check light and dark on each platform at supported sizes, including the first paint after a theme switch. Use the capture matrix in `frontend-testing-debugging` and [narrow rails](references/control-examples.md#bad-vs-good-narrow-rails-and-translated-labels).
-4. Compare actual before and after captures at the same viewport and state. Check for clipped labels, stuck hover states and overlays blocking controls.
-5. Demonstrate a useful result. Aim at the live control, hold on the change long enough to read it, hide the idle cursor and skip clicks that only tour tabs.
+1. Look at the capture before the code. In a few seconds, name the main action, match every button to its item, and point at any button, box or line that could go. If any of that takes a second look, redesign instead of polishing.
+2. Test with linked sample records that produce realistic outcomes, plus long labels, crowded lists and empty states. Show actual captures, label recreations and state what remains unverified.
+3. Exercise success, failure and recovery with keyboard, pointer and touch. For every error a person can settle, press its button and count the steps to the fix. One is right. Repeat it from each surface that starts the action, since a list, a detail view and a native app often show the same failure differently or not at all. A drag must not also trigger a click. Check focus after dismissal, selection after Back, and draft after a panel closes.
+4. Check light and dark on each platform at supported sizes, including the first paint after a theme switch. Use the capture matrix in `frontend-testing-debugging` and [narrow rails](references/control-examples.md#bad-vs-good-narrow-rails-and-translated-labels).
+5. Compare actual before and after captures at the same viewport and state. Check for clipped labels, stuck hover states and overlays blocking controls.
+6. Demonstrate a useful result. Aim at the live control, hold on the change long enough to read it, hide the idle cursor and skip clicks that only tour tabs.
 
 ## Static UI-slop audit
 
@@ -125,6 +134,7 @@ node scripts/audit-ui-slop.mjs <dir-or-file...> [--json] [--rule <id[,id...]>] [
 | `dead-end-notice`         | review       | Alerts that say reconnect, sign in again or allow access but only close                                               | Notices that hold or receive an action                                         | The fixing action beside a small close mark                           |
 | `crowded-row-actions`     | review       | Rows with two labeled buttons, three buttons, or two non-icon buttons and a link                                      | Decision pairs, full-row triggers, hidden actions, up to two named icons       | [Row actions](references/control-examples.md#bad-vs-good-row-actions) |
 | `tight-label-box`         | review       | Fixed narrow rails or controls with visible labels, unwrapped labeled button rows, multi-column date grids            | Icon-only, short codes, rows that wrap, stack or scroll, mobile 1-column grids | Room for translations, wrapping rows                                  |
+| `version-in-copy`         | review       | `Update to 2.4.1` and `Version {version} is ready`                                                                    | The version itself on About and changelog pages                                | **Update**                                                            |
 | `layout-containment-trap` | review       | Layout or paint containment, or a blur, transform or filter above a fixed descendant                                  | `contain: none`, `size`, `inline-size`, `style`, `::before` blur layers        | Remove containment, `overflow-x: clip`, `::before` blur               |
 
 ### Acting on findings

@@ -121,6 +121,36 @@ A note that always appears teaches people to skip it. Show a caution such as the
 </details>
 ```
 
+## Bad vs good: landing views and empty panes
+
+Lead with one box that starts the main task, then at most two short lists, such as the next calls and the most urgent todos. Rows hold no buttons at rest. A dense view such as a week grid, a board or a wall of charts stays on its own page. Beside a list, an **Overview** row at its top brings this view back in one click.
+
+```tsx
+// Bad: a blank pane that repeats what the list already implies
+<section>{item ? <ItemDetail item={item} /> : <p>Select an item to view its details.</p>}</section>
+
+// Good: the pane answers "what now" until something is open
+<section>{item ? <ItemDetail item={item} /> : <Home start={startBox} next={nextCalls} todos={mostUrgent} />}</section>
+```
+
+## Bad vs good: details and boxes nobody needs
+
+Versions, IDs, counts and a bordered card per fact bury what people can act on.
+
+```tsx
+// Bad: numbers to decode, and a tall card whose caption repeats the time
+<Button>Update to {version}</Button>
+<p>Synced 14:02:11, 1,204 records</p>
+<li className="rounded-xl border p-5"><h4>Design review</h4><p>10:00 to 10:30, starts in 18 minutes</p></li>
+
+// Good: the action alone, and one line per item whose time turns into Join on hover or just before the call
+<Button>Update</Button>
+<li className="row flex min-h-9 items-center gap-3">
+  <span className="row-slot"><time className="row-time">10:00</time><a className="row-shortcut" href={callUrl}>Join</a></span>
+  <a className="min-w-0" href={eventUrl}>{title}</a>
+</li>
+```
+
 ## Compact preferences and collection entry points
 
 Use a direct control for one value and a count plus Manage for a collection. The host supplies the control and opens its existing manager.
@@ -335,11 +365,12 @@ When an action must wait, disable its row and let its one label say when it retu
 | A failed load shows an empty list.                   | Retry the current request in place and keep the query.                             |
 | Switching records keeps the previous record's draft. | Key the editor by the record ID, and use the service's retry-safe write for saves. |
 
-Name the cause and offer the action that can fix it. Offer Try again only when a retry can succeed, say when the app retries on its own, and never show raw provider error text.
+Name the cause and offer the action that can fix it. Offer Try again only when a retry can succeed, say when the app retries on its own, and never show raw provider error text. A group of failures follows the same rule, one line per cause.
 
 ```tsx
-// Bad: raw provider text, and the same Try again for every cause
+// Bad: raw provider text with the same Try again for every cause, and a count with no cause at all
 <p role="alert">{error.message} <button onClick={retry}>Try again</button></p>
+<Chip color="danger">{failed.length} failed</Chip> <button onClick={retryAll}>Retry failed</button>
 
 // Good: one plain sentence and one fitting action per cause
 const FAILED = {
@@ -351,6 +382,7 @@ const FAILED = {
 }
 const f = FAILED[error.cause] ?? FAILED.other
 <p role="status">{f.text} {f.action}</p>
+<p role="status">{noKey.length} imports need an API key. <a href="/settings/keys">Add key</a></p>
 ```
 
 Accept a pasted list in a multi-line field. Save each item, report how many saved, and leave only the failures in the field, so a retry never resends the saved ones.
@@ -520,7 +552,7 @@ video.play().catch(() => video.replaceWith(stillImage));
 
 ## Bad vs good: hover previews
 
-Open a preview card only on bare triggers such as mentions, chips, names and citations, never on rows that already show the summary. Open after about 400 ms and close 150 ms after leaving. Open on keyboard focus, close on Escape, never open on touch, where a tap does what the trigger does, and keep buttons out of the card. For trigger mechanics, see `modern-web-guidance` (`hovercard`).
+Open a preview card on bare triggers such as mentions, chips, names and citations, and on rows that shorten a name or leave out details such as participants, never on rows that already show everything. The card starts with the full name. Open after about 400 ms and close 150 ms after leaving. Open on keyboard focus, close on Escape, never open on touch, where a tap does what the trigger does, and keep buttons out of the card. For trigger mechanics, see `modern-web-guidance` (`hovercard`).
 
 ```tsx
 // Bad: a rich row that already shows its summary, opens at once, holds an action
@@ -666,7 +698,7 @@ Count the rows between the top bar and the first line of content, with the side 
 
 /* Good */
 @media (min-width: 1024px) {
-  .split { display: grid; grid-template-columns: clamp(240px, 22vw, 320px) minmax(560px, 1fr) auto; }
+  .split { display: grid; grid-template-columns: clamp(240px, var(--list-width, 320px), 40%) auto minmax(560px, 1fr) auto; }
   .back-link { display: none; }
 }
 .detail-pane { container-type: inline-size; }
@@ -677,7 +709,7 @@ Count the rows between the top bar and the first line of content, with the side 
 
 An `accent-soft` fill mixed at 10 to 15 percent reads salmon on a light surface and muddy brown on a dark one, and once it marks selection it spreads to every selected list row, nav tab, dock tab and freshly captured row. Give selection a neutral `--selected` fill and keep the accent to a `2px` leading bar on rows marked `aria-current="true"` or `aria-selected="true"`. On `--selected`, shift metadata to `--secondary-foreground` and render links in `--foreground` wherever the link color falls under `4.5:1`.
 
-On desktop, set the list column on `--background` and the open item on `--surface` as flush panes that fill the viewport height, divided by one `1px` `--border` hairline. Never float a bordered list card beside a bordered detail card, and never nest a card inside a card. Each pane keeps one optical left axis for its first glyph, field edge, checkbox and avatar, so row hover and selected fills bleed outward with a negative `margin-inline` and matching `padding-inline` instead of pushing content in.
+On desktop, set the list column on `--background` and the open item on `--surface` as flush panes that fill the viewport height, divided by one `1px` `--border` hairline that people can [drag](#draggable-pane-divider). Never float a bordered list card beside a bordered detail card, and never nest a card inside a card. Each pane keeps one optical left axis for its first glyph, field edge, checkbox and avatar, so row hover and selected fills bleed outward with a negative `margin-inline` and matching `padding-inline` instead of pushing content in.
 
 ```css
 /* Bad: an accent wash on every selected row, and two floating cards with a gutter */
@@ -695,10 +727,51 @@ On desktop, set the list column on `--background` and the open item on `--surfac
 }
 .row[aria-current="true"] .meta { color: var(--secondary-foreground); }
 .row[aria-current="true"] a { color: var(--foreground); }
-.split { display: grid; grid-template-columns: clamp(280px, 30%, 380px) 1fr; height: 100%; }
-.list { padding-inline: 16px; background: var(--background); border-inline-end: 1px solid var(--border); }
+.split { display: grid; grid-template-columns: clamp(240px, var(--list-width, 320px), 40%) auto minmax(0, 1fr); height: 100%; }
+.list { padding-inline: 16px; background: var(--background); }
 .list .row { margin-inline: -8px; padding-inline: 8px; }
 .detail { background: var(--surface); }
+```
+
+### Draggable pane divider
+
+Keep the line `1px` and the grab area about `9px`. Arrow keys step the width, Home and End jump to the limits, and a double-click restores the default. Clamp so the detail keeps a readable width, save on release, and hide the divider in the one-column layout. Use one component for every split, native windows included.
+
+```tsx
+// Good: a focusable separator that owns pointer and keyboard resizing
+<div
+  role="separator"
+  tabIndex={0}
+  aria-orientation="vertical"
+  aria-label="Resize list"
+  aria-valuemin={MIN}
+  aria-valuemax={max}
+  aria-valuenow={width}
+  className="pane-divider"
+  onPointerDown={startDrag}
+  onKeyDown={stepWidth}
+  onDoubleClick={() => saveWidth(DEFAULT)}
+/>
+```
+
+```css
+.pane-divider { width: 1px; position: relative; background: var(--border); cursor: col-resize; touch-action: none; }
+.pane-divider::after { content: ""; position: absolute; inset: 0 -4px; }
+.pane-divider:is(:hover, :focus-visible) { background: var(--accent); }
+```
+
+## Bad vs good: scroll bars
+
+macOS hides scroll bars only for trackpads. With a mouse attached, on Windows and on Linux, an unstyled bar stays on screen with its track. Chromium ignores `::-webkit-scrollbar` once a standard property is set, so style the standard ones and set them once for every scroller. One capturing `scroll` listener on `document` sets `data-scrolling` on the scroller (`document.scrollingElement` for the page) and clears it about 800 ms after its last event, which covers wheel, touch and keyboard.
+
+```css
+/* Bad: Chromium drops the pseudo-element rules, and the thumb never goes away */
+.list { scrollbar-width: thin; scrollbar-color: #999 #eee; }
+.list::-webkit-scrollbar { width: 6px; }
+
+/* Good: no track, and a thumb only while the pane scrolls */
+* { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+[data-scrolling] { scrollbar-color: var(--scroll-thumb) transparent; }
 ```
 
 ## Bad vs good: chips and calendar grids
@@ -901,7 +974,7 @@ const step = (s) => (
 
 ## Bad vs good: row actions
 
-Scan ten rows with the pointer outside the list. Can you tell which items need work? Then move to one row. Keep **More** visible on rows with occasional commands, and leave it out when a row has one action. Show the one frequent shortcut at rest on touch, and on hover or keyboard focus on hover-capable devices. A row never shows more than two icons at once.
+Scan ten rows with the pointer outside the list. Can you tell which items need work? Then move to one row. Occasional commands live on the item's own page, or in **More** when it has none. Show the one frequent shortcut on hover or keyboard focus, and at rest on touch or when its moment comes. A row never shows more than two icons at once.
 
 | Avoid                                                               | Prefer                                                                                                                              |
 | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -933,7 +1006,7 @@ Navigation is an anchor and an action is a button, so new tab and copy link keep
 </a>
 ```
 
-Where hover exists, let the shortcut take the place of the trailing time in one fixed slot, so the title never shifts. Touch shows both. Touch browsers keep `:hover` after a tap, so a plain hover reveal sticks open or flickers on phones. When script reacts to the same condition, give `matchMedia` the same query as the CSS.
+Where hover exists, let the shortcut take the place of the time in one fixed slot, so the title never shifts. Touch shows both. Touch browsers keep `:hover` after a tap, so a plain hover reveal sticks open or flickers on phones. When script reacts to the same condition, give `matchMedia` the same query as the CSS.
 
 ```css
 /* Bad: hidden on touch until a tap, which then leaves :hover stuck */
@@ -1054,7 +1127,7 @@ Place each hidden option beside the answer with your own offsets. Keyboard focus
 
 ## Bad vs good: row metadata
 
-People scan a list for who owns each item, so never hide the owner behind a click or hover card. Do not repeat the same person on every row when the list is already filtered to them. Put owner and date at the trailing edge, drop the part the page scope already answers, and move them under the title only when the row is too narrow.
+People scan a list for who owns each item, so never hide the owner behind a click or hover card. Do not repeat the same person on every row when the list is already filtered to them. Put owner and date after the title, drop the part the page scope already answers, and move them under the title only when the row is too narrow.
 
 ```tsx
 // Bad: assignee hidden behind a popover, owner repeated on every row of their own page
@@ -1069,7 +1142,8 @@ const showAssignee = scope.personId !== task.assignee?.id
 const assigneeName = !task.assignee ? "Unassigned" : task.assignee.isSelf ? "You" : task.assignee.name
 
 <li className="flex items-center gap-3">
-  <p className="min-w-0 flex-1 truncate">{task.title}</p>
+  {/* Add flex-1 only in a narrow list */}
+  <p className="min-w-0 truncate">{task.title}</p>
   <div className="flex max-w-1/2 min-w-0 items-center gap-1.5 text-sm text-muted">
     {showAssignee ? (
       <span className="inline-flex min-w-0 items-center gap-1">
