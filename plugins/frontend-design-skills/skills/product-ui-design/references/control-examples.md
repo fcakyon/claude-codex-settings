@@ -42,7 +42,7 @@ Render `3 + 3` slots backed by one native `one-time-code` input, say where the c
 
 ## Bad vs good: alerts, callouts, and status blocks
 
-A thick single-side border on a rounded box bends into a crescent. Use a uniform `1px` tinted border with a quiet fill, or a hairline top divider for a standalone note. A `2px` leading bar on the selected row of a list is a selection cue, not a callout, see [selection and split panes](#bad-vs-good-selection-and-split-panes).
+A thick single-side border on a rounded box bends into a crescent. Show a status as a dot and its name, and set off a standalone note with a hairline top divider. A `2px` leading bar on the selected row of a list is a selection cue, not a callout, see [selection and split panes](#bad-vs-good-selection-and-split-panes).
 
 ```tsx
 // Bad: a flat left bar, and a rounded card with a thick left stripe
@@ -54,19 +54,20 @@ A thick single-side border on a rounded box bends into a crescent. Use a uniform
   <p className="font-semibold">Pending verification</p>
 </div>
 
-// Good: a hairline top divider for the note, a uniform tinted border for the callout
+// Good: a hairline top divider for the note, a plain dot and name for the status
 <aside className="border-t border-border pt-7">
   <h2>Before you start</h2>
   <p>Export your data first.</p>
 </aside>
-<div className="rounded-xl border border-warning/30 bg-warning/8 p-4">
-  <p className="font-semibold text-warning">Pending verification</p>
-</div>
+<p className="flex items-center gap-2 text-sm">
+  <span className="size-2 rounded-full bg-warning" aria-hidden="true" />
+  Pending verification
+</p>
 ```
 
 ## Bad vs good: closed-beta and status modals
 
-Sign-in already enrolled the account, so the modal reports one result. The mark names the provider, one line explains it, and the footer holds a quiet action and one compact solid action.
+Sign-in already enrolled the account, so the modal reports one result. The mark names the provider, one line explains it, and the footer holds one primary beside a quiet hairline button.
 
 ```tsx
 // Bad: a callout under the heading, a caption the logo already says, a text blob and stacked full-width buttons
@@ -95,9 +96,9 @@ Sign-in already enrolled the account, so the modal reports one result. The mark 
     <GoogleMark role="img" aria-label="Google" className="size-4 shrink-0" />
     <span className="truncate" translate="no">ada@example.com</span>
   </p>
-  <footer className="flex items-center justify-between gap-3">
-    <Button variant="ghost" size="sm" onPress={switchAccount}>Switch account</Button>
+  <footer className="flex items-center gap-2">
     <Button size="sm" onPress={close}>Done</Button>
+    <Button variant="secondary" size="sm" onPress={switchAccount}>Switch account</Button>
   </footer>
 </dialog>
 ```
@@ -175,7 +176,7 @@ On a page, never nest a fixed-height scroll box. It traps the wheel and hides mo
 </div>
 
 // Good: a summary line, then collapsed groups with readable counts
-<p className="text-xs tabular-nums text-muted">{enabled} of {total} allowed</p>
+<p className="text-sm tabular-nums text-muted">{enabled} of {total} allowed</p>
 <div className="divide-y">
   {groups.map((g) => (
     <section key={g.id} aria-label={g.label}>
@@ -225,47 +226,88 @@ The logo comes from the email domain, and an occasional action sits beside the f
 
 **Good**
 
-Take the logo from the integration, not the email domain. One sync action handles authorized updates, and an expired connection offers Reconnect in its place. Disconnect is occasional, so it lives in the row menu.
+Take the logo from the integration, not the email domain. The app syncs by itself, so the row shows a button only when the connection expired. Disconnect is occasional, so it lives in the row menu.
 
 ```tsx
-const actionLabel = account.needsReconnect ? "Reconnect" : "Sync"
-
 <li className="flex min-h-12 items-center gap-3 border-b border-separator py-2">
   <ServiceLogo service={account.service} className="size-5 shrink-0" />
   <p className="min-w-0 flex-1 truncate text-sm font-medium" title={account.email}>
     {account.email}
   </p>
-  <Button variant="ghost" size="sm" aria-label={`${actionLabel} ${account.email}`} onPress={account.needsReconnect ? reconnect : sync}>
-    {actionLabel}
-  </Button>
+  {account.needsReconnect && (
+    <Button variant="secondary" size="sm" aria-label={`Reconnect ${account.email}`} onPress={reconnect}>Reconnect</Button>
+  )}
   <RowMenu aria-label={`More actions for ${account.email}`} items={[{ id: "disconnect", label: "Disconnect" }]} />
 </li>
 ```
 
-Use the same sync path for a manual refresh and a scheduled run, and let the background job own its retries. If similar addresses differ only at the end, allow a deliberate line break on mobile or provide an accessible detail view instead of hiding the distinguishing part.
+If similar addresses differ only at the end, allow a deliberate line break on mobile or provide an accessible detail view instead of hiding the distinguishing part.
 
 ## Bad vs good: sidebar and topbar user menu
 
-People expect their avatar to open account details and session controls, while a bare exit icon makes them guess what it signs out of. Turn the avatar into the trigger of the design system's menu, with the user's identity, settings and a labeled `Sign out`.
+People expect their avatar to open settings and session controls, while a bare exit icon makes them guess what it signs out of. They know who they are, so the menu starts with its first action and the email lives in Settings. Show accounts in the menu only when it switches between them.
 
 ```tsx
-// Bad: a non-interactive avatar beside a detached icon-only sign-out button
-<span title={user.name}><UserAvatar user={user} /></span>
+// Bad: a detached exit icon, or a menu with an identity header, captions, a divider per group and a red Sign out
 <Button isIconOnly variant="ghost" aria-label="Sign out" onPress={signOut}><LogOutIcon aria-hidden="true" /></Button>
+<Dropdown.Popover className="min-w-60">
+  <div className="border-b px-3 py-2.5"><p>{user.name}</p><p className="text-xs text-muted">{user.email}</p></div>
+  <Dropdown.Menu aria-label="Account">
+    <Dropdown.Item id="update"><Label>Restart to update</Label><Description>Version {version} is ready</Description></Dropdown.Item>
+    <Separator />
+    <Dropdown.Item href="/settings">Settings</Dropdown.Item>
+    <Separator />
+    <Dropdown.Item id="sign-out" variant="danger">Sign out</Dropdown.Item>
+  </Dropdown.Menu>
+</Dropdown.Popover>
 
-// Good: the avatar opens a menu that handles keys, Escape and focus return
+// Good: one-line rows of one size, one divider, and the same dot on the avatar and the row that clears it
 <Dropdown>
-  <Dropdown.Trigger aria-label={`Account menu for ${user.name}`}><UserAvatar user={user} /></Dropdown.Trigger>
-  <Dropdown.Popover>
-    <Dropdown.Menu aria-label="Account" onAction={(key) => key === "sign-out" && signOut()}>
-      <Dropdown.Item href="/settings/profile">Profile and settings</Dropdown.Item>
-      <Dropdown.Item id="sign-out" variant="danger">Sign out</Dropdown.Item>
+  <Dropdown.Trigger aria-label={`Account menu for ${user.email}${updateReady ? ", update ready" : ""}`} className="relative">
+    <UserAvatar user={user} />
+    {updateReady && <span className="update-dot absolute -top-px -right-px" aria-hidden="true" />}
+  </Dropdown.Trigger>
+  <Dropdown.Popover className="account-menu">
+    <Dropdown.Menu aria-label="Account" onAction={runAccountAction}>
+      {updateReady && (
+        <Dropdown.Item id="update" textValue="Restart to update">
+          <Label>Restart to update</Label>
+          <span className="update-dot ms-auto" aria-hidden="true" />
+        </Dropdown.Item>
+      )}
+      <Dropdown.Item id="settings"><Label>Settings</Label></Dropdown.Item>
+      <Dropdown.Item id="connect"><Label>Connect apps</Label></Dropdown.Item>
+      <Separator />
+      <Dropdown.Item id="sign-out"><Label>Sign out</Label></Dropdown.Item>
     </Dropdown.Menu>
   </Dropdown.Popover>
 </Dropdown>
 ```
 
-When a page renders no user avatar, such as an onboarding screen with only a brand link, a labeled text `Sign out` button works on its own.
+```css
+/* Theme tokens carry light and dark, so the menu needs no dark rules of its own */
+.account-menu {
+  min-width: 200px;
+  padding: 4px;
+  border-radius: 12px;
+}
+.account-menu [role="menuitem"] {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 15px;
+  line-height: 20px;
+}
+.update-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--foreground);
+}
+```
+
+When an action must wait, disable its row and let its one label say when it returns, such as `Updates after this call`. Sign out loses nothing, so it stays neutral. Red is for actions that delete.
 
 ## Bulk selection
 
@@ -410,7 +452,11 @@ When a view merges several feeds, show when each one updated and keep a feed's w
 // Good
 <time dateTime={calendar.at}>Calendar {ago(calendar.at)}</time> ·{" "}
 <time dateTime={mail.at}>Mail {ago(mail.at)}</time>
-{mail.warning && <button aria-haspopup="dialog" onClick={openMailIssues}>Mail warning</button>}
+{mail.failed && (
+  <button onClick={mail.needsReconnect ? reconnectMail : retryMail}>
+    {mail.needsReconnect ? "Reconnect mail" : "Retry mail"}
+  </button>
+)}
 ```
 
 Show a missing or non-numeric reading as unknown, never as the good default. Render nothing while a check runs, so a Connect label never flashes on and off.
@@ -809,7 +855,7 @@ Notes are one document that saves as people type, not a write box above a stack 
   onChange={(e) => { setDoc(e.target.value); saveSoon(e.target.value) }}
   className="input-shell min-h-40 w-full p-4 text-base leading-normal"
 />
-<p role="status" className="text-xs text-muted">{saveState}</p>
+<p role="status" className="text-sm text-muted">{saveState}</p>
 ```
 
 When a non-modal panel such as a live transcript floats over the page, measure its height and reserve that space at the end of the scroller, so the last line and the caret stay above it. Move the caret into view with `scrollIntoView({ block: "nearest" })`, the smallest scroll that works.
@@ -855,7 +901,7 @@ const step = (s) => (
 
 ## Bad vs good: row actions
 
-Scan ten rows with the pointer outside the list. Can you tell which items need work? Then move to one row. Keep **More** visible on every row. Show the one frequent shortcut at rest on touch, and on hover or keyboard focus on hover-capable devices. A row never shows more than two icons at once.
+Scan ten rows with the pointer outside the list. Can you tell which items need work? Then move to one row. Keep **More** visible on rows with occasional commands, and leave it out when a row has one action. Show the one frequent shortcut at rest on touch, and on hover or keyboard focus on hover-capable devices. A row never shows more than two icons at once.
 
 | Avoid                                                               | Prefer                                                                                                                              |
 | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -887,7 +933,7 @@ Navigation is an anchor and an action is a button, so new tab and copy link keep
 </a>
 ```
 
-Reserve the shortcut's space and hide it only where hover exists. Touch browsers keep `:hover` after a tap, so a plain hover reveal sticks open or flickers on phones. When script reacts to the same condition, give `matchMedia` the same query as the CSS.
+Where hover exists, let the shortcut take the place of the trailing time in one fixed slot, so the title never shifts. Touch shows both. Touch browsers keep `:hover` after a tap, so a plain hover reveal sticks open or flickers on phones. When script reacts to the same condition, give `matchMedia` the same query as the CSS.
 
 ```css
 /* Bad: hidden on touch until a tap, which then leaves :hover stuck */
@@ -900,7 +946,14 @@ Reserve the shortcut's space and hide it only where hover exists. Touch browsers
 
 /* Good: shown at rest on touch, revealed by hover or keyboard focus elsewhere */
 @media (hover: hover) {
-  .row:not(:hover, :focus-within) .row-shortcut {
+  .row-slot {
+    display: grid;
+  }
+  .row-slot > * {
+    grid-area: 1 / 1;
+  }
+  .row:not(:hover, :focus-within) .row-shortcut,
+  .row:is(:hover, :focus-within) .row-time {
     opacity: 0;
     pointer-events: none;
   }
@@ -918,23 +971,23 @@ A `Reschedule` button under an overdue date repeats the date, doubles the row he
 <Button size="sm" variant="ghost" onPress={() => dismiss(task.id)}>Dismiss</Button>
 
 // Good: the visible date opens the date picker, Dismiss lives in the row menu with Undo
-<div className="flex min-w-0 items-start gap-2">
+<div className="flex min-w-0 items-center gap-2">
   <p className="min-w-0 flex-1 wrap-anywhere">{task.title}</p>
+  <DuePicker value={task.due} onChange={(due) => reschedule(task.id, due)}>
+    <button
+      className="inline-flex shrink-0 items-center gap-1 rounded-md px-1 text-sm text-muted hover:bg-subtle data-overdue:text-danger"
+      data-overdue={overdue || undefined}
+      aria-label={`Due ${dueLabel}, change`}
+    >
+      {overdue ? <ClockAlertIcon aria-hidden="true" /> : null}
+      {dueLabel}
+    </button>
+  </DuePicker>
   <RowMenu task={task} aria-label={`More actions for ${task.title}`} onDismiss={() => dismissWithUndo(task)} />
 </div>
-<DuePicker value={task.due} onChange={(due) => reschedule(task.id, due)}>
-  <button
-    className="-ms-1 inline-flex items-center gap-1 rounded-md px-1 text-xs text-muted hover:bg-subtle data-overdue:text-danger"
-    data-overdue={overdue || undefined}
-    aria-label={`Due ${dueLabel}, change`}
-  >
-    {overdue ? <ClockAlertIcon aria-hidden="true" /> : null}
-    {dueLabel}
-  </button>
-</DuePicker>
 ```
 
-Keep the menu trigger at its natural size and give the title `min-width: 0`, so the title wraps first. Give the date trigger a quiet hover surface instead of a border, and line its glyph up with the title above, as `-ms-1` does here. The overdue icon keeps the state readable without relying on red alone. Check the row at `320 px`.
+Keep the menu trigger at its natural size and give the title `min-width: 0`, so the title wraps first. Give the date trigger a quiet hover surface instead of a border. The overdue icon keeps the state readable without relying on red alone. Check the row at `320 px`.
 
 When a row has no date, keep its `No date` trigger focusable at rest. Clip it instead of using `display: none`, so focus can return to it when its picker closes. Show it while its picker is open and at rest on touch screens.
 
@@ -1001,7 +1054,7 @@ Place each hidden option beside the answer with your own offsets. Keyboard focus
 
 ## Bad vs good: row metadata
 
-People scan a list for who owns each item, so never hide the owner behind a click or hover card. Do not repeat the same person on every row when the list is already filtered to them. Show one quiet metadata line under the title and drop the part the page scope already answers.
+People scan a list for who owns each item, so never hide the owner behind a click or hover card. Do not repeat the same person on every row when the list is already filtered to them. Put owner and date at the trailing edge, drop the part the page scope already answers, and move them under the title only when the row is too narrow.
 
 ```tsx
 // Bad: assignee hidden behind a popover, owner repeated on every row of their own page
@@ -1015,19 +1068,22 @@ People scan a list for who owns each item, so never hide the owner behind a clic
 const showAssignee = scope.personId !== task.assignee?.id
 const assigneeName = !task.assignee ? "Unassigned" : task.assignee.isSelf ? "You" : task.assignee.name
 
-<div className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
-  {showAssignee ? (
-    <span className="inline-flex min-w-0 items-center gap-1">
-      {task.assignee ? <PersonAvatar person={task.assignee} className="size-4" /> : null}
-      <span className="min-w-0 truncate">{assigneeName}</span>
-    </span>
-  ) : null}
-  {showAssignee && task.due ? <span aria-hidden="true">·</span> : null}
-  {task.due ? <DueTrigger task={task} className="shrink-0" /> : null}
-</div>
+<li className="flex items-center gap-3">
+  <p className="min-w-0 flex-1 truncate">{task.title}</p>
+  <div className="flex max-w-1/2 min-w-0 items-center gap-1.5 text-sm text-muted">
+    {showAssignee ? (
+      <span className="inline-flex min-w-0 items-center gap-1">
+        {task.assignee ? <PersonAvatar person={task.assignee} className="size-4" /> : null}
+        <span className="min-w-0 truncate">{assigneeName}</span>
+      </span>
+    ) : null}
+    {showAssignee && task.due ? <span aria-hidden="true">·</span> : null}
+    {task.due ? <DueTrigger task={task} className="shrink-0" /> : null}
+  </div>
+</li>
 ```
 
-The date does not shrink, so the name truncates first.
+The date never shrinks, so the names truncate first.
 
 Draw every person through one avatar component with a fixed size scale. Beside a printed name the avatar is decorative, so hide it from assistive tech, and load third-party photos with no referrer.
 
@@ -1050,7 +1106,7 @@ Draw every person through one avatar component with a fixed size scale. Beside a
 
 ## Bad vs good: saved link rows
 
-A saved link leads with the provider icon and a readable title in the foreground color, wrapped to two lines. Use the resolved page title, or a clean offline name such as `Google Doc`, `owner/repo#12` or `example.com/brief`, with one quiet metadata line below. A truncated raw URL in accent color reads as an error and cuts off the part that tells links apart. The icon aligns to the first line on purpose (`items-start`), so mark the row `ui-slop-ignore unaligned-inline-icon` when the auditor flags it.
+A saved link is one row: provider icon, a readable title in the foreground color and the site at the trailing edge. Use the resolved page title, or a clean offline name such as `Google Doc`, `owner/repo#12` or `example.com/brief`. A truncated raw URL in accent color reads as an error and cuts off the part that tells links apart.
 
 ```tsx
 // Bad: a truncated accent URL over a passive status line
@@ -1058,12 +1114,10 @@ A saved link leads with the provider icon and a readable title in the foreground
 <p className="text-xs text-muted">Added by you, link saved, content not read</p>
 
 // Good
-<a href={link.url} className="flex min-w-0 items-start gap-3">
+<a href={link.url} className="flex min-w-0 items-center gap-3">
   <ProviderIcon url={link.url} className="size-5 shrink-0" aria-hidden="true" />
-  <span className="min-w-0">
-    <span className="line-clamp-2 wrap-anywhere text-foreground">{link.title ?? offlineName(link.url)}</span>
-    <span className="block truncate text-xs text-muted">{new URL(link.url).hostname}</span>
-  </span>
+  <span className="min-w-0 flex-1 truncate text-foreground">{link.title ?? offlineName(link.url)}</span>
+  <span className="shrink-0 text-[13px] text-muted">{new URL(link.url).hostname}</span>
 </a>
 ```
 
@@ -1180,7 +1234,7 @@ case "parsed":
 
 ## Bad vs good: placing a new item
 
-When a saved item belongs further down a sorted list, show it first with a brief neutral `--selected` fill and leading bar, never an `accent-soft` flash, hold it about 300 ms, then slide every moved row into place with transforms only. Place rows at once under reduced motion, keep the item when a refreshed first page omits it, and offer Open in the save toast.
+When a saved item belongs further down a sorted list, show it first with a brief neutral `--selected` fill, never an `accent-soft` flash, hold it about 300 ms, then slide every moved row into place with transforms only. Place rows at once under reduced motion, keep the item when a refreshed first page omits it, and offer Open in the save toast.
 
 ```tsx
 // Bad: the new row may sort off screen or past the refreshed first page
@@ -1235,10 +1289,10 @@ const hits = items
 
 ## Bad vs good: touch sizes and phone sheets
 
-Size controls through one token that grows under a coarse pointer, and keep input text at `16 px` on every device so phones do not zoom on focus.
+Size controls through one token that grows under a coarse pointer, and raise input text to `16px` there so phones do not zoom on focus.
 
 ```css
-/* Bad: 36 px targets on touch, and 14 px input text */
+/* Bad: 36 px targets and 14 px input text on touch too */
 .input {
   height: 36px;
   font-size: 14px;
@@ -1247,10 +1301,12 @@ Size controls through one token that grows under a coarse pointer, and keep inpu
 /* Good */
 :root {
   --control: 38px;
+  --input-text: 14px;
 }
 @media (pointer: coarse) {
   :root {
     --control: 44px;
+    --input-text: 16px;
   }
 }
 .button,
@@ -1259,7 +1315,7 @@ Size controls through one token that grows under a coarse pointer, and keep inpu
 }
 .input,
 textarea {
-  font-size: 16px;
+  font-size: var(--input-text);
 }
 ```
 
@@ -1479,7 +1535,7 @@ Keep comparison tables scannable with a tinted product column, concrete outcome 
       <div className="flex items-center gap-3"><span className="bar" style={{ ["--ratio"]: 1 }} /><span>1.5–3 GB</span></div>
     </div>
   </div>
-  <p className="text-xs text-muted">Stack A measured on Linux x86_64. Others are typical self-hosted estimates.</p>
+  <p className="text-sm text-muted">Stack A measured on Linux x86_64. Others are typical self-hosted estimates.</p>
 </section>
 ```
 
