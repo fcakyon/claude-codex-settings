@@ -26,6 +26,8 @@ Export `cases` from `.agents/qa/suite.mjs`. Each has `id`, `surface`, optional `
 | `qa.assertDirectRedirect(response, target)`                                                                                                                      | Assert that a manual HTTP redirect points directly at the expected URL or path, including query and fragment. Pass the result of `await qa.http(callback, {redirect: 'manual'})` from a successful fixture. Follow with a signed-in page check.                                                                                                                                                                                                                                                                                                                   |
 | `qa.checkOAuthRedirect(options)`                                                                                                                                 | Zero-credential HTTP probes for OAuth start, locales, `Cache-Control: no-store`, PKCE `S256`, `SameSite=Lax`/`HttpOnly`/`Max-Age >= 600` state cookies, open-redirect controls, and `3xx` recovery on missing state, mismatched state, and `error=access_denied`                                                                                                                                                                                                                                                                                                  |
 | `qa.assertRequestBudget(page, options, run?)`                                                                                                                    | Capture requests on `page` across `run()` (or `durationMs`) and assert zero hits on `forbidden` paths and `<= limit` hits on `max` endpoints (such as anonymous guest routes or 404 retry bounds)                                                                                                                                                                                                                                                                                                                                                                 |
+| `qa.assertPerformance({name, page, ready, before, runs, ignore, timeout, budget}, run)`                                                                          | Repeat `run` (default 3) and hold the median of each measurement to `budget`. See [Speed and size](#speed-and-size)                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `qa.httpCost(url, {method, headers, body})`                                                                                                                      | Read one endpoint with compression accepted, require a 2xx reply, and return `{ms, waitMs, transferKB, decodedKB}` for `qa.assertPerformance`                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `qa.secret(name)`                                                                                                                                                | Environment/private credential lookup                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `qa.reuseCookies(origins)`                                                                                                                                       | Approved provider cookies from local browser                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `qa.http(url, options)`                                                                                                                                          | Real fetch, 30-second deadline, no browser cookies                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -62,6 +64,56 @@ A `stranded-word` failure means that a heading (H1 through H3 or an ARIA heading
 Explicit roots and selectors fail if nothing can be measured. In a matrix, `selector` targets text while control and alignment checks keep their own selectors. Use `extraSelector` to keep default badge coverage. `checkHitTarget: true` enables control checks in either layout matrix. Each journey’s `layout` results give the locale, viewport and counts for the checks that ran. Failed measurements save a private screenshot at the failing size before the page closes or resizes.
 
 By default `qa.assertControlFit` checks `button, a, [role="button"], [role="tab"], input:not([type="hidden"]), select, textarea, summary`, emits `container-overflow` (`maxOverflowPx` default `1`), `sibling-overlap` or cross-parent `control-overlap` (`maxOverlapPx` default `1`), and `fixed-in-contain`. Set `checkHitTarget: true` to sample visible control centers and emit `occluded`, returning `hitChecked` alongside `checked`.
+
+## Speed and size
+
+`qa.assertPerformance` fails when a real action gets slow or heavy, and names the replies that cost the most with server wait and download apart. Seed the largest record a real user has, since small fixtures hide a cost that grows with the data.
+
+```js
+await qa.assertPerformance(
+  {
+    name: "open a long meeting",
+    page,
+    before: () => page.goto(`${base}/todos`),
+    ready: () => document.querySelectorAll(".transcript-line").length > 50,
+    budget: { ms: 1500, requests: 4, transferKB: 200 },
+  },
+  () => page.getByRole("button", { name: "Weekly review" }).click(),
+);
+await qa.assertPerformance({ name: "meeting reply", budget: { ms: 500, decodedKB: 800 } }, () =>
+  qa.httpCost(`${base}/api/meetings/${id}`, { headers: { authorization } }),
+);
+```
+
+- With `page`, `ms` runs from the action until `ready` holds. `ready` runs inside the page and must be false before the action. Put setup in `before` and one action in `run`, so the runner’s pause after each action stays out of the time.
+- `requests` counts what starts before `ready`, which catches one request per row. `transferKB` counts bytes on the wire and waits for those transfers to finish, so list open streams in `ignore` (same patterns as `assertRequestBudget`).
+- `decodedKB` from `qa.httpCost` is the size after decompression. Budget it too, because compression can hide fields no screen reads.
+- Without `page`, `ms` times `run`. Numbers or arrays of numbers that `run` returns become measurements. A budget nothing measured fails.
+- Localhost has no network delay. Wrap the call in `qa.media.withNetworkThrottle` (Chromium) to time what a user on a normal connection waits.
+- Keep `requests` and size budgets tight, since they repeat exactly. Leave room in `ms` for slow CI machines.
+
+Every journey also lists `heavy-response` lines for API replies of 100 KB or more sent without compression, or 500 KB or more with it. They do not fail the run. Fix the reply or give that action a budget.
+
+Assert that the measured work succeeded inside `run`. `qa.command` returns the exit code instead of throwing, so a command that breaks early looks fast.
+
+Native tools take the measurements and `qa.assertPerformance` holds the budget:
+
+| Target            | Measure with                                                                                                       | Return from `run`                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| iOS, macOS        | XCTest `measure(metrics:)`, then `xcrun xcresulttool get test-results metrics --path <run>.xcresult`               | `measurements` of the metric, with seconds converted to milliseconds   |
+| Android           | [Macrobenchmark](https://developer.android.com/studio/profile/run-benchmarks-in-ci) on a real device, then pull `*-benchmarkData.json` | `metrics.<name>.runs`, such as `timeToInitialDisplayMs`                |
+| CLI, job, query   | `qa.command` or `qa.sqliteQuery`                                                                                   | Nothing for `ms`, or counts such as rows read                          |
+
+An XCTest measurement without a saved baseline passes at any speed, so a green Xcode run alone proves nothing about time.
+
+```js
+await qa.assertPerformance({ name: "open library", runs: 1, budget: { openMs: 400 } }, async () => {
+  const result = await qa.command("xcrun", ["xcresulttool", "get", "test-results", "metrics", "--path", bundle]);
+  const metrics = JSON.parse(result.stdout).flatMap((test) => test.testRuns.flatMap((run) => run.metrics));
+  const clock = metrics.find((metric) => metric.identifier === "com.apple.dt.XCTMetric_Clock.time.monotonic");
+  return { openMs: clock.measurements.map((seconds) => seconds * 1000) };
+});
+```
 
 ## Remote MCP
 

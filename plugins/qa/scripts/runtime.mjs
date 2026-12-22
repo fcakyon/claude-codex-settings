@@ -21,6 +21,7 @@ import {emulateTouch, gestures, touchGesture} from './touch.mjs';
 import {assertScrollReachable} from './scroll.mjs';
 import {assertLayout, assertLabelFitsHeight, assertControlFit, assertInlineAlignment, assertLocaleFit, assertTextFit, overflow} from './layout.mjs';
 import {captureAudio} from './audio.mjs';
+import {assertPerformance, describeCost, heaviest, httpCost, isHeavy, matchesRequest, responseCost} from './performance.mjs';
 
 export function privateDirectory(root, config) {
   return process.env.QA_STATE_DIR || path.join(homedir(), '.local', 'share', 'project-qa', config.stateGroup || config.name + '-' + createHash('sha256').update(root).digest('hex').slice(0, 8));
@@ -141,16 +142,6 @@ export async function openBrowser(config, stateDir, telemetry, extensionOverride
   return context;
 }
 
-function matchesRequestPattern(entry, pattern) {
-  if (pattern instanceof RegExp) return pattern.test(entry.raw);
-  if (/^https?:\/\//i.test(pattern)) return entry.raw.startsWith(pattern);
-  if (!entry.pathname) return false;
-  if (pattern.startsWith('/')) {
-    return entry.pathname.endsWith(pattern) || entry.pathname.includes(pattern + '/');
-  }
-  return entry.raw.includes(pattern);
-}
-
 /**
  * Observe requests emitted during `run` (or `durationMs`) and enforce `forbidden` and `max` budgets.
  */
@@ -161,10 +152,7 @@ export async function assertRequestBudget(page, optionsOrRun = {}, maybeRun, che
   const maxEntries = Object.entries(max);
   check.ok(forbidden.length + maxEntries.length > 0, 'assertRequestBudget requires at least one forbidden or max rule');
   const captured = [];
-  const onRequest = request => {
-    const raw = request.url();
-    captured.push({raw, pathname: URL.parse(raw)?.pathname ?? null});
-  };
+  const onRequest = request => captured.push(request.url());
   page.on('request', onRequest);
   try {
     if (typeof action === 'function') await action();
@@ -173,7 +161,7 @@ export async function assertRequestBudget(page, optionsOrRun = {}, maybeRun, che
     page.off('request', onRequest);
   }
   const counts = {};
-  const match = pattern => captured.filter(entry => matchesRequestPattern(entry, pattern));
+  const match = pattern => captured.filter(url => matchesRequest(url, pattern));
   for (const pattern of forbidden) {
     const matched = match(pattern);
     const key = String(pattern);
@@ -181,7 +169,7 @@ export async function assertRequestBudget(page, optionsOrRun = {}, maybeRun, che
     check.equal(
       matched.length,
       0,
-      matched.length ? `Forbidden request matched ${key}: ${matched.slice(0, 5).map(entry => scrub(entry.raw)).join(', ')}` : '',
+      matched.length ? `Forbidden request matched ${key}: ${matched.slice(0, 5).map(scrub).join(', ')}` : '',
     );
   }
   for (const [pattern, limit] of maxEntries) {
@@ -190,7 +178,7 @@ export async function assertRequestBudget(page, optionsOrRun = {}, maybeRun, che
     check.ok(
       matched.length <= limit,
       matched.length > limit
-        ? `Request budget exceeded for ${pattern}: observed ${matched.length}, limit ${limit} (${matched.slice(0, 5).map(entry => scrub(entry.raw)).join(', ')})`
+        ? `Request budget exceeded for ${pattern}: observed ${matched.length}, limit ${limit} (${matched.slice(0, 5).map(scrub).join(', ')})`
         : '',
     );
   }
@@ -308,12 +296,19 @@ export async function runSuite(root, {browser, filter = [], exclude = [], readOn
   const visited = new Map();
   const failedRequests = [];
   const inFlight = new Set();
+  const costs = [];
   const isTelemetry = request => Boolean(browserContext?.qaTelemetryRequests?.has(request));
   const watch = page => page
     .on('framenavigated', frame => frame === page.mainFrame() && visited.set(page, scrub(frame.url())))
     .on('pageerror', error => (qa.current.pageErrors ??= []).length < 5 && qa.current.pageErrors.push({url: scrub(page.url()), message: scrub(error.message)}))
     .on('request', request => inFlight.add(request))
-    .on('requestfinished', request => inFlight.delete(request))
+    .on('requestfinished', request => {
+      inFlight.delete(request);
+      if (!['fetch', 'xhr'].includes(request.resourceType()) || isTelemetry(request)) return;
+      const current = qa.current;
+      // A page closed meanwhile keeps no sizes
+      costs.push(responseCost(request).then(cost => isHeavy(cost) && (current.heavyResponses ??= []).push({...cost, url: scrub(cost.url)}), () => {}));
+    })
     .on('requestfailed', request => {
       inFlight.delete(request);
       if (!isTelemetry(request) && failedRequests.length < 5) {
@@ -354,6 +349,10 @@ export async function runSuite(root, {browser, filter = [], exclude = [], readOn
     assertLocaleFit: layoutCheck(assertLocaleFit),
     checkOAuthRedirect: opts => checkOAuthRedirect(qa, opts),
     assertRequestBudget: (page, opts, run) => assertRequestBudget(page, opts, run, qa.assert),
+    assertPerformance: (options, run) => assertPerformance(options, run, qa.assert, result => {
+      (qa.current.performance ??= []).push({...result, responses: result.responses.map(cost => ({...cost, url: scrub(cost.url)}))});
+    }),
+    httpCost: (url, options) => httpCost(url, options, qa.assert),
     network: (args, run) => withNetwork(qa, args, run),
     emulateTouch, touchGesture, gestures, captureAudio, tabTo,
     telemetry: report.telemetry.events,
@@ -455,16 +454,21 @@ export async function runSuite(root, {browser, filter = [], exclude = [], readOn
         }
       }
       qa.current.durationMs = Date.now() - start;
+      await withDeadline(Promise.all(costs.splice(0)), 2000);
+      if (qa.current.heavyResponses) qa.current.heavyResponses = heaviest(qa.current.heavyResponses, 5);
       report.results.push(qa.current);
       const {
         status, reason, at = [], detail = [], pages = [], pageErrors = [],
         failedRequests: reportedFailed = [], pendingRequests: reportedPending = [],
+        performance: measured = [], heavyResponses = [],
       } = qa.current;
       const lines = [
         `${status.toUpperCase()} ${item.id}${reason ? ': ' + reason : ''}`,
         ...at.map(line => `  at ${line}`),
         ...detail.map(line => `  ${line}`),
         ...(qa.current.layout || []).filter(entry => entry.screenshot).map(entry => '  layout ' + entry.screenshot),
+        ...measured.map(({name, budget, median}) => `  performance ${name}: ` + Object.entries(median).map(([key, value]) => `${key} ${value}${key in budget ? '/' + budget[key] : ''}`).join(', ')),
+        ...heavyResponses.map(cost => '  heavy-response ' + describeCost(cost)),
         ...pages.flatMap(page => [
           `  page ${page.url}${page.screenshot ? ' ' + page.screenshot : ''}`,
           ...(page.visibleControls?.length ? [`  controls: ${page.visibleControls.join(' | ')}`] : []),

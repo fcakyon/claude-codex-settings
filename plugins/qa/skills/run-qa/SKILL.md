@@ -23,6 +23,8 @@ Reports distinguish pass, fail and blocked, record Git revision, and keep screen
 
 If a CI failure appears timing-sensitive and unrelated to the change, rerun only the failed job once and record the test name and both outcomes. Never merge on a red check. A second failure needs investigation.
 
+Read the `performance` and `heavy-response` lines of passing journeys too. When a change adds a reply, a list, a field or a query, measure the affected action on the largest realistic record with `qa.assertPerformance` ([speed and size](../../references/runner.md#speed-and-size)). Report the measured numbers, never an estimate.
+
 Media and video journeys must verify playback stability across unmute, track or split switches, and loop wraps with bounded seek/stall counts (`qa.media.assertPlaybackStability`) alongside Range delivery, keyframe spacing, and iOS WebKit autoplay DOM attributes (`qa.media.assertAutoplayReady` and `qa.media.withNetworkThrottle`), not only initial frame advance. OAuth redirect checks (`qa.checkOAuthRedirect`) and request-budget checks (`qa.assertRequestBudget`) catch anonymous session/identity polling and unbounded 404 retry loops directly inside tracked runs.
 
 Read [sessions](../../references/sessions.md) before recovering login, [telemetry](../../references/telemetry.md) before production traffic, [voice](../../references/voice.md) before microphone or speech journeys, and [surface requirements](../../references/surfaces.md) for relevant components. [Runner API](../../references/runner.md) defines executable cases and optional browser-network-cli diagnostics, including installation when needed.

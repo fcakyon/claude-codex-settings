@@ -73,6 +73,8 @@ A provider can accept a connection and refuse the session a moment later, for ex
 
 For shared provider quotas, count calls at the provider fixture. Return a 429 with a known retry delay, then add work under the same quota. Assert zero further calls until expiry and successful completion afterward. If a record can change in flight, edit it before returning the 429 and verify the retry processes the new revision.
 
+For screens that open or list user data, seed the largest record a real user has and hold the action to a time, request and size budget with `qa.assertPerformance`. An outcome check passes a screen that shows the right rows after eleven seconds. See [speed and size](runner.md#speed-and-size).
+
 For anonymous public pages and background widgets, assert request budgets with `qa.assertRequestBudget(page, { forbidden, max }, run)` so guest visits issue zero calls to `/user/profile`, `/support/identity`, or session-polling endpoints. On streaming 404 or expired-session fault fixtures, bound retries (such as `<= 2` attempts) with `qa.assertRequestBudget` and surface a single recovery prompt instead of an unbounded retry storm. For web OAuth redirect flows, run `qa.checkOAuthRedirect({ startUrl, callbackUrl, origin, locales })` to verify PKCE `S256`, `SameSite=Lax`, `HttpOnly`, `Max-Age >= 600`, `Cache-Control: no-store`, open-redirect rejection, and `3xx` recovery back to `<origin>` with cleared state cookies and zero session cookies on missing state, mismatched state, and `error=access_denied` cancellation.
 
 Live acceptance gates name the platform behavior they rely on, such as which browser API a provider page calls, and check it first. When it breaks, fail with that assumption named, so a platform change is not read as a product regression.
