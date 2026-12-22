@@ -49,7 +49,7 @@ Read files, check against rules below. Output concise but complete: sacrifice gr
 
 ### AI-generated tells (flag these)
 
-- Summary-style transitions: never open a paragraph by recapping the last one (`With this setup complete…`, `Now that we've explored…`). Pivot straight to the next point (`In practice…`, `The catch is…`)
+- Summary-style transitions: never open a paragraph by recapping the last one (`With this setup complete…`, `Now that we've explored…`). Start with the next point
 - Stop-start sentences: don't split one dependent idea into choppy fragments (`Previously this was manual. Now it's automatic. This saves time.` → one sentence). Short sentences for emphasis are fine
 - Spec-sheet voice: rewrite sentences that read like a system reading a datasheet (`provides`, `is configurable`, `is explicitly labeled`)
 - Cold-open paragraphs: a body paragraph whose first sentence works as a standalone heading has no antecedent. Carry the prior subject forward (`Because…`, `Once…`)
@@ -67,7 +67,6 @@ Read files, check against rules below. Output concise but complete: sacrifice gr
 ### Headings
 
 - Sentence case for page headings (`H1` `H2` `H3`): "Configure environment variables", not "Configure Environment Variables"
-- Title case for nav labels: "Configuring Environment Variables"
 - Subheadings descriptive, not cute: "Caveats when running behind a reverse proxy", not "Caveats"
 - Reader should be able to guess section content from the heading alone
 
@@ -152,12 +151,11 @@ Read files, check against rules below. Output concise but complete: sacrifice gr
 
 ### Quality checklist (required boxes are non-negotiable)
 
-- **Findability**: UI links to docs from any surface that exposes the feature
 - **Accuracy**: code samples actually run, screenshots map 1:1 to current UI and use representative demo data
 - **Relevance**: code samples included where applicable (inline runnable snippets where applicable)
 - **Clarity**: overview addresses who/what/where/why, high-level use cases laid out, quickstart for new products, prerequisites listed on tutorials, a sample repository for multi-step tutorials, steps detailed not vague, visual aids in confusing sections, simplest path recommended when multiple exist
 - **Completeness**: limits documented, all-limits tables updated, content plan followed and goals addressed
-- **Readability**: nav names scannable and use action verbs, content types accurately used, subheadings descriptive, section openings add information rather than restating headings, code blocks formatted correctly, active voice where warranted
+- **Readability**: nav names scannable, content types accurately used, subheadings descriptive, section openings add information rather than restating headings, code blocks formatted correctly, active voice where warranted
 
 ## Output Format
 
@@ -166,7 +164,6 @@ Group by file. Use `file:line` format (VS Code clickable). Terse findings.
 ```text
 ## content/docs/sandbox.mdx
 
-content/docs/sandbox.mdx:12 - title "Cloud Sandbox" is feature-shaped, not user-question
 content/docs/sandbox.mdx:24 - passive voice ("the sandbox is created...")
 content/docs/sandbox.mdx:31 - banned word "easy"
 content/docs/sandbox.mdx:47 - "..." → "…"
