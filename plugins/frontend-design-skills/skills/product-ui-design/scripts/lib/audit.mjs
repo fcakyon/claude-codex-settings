@@ -6,7 +6,6 @@ import path from "node:path";
 import {
   BARE_UTILITY_RE,
   CODE_EXTS,
-  COPY_RULES,
   EMOJI_RE,
   JS_EXTS,
   MARKUP_EXTS,
@@ -21,6 +20,7 @@ import {
   TACTICAL_KICKER_RE,
   TEST_DIRS,
   TEST_FILE_RE,
+  VERSION_COPY_RE,
 } from "./constants.mjs";
 import {
   analyzeClassTokens,
@@ -299,7 +299,7 @@ function checkFile(file, src, ruleFilter, findings) {
     }
   }
   if (MARKUP_EXTS.has(ext) || ext === ".swift") {
-    for (const [rule, re, problem] of COPY_RULES) for (const m of masked.matchAll(re)) emit(m.index, rule, "review", problem, RULE_REMEDIES[rule]);
+    for (const m of masked.matchAll(VERSION_COPY_RE)) emit(m.index, "version-in-copy", "review", "People cannot act on a version number.", RULE_REMEDIES["version-in-copy"]);
   }
   if (ext === ".swift") checkSwiftFile(masked, emit);
   if (ext === ".svg") checkSvgFile(masked, emit);

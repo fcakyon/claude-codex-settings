@@ -49,5 +49,4 @@ Duplicate canonical sections are an error. Subsections (`###`) inside a canonica
 | `token-like-ignored` | warning | Flags unknown top-level keys holding token-like values |
 | `omitted-rules` | info | Validates `omitted` configuration entries |
 | `dark-overlay-flat` | warning | Bundled auditor only. Flags an opaque `colors.dark.overlay` within `1.05:1` of an opaque `colors.dark.surface`, since popovers and toasts then vanish into cards |
-| `app-behavior-gaps` | info | Bundled auditor only. Lists the scroll bar, pane resizing, truncated name, empty state and failure rules missing from a document that describes app panes, lists or a workspace |
 | `token-summary` | info | Reports token counts per category |

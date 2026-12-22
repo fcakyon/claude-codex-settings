@@ -384,11 +384,6 @@ styles to `Components`, and generation notes to `Do's and Don'ts`. Put
 product-specific detail, such as navigation or domain components, in `###`
 subsections under these headings.
 
-For an app with lists or panes, also read how the source handles scroll bars,
-pane resizing, truncated names, empty states and failures, and state each in
-`Layout` or `Components`. Mark one the code never handles as undecided instead
-of inventing it.
-
 ---
 
 ### Phase 4: Integration (Optional)

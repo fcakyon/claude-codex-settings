@@ -107,9 +107,7 @@ Sizes come only from the role ladder in whole pixels: `14px` labels, `16px` body
 
 ## Layout
 
-A 4px base rhythm drives spacing. Pages use a single column on phones with `margin-mobile` side padding, and split into a list and detail pair from tablet width up. The split is flush: the list sits on `surface`, the open item fills the remaining height on `surface-container`, and one `1px` `outline` hairline divides them, never a card floating inside a card. The hairline drags to resize, steps with arrow keys and keeps its width between visits.
-
-Scroll bars are thin with no track and stay hidden until a pane scrolls. A truncated name shows in full, with its details, on hover and keyboard focus. The empty state of the detail pane shows what comes next and the action that starts it, never a prompt to select an item. The app retries temporary failures itself and shows the rest with their cause and one fitting action.
+A 4px base rhythm drives spacing. Pages use a single column on phones with `margin-mobile` side padding, and split into a list and detail pair from tablet width up. The split is flush: the list sits on `surface`, the open item fills the remaining height on `surface-container`, and one `1px` `outline` hairline divides them, never a card floating inside a card.
 
 Each pane keeps one left axis for its first glyph, field edge, checkbox and avatar. Row hover and selected fills bleed outward with a negative inline margin and matching padding instead of pushing content in.
 

@@ -20,12 +20,7 @@ Interactive checks aid diagnosis without replacing failing regressions. Prefer l
 
 Confirm the target URL, rendered content, console errors and framework overlays, then exercise the action through visible state or persisted behavior.
 
-Delegate state coverage, coverage ledgers, text/locale fit, icon alignment and separate functional, rendered-quality and runtime verdicts to `ui-regression` when installed. Without it, still check control text fit across real translations after fonts load, empty/typed/cleared inputs, contrast and asset sharpness, search results, and these:
-
-- **Pane dividers:** drag to both limits, step with arrow keys, reload to confirm the width, and check that no text gets selected.
-- **Scroll bars:** capture each scroller at rest and while scrolling. Headless Chromium hides scroll bars, so launch without `--hide-scrollbars` (`ignoreDefaultArgs: ["--hide-scrollbars"]`) or check a headed window with a mouse attached.
-- **Long names:** give a row an 80-character name, then read the full name and details by hover and by keyboard focus.
-- **Failure states:** force each cause, check that the text names it, and use its action until the view recovers.
+Delegate state coverage, coverage ledgers, text/locale fit, icon alignment and separate functional, rendered-quality and runtime verdicts to `ui-regression` when installed. Without it, still check control text fit across real translations after fonts load, empty/typed/cleared inputs, contrast and asset sharpness, search results, empty and failure states, long names on hover and focus, pane dividers by drag and arrow keys, and scroll bars at rest. Headless Chromium hides scroll bars unless launched without `--hide-scrollbars`.
 
 **Capture matrix.** Capture desktop and `390 px` PNGs across supported themes, close-ups of changed compact controls, `320 px` PNGs when toolbars, headings or tabs change, and `360 px` cards when OG images change. Assert `scrollWidth <= clientWidth` at `390 px` and `320 px` and reach the final control via real wheel or touch scroll. Inspect every capture after media decodes, compare references at matching state and viewport, and mark uninspected visuals unverified.
 
