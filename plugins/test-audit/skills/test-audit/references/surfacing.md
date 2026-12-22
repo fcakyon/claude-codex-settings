@@ -7,6 +7,7 @@ before any edit.
 
 ```bash
 node <skill-root>/scripts/surface-candidates.mjs --root . [--qa-suite <path>] [--format json|markdown|text]
+node <skill-root>/scripts/surface-candidates.mjs --root . --fail-on renderDrift --allow Panel.testTheme
 ```
 
 Run it from the repository root. `<skill-root>` is the installed `test-audit`
@@ -16,9 +17,25 @@ in a Git repository and walks the tree otherwise, skipping dependency, build,
 cache and artifact folders. Its `notAudited` key names the skipped folders,
 unsupported languages and unreadable files.
 
+Swift is read for `testOnlySeams` and `renderDrift` only. Test code is the usual
+test files, plus app code that only draws or checks the app: `SelfTest.swift`,
+`*SelfTest.swift` and `*Snapshots.swift` files, functions ending in `SelfTest`,
+types ending in `SelfTest`, `Snapshot` or `Snapshots` that build a view, and
+SwiftUI previews. Name any other such file or folder with a repeatable
+`--harness <path-prefix>`. Outside those files and previews, a type that
+conforms to `View` is always app code, whatever its name. JSX in `*.stories.*`
+files counts as test code for `renderDrift` only.
+
+`--fail-on <key[,key]>` exits 1 when a listed report key has entries, so CI can
+gate on it. Each reviewed exception needs its own `--allow <symbol>` for
+`testOnlySeams` or `--allow <component.parameter>` for `renderDrift`. An
+exception that matches nothing is an error, so remove it with the code it
+covered. Errors exit 2.
+
 | Report key                    | What it lists                                                                                                                                                                                         | Check before acting                                                              |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `testOnlySeams`               | Top-level production symbols that only tests reference                                                                                                                                                | Read every caller, including other packages                                      |
+| `testOnlySeams`               | Top-level production symbols and Swift type members that only tests reference                                                                                                                         | Read every caller, including other packages                                      |
+| `renderDrift`                 | SwiftUI views and JSX components that tests build unlike the app: `omitted-in-tests` leaves out an optional parameter every app call passes, `only-in-tests` passes one no app call does              | Read the branch it picks. A unit test may omit a callback, a picture may not     |
 | `undercountedScripts`         | Test files with five or more assertions and no runner declarations                                                                                                                                    | Count assertions, not runner tests                                               |
 | `bundleGrepsWithBuildGuards`  | Tests that read source or bundle text under a bundler config                                                                                                                                          | Check whether the build guard already owns it                                    |
 | `assertionFreeTests`          | Test blocks with no assertion and no skip or environment guard                                                                                                                                        | Confirm the test can fail at all                                                 |
@@ -31,7 +48,16 @@ unsupported languages and unreadable files.
 
 The detectors match words and simple patterns, not syntax trees. Dynamic
 dispatch, reflection, re-exports and generated code cause false positives and
-false negatives. An empty list is no signal, not proof.
+false negatives. An empty list is no signal, not proof. `renderDrift` matches
+components by name. It cannot see renamed imports, `createElement`, `.init(...)`,
+story `args` or a value that is empty at run time, and it skips two exported
+components that share a name and Swift views with two properties in one `var`.
+It also skips a component imported from an outside package, so list path aliases
+in `tsconfig.json` or `jsconfig.json` `paths`, not only in a bundler config.
+`testOnlySeams` skips functions in a Swift declaration that adopts a framework
+delegate. In other declarations of that type it skips only names that start with
+the delegate's subject, such as `menuDidClose` for `NSMenuDelegate`. One
+`--allow <symbol>` covers every declaration of that name.
 
 ## Audit lessons
 
@@ -47,6 +73,10 @@ false negatives. An empty list is no signal, not proof.
 4. End every audit handoff with an explicit `Not audited` section. Name skipped
    languages, excluded directories and unrun live or native suites, so partial
    scope never reads as a clean result.
+5. A test-only optional parameter makes the harness draw another app. When the
+   app always passes a value, make the parameter required and pass the real
+   object in tests and snapshots, so the compiler rejects a picture of a branch
+   no user sees.
 
 ## QA journeys
 

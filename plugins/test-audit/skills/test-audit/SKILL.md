@@ -22,6 +22,8 @@ Before adding or changing a test, answer:
 - Use the repository testing guide for boundary and cost decisions.
 - Regressions must fail pre-fix for intended reason, pass after repair; report
   unavailable baseline proof.
+- Build UI in tests and snapshots with the values the app passes. Make a parameter
+  the app always passes required, never optional for the harness.
 - Behavior-preserving refactors should not break test.
 
 ## Junk patterns

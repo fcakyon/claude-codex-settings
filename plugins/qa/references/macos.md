@@ -17,6 +17,15 @@ CleanShot's [URL API](https://cleanshot.com/docs-api) can provide bounded captur
 
 Inspect captures with the image-viewing tool and record the verdict beside the candidate and image fingerprints. Unattended SDK checks and functional CI stay separately labelled. Missing capture or review blocks UI acceptance.
 
+## Pictures of a native app
+
+A snapshot command draws what its code builds, so a shortcut there shows an app no user has.
+
+- Build each window through the app's own constructors with the app's real dependencies. Never add an optional parameter that only snapshots leave out.
+- Load the real page into embedded web views, wait for its ready signal and fail when it never arrives. A blank or placeholder page is not a picture.
+- Keep harness windows clear with `alphaValue = 0` and set `ignoresMouseEvents = true`. macOS moves titled windows back onto the display from any off-screen origin, and a clear window still takes the clicks and scrolls of whoever uses that Mac.
+- Look at the pictures after every redesign. A passing command only proves that files were written.
+
 ## Missing menu bar items and stale app names
 
 Inspect the GUI user's running app, bundle URL, build, crash reports, and `AXExtrasMenuBar` children on the target Mac, comparing button bounds against active displays. Visibility or occlusion claims still need a bounded capture.

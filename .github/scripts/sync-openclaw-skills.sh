@@ -81,6 +81,7 @@ guards = (local / "contract-guards.md").read_text().strip()
 # Each overlay replaces an anchor that must appear exactly once in the adapted upstream file.
 overlays = [
     ("references/audit.md", junk_intro, junk_intro + (local / "audit-junk.md").read_text().strip() + "\n"),
+    ("SKILL.md", "\n- Behavior-preserving refactors should not break test.", "\n- Build UI in tests and snapshots with the values the app passes. Make a parameter\n  the app always passes required, never optional for the harness.\n- Behavior-preserving refactors should not break test."),
     ("SKILL.md", "\n- Auditing candidates:", "\n- Tests asserting a feature is off or excluded for a case must name the blocking\n  precondition (name or adjacent comment), so lifting it fails the test.\n- Auditing candidates:"),
     ("references/audit.md", "\n## Retention bar\n\n", "\n## Retention bar\n\n- Keep sound [structural and anti-drift contract tests](../SKILL.md#structural-and-anti-drift-contract-tests).\n- Keep narrow internal OS or hardware boundary overrides (such as CoreAudio or ScreenCaptureKit tap startup) that isolate unit tests from live host desktop processes, while rejecting seams that mock business logic.\n"),
     ("references/audit.md", "\n## Candidate evidence\n\n", "\n## Candidate evidence\n\n- First run [candidate surfacing](surfacing.md). It lists candidates, never verdicts.\n"),

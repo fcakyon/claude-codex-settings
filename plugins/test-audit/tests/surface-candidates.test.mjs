@@ -164,15 +164,15 @@ test("discovery uses Git listings and reports what it did not audit", (t) => {
     "untracked.test.mjs": "test('untracked', () => {})\n",
     "binary.mjs": "export const a = 1\0",
     "node_modules/dep/index.test.mjs": "test('dep', () => {})\n",
-    "App.swift": "struct App {}\n",
+    "App.kt": "class App\n",
   });
   execFileSync("git", ["init", "-q"], { cwd: root });
-  execFileSync("git", ["add", "-f", "deleted.mjs", "binary.mjs", "App.swift", "node_modules/dep/index.test.mjs"], { cwd: root });
+  execFileSync("git", ["add", "-f", "deleted.mjs", "binary.mjs", "App.kt", "node_modules/dep/index.test.mjs"], { cwd: root });
   fs.rmSync(path.join(root, "deleted.mjs"));
   const report = surfaceCandidates(root);
   assert.equal(report.discovery, "git");
   assert.deepEqual(report.assertionFreeTests.map((entry) => entry.testFile), ["untracked.test.mjs"]);
-  assert.deepEqual(report.notAudited, { skippedDirectories: ["node_modules"], unsupportedLanguages: { ".swift": 1 }, unreadableFiles: ["binary.mjs", "deleted.mjs"] });
+  assert.deepEqual(report.notAudited, { skippedDirectories: ["node_modules"], unsupportedLanguages: { ".kt": 1 }, unreadableFiles: ["binary.mjs", "deleted.mjs"] });
 
   fs.rmSync(path.join(root, ".git"), { recursive: true });
   const walked = surfaceCandidates(root);
@@ -553,4 +553,221 @@ test("desktop-only overflow checks flag once while mobile-checked suites pass", 
     });
     assert.deepEqual(surfaceCandidates(mobileChecked).qaBrowserProofGaps, [], `expected no mobile overflow gap for: ${mobileCheck}`);
   }
+});
+
+const WINDOW_APP = {
+  "Package.swift": "// swift-tools-version: 6.0\nlet package = Package(name: \"Demo\")\n",
+  "Sources/App/PanelView.swift": [
+    "struct PanelView: View {",
+    "    @ObservedObject var coordinator: Coordinator",
+    "    /// Snapshots pass none.",
+    "    var workspace: PageWindow?",
+    "    var compact = false",
+    "    var body: some View { Text(\"\\(coordinator.title)\") }",
+    "}",
+  ].join("\n"),
+};
+
+test("renderDrift finds a SwiftUI parameter the app always passes and the snapshots leave out", (t) => {
+  const main = [
+    "@main struct Demo {",
+    "    func open() { PanelWindow.make(PanelView(coordinator: live, workspace: window)) }",
+    "}",
+    "enum PanelSnapshot {",
+    "    static func render() {",
+    "        func panel(_ name: String, workspace: PageWindow? = nil) {",
+    "            capture(PanelView(coordinator: live, workspace: workspace, compact: true))",
+    "        }",
+    "        panel(\"idle\")",
+    "    }",
+    "}",
+  ].join("\n");
+  const forwarded = fixture(t, { ...WINDOW_APP, "Sources/App/Main.swift": main });
+  assert.deepEqual(surfaceCandidates(forwarded).renderDrift, [
+    { component: "PanelView", parameter: "compact", kind: "only-in-tests", definedIn: "Sources/App/PanelView.swift", testSites: ["Sources/App/Main.swift:7"] },
+    { component: "PanelView", parameter: "workspace", kind: "omitted-in-tests", definedIn: "Sources/App/PanelView.swift", testSites: ["Sources/App/Main.swift:7"] },
+  ]);
+
+  const app = "func open() { show(PanelView(coordinator: live, workspace: window)) }\n";
+  for (const [call, count] of [["PanelView(coordinator: live)", 1], ["PanelView(coordinator: live, workspace: nil)", 1], ["PanelView(coordinator: live, workspace: real)", 0]]) {
+    for (const [file, code] of [["Sources/App/Snapshots.swift", `func render() { ${call} }`], ["Tests/AppTests/ViewTests.swift", `func render() { ${call} }`], ["Sources/App/Preview.swift", `#Preview("Idle") { ${call} }`]]) {
+      const root = fixture(t, { ...WINDOW_APP, "Sources/App/Main.swift": app, [file]: code });
+      assert.equal(surfaceCandidates(root).renderDrift.length, count, `${file}: ${call}`);
+    }
+  }
+
+  const gallery = fixture(t, { ...WINDOW_APP, "Sources/App/Main.swift": app, "Sources/Gallery/Gallery.swift": "func render() { PanelView(coordinator: live) }" });
+  assert.deepEqual(surfaceCandidates(gallery).renderDrift, []);
+  assert.deepEqual(surfaceCandidates(gallery, { harness: ["Sources/Gallery/"] }).renderDrift.map(({ testSites }) => testSites), [["Sources/Gallery/Gallery.swift:1"]]);
+  assert.throws(() => surfaceCandidates(gallery, { harness: ["Sources/Gone/"] }), /--harness matches no file: Sources\/Gone\//);
+});
+
+test("renderDrift keeps a shipped view named like a snapshot in the app", (t) => {
+  const root = fixture(t, {
+    "Sources/Card.swift": "struct Card: View { let title: String; var compact = false; var body: some View { Text(title) } }\n",
+    "Sources/Root.swift": "struct Root: View { var body: some View { Card(title: \"a\"); MeetingSnapshot() } }\nstruct MeetingSnapshot: View { var body: some View { Card(title: \"b\", compact: true) } }\n",
+  });
+  assert.deepEqual(surfaceCandidates(root).renderDrift, []);
+});
+
+test("renderDrift reads Swift initializers, trailing closures and same-name private views", (t) => {
+  const root = fixture(t, {
+    "Sources/App/Card.swift": [
+      "struct Card<Content: View>: View {",
+      "    init(_ title: String, tint: Color? = nil, @ViewBuilder content: () -> Content, onClose: @escaping () -> Void = {}) {}",
+      "}",
+      "private struct Row: View { var note: String? }",
+      "func list() { Row(note: \"a, b) {\"); Card(\"One\", tint: .red) { Text(\"x\") } onClose: { stop() } }",
+    ].join("\n"),
+    "Sources/App/Other.swift": "private struct Row: View { var note: String? }\nfunc other() { Row() }\n",
+    "Tests/AppTests/CardTests.swift": "func draw() { Card(\"One\", tint: .red) { Text(\"x\") }; Row() }\n",
+  });
+  assert.deepEqual(surfaceCandidates(root).renderDrift, [
+    { component: "Card", parameter: "onClose", kind: "omitted-in-tests", definedIn: "Sources/App/Card.swift", testSites: ["Tests/AppTests/CardTests.swift:1"] },
+  ]);
+});
+
+test("renderDrift compares JSX props and treats a spread as unknown", (t) => {
+  const root = fixture(t, {
+    "src/Panel.tsx": [
+      "interface Props { title: string; theme?: string; onOpen?: () => void; fetcher?: Fetcher }",
+      "export function Panel({ title, theme = \"light\", onOpen, fetcher }: Props) { return <p>{title}</p>; }",
+    ].join("\n"),
+    "src/App.tsx": "import { Panel } from \"./Panel\";\nexport const App = () => <Panel title=\"a > b\" theme={theme} onOpen={() => go()} />;\n",
+    "src/Panel.test.tsx": [
+      "test(\"draws\", () => {",
+      "  render(<Panel title=\"x\" theme={undefined} onOpen={open} fetcher={fake} />);",
+      "  render(<Panel title=\"x\" {...props} />);",
+      "});",
+    ].join("\n"),
+  });
+  assert.deepEqual(surfaceCandidates(root).renderDrift, [
+    { component: "Panel", parameter: "fetcher", kind: "only-in-tests", definedIn: "src/Panel.tsx", testSites: ["src/Panel.test.tsx:2"] },
+    { component: "Panel", parameter: "theme", kind: "omitted-in-tests", definedIn: "src/Panel.tsx", testSites: ["src/Panel.test.tsx:2"] },
+  ]);
+});
+
+test("testOnlySeams reads Swift members and skips names a framework or protocol calls", (t) => {
+  const root = fixture(t, {
+    "Package.swift": "let package = Package(name: \"Demo\")\n",
+    "Sources/Core/Store.swift": [
+      "public protocol Clock { func now() -> Int }",
+      "public final class Store: Clock {",
+      "    public func now() -> Int { 1 }",
+      "    /* flushForTests() /* nested */ flushForTests() */",
+      "    public func flushForTests() { let quietLocal = 1; print(#\"flushForTests() \"quoted\"\"#, \"\"\"",
+      "        flushForTests()",
+      "        \"\"\") }",
+      "    public func used() -> String { \"count \\(interpolated(\"a\"))\" }",
+      "    public func interpolated(_ key: String) -> Int { 2 }",
+      "    @objc func tapped() {}",
+      "    override func close() {}",
+      "    private func hidden() {}",
+      "    public var title = \"\"",
+      "    struct Payload: Codable { let wireName: String; enum CodingKeys: String, CodingKey { case wireName } }",
+      "}",
+      "extension Store: NSWindowDelegate { func windowWillClose(_ note: Notification) {} }",
+      "enum TestClock {}",
+    ].join("\n"),
+    "Sources/Core/Main.swift": "@main struct Demo { static func main() { print(Store().used()) } }\n",
+    "Tests/CoreTests/StoreTests.swift": "@Test func store() { let title = 1; s.flushForTests(); s.now(); s.interpolated(\"b\"); s.tapped(); s.close(); s.hidden(); s.windowWillClose(n); p.wireName; quietLocal; TestClock.self }\n",
+  });
+  assert.deepEqual(surfaceCandidates(root).testOnlySeams, [
+    { symbol: "flushForTests", definedIn: "Sources/Core/Store.swift", nonTestCallers: 0, samePkgTestCallers: 1, otherPkgTestCallers: 0 },
+    { symbol: "TestClock", definedIn: "Sources/Core/Store.swift", nonTestCallers: 0, samePkgTestCallers: 1, otherPkgTestCallers: 0 },
+  ]);
+});
+
+test("renderDrift matches Swift calls through generics, closures and helpers", (t) => {
+  for (const [members, app, draw, want] of [
+    ["init(map: Dictionary<String, Int> = [:], late: Int? = nil) {}", "V(map: m, late: 1)", "V(map: Dictionary<String, Array<Int>>())", ["late"]],
+    ["init(_: Int, late: Int? = nil) {}", "V(1, late: 1)", "V(1)", ["late"]],
+    ["var late: Int?; @ViewBuilder let content: Content", "V(late: 1) { a }", "V { a }", ["late"]],
+    ["var first: (() -> Void)?; var title = \"\"; var late: (() -> Void)?", "V(title: a) { b() }", "V(title: a)", ["late"]],
+    ["let one: () -> Void; let two: () -> Void; var late: (() -> Void)?", "V { a() } two: { b() } late: { c() }", "V { a() } two: { b() }", ["late"]],
+    ["var late: Int? { didSet { a() } }", "V(late: 1)", "V()", ["late"]],
+    ["var late: Int?", "V(late: 1)", "func draw(late: Int? = nil, done: () -> Void = {}) { V(late: late) }", ["late"]],
+    ["var late: Int?", "V(late: 1)", "func draw(late: Int? = nil) { guard let late else { return }; V(late: late) }", []],
+    ["var late: Int?", "V(late: 1)", "func draw(late: Int? = nil) { if let late { V(late: late) } }", []],
+    ["var late: Int?", "V(late: 1)", "func draw(late: Int? = nil) { let late = late ?? 3; V(late: late) }", []],
+    ["var late: Int?", "V(late: 1)", "func draw(late: Int? = nil) { late.map { late in V(late: late) } }", []],
+    ["@State private var a = 1; static var b = 1; let c = 1; var d: Int { 1 }; @Binding var late: Int?", "V(late: $x) // V()", "V(late: $x); print(\"V()\")", []],
+  ]) {
+    const root = fixture(t, { "Sources/V.swift": `struct V<Content: View>: View { ${members} }\n`, "Sources/App.swift": `func open() { ${app}\n}\n`, "Sources/Snapshots.swift": `func render() { ${draw} }\n` });
+    assert.deepEqual(surfaceCandidates(root).renderDrift.map(({ parameter }) => parameter), want, members);
+  }
+});
+
+test("renderDrift matches JSX calls through type arguments, wrappers and JSX text", (t) => {
+  const plain = "export function V({ a, late }: P) { return null; }";
+  for (const [component, app, want] of [
+    [plain, "<V<(x: X) => Y> a=\"1\" late=\"2\" />", ["late"]],
+    ["export const V: React.FC<P> = ({ a, late }) => null;", "<V a=\"1\" late=\"2\" />", ["late"]],
+    ["export const V = forwardRef<HTMLElement, P>(({ a, late }, ref) => null);", "<V a=\"1\" late=\"2\" />", ["late"]],
+    ["function V({ a, late }: P) { return null; }\nexport default memo(V);", "<V a=\"1\" late=\"2\" />", ["late"]],
+    [plain, "<p>Don't</p><V a=\"1\" late=\"2\" /><p>can't</p>", ["late"]],
+    [plain, "<p>https://a.b</p><V a=\"1\" late=\"2\" />", ["late"]],
+    [plain, "<V a=\"1\n 2\" late=\"3\" />", ["late"]],
+    [plain, "<V a=\"1\" {...rest} />", []],
+  ]) {
+    const root = fixture(t, { "src/V.tsx": `interface P { a: string; late?: string }\n${component}\n`, "src/App.tsx": `export const App = () => <div>${app}</div>;\n`, "src/V.test.tsx": "test(\"draws\", () => { render(<V a=\"1\" />); });\n" });
+    assert.deepEqual(surfaceCandidates(root).renderDrift.map(({ parameter }) => parameter), want, `${component} ${app}`);
+  }
+});
+
+test("renderDrift skips a component a file imports from an outside package", (t) => {
+  for (const [from, want] of [["@heroui/react", []], ["../Button", ["tone"]], ["@/Button", ["tone"]], ["@demo/ui/button", ["tone"]], ["#ui", ["tone"]]]) {
+    const root = fixture(t, {
+      "package.json": "{ \"name\": \"@demo/ui\" }",
+      "tsconfig.json": "{ \"compilerOptions\": { /* app */ \"paths\": { \"@/*\": [\"./src/*\"], } } }",
+      "src/Button.tsx": "export function Button({ tone }: { tone?: string }) { return null; }\n",
+      "src/App.tsx": "import { Button } from \"./Button\";\nexport const App = () => <Button tone=\"a\" />;\n",
+      "src/P.test.tsx": `import {\n  Plain as Other,\n  Button,\n} from "${from}";\ntest("draws", () => { render(<Button />); });\n`,
+    });
+    assert.deepEqual(surfaceCandidates(root).renderDrift.map(({ parameter }) => parameter), want, from);
+  }
+});
+
+test("stories count as test code for renderDrift and as callers for testOnlySeams", (t) => {
+  const root = fixture(t, {
+    "src/V.tsx": "export function V({ late }: { late?: string }) { return null; }\nexport const sample = 1;\n",
+    "src/App.tsx": "import { V } from \"./V\";\nexport const App = () => <V late=\"a\" />;\n",
+    "src/V.stories.tsx": "import { V, sample } from \"./V\";\nexport const Idle = () => <V key={sample} />;\n",
+    "src/V.test.tsx": "test(\"draws\", () => { render(<V />); use(sample); });\n",
+  });
+  const report = surfaceCandidates(root);
+  assert.deepEqual(report.renderDrift.map(({ parameter, testSites }) => [parameter, testSites]), [["late", ["src/V.stories.tsx:2", "src/V.test.tsx:1"]]]);
+  assert.deepEqual(report.testOnlySeams, []);
+});
+
+test("testOnlySeams counts callers inside snapshot types and properties of delegates", (t) => {
+  const root = fixture(t, {
+    "Sources/Panel.swift": "struct Panel: View { var body: some View { a } }\nfunc open() { Panel() }\nfinal class Controller: NSObject, NSWindowDelegate {\n    var isWatching: Bool { true }\n    func resetForTests() {}\n    func windowWillClose(_ note: Notification) {}\n}\nfunc drawForTests() {}\nfunc start() { Controller() }\n",
+    "Sources/Menu.swift": "extension Controller { func menuDidClose(_ menu: NSMenu) {}; func setMenuDelayForTests() {} }\n",
+    "Sources/Conformance.swift": "extension Controller: NSMenuDelegate {}\n",
+    "Sources/Snapshots.swift": "enum PanelSnapshot { static func render() { Panel(); drawForTests(); c.isWatching; c.windowWillClose(n); c.menuDidClose(m); c.setMenuDelayForTests() } }\n",
+  });
+  assert.deepEqual(surfaceCandidates(root).testOnlySeams.map(({ symbol }) => symbol), ["setMenuDelayForTests", "isWatching", "drawForTests"]);
+});
+
+test("--fail-on gates on listed keys and --allow rejects exceptions that match nothing", (t) => {
+  const root = fixture(t, {
+    ...WINDOW_APP,
+    "Sources/App/Main.swift": "func open() { PanelView(coordinator: live, workspace: window) }\nfunc resetForTests() {}\n",
+    "Tests/AppTests/ViewTests.swift": "func render() { PanelView(coordinator: live); resetForTests() }\n",
+  });
+  const run = (...args) => spawnSync(process.execPath, [CLI, "--root", root, ...args], { encoding: "utf8" });
+  assert.equal(run().status, 0);
+  assert.equal(run("--fail-on", "assertionFreeTests").status, 0);
+  const failed = run("--fail-on", "assertionFreeTests,renderDrift");
+  assert.equal(failed.status, 1);
+  assert.match(failed.stdout, /PanelView\.workspace omitted-in-tests in Sources\/App\/PanelView\.swift: Tests\/AppTests\/ViewTests\.swift:1/);
+  assert.equal(run("--fail-on", "renderDrift,testOnlySeams", "--allow", "PanelView.workspace").status, 1);
+  assert.equal(run("--fail-on", "renderDrift,testOnlySeams", "--allow", "PanelView.workspace", "--allow", "resetForTests").status, 0);
+  const stale = run("--fail-on", "renderDrift", "--allow", "PanelView.gone");
+  assert.equal(stale.status, 2);
+  assert.match(stale.stderr, /--allow matches nothing: PanelView\.gone/);
+  const unknown = run("--fail-on", "renderDrfit");
+  assert.equal(unknown.status, 2);
+  assert.match(unknown.stderr, /Invalid --fail-on "renderDrfit"/);
 });
