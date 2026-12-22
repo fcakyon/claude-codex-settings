@@ -9,9 +9,9 @@ description: This skill should be used when the user asks to "polish the UI", "i
 
 Walk the shortest real path to the user's result, including Back, interruptions and one failure. Ask what each visible control lets the user decide, and delete controls for work the app can do itself during connection, save or sync. See [account controls and background work](references/control-examples.md#account-identity-and-action).
 
-Carry place, selection, focus and draft through sign-in, navigation, panels and retries. Retry in place only where a retry can succeed. Otherwise the message holds the button that fixes it, such as **Reconnect** or **Sign in**, never just **Dismiss** or directions to another page. See [notices that carry their fix](references/control-examples.md#bad-vs-good-notices-that-carry-their-fix). Keep progress visible until the destination renders. See [resume after sign-in](references/control-examples.md#resume-after-sign-in) and [save and retry](references/control-examples.md#save-and-retry).
+Carry place, selection, focus and draft through sign-in, navigation, panels and retries. Retry temporary failures without asking. Otherwise name the cause, never a bare `3 failed`, and the message holds the button that fixes it, such as **Reconnect** or **Sign in**, never just **Dismiss** or directions to another page. See [notices that carry their fix](references/control-examples.md#bad-vs-good-notices-that-carry-their-fix). Keep progress visible until the destination renders. See [resume after sign-in](references/control-examples.md#resume-after-sign-in) and [save and retry](references/control-examples.md#save-and-retry).
 
-Keep list rows to one line where it fits: mark, title, then the [owner, time or state](references/control-examples.md#bad-vs-good-row-metadata) at the trailing edge, where a time may give way to the row's shortcut on hover. A checkmark means complete. Follow [row actions](references/control-examples.md#bad-vs-good-row-actions) for rest, hover and touch.
+Keep list rows to one line where it fits: mark, title, then the [owner, time or state](references/control-examples.md#bad-vs-good-row-metadata) at the trailing edge, where a time may give way to the row's shortcut on hover. A checkmark means complete. Put a row's button right after its name, or narrow the list, so nobody has to trace across empty space to match them. Follow [row actions](references/control-examples.md#bad-vs-good-row-actions) for rest, hover and touch.
 
 ## One intent, one control
 
@@ -19,27 +19,30 @@ Keep list rows to one line where it fits: mark, title, then the [owner, time or 
 - **Label the next result.** Name the action, including side effects like recording or sending. Test both directions of a toggle. Keep its accessible name stable with `aria-pressed`, or use explicit commands such as **Mute** and **Unmute**.
 - **Confirm once.** Show the changed item or a single confirmation. **Undo** must reverse that exact change. See [single toast slot](references/control-examples.md#bad-vs-good-single-toast-slot-and-editor-states).
 - **Hit targets.** Click both the checkbox and its label. Each must toggle it exactly once. See [label target controls](references/control-examples.md#bad-vs-good-label-target-controls).
-- **Consistency.** Verify the shipped name, logo, copy and state on each surface that shows them.
+- **Consistency.** Build a view once and render that component in the web app, extension and native shells, which add only what a page cannot do. Verify the shipped name, logo, copy and state on each surface.
+
+**Show only what changes a decision.** For each visible detail, name what the person would do differently after reading it. If nothing, delete it. Version numbers, IDs, sync times and queue counts usually fail this test, so an update button says **Update**. Keep them in About, diagnostics or an admin page. See [details nobody acts on](references/control-examples.md#bad-vs-good-details-nobody-acts-on).
 
 Keep copy that identifies an item, explains a consequence or helps recovery. Cut hints that repeat the control. Propagate changes to every affected view. Never show a missing or delayed value as zero. For copy, use writing-guidelines and its `references/product-pages.md`.
 
 ## Choose the smallest surface
 
-| When someone needs to…                 | Give them…                                                                                                                                                                                                               |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Change one preference                  | A labeled control beside its value. [Compact preferences](references/control-examples.md#compact-preferences-and-collection-entry-points)                                                                                |
-| Work through a growing collection      | A list with search and row actions that keeps query, scroll and focus on return. Never nest a fixed-height scroll box in a scrolling page. [Scrollable manager](references/control-examples.md#scrollable-manager)       |
-| Act on several items                   | Select all aligned with rows, partial state, and outcome choices beside the final action. [Bulk selection](references/control-examples.md#bulk-selection)                                                                |
-| Scan or compare content                | The matching passage or a representative sample, linked to the real item. [Result with evidence](references/control-examples.md#result-with-evidence), [linked previews](references/control-examples.md#linked-previews) |
-| Trust what is on screen                | Quiet refresh, per-source freshness and retry, and unknown, delayed and zero told apart. [Fresh data](references/control-examples.md#bad-vs-good-fresh-data-and-unknown-readings)                                        |
-| Edit a visible value                   | The value as its own trigger, secondary actions under **More**. [In-place editing](references/control-examples.md#bad-vs-good-in-place-editing)                                                                          |
-| Add an account                         | Connected accounts alone with a `+` that opens an inline picker. [Connected accounts](references/control-examples.md#bad-vs-good-connected-accounts)                                                                     |
-| Change a choice already made           | The chosen answer with a quiet way to reopen options. [Answered choices](references/control-examples.md#bad-vs-good-answered-choices)                                                                                    |
-| Add to a record or take notes          | One capture field or one autosaving document. [Adding to a record](references/control-examples.md#bad-vs-good-adding-to-a-record), [notes editors](references/control-examples.md#bad-vs-good-notes-editors)             |
-| Pick a window, region or language      | A direct or searchable picker, never a raw code field. [Direct pickers](references/control-examples.md#bad-vs-good-direct-pickers)                                                                                       |
-| Reach settings or sign out             | An avatar menu of one-line rows with no name, email, version or captions. Expert options sit under **Advanced** in Settings. [User menu](references/control-examples.md#bad-vs-good-sidebar-and-topbar-user-menu)                                                           |
-| Begin on an empty or signed-out screen | At most one short line, then the next real actions as buttons, naming the item in progress.                                                                                         |
-| Remove a record                        | `Delete` with Undo when restorable, a one-line confirm only when not. [Reversible deletion](references/control-examples.md#bad-vs-good-reversible-deletion)                                                              |
+| When someone needs to…               | Give them…                                                                                                                                                                                                               |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Change one preference                | A labeled control beside its value. [Compact preferences](references/control-examples.md#compact-preferences-and-collection-entry-points)                                                                                |
+| Work through a growing collection    | A list with search and row actions that keeps query, scroll and focus on return. Never nest a fixed-height scroll box in a scrolling page. [Scrollable manager](references/control-examples.md#scrollable-manager)       |
+| Act on several items                 | Select all aligned with rows, partial state, and outcome choices beside the final action. [Bulk selection](references/control-examples.md#bulk-selection)                                                                |
+| Scan or compare content              | The matching passage or a representative sample, linked to the real item. [Result with evidence](references/control-examples.md#result-with-evidence), [linked previews](references/control-examples.md#linked-previews) |
+| Trust what is on screen              | Quiet refresh, per-source freshness and retry, and unknown, delayed and zero told apart. [Fresh data](references/control-examples.md#bad-vs-good-fresh-data-and-unknown-readings)                                        |
+| Edit a visible value                 | The value as its own trigger, secondary actions under **More**. [In-place editing](references/control-examples.md#bad-vs-good-in-place-editing)                                                                          |
+| Add an account                       | Connected accounts alone with a `+` that opens an inline picker. [Connected accounts](references/control-examples.md#bad-vs-good-connected-accounts)                                                                     |
+| Change a choice already made         | The chosen answer with a quiet way to reopen options. [Answered choices](references/control-examples.md#bad-vs-good-answered-choices)                                                                                    |
+| Add to a record or take notes        | One capture field or one autosaving document. [Adding to a record](references/control-examples.md#bad-vs-good-adding-to-a-record), [notes editors](references/control-examples.md#bad-vs-good-notes-editors)             |
+| Pick a window, region or language    | A direct or searchable picker, never a raw code field. [Direct pickers](references/control-examples.md#bad-vs-good-direct-pickers)                                                                                       |
+| Reach settings or sign out           | An avatar menu of one-line rows with no name, email, version or captions. Expert options sit under **Advanced** in Settings. [User menu](references/control-examples.md#bad-vs-good-sidebar-and-topbar-user-menu)        |
+| Begin signed out or with no data yet | At most one short line, then the next real actions as buttons, naming the item in progress.                                                                                                                              |
+| Land on home or an empty pane        | One box that starts the main task, then at most two short lists of what comes next, never "Select an item to view it". [Landing views](references/control-examples.md#bad-vs-good-landing-views-and-empty-panes)         |
+| Remove a record                      | `Delete` with Undo when restorable, a one-line confirm only when not. [Reversible deletion](references/control-examples.md#bad-vs-good-reversible-deletion)                                                              |
 
 Let independent setup steps run in any order, and resume the task after provider or OS consent.
 
@@ -49,11 +52,14 @@ Let independent setup steps run in any order, and resume the task after provider
 
 - **Stable panel triggers.** Keep a frequent panel toggle in place. A docked panel meets the edge when open and gives back its width when closed. Restore focus, draft and selection. For example, a workspace can keep destinations in a collapsible left sidebar, open its AI panel from a top-right icon, and raise that panel as a phone bottom sheet. See [touch sizes and phone sheets](references/control-examples.md#bad-vs-good-touch-sizes-and-phone-sheets).
 - **Sticky previews.** Check the gap from heading to preview at short and tall heights. Size sticky blocks to their contents and prevent tab changes from shifting controls. See [tabbed hero stage](references/control-examples.md#bad-vs-good-tabbed-hero-stage-and-dark-mode-theme-sync).
-- **Split panes.** Align each pane to one left edge. Keep owner colors on hover and selection. Active rows must look distinct from disabled rows. See [selection and split panes](references/control-examples.md#bad-vs-good-selection-and-split-panes).
+- **Boxes fit their contents.** Size a card, row or field to what it holds. Start with no box and group with a small heading and spacing, then add a border only for something people fill in, drag or open as one thing. A one-line list row is about `36px` tall. If a view shows five items where ten fit, cut padding and captions before adding a scroll. See [boxes that fit](references/control-examples.md#bad-vs-good-boxes-that-fit-their-contents).
+- **Split panes.** Put a [draggable, keyboard-usable divider](references/control-examples.md#draggable-pane-divider) between side-by-side panes and remember its width. Align each pane to one left edge. Keep owner colors on hover and selection. Active rows must look distinct from disabled rows. See [selection and split panes](references/control-examples.md#bad-vs-good-selection-and-split-panes).
+- **Scroll bars.** Thin, no track, hidden until the pane scrolls. Test with a mouse attached and the OS set to always show them. See [scroll bars](references/control-examples.md#bad-vs-good-scroll-bars).
+- **Shortened names.** Every truncated name opens the full name and details on hover and keyboard focus. See [hover previews](references/control-examples.md#bad-vs-good-hover-previews).
 - **Toolbars.** One height and gap for peer controls, named buttons for frequent commands, [visible nouns beside counts](references/control-examples.md#bad-vs-good-compact-count-triggers), tab strips that scroll on one line on phones, no `H1` repeating the active tab. See [view headings and toolbars](references/control-examples.md#bad-vs-good-view-headings-and-toolbars) and [desktop detail headers](references/control-examples.md#bad-vs-good-desktop-detail-headers).
 - **Composers.** Dock dictation, attachment, mode and send inside the input's single border. See [embedded input actions](references/control-examples.md#bad-vs-good-embedded-input-and-composer-actions).
 
-See [control examples](references/control-examples.md) for consent notes, saved links, hover previews, calendars, floating docks and streaming activity.
+See [control examples](references/control-examples.md) for consent notes, saved links, calendars, floating docks and streaming activity.
 
 ## Visual language
 
@@ -72,7 +78,7 @@ Show position in long sequences with a quiet count such as `4/35`. Use motion to
 ## UI engineering hygiene
 
 - `tabular-nums` for numbers and `min-w-0` on truncating flex children.
-- Keep saving, failure and completion mutually exclusive. See [editor states](references/control-examples.md#bad-vs-good-single-toast-slot-and-editor-states).
+- Model a view as one discriminated union of its states, never as several booleans that can contradict each other. See [editor states](references/control-examples.md#bad-vs-good-single-toast-slot-and-editor-states).
 - Never block paste. Set `spellCheck={false}` on emails and codes. See [OTP codes](references/control-examples.md#bad-vs-good-otp-verification-codes).
 - Transition color, opacity and transform by name, never layout properties or `all`.
 - Put `position: relative` on scroll wrappers holding `sr-only` text, and `overscroll-behavior: contain` in modals and sheets.
@@ -126,6 +132,8 @@ node scripts/audit-ui-slop.mjs <dir-or-file...> [--json] [--rule <id[,id...]>] [
 | `crowded-row-actions`     | review       | Rows with two labeled buttons, three buttons, or two non-icon buttons and a link                                      | Decision pairs, full-row triggers, hidden actions, up to two named icons       | [Row actions](references/control-examples.md#bad-vs-good-row-actions) |
 | `tight-label-box`         | review       | Fixed narrow rails or controls with visible labels, unwrapped labeled button rows, multi-column date grids            | Icon-only, short codes, rows that wrap, stack or scroll, mobile 1-column grids | Room for translations, wrapping rows                                  |
 | `layout-containment-trap` | review       | Layout or paint containment, or a blur, transform or filter above a fixed descendant                                  | `contain: none`, `size`, `inline-size`, `style`, `::before` blur layers        | Remove containment, `overflow-x: clip`, `::before` blur               |
+| `bare-failure-label`      | review       | `3 failed` and `Retry failed`                                                                                         | Counts with a noun and cause, pass and fail summaries                          | Cause and one fitting action                                          |
+| `version-in-copy`         | review       | `Update to 2.4.1` and `Version {version} is ready`                                                                    | About, diagnostics and changelog pages                                         | **Update**                                                            |
 
 ### Acting on findings
 

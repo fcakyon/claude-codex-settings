@@ -174,6 +174,21 @@ test("bundled extract-design-md example passes with zero errors and zero warning
   assert.match(example, /^---\nversion: alpha\n/);
 });
 
+test("app-behavior-gaps lists missing app rules as info and skips brand-only documents", () => {
+  const gaps = (layout) =>
+    lintDesignMarkdown(VALID.replace("Hairline borders.", layout)).findings.filter((f) => f.rule === "app-behavior-gaps");
+  assert.deepEqual(gaps("Hairline borders."), []);
+  const [gap] = gaps("The list pane sits beside the detail pane. Scroll bars hide at rest.");
+  assert.equal(gap.severity, "info");
+  assert.match(gap.message, /pane resizing, truncated names, empty or landing states, failures\.$/);
+  assert.deepEqual(
+    gaps(
+      "The list pane resizes. Scroll bars hide at rest. A truncated name opens in full on hover. The empty state offers a start action. A failure names its cause.",
+    ),
+    [],
+  );
+});
+
 test("dark-overlay-flat warns when dark.overlay matches dark.surface and passes a lifted overlay", () => {
   const withDark = (overlay) =>
     VALID.replace('    on-primary: "#0b0e12"\n', `    on-primary: "#0b0e12"\n    surface: "#171614"\n    overlay: "${overlay}"\n`);

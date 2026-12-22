@@ -20,6 +20,8 @@ export const RULES = [
   "unaligned-inline-icon",
   "detached-account-logout",
   "dead-end-notice",
+  "bare-failure-label",
+  "version-in-copy",
   "layout-containment-trap",
 ];
 
@@ -157,6 +159,15 @@ export const STRUCTURAL_RULES = new Set([
   "detached-account-logout",
   "dead-end-notice",
 ]);
+// Whole labels only, between quotes or tags. The version is x.y.z or an interpolation named for it.
+export const COPY_RULES = [
+  ["bare-failure-label", /["'`>]\s*(?:(?:retry|rerun) (?:all )?(?:the )?failed|(?:\$?\{|\\\()[\w.]+\.(?:length|size|count)[})] failed)\s*["'`<]/gi, "This names neither what failed nor why."],
+  [
+    "version-in-copy",
+    /["'`>]\s*(?:(?:update|upgrade) to (?:v?\d+\.\d+\.\d+|v?(?:\$?\{|\\\()[\w.]*version[})])|version (?:v?\d+\.\d[\d.]*|(?:\$?\{|\\\()[\w.]+[})]) is (?:ready|available))/gi,
+    "People cannot act on a version number.",
+  ],
+];
 export const HTML_VOID_TAGS = new Set([
   "area",
   "base",
@@ -409,6 +420,14 @@ export const RULE_REMEDIES = {
   "unaligned-inline-icon": {
     suggestion: "Needs human context: add `items-center` (or `align-items: center`) to horizontal flex controls pairing an icon or logo with text.",
     example: '<button type="button" className="inline-flex items-center gap-2"><SearchIcon className="size-4" /> Search</button>',
+  },
+  "bare-failure-label": {
+    suggestion: "Retry temporary failures in the app. Show the rest as what failed, why, and the one action that can fix it.",
+    example: '<p>2 imports need an API key. <a href="/settings/keys">Add key</a></p>',
+  },
+  "version-in-copy": {
+    suggestion: "Name the action alone. Keep the version in About and diagnostics.",
+    example: "<button>Update</button>",
   },
   "dead-end-notice": {
     suggestion: "Put the fixing action in the notice, for the exact account and access the error names, and keep closing as a small secondary mark. See notices that carry their fix in control-examples.md.",

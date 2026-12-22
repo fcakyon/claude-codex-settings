@@ -24,6 +24,16 @@ const CANONICAL_SECTIONS = [
   "Do's and Don'ts",
 ];
 
+// Rules an app must state, because every screen repeats them and token files cannot hold them.
+const APP_SURFACE_RE = /\b(?:sidebar|split view|(?:list|detail|reading|side) panes?|list and detail|inbox|dashboard)\b/i;
+const APP_BEHAVIORS = [
+  ["scroll bars", /\bscroll ?bars?\b/i],
+  ["pane resizing", /\bresiz(?:e|es|ing|able)\b|\bdivider\b[^.\n]*\bdrag/i],
+  ["truncated names", /\btruncat|\bellipsis\b|\bshortened\b/i],
+  ["empty or landing states", /\b(?:empty|landing) (?:states?|panes?|views?)\b|\bnothing (?:is )?selected\b/i],
+  ["failures", /\bfail(?:s|ed|ures?)?\b|\berror (?:states?|messages?|copy|text)\b/i],
+];
+
 const SECTION_ALIASES = new Map([
   ["overview", "Overview"],
   ["brand & style", "Overview"],
@@ -391,6 +401,16 @@ export function lintDesignMarkdown(markdown) {
       rule: "missing-sections",
       path: "",
       message: "Consider defining both `spacing` and `rounded` scale tokens.",
+    });
+  }
+
+  const missingBehaviors = APP_SURFACE_RE.test(markdown) ? APP_BEHAVIORS.filter(([, stated]) => !stated.test(markdown)) : [];
+  if (missingBehaviors.length > 0) {
+    findings.push({
+      severity: "info",
+      rule: "app-behavior-gaps",
+      path: "",
+      message: `This app document states no rule for ${missingBehaviors.map(([topic]) => topic).join(", ")}.`,
     });
   }
 

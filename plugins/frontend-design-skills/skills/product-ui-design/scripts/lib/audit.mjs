@@ -6,6 +6,7 @@ import path from "node:path";
 import {
   BARE_UTILITY_RE,
   CODE_EXTS,
+  COPY_RULES,
   EMOJI_RE,
   JS_EXTS,
   MARKUP_EXTS,
@@ -296,6 +297,9 @@ function checkFile(file, src, ruleFilter, findings) {
     if (!ruleFilter || [...STRUCTURAL_RULES].some((r) => ruleFilter.has(r))) {
       scanMarkupStructure(masked, ext, ruleFilter, emit);
     }
+  }
+  if (MARKUP_EXTS.has(ext) || ext === ".swift") {
+    for (const [rule, re, problem] of COPY_RULES) for (const m of masked.matchAll(re)) emit(m.index, rule, "review", problem, RULE_REMEDIES[rule]);
   }
   if (ext === ".swift") checkSwiftFile(masked, emit);
   if (ext === ".svg") checkSvgFile(masked, emit);

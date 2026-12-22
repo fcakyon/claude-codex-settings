@@ -271,6 +271,8 @@ export function Landing() {
     "unaligned-inline-icon",
     "detached-account-logout",
     "dead-end-notice",
+    "bare-failure-label",
+    "version-in-copy",
     "sticky-viewport-gap",
     "layout-containment-trap",
   ]);
@@ -1727,5 +1729,30 @@ test("structural audit spares multiline block-span buttons, literal ternaries, m
       "RowCases.tsx:6:crowded-row-actions",
       "RowCases.tsx:8:crowded-row-actions",
     ],
+  );
+});
+
+test("copy rules flag bare failures and version numbers in actions, not named failures or About pages", (t) => {
+  const { findings } = runAudit(t, {
+    "Bad.tsx": `
+<Chip>{items.length} failed</Chip>
+<Button>{busy ? <Spinner /> : "Retry failed"}</Button>
+<button>Update to {latestVersion}</button>
+<button>Update to 2.4.1</button>
+<Toast title={\`Version \${next} is ready\`} />
+`,
+    "Good.tsx": `
+<p>{items.length} uploads failed because the disk is full.</p>
+<p>{account.name} failed</p>
+<button>Update</button>
+<dl><dt>Version</dt><dd>{version}</dd></dl>
+<p>Upgrade to 2.5 GB of storage</p>
+<button>Upgrade to {plan.name}</button>
+`,
+    "Update.swift": 'LabeledContent("Version \\(version) is ready")\nText("Alim \\(version)")\n',
+  }, { rules: ["bare-failure-label", "version-in-copy"] });
+  assert.deepEqual(
+    findings.map((f) => `${path.basename(f.file)}:${f.line}:${f.rule}`).sort(),
+    ["Bad.tsx:2:bare-failure-label", "Bad.tsx:3:bare-failure-label", "Bad.tsx:4:version-in-copy", "Bad.tsx:5:version-in-copy", "Bad.tsx:6:version-in-copy", "Update.swift:1:version-in-copy"],
   );
 });

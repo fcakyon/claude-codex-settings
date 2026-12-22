@@ -121,6 +121,46 @@ A note that always appears teaches people to skip it. Show a caution such as the
 </details>
 ```
 
+## Bad vs good: landing views and empty panes
+
+A landing page or an empty detail pane is the largest space on screen, so use it for what comes next. Lead with one box that starts the main task, then at most two short lists, such as the next calls and the most urgent todos. Give one item in view its action button, such as **Join** on the next call. Never lay a week out as seven columns, since empty days take the space and titles get cut. Keep an **Overview** row at the top of the list, selected while no item is, so going back takes one click. On one-column screens render the same component above the list.
+
+```tsx
+// Bad: a blank pane that repeats what the list already implies
+<section>{item ? <ItemDetail item={item} /> : <p>Select an item to view its details.</p>}</section>
+
+// Good: the pane answers "what now" until something is open
+<section>
+  {item ? <ItemDetail item={item} /> : <Home start={startBox} next={nextCalls} todos={mostUrgent} />}
+</section>
+```
+
+## Bad vs good: details nobody acts on
+
+Teams see version numbers, IDs and job counts all day, so these leak into screens where nobody can use them. Ask what the person would do differently after reading each one. Support still needs the version, so keep it in About and in copied diagnostics.
+
+```tsx
+// Bad: a number to decode, and progress nobody can influence
+<Button>Update to {version}</Button>
+<p>Synced 14:02:11, 1,204 records, build 8f31c2</p>
+
+// Good: the action alone, and a line only when something needs the person
+<Button>Update</Button>
+{needsSignIn && <p role="status">Calendar is disconnected. <Button>Reconnect</Button></p>}
+```
+
+## Bad vs good: boxes that fit their contents
+
+A bordered card per section, two-line rows and wide padding fill a screen with a handful of facts. Group with a small heading instead, and keep each row to one line.
+
+```tsx
+// Bad: a tall card per event, with a caption that repeats the time
+<li className="rounded-xl border p-5"><h4>Design review</h4><p>10:00 to 10:30, starts in 18 minutes</p></li>
+
+// Good: a 36px line with time, title and the one action
+<li className="flex min-h-9 items-center gap-3"><time>10:00</time><a className="min-w-0 truncate" href={url}>{title}</a>{isNext && <Button size="sm">Join</Button>}</li>
+```
+
 ## Compact preferences and collection entry points
 
 Use a direct control for one value and a count plus Manage for a collection. The host supplies the control and opens its existing manager.
@@ -335,11 +375,12 @@ When an action must wait, disable its row and let its one label say when it retu
 | A failed load shows an empty list.                   | Retry the current request in place and keep the query.                             |
 | Switching records keeps the previous record's draft. | Key the editor by the record ID, and use the service's retry-safe write for saves. |
 
-Name the cause and offer the action that can fix it. Offer Try again only when a retry can succeed, say when the app retries on its own, and never show raw provider error text.
+Name the cause and offer the action that can fix it. Offer Try again only when a retry can succeed, say when the app retries on its own, and never show raw provider error text. A group of failures follows the same rule, one line per cause.
 
 ```tsx
-// Bad: raw provider text, and the same Try again for every cause
+// Bad: raw provider text with the same Try again for every cause, and a count with no cause at all
 <p role="alert">{error.message} <button onClick={retry}>Try again</button></p>
+<Chip color="danger">{failed.length} failed</Chip> <button onClick={retryAll}>Retry failed</button>
 
 // Good: one plain sentence and one fitting action per cause
 const FAILED = {
@@ -351,6 +392,7 @@ const FAILED = {
 }
 const f = FAILED[error.cause] ?? FAILED.other
 <p role="status">{f.text} {f.action}</p>
+<p role="status">{noKey.length} imports need an API key. <a href="/settings/keys">Add key</a></p>
 ```
 
 Accept a pasted list in a multi-line field. Save each item, report how many saved, and leave only the failures in the field, so a retry never resends the saved ones.
@@ -520,7 +562,7 @@ video.play().catch(() => video.replaceWith(stillImage));
 
 ## Bad vs good: hover previews
 
-Open a preview card only on bare triggers such as mentions, chips, names and citations, never on rows that already show the summary. Open after about 400 ms and close 150 ms after leaving. Open on keyboard focus, close on Escape, never open on touch, where a tap does what the trigger does, and keep buttons out of the card. For trigger mechanics, see `modern-web-guidance` (`hovercard`).
+Open a preview card on bare triggers such as mentions, chips, names and citations, and on rows that shorten a name or leave out details such as participants, never on rows that already show everything. The card starts with the full name. Open after about 400 ms and close 150 ms after leaving. Open on keyboard focus, close on Escape, never open on touch, where a tap does what the trigger does, and keep buttons out of the card. For trigger mechanics, see `modern-web-guidance` (`hovercard`).
 
 ```tsx
 // Bad: a rich row that already shows its summary, opens at once, holds an action
@@ -666,7 +708,7 @@ Count the rows between the top bar and the first line of content, with the side 
 
 /* Good */
 @media (min-width: 1024px) {
-  .split { display: grid; grid-template-columns: clamp(240px, 22vw, 320px) minmax(560px, 1fr) auto; }
+  .split { display: grid; grid-template-columns: var(--list-width, 320px) auto minmax(560px, 1fr) auto; }
   .back-link { display: none; }
 }
 .detail-pane { container-type: inline-size; }
@@ -677,7 +719,7 @@ Count the rows between the top bar and the first line of content, with the side 
 
 An `accent-soft` fill mixed at 10 to 15 percent reads salmon on a light surface and muddy brown on a dark one, and once it marks selection it spreads to every selected list row, nav tab, dock tab and freshly captured row. Give selection a neutral `--selected` fill and keep the accent to a `2px` leading bar on rows marked `aria-current="true"` or `aria-selected="true"`. On `--selected`, shift metadata to `--secondary-foreground` and render links in `--foreground` wherever the link color falls under `4.5:1`.
 
-On desktop, set the list column on `--background` and the open item on `--surface` as flush panes that fill the viewport height, divided by one `1px` `--border` hairline. Never float a bordered list card beside a bordered detail card, and never nest a card inside a card. Each pane keeps one optical left axis for its first glyph, field edge, checkbox and avatar, so row hover and selected fills bleed outward with a negative `margin-inline` and matching `padding-inline` instead of pushing content in.
+On desktop, set the list column on `--background` and the open item on `--surface` as flush panes that fill the viewport height, divided by one `1px` `--border` hairline that people can [drag](#draggable-pane-divider). Never float a bordered list card beside a bordered detail card, and never nest a card inside a card. Each pane keeps one optical left axis for its first glyph, field edge, checkbox and avatar, so row hover and selected fills bleed outward with a negative `margin-inline` and matching `padding-inline` instead of pushing content in.
 
 ```css
 /* Bad: an accent wash on every selected row, and two floating cards with a gutter */
@@ -695,10 +737,51 @@ On desktop, set the list column on `--background` and the open item on `--surfac
 }
 .row[aria-current="true"] .meta { color: var(--secondary-foreground); }
 .row[aria-current="true"] a { color: var(--foreground); }
-.split { display: grid; grid-template-columns: clamp(280px, 30%, 380px) 1fr; height: 100%; }
-.list { padding-inline: 16px; background: var(--background); border-inline-end: 1px solid var(--border); }
+.split { display: grid; grid-template-columns: var(--list-width, 320px) auto minmax(0, 1fr); height: 100%; }
+.list { padding-inline: 16px; background: var(--background); }
 .list .row { margin-inline: -8px; padding-inline: 8px; }
 .detail { background: var(--surface); }
+```
+
+### Draggable pane divider
+
+Keep the line `1px` and the grab area about `9px`. Arrow keys step the width, Home and End jump to the limits, and a double-click restores the default. Clamp so the detail keeps a readable width, save on release, and hide the divider in the one-column layout. Use one component for every split, native windows included.
+
+```tsx
+// Good: a focusable separator that owns pointer and keyboard resizing
+<div
+  role="separator"
+  tabIndex={0}
+  aria-orientation="vertical"
+  aria-label="Resize list"
+  aria-valuemin={MIN}
+  aria-valuemax={max}
+  aria-valuenow={width}
+  className="pane-divider"
+  onPointerDown={startDrag}
+  onKeyDown={stepWidth}
+  onDoubleClick={() => saveWidth(DEFAULT)}
+/>
+```
+
+```css
+.pane-divider { width: 1px; position: relative; background: var(--border); cursor: col-resize; touch-action: none; }
+.pane-divider::after { content: ""; position: absolute; inset: 0 -4px; }
+.pane-divider:is(:hover, :focus-visible) { background: var(--accent); }
+```
+
+## Bad vs good: scroll bars
+
+macOS hides scroll bars only for trackpads. With a mouse attached, on Windows and on Linux, an unstyled bar stays on screen with its track. Chromium ignores `::-webkit-scrollbar` once a standard property is set, so style the standard ones and set them once for every scroller. One capturing `scroll` listener on `document` sets `data-scrolling` on the scroller and clears it about 800 ms after its last event, which covers wheel, touch and keyboard.
+
+```css
+/* Bad: Chromium drops the pseudo-element rules, and the thumb never goes away */
+.list { scrollbar-width: thin; scrollbar-color: #999 #eee; }
+.list::-webkit-scrollbar { width: 6px; }
+
+/* Good: no track, and a thumb only while the pane scrolls */
+* { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+[data-scrolling] { scrollbar-color: var(--scroll-thumb) transparent; }
 ```
 
 ## Bad vs good: chips and calendar grids
@@ -902,6 +985,8 @@ const step = (s) => (
 ## Bad vs good: row actions
 
 Scan ten rows with the pointer outside the list. Can you tell which items need work? Then move to one row. Keep **More** visible on rows with occasional commands, and leave it out when a row has one action. Show the one frequent shortcut at rest on touch, and on hover or keyboard focus on hover-capable devices. A row never shows more than two icons at once.
+
+When names are short and the list is wide, a button at the far edge no longer reads as part of its row. Place it right after the name.
 
 | Avoid                                                               | Prefer                                                                                                                              |
 | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
