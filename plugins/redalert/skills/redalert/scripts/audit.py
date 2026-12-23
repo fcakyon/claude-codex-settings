@@ -191,16 +191,28 @@ GO_SERVE_BIND_RE = re.compile(r"\.OnServe\s*\(\s*\)\.Bind(?:Func)?\s*\(")
 GO_ROUTER_BIND_RE = re.compile(r"\.Router\.Bind(?:Func)?\s*\(")
 GO_CALL_RE = re.compile(r"\b(\w+)\s*\(")
 GO_FUNCTION_RE = re.compile(r"(?m)^[ \t]*" + GO_FUNC_HEADER + r"[^{\n]*\{")
-GO_HANDLER_FUNC_RE = re.compile(r"\bFunc\s*:\s*(?:\w+\.)?(\w+)\s*[,}]")
-GO_5XX_STATUS_RE = re.compile(
-    r"\b(?:http\.Status(?:InternalServerError|NotImplemented|BadGateway|ServiceUnavailable|GatewayTimeout)"
-    r"|InternalServerError)\b"
-    r"|\b(?:e\.(?:JSON|NoContent|String|HTML)|WriteHeader)\s*\(\s*50[0-4]\b"
-    r"|\bhttp\.Error\s*\([^,\n]+,[^,\n]+,\s*50[0-4]\b"
+GO_HANDLER_FUNC_RE = re.compile(r"\bFunc\s*:\s*(?:(?P<qual>\w+)\.)?(?P<name>\w+)\s*[,}]")
+GO_QUALIFIED_REF_RE = re.compile(r"^(?:(?P<qual>[A-Za-z_]\w*)\.)?(?P<name>[A-Za-z_]\w*)$")
+GO_5XX_STATUS = (
+    r"(?:50[0-4]|http\.Status(?:InternalServerError|NotImplemented|BadGateway|ServiceUnavailable|GatewayTimeout))"
+)
+GO_5XX_RESPONSE_RE = re.compile(
+    rf"\b(?:e\.(?:JSON|NoContent|String|HTML)|WriteHeader)\s*\(\s*{GO_5XX_STATUS}\b"
+    r"|\bInternalServerError\s*\("
+    rf"|\bhttp\.Error\s*\([^\n]*,\s*{GO_5XX_STATUS}\s*\)"
 )
 GO_5XX_WRITER_RE = re.compile(r"\b(?:WriteHeader|http\.Error)\s*\(")
 GO_5XX_RETURN_OR_WRITER_RE = re.compile(r"\b(?:return|WriteHeader|http\.Error)\b")
+GO_5XX_HELPER_CALL_RE = re.compile(
+    rf"\breturn\s+(?!fmt\.Errorf\b|errors\.New\b)[A-Za-z_]\w*\s*\([^)\n]*{GO_5XX_STATUS}\b"
+)
+GO_CONTROL_FLOW_RE = re.compile(r"\b(?:if|switch|for)\b|==|!=")
+GO_BLOCK_BRANCH_RE = re.compile(r"(?:if|switch|for|select)\b|case\b|default\s*:")
+GO_RETURN_LINE_RE = re.compile(r"return\b")
+GO_ERROR_RET_RE = re.compile(r"\berror\b")
 GO_ERR_CHECK_RE = re.compile(r"\berr\s*!=\s*nil\b")
+GO_ASSIGNED_ERR_RE = re.compile(r"\b(\w*[Ee]rr\w*)\s*(?<![=!<>])=(?!=)\s*(?!nil\b)")
+GO_ERR_VAR_CHECK_RE = re.compile(r"\b(\w*[Ee]rr\w*)\s*!=\s*nil\b")
 NEXT_ROUTE_RE = re.compile(
     r"^(?P<base>(?:.*/)?src/|(?:[^/]+/)*?)(?:app/(?:.*/)?route\.[jt]s|pages/api/.*\.[jt]s)$"
 )
@@ -228,12 +240,18 @@ GO_DB_IGNORED_RE = re.compile(
     r"|.+\.(?:DB\s*\(\s*\)|NewQuery|Insert|Update|Delete)\b.*\.Execute\s*\("
     r")"
 )
-GO_DB_IGNORED_MULTILINE_RE = re.compile(rf"{GO_DISCARD_LHS}{GO_RECV}\.DB\s*\(\s*\)\.$")
+GO_DB_DOT_RE = re.compile(r"\.DB\s*\(\s*\)")
+GO_DB_MULTILINE_TAIL = rf"{GO_RECV}\.DB\s*\(\s*\).*\.$"
+GO_DB_EXECUTE_CHAIN = rf"{GO_RECV}\.(?:DB\s*\(\s*\)|NewQuery|Insert|Update|Delete)\b.*\.Execute\s*\("
+GO_DB_IGNORED_MULTILINE_RE = re.compile(rf"{GO_DISCARD_LHS}{GO_DB_MULTILINE_TAIL}")
+GO_DB_READ_TERMINAL_RE = re.compile(r"\.(?:Select|All|One|Row)\s*\(")
+GO_ROUTE_DELETE_RE = re.compile(r"""\.Delete\s*\(\s*["'`]/[^"'`]*["'`]\s*,""")
 GO_DB_BARE_RE = re.compile(
     r"(?:"
     rf"(?:{GO_RECV}\.)?(?:app|App|tx|Tx|db|DB)\.(?:Save|Delete|Exec)\s*\("
     rf"|{GO_RECV}\.(?:SaveNoValidate|RunInTransaction)\s*\("
-    rf"|{GO_RECV}\.DB\s*\(\s*\).*(?:\.Execute\s*\(|\.$)"
+    rf"|{GO_DB_EXECUTE_CHAIN}"
+    rf"|{GO_DB_MULTILINE_TAIL}"
     r")"
 )
 GO_ROWS_NEXT_RE = re.compile(r"\bfor\b.*\brows\w*\.Next\s*\(\s*\)")
@@ -324,6 +342,25 @@ SUPPRESS_COMMENT_RE = re.compile(
     r"|@ts-ignore|eslint-disable[^\n]*(?:no-empty|no-floating-promises)|#\s*noqa(?::[^\n]*(?:E722|B001|S110))"
 )
 SQL_SCAN_HINT_RE = re.compile(r"\b(?:rows|row|tx)\b", re.I)
+
+
+class GoFunction(NamedTuple):
+    """Indexed Go function span and owning package metadata."""
+
+    name: str
+    pkg: str
+    pkg_dir: Path
+    header: str
+    source: str
+    start: int
+    end: int
+    is_method: bool
+
+
+HelperCache = dict[
+    tuple[str, Path | None],
+    tuple[dict[str, list[str]], re.Pattern[str], re.Pattern[str] | None, re.Pattern[str] | None],
+]
 
 
 class RuleSpec(NamedTuple):
@@ -871,8 +908,23 @@ def extract_object_literal(lines: list[str], index: int, limit: int = 12) -> str
 
 
 def _without_comments(text: str) -> str:
-    """Keep quoted literals intact when removing source comments."""
-    return EVENT_TOKEN_RE.sub(lambda token: " " * len(token[0]) if token["comment"] else token[0], text)
+    """Keep quoted literals and newlines intact when removing source comments."""
+
+    def mask(token: re.Match[str]) -> str:
+        if not token["comment"]:
+            return token[0]
+        raw = token[0]
+        return "\n".join(" " * len(part) for part in raw.split("\n")) if "\n" in raw else " " * len(raw)
+
+    return EVENT_TOKEN_RE.sub(mask, text)
+
+
+def _strip_strings(text: str) -> str:
+    """Replace backtick and quoted string literals with spaces while preserving length."""
+    cleaned = TEMPLATE_STR_RE.sub(lambda m: " " * len(m[0]), text) if "`" in text else text
+    if '"' in cleaned or "'" in cleaned:
+        cleaned = QUOTED_STR_RE.sub(lambda m: " " * len(m[0]), cleaned)
+    return cleaned
 
 
 def _event_items(expr: str) -> list[str]:
@@ -947,7 +999,7 @@ def brace_closes_within(lines: list[str], index: int, limit: int = 16) -> bool:
 
 
 def extract_brace_body(lines: list[str], index: int, limit: int = 12) -> str:
-    """Return text inside the first brace block starting at or after index.
+    """Return comment-stripped text inside the first brace block starting at or after index.
 
     Args:
         lines (list[str]): File lines.
@@ -957,7 +1009,7 @@ def extract_brace_body(lines: list[str], index: int, limit: int = 12) -> str:
     Returns:
         (str): Block text bounded by its matching closing brace.
     """
-    snippet = "\n".join(lines[index : min(len(lines), index + limit)])
+    snippet = _without_comments(window_text(lines, index, 0, limit))
     open_idx = snippet.find("{")
     if open_idx == -1:
         return snippet
@@ -965,23 +1017,36 @@ def extract_brace_body(lines: list[str], index: int, limit: int = 12) -> str:
     return snippet[: close_idx + 1] if close_idx != -1 else snippet
 
 
-def _go_package(text: str) -> str:
-    """Return the declared Go package name for text, or empty string."""
-    match = GO_PACKAGE_RE.search(text)
+def _go_package(text: str, *, stripped: bool = False) -> str:
+    """Return the declared Go package name from text, or empty string."""
+    match = GO_PACKAGE_RE.search(text if stripped else _without_comments(text))
     return match[1] if match else ""
 
 
-def extract_go_if_err_body(lines: list[str], index: int, open_paren: int, limit: int = 60) -> str:
+def extract_go_if_err_body(
+    lines: list[str],
+    index: int,
+    open_paren: int,
+    *,
+    start_col: int = 0,
+    limit: int = 60,
+) -> str:
     """Return the error-handling block body after a Go if-init DB call, or empty string."""
-    # _without_comments preserves character offsets from the raw-line match.
+    # _without_comments preserves character offsets and newlines from the raw-line match.
     snippet = _without_comments(window_text(lines, index, 0, limit))
     if open_paren < 0 or open_paren >= len(snippet) or snippet[open_paren] != "(":
         return ""
     close_paren = _find_matching_delimiter(snippet, open_paren, "(", ")")
     if close_paren == -1:
         return ""
-    quote = ""
+    header = _strip_strings(snippet[start_col:open_paren])
     paren_depth = 0
+    for ch in header:
+        if ch in "([":
+            paren_depth += 1
+        elif ch in ")]" and paren_depth > 0:
+            paren_depth -= 1
+    quote = ""
     for pos in range(close_paren + 1, len(snippet)):
         ch = snippet[pos]
         if quote or ch in ('"', "'", "`"):
@@ -1003,27 +1068,46 @@ def extract_go_if_err_body(lines: list[str], index: int, open_paren: int, limit:
     return snippet[open_brace : close_brace + 1] if close_brace != -1 else snippet[open_brace:]
 
 
+def _multiline_go_db_has_execute(lines: list[str], index: int, first_code: str, limit: int = 20) -> bool:
+    """Walk consecutive dot-terminated Go chain lines looking for Execute() without read terminals."""
+    chain = [first_code]
+    for nxt in lines[index + 1 : index + limit]:
+        code = _without_comments(nxt).strip()
+        if not code:
+            continue
+        chain.append(code)
+        if not code.endswith("."):
+            break
+    joined = " ".join(chain)
+    if GO_DB_READ_TERMINAL_RE.search(joined):
+        return False
+    return bool(GO_EXECUTE_LOOKAHEAD_RE.search(joined))
+
+
 def _is_ignored_go_db_call(lines: list[str], index: int) -> bool:
     """Return whether a Go line discards a DB write, delete, or transaction error."""
     raw = lines[index]
     if not any(token in raw for token in GO_DB_TOKENS):
         return False
     code = _without_comments(raw).strip()
+    if GO_ROUTE_DELETE_RE.search(code):
+        return False
+    if GO_EXECUTE_LOOKAHEAD_RE.search(code) and GO_DB_READ_TERMINAL_RE.search(code):
+        return False
     if GO_DB_IGNORED_RE.match(code):
         return True
-    ignored_multiline = bool(GO_DB_IGNORED_MULTILINE_RE.match(code))
-    if not ignored_multiline and (code.endswith(",") or not GO_DB_BARE_RE.match(code)):
+    if GO_DB_IGNORED_MULTILINE_RE.match(code):
+        return _multiline_go_db_has_execute(lines, index, code)
+    if code.endswith(",") or not GO_DB_BARE_RE.match(code):
         return False
-    if ignored_multiline or (re.search(r"\.DB\s*\(\s*\)", code) and code.endswith(".")):
-        if not GO_EXECUTE_LOOKAHEAD_RE.search(window_text(lines, index, 0, 5)):
+    if GO_DB_DOT_RE.search(code) and code.endswith("."):
+        if not _multiline_go_db_has_execute(lines, index, code):
             return False
-        if ignored_multiline:
-            return True
     for back in range(index - 1, max(-1, index - 4), -1):
         prev = _without_comments(lines[back]).strip()
         if not prev:
             continue
-        if prev.endswith(("(", ",", "=", ":=", "&&", "||", "+", "return", "case")):
+        if prev.endswith(("(", ".", ",", "=", ":=", "&&", "||", "+", "return", "case")):
             return False
         break
     return True
@@ -1034,19 +1118,25 @@ def _go_waitgroup_after_wait(lines: list[str], body_end: int, body_code: str) ->
     wg_names = dict.fromkeys(m[1] for m in GO_WG_DONE_RE.finditer(body_code))
     if not wg_names:
         return None
-    after_lines: list[str] = []
-    for nxt in lines[body_end : body_end + 40]:
-        if nxt.startswith(("func ", "}")):
-            break
-        after_lines.append(nxt)
-    if not after_lines:
-        return None
+    stripped_window = _without_comments(window_text(lines, body_end, 0, 40)).splitlines()
     wg_alt = "|".join(re.escape(name) for name in wg_names)
     wait_re = re.compile(rf"\b(?:{wg_alt})\.Wait\s*\(\s*\)")
-    wait_offset = next((i for i, text in enumerate(after_lines) if wait_re.search(text)), None)
-    if wait_offset is None:
-        return None
-    return _without_comments(window_text(after_lines, wait_offset, 0, 8))
+    depth = 0
+    min_depth = 0
+    for i, text in enumerate(stripped_window):
+        if text.startswith("func ") or (depth == 0 and text.startswith("}")):
+            break
+        if depth <= min_depth and wait_re.search(text):
+            return window_text(stripped_window, i, 0, 8)
+        code = _strip_strings(text)
+        for ch in code:
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth < min_depth:
+                    min_depth = depth
+    return None
 
 
 def python_block_closes_within(lines: list[str], index: int, limit: int = 16) -> bool:
@@ -1073,17 +1163,22 @@ def python_block_closes_within(lines: list[str], index: int, limit: int = 16) ->
     return False
 
 
-def discover_alert_helpers(loaded: list[tuple[Path, str, str, str]]) -> dict[str, list[str]]:
+def discover_alert_helpers(
+    loaded: list[tuple[Path, str, str, str]],
+    *,
+    helper_dirs: dict[str, set[Path]] | None = None,
+) -> dict[str, list[str]]:
     """Discover repo-local compact helper functions that emit the native OpenShip marker.
 
     Args:
         loaded (list[tuple[Path, str, str, str]]): Loaded (path, rel, suffix, text) entries.
+        helper_dirs (dict[str, set[Path]] | None, optional): Optional output map of qualified helper dirs.
 
     Returns:
         (dict[str, list[str]]): Parameter names by helper, in call order.
     """
     helpers = {}
-    for _, _, suffix, text in loaded:
+    for path, _, suffix, text in loaded:
         if not NATIVE_MARKER_RE.search(text):
             continue
         pkg = _go_package(text) if suffix == ".go" else ""
@@ -1120,6 +1215,8 @@ def discover_alert_helpers(loaded: list[tuple[Path, str, str, str]]) -> dict[str
                         else name
                     )
                     helpers[key] = [re.split(r"[:\s]", param.strip(), maxsplit=1)[0] for param in params.split(",")]
+                    if helper_dirs is not None and "." in key:
+                        helper_dirs.setdefault(key, set()).add(path.parent)
                 break
     return helpers
 
@@ -1428,7 +1525,7 @@ def scan_file(
             emit("db_rows_err_unchecked", ln)
 
         if is_go and (db_match := GO_DB_IF_ERR_RE.search(line)):
-            db_win = extract_go_if_err_body(lines, idx, db_match.end() - 1)
+            db_win = extract_go_if_err_body(lines, idx, db_match.end() - 1, start_col=db_match.start())
             if db_win and not _has_nearby_alert(db_win, alert_re) and (
                 "Logger().Warn(" in db_win or RETURN_NIL_ONLY_RE.search(db_win)
             ):
@@ -1462,13 +1559,15 @@ def scan_file(
                 emit("cron_job_without_redalert", ln)
 
         if is_go and GO_GOROUTINE_RE.search(line):
-            body = extract_brace_body(lines, idx, limit=35)
-            body_code = _without_comments(body)
+            body_code = extract_brace_body(lines, idx, limit=35)
             if "recover()" not in body_code and not _has_nearby_server_log(body_code, alert_re):
-                after_wait = _go_waitgroup_after_wait(lines, idx + body.count("\n") + 1, body_code)
+                after_wait = _go_waitgroup_after_wait(lines, idx + body_code.count("\n") + 1, body_code)
                 if after_wait is None:
                     emit("goroutine_unobserved", ln)
-                elif not (GO_ERR_CHECK_RE.search(body_code) and re.search(r"\b\w*[Ee]rr\w*\s*!=\s*nil\b", after_wait)):
+                elif (
+                    not (assigned_errs := {m[1] for m in GO_ASSIGNED_ERR_RE.finditer(body_code)})
+                    or assigned_errs.isdisjoint(m[1] for m in GO_ERR_VAR_CHECK_RE.finditer(after_wait))
+                ):
                     emit(
                         "goroutine_unobserved",
                         ln,
@@ -1571,7 +1670,13 @@ def _helper_pattern(name: str, strict_names: set[str]) -> str:
     return rf"{prefix}{escaped}\b"
 
 
-def _file_helpers(helpers: dict[str, list[str]], pkg: str) -> tuple[dict[str, list[str]], set[str]]:
+def _file_helpers(
+    helpers: dict[str, list[str]],
+    pkg: str,
+    *,
+    pkg_dir: Path | None = None,
+    helper_dirs: dict[str, set[Path]] | None = None,
+) -> tuple[dict[str, list[str]], set[str]]:
     """Expand package-qualified Go helpers to strict bare names inside the owning package."""
     if not pkg:
         return helpers, set()
@@ -1580,6 +1685,8 @@ def _file_helpers(helpers: dict[str, list[str]], pkg: str) -> tuple[dict[str, li
     strict: set[str] = set()
     for key, params in helpers.items():
         if key.startswith(prefix):
+            if helper_dirs is not None and pkg_dir is not None and pkg_dir not in helper_dirs.get(key, ()):
+                continue
             short = key[len(prefix) :]
             if short not in local:
                 local[short] = params
@@ -1590,17 +1697,20 @@ def _file_helpers(helpers: dict[str, list[str]], pkg: str) -> tuple[dict[str, li
 def _package_helper_matchers(
     helpers: dict[str, list[str]],
     pkg: str,
+    pkg_dir: Path | None,
+    helper_dirs: dict[str, set[Path]] | None,
     defaults: tuple[re.Pattern[str], re.Pattern[str] | None, re.Pattern[str] | None],
-    cache: dict[str, tuple[dict[str, list[str]], re.Pattern[str], re.Pattern[str] | None, re.Pattern[str] | None]],
+    cache: HelperCache,
 ) -> tuple[dict[str, list[str]], re.Pattern[str], re.Pattern[str] | None, re.Pattern[str] | None]:
-    """Return cached helper metadata and compiled regexes for a Go package."""
+    """Return cached helper metadata and compiled regexes for a Go package directory."""
     if not pkg:
         return helpers, *defaults
-    if pkg not in cache:
-        local, strict = _file_helpers(helpers, pkg)
+    cache_key = (pkg, pkg_dir)
+    if cache_key not in cache:
+        local, strict = _file_helpers(helpers, pkg, pkg_dir=pkg_dir, helper_dirs=helper_dirs)
         compiled = _compile_helper_regexes(local, strict_names=strict) if strict else defaults
-        cache[pkg] = (local, *compiled)
-    return cache[pkg]
+        cache[cache_key] = (local, *compiled)
+    return cache[cache_key]
 
 
 def _compile_helper_regexes(
@@ -1625,39 +1735,44 @@ def _compile_helper_regexes(
     return alert_re, helper_call_re, warn_re
 
 
-def _index_go_functions(sources: list[str]) -> list[tuple[str, str, int, int]]:
-    """Index top-level and method Go functions across comment-stripped source files."""
-    indexed: list[tuple[str, str, int, int]] = []
-    for source in sources:
+def _index_go_functions(entries: list[tuple[Path, str, str]]) -> list[GoFunction]:
+    """Index Go functions across (pkg_dir, pkg, stripped_source) tuples."""
+    indexed: list[GoFunction] = []
+    for pkg_dir, pkg, source in entries:
         for match in GO_FUNCTION_RE.finditer(source):
             start = match.end() - 1
             end = _find_matching_delimiter(source, start, "{", "}")
             if end != -1:
-                indexed.append((match["go_name"], source, start, end))
+                indexed.append(
+                    GoFunction(match["go_name"], pkg, pkg_dir, match.group(0), source, start, end, bool(match.group("go_recv")))
+                )
     return indexed
 
 
-def _discover_go_5xx_helpers(indexed_functions: list[tuple[str, str, int, int]]) -> re.Pattern[str] | None:
-    """Discover compact unconditional Go helpers that return or write an HTTP 5xx status."""
-    names: set[str] = set()
-    for name, source, start, end in indexed_functions:
-        if name in NON_HELPER_NAMES:
+def _discover_go_5xx_helpers(indexed_functions: list[GoFunction]) -> dict[Path, re.Pattern[str]]:
+    """Discover compact unconditional Go helpers per package directory returning HTTP 5xx."""
+    by_dir: dict[Path, set[str]] = {}
+    for fn in indexed_functions:
+        if fn.is_method or fn.name in NON_HELPER_NAMES:
             continue
-        body = source[start : end + 1]
-        if body.count("\n") > 5:
+        if fn.source.count("\n", fn.start, fn.end + 1) > 5:
             continue
-        if not (GO_5XX_STATUS_RE.search(body) and GO_5XX_RETURN_OR_WRITER_RE.search(body)):
+        cleaned = _strip_strings(fn.source[fn.start : fn.end + 1])
+        if GO_CONTROL_FLOW_RE.search(cleaned):
             continue
-        cleaned = TEMPLATE_STR_RE.sub(" ", body) if "`" in body else body
-        if '"' in cleaned or "'" in cleaned:
-            cleaned = QUOTED_STR_RE.sub(" ", cleaned)
-        if re.search(r"\b(?:if|switch|for)\b", cleaned):
+        if not GO_5XX_RETURN_OR_WRITER_RE.search(cleaned):
             continue
-        names.add(name)
-    if not names:
-        return None
-    alt = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
-    return re.compile(rf"\b(?:{alt})\s*\(")
+        has_5xx = bool(GO_5XX_RESPONSE_RE.search(cleaned))
+        if not has_5xx and GO_5XX_HELPER_CALL_RE.search(cleaned):
+            sig_ret = fn.header.split("{", 1)[0].split(")", 1)[-1]
+            has_5xx = bool(GO_ERROR_RET_RE.search(sig_ret))
+        if has_5xx:
+            by_dir.setdefault(fn.pkg_dir, set()).add(fn.name)
+    compiled: dict[Path, re.Pattern[str]] = {}
+    for pkg_dir, names in by_dir.items():
+        alt = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
+        compiled[pkg_dir] = re.compile(rf"\b(?:{alt})\s*\(")
+    return compiled
 
 
 def _go_returns_5xx_in_block(
@@ -1666,8 +1781,10 @@ def _go_returns_5xx_in_block(
     go_5xx_helper_re: re.Pattern[str] | None,
 ) -> bool:
     """Return whether a Go error log returns or writes HTTP 5xx in the same block."""
+    if _without_comments(lines[index]).strip().endswith("}"):
+        return False
     base_indent = len(lines[index]) - len(lines[index].lstrip(" \t"))
-    in_return = False
+    ret_parts: list[str] = []
     for nxt in lines[index + 1 : min(len(lines), index + 7)]:
         code = _without_comments(nxt).strip()
         if not code:
@@ -1675,73 +1792,110 @@ def _go_returns_5xx_in_block(
         indent = len(nxt) - len(nxt.lstrip(" \t"))
         if code.startswith("}") and indent <= base_indent:
             return False
-        is_ret = in_return or bool(re.match(r"return\b", code))
-        has_5xx = bool(GO_5XX_STATUS_RE.search(code)) and (is_ret or bool(GO_5XX_WRITER_RE.search(code)))
-        if has_5xx or (is_ret and go_5xx_helper_re is not None and go_5xx_helper_re.search(code)):
+        if not ret_parts and GO_BLOCK_BRANCH_RE.match(code):
+            return False
+        is_ret = bool(ret_parts) or bool(GO_RETURN_LINE_RE.match(code))
+        cleaned = _strip_strings(code)
+        if is_ret:
+            ret_parts.append(cleaned)
+            candidate = " ".join(ret_parts)
+        else:
+            candidate = cleaned
+        has_5xx = (is_ret or bool(GO_5XX_WRITER_RE.search(cleaned))) and bool(GO_5XX_RESPONSE_RE.search(candidate))
+        if has_5xx or (is_ret and go_5xx_helper_re is not None and go_5xx_helper_re.search(candidate)):
             return True
         if is_ret:
             if code.endswith(("(", ",")):
-                in_return = True
                 continue
             return False
     return False
 
 
 def _go_middleware_bound(
-    sources: list[str],
+    sources: list[tuple[Path, str, str]],
     defaults: tuple[re.Pattern[str], re.Pattern[str] | None, re.Pattern[str] | None],
     *,
     helpers: dict[str, list[str]] | None = None,
-    indexed_functions: list[tuple[str, str, int, int]] | None = None,
-    helper_cache: dict[str, tuple[dict[str, list[str]], re.Pattern[str], re.Pattern[str] | None, re.Pattern[str] | None]]
-    | None = None,
+    helper_dirs: dict[str, set[Path]] | None = None,
+    indexed_functions: list[GoFunction] | None = None,
+    helper_cache: HelperCache | None = None,
 ) -> bool:
     """Look for a serve hook that binds an emitting handler directly or through a named adapter."""
     alert_re = defaults[0]
     cache = helper_cache if helper_cache is not None else {}
 
-    def source_alert_re(source: str) -> re.Pattern[str]:
+    def source_alert_re(pkg: str, pkg_dir: Path) -> re.Pattern[str]:
         if not helpers:
             return alert_re
-        return _package_helper_matchers(helpers, _go_package(source), defaults, cache)[1]
+        return _package_helper_matchers(helpers, pkg, pkg_dir, helper_dirs, defaults, cache)[1]
 
-    if not any(GO_ROUTER_BIND_RE.search(s) for s in sources) or not any(
-        source_alert_re(s).search(s) for s in sources
+    if not any(GO_ROUTER_BIND_RE.search(s) for _, _, s in sources) or not any(
+        source_alert_re(pkg, pkg_dir).search(s) for pkg_dir, pkg, s in sources
     ):
         return False
     entries = indexed_functions if indexed_functions is not None else _index_go_functions(sources)
-    functions = {name: (source, start, end) for name, source, start, end in entries}
+    functions: dict[str, list[int]] = {}
+    for idx, fn in enumerate(entries):
+        functions.setdefault(fn.name, []).append(idx)
 
-    def body(name: str) -> tuple[str, str]:
-        source, start, end = functions[name]
-        return source[start:end], source
+    def resolve(name: str, qual: str, owner_dir: Path) -> list[int]:
+        candidates = functions.get(name, ())
+        if not candidates:
+            return []
+        if qual:
+            return [i for i in candidates if entries[i].pkg == qual]
+        same_dir = [i for i in candidates if entries[i].pkg_dir == owner_dir]
+        return same_dir if same_dir else list(candidates)
 
-    def bindings(pattern: re.Pattern[str], text: str, owner_source: str):
+    def bindings(pattern: re.Pattern[str], text: str, owner_pkg: str, owner_dir: Path):
         for match in pattern.finditer(text):
             start = match.end() - 1
             end = _find_matching_delimiter(text, start, "(", ")")
-            if end != -1:
-                arg = text[start + 1 : end].strip()
-                handler = GO_HANDLER_FUNC_RE.search(arg) if arg.startswith("&") else None
-                name = handler[1] if handler else arg.rsplit(".", 1)[-1]
-                yield body(name) if name in functions else (arg, owner_source)
+            if end == -1:
+                continue
+            arg = text[start + 1 : end].strip()
+            if arg.startswith("&") and (handler := GO_HANDLER_FUNC_RE.search(arg)):
+                qual, name = handler.group("qual") or "", handler.group("name")
+            elif ref := GO_QUALIFIED_REF_RE.match(arg):
+                qual, name = ref.group("qual") or "", ref.group("name")
+            else:
+                qual, name = "", ""
+            resolved = resolve(name, qual, owner_dir) if name else []
+            if resolved:
+                for fn_idx in resolved:
+                    fn = entries[fn_idx]
+                    yield fn.source[fn.start : fn.end], fn.pkg, fn.pkg_dir
+            else:
+                yield arg, owner_pkg, owner_dir
 
-    def emits(text: str, owner_source: str) -> bool:
-        return any(source_alert_re(src).search(handler) for handler, src in bindings(GO_ROUTER_BIND_RE, text, owner_source))
+    def emits(text: str, owner_pkg: str, owner_dir: Path) -> bool:
+        return any(
+            source_alert_re(h_pkg, h_dir).search(handler)
+            for handler, h_pkg, h_dir in bindings(GO_ROUTER_BIND_RE, text, owner_pkg, owner_dir)
+        )
 
-    calls = set()
-    pending = {"main", "init"} & functions.keys()
-    visited = set()
+    calls: set[int] = set()
+    pending: list[int] = []
+    for root_name in ("main", "init"):
+        pending.extend(functions.get(root_name, ()))
+    visited: set[int] = set()
     while pending:
-        name = pending.pop()
-        visited.add(name)
-        source, owner_source = body(name)
-        pending.update((set(GO_CALL_RE.findall(source)) & functions.keys()) - visited)
-        for hook, hook_source in bindings(GO_SERVE_BIND_RE, source, owner_source):
-            if emits(hook, hook_source):
+        fn_idx = pending.pop()
+        if fn_idx in visited:
+            continue
+        visited.add(fn_idx)
+        fn = entries[fn_idx]
+        body_text = fn.source[fn.start : fn.end]
+        for callee in set(GO_CALL_RE.findall(body_text)) & functions.keys():
+            for target_idx in resolve(callee, "", fn.pkg_dir):
+                if target_idx not in visited:
+                    pending.append(target_idx)
+        for hook, hook_pkg, hook_dir in bindings(GO_SERVE_BIND_RE, body_text, fn.pkg, fn.pkg_dir):
+            if emits(hook, hook_pkg, hook_dir):
                 return True
-            calls.update(GO_CALL_RE.findall(hook))
-    return any(emits(*body(name)) for name in calls & functions.keys())
+            for callee in set(GO_CALL_RE.findall(hook)) & functions.keys():
+                calls.update(resolve(callee, "", hook_dir))
+    return any(emits(entries[i].source[entries[i].start : entries[i].end], entries[i].pkg, entries[i].pkg_dir) for i in calls)
 
 
 def scan_repo(label: str, root: Path) -> dict[str, Any]:
@@ -1772,26 +1926,33 @@ def scan_repo(label: str, root: Path) -> dict[str, Any]:
             servers.setdefault(path.parent, rel)
         loaded.append((path, rel, suffix, text))
 
-    helpers = discover_alert_helpers(loaded)
+    helper_dirs: dict[str, set[Path]] = {}
+    helpers = discover_alert_helpers(loaded, helper_dirs=helper_dirs)
+    has_qualified = bool(helper_dirs)
     helper_defaults = _compile_helper_regexes(helpers)
     alert_re = helper_defaults[0]
-    helper_cache: dict[
-        str, tuple[dict[str, list[str]], re.Pattern[str], re.Pattern[str] | None, re.Pattern[str] | None]
-    ] = {}
+    helper_cache: HelperCache = {}
 
     findings: list[dict[str, Any]] = []
     last_seen: dict[tuple[str, str], int] = {}
-    go_sources: dict[Path, list[str]] = {}
+    go_sources: dict[Path, list[tuple[Path, str, str]]] = {}
     go_owners: dict[Path, Path] = {}
+    go_packages: dict[Path, str] = {}
     has_next_config = bool(next_apps)
 
-    if servers:
+    if servers or has_qualified:
         for path, _, suffix, text in loaded:
-            if suffix == ".go":
-                owner = next((parent for parent in path.parents if parent in servers), None)
-                if owner:
-                    go_owners[path] = owner
-                    go_sources.setdefault(owner, []).append(_without_comments(text))
+            if suffix != ".go":
+                continue
+            owner = next((parent for parent in path.parents if parent in servers), None) if servers else None
+            if owner:
+                stripped = _without_comments(text)
+                pkg = _go_package(stripped, stripped=True)
+                go_owners[path] = owner
+                go_packages[path] = pkg
+                go_sources.setdefault(owner, []).append((path.parent, pkg, stripped))
+            elif has_qualified:
+                go_packages[path] = _go_package(text)
     go_indexed = {server: _index_go_functions(sources) for server, sources in go_sources.items()}
     bound = {
         server
@@ -1800,6 +1961,7 @@ def scan_repo(label: str, root: Path) -> dict[str, Any]:
             sources,
             helper_defaults,
             helpers=helpers,
+            helper_dirs=helper_dirs,
             indexed_functions=go_indexed[server],
             helper_cache=helper_cache,
         )
@@ -1836,10 +1998,11 @@ def scan_repo(label: str, root: Path) -> dict[str, Any]:
                 first_ui_file = rel
 
         owner = go_owners.get(path)
-        pkg = _go_package(text) if suffix == ".go" else ""
+        pkg = go_packages.get(path, "")
         local_helpers, file_alert_re, file_helper_call_re, file_warn_helper_re = _package_helper_matchers(
-            helpers, pkg, helper_defaults, helper_cache
+            helpers, pkg, path.parent if suffix == ".go" else None, helper_dirs, helper_defaults, helper_cache
         )
+        server_5xx = go_5xx_helpers.get(owner) if owner else None
 
         scan_file(
             rel,
@@ -1852,7 +2015,7 @@ def scan_repo(label: str, root: Path) -> dict[str, Any]:
             helpers=local_helpers,
             warn_helper_re=file_warn_helper_re,
             go_middleware_bound=owner in bound,
-            go_5xx_helper_re=go_5xx_helpers.get(owner),
+            go_5xx_helper_re=server_5xx.get(path.parent) if server_5xx else None,
         )
 
     for server in servers.keys() - bound:

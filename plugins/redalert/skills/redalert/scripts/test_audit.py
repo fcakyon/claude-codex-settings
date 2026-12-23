@@ -642,6 +642,21 @@ class AuditTests(unittest.TestCase):
                 "    if _, err := app.DB().Delete(\"t\", nil).Execute()\x3b err != nil {\n"
                 "        return err\n"
                 "    }\n"
+                "    if err := wrap(app.Save(group[0]), func() error {\n"
+                "        return nil\n"
+                "    })\x3b err != nil {\n"
+                '        return e.InternalServerError("save failed", err)\n'
+                "    }\n"
+                "    if err := e.\n"
+                "        App.Save(group[0])\x3b err != nil {\n"
+                "        return err\n"
+                "    }\n"
+                '    app.Delete("/items/:id", handleDelete)\n'
+                '    app.DB().Select("*").From("t").Execute()\n'
+                "    _, _ = app.DB().\n"
+                '        Select("id").\n'
+                "        All(&group)\n"
+                "    // Execute() later\n"
                 "    syncMap.Delete(group[0])\n"
                 "    rootCmd.Execute()\n"
                 "    check(\n"
@@ -722,6 +737,28 @@ class AuditTests(unittest.TestCase):
                 "func f(app *App) {\n"
                 "    app.DB().\n"
                 '        Delete("t", nil).\n'
+                "        Execute()\n"
+                "}\n",
+                set(),
+                {3},
+            ),
+            "discard_multiline_query.go": (
+                "package dbapp\n"
+                "func f(app *App) {\n"
+                '    _, _ = app.DB().NewQuery("DELETE FROM t").\n'
+                "        Execute()\n"
+                "}\n",
+                set(),
+                {3},
+            ),
+            "discard_long_chain.go": (
+                "package dbapp\n"
+                "func f(app *App, p, q, r any) {\n"
+                "    _, _ = app.DB().\n"
+                '        NewQuery("DELETE FROM t").\n'
+                "        Bind(p).\n"
+                "        Bind(q).\n"
+                "        Bind(r).\n"
                 "        Execute()\n"
                 "}\n",
                 set(),
@@ -835,6 +872,58 @@ class AuditTests(unittest.TestCase):
             self.assertIn(("cron_job_without_redalert", "redalert/middleware.go", 10), same_rules)
             self.assertFalse(any(f["rule"] == "redalert_contract_violation" for f in same_report["findings"]))
 
+            # Unrelated package with same function name must not shadow routes.Register,
+            # and a second directory sharing package name must not gain bare Emit matching.
+            shadow = Path(tmp) / "shadow"
+            for sub in ("a", "b", "routes", "zpkg"):
+                (shadow / sub).mkdir(parents=True)
+            (shadow / "main.go").write_text(
+                "/* package other */\n"
+                "package main\n"
+                "func main() {\n"
+                "    app := pocketbase.New()\n"
+                "    app.OnServe().BindFunc(routes.Register)\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            (shadow / "a" / "emitter.go").write_text(
+                "package logging\n"
+                'import ("encoding/json"\n"os")\n'
+                "func Emit(level, journey, code string) {\n"
+                '    _ = json.NewEncoder(os.Stderr).Encode(map[string]any{"openship": "application.failure", "level": level, "journey": journey, "code": code})\n'
+                "}\n",
+                encoding="utf-8",
+            )
+            (shadow / "b" / "events.go").write_text(
+                "package logging\n"
+                "func Run(app *App) {\n"
+                '    app.Cron().MustAdd("local", "* * * * *", func() {\n'
+                '        Emit("error", "sync", "failed")\n'
+                "    })\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            (shadow / "routes" / "middleware.go").write_text(
+                "package routes\n"
+                "func Register(se *core.ServeEvent) error {\n"
+                "    se.Router.BindFunc(func(e *core.RequestEvent) error {\n"
+                '        logging.Emit("error", "GET /items", "http_500")\n'
+                "        return e.Next()\n"
+                "    })\n"
+                "    return se.Next()\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            (shadow / "zpkg" / "register.go").write_text(
+                "package zpkg\n"
+                "func Register() { registerMetrics() }\n",
+                encoding="utf-8",
+            )
+            shadow_report = audit.scan_repo("shadow", shadow)
+            self.assertTrue(shadow_report["instrumentation"]["go_redalert"])
+            shadow_rules = {(f["rule"], f["file"]) for f in shadow_report["findings"]}
+            self.assertIn(("cron_job_without_redalert", "b/events.go"), shadow_rules)
+
     def test_go_5xx_server_error_log_suppression(self):
         """Suppress redundant Go error-log alerts only in bound servers returning HTTP 5xx in-block."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -910,9 +999,99 @@ class AuditTests(unittest.TestCase):
                     "}\n",
                     True,
                 ),
+                "http_error_comma.go": (
+                    "package main\n"
+                    "func handleHTTPError(app *App, w http.ResponseWriter, err error) {\n"
+                    "    if err != nil {\n"
+                    '        app.Logger().Error("failed", "err", err)\n'
+                    '        http.Error(w, "upstream failed, try later", 502)\n'
+                    "    }\n"
+                    "}\n",
+                    False,
+                ),
+                "string_5xx.go": (
+                    "package main\n"
+                    "func handleString(app *App, err error) error {\n"
+                    "    if err != nil {\n"
+                    '        app.Logger().Error("bad", "err", err)\n'
+                    '        return fmt.Errorf("InternalServerError: %w", err)\n'
+                    "    }\n"
+                    "    return nil\n"
+                    "}\n",
+                    True,
+                ),
+                "payload_5xx.go": (
+                    "package main\n"
+                    "func handlePayload(app *App, e *core.RequestEvent, err error) error {\n"
+                    "    if err != nil {\n"
+                    '        app.Logger().Error("payload", "err", err)\n'
+                    '        return e.JSON(http.StatusOK, map[string]int{"code": http.StatusBadGateway})\n'
+                    "    }\n"
+                    "    return nil\n"
+                    "}\n",
+                    True,
+                ),
+                "nested_branch.go": (
+                    "package main\n"
+                    "func handleNested(app *App, e *core.RequestEvent, retry bool, err error) error {\n"
+                    "    if err != nil {\n"
+                    '        app.Logger().Error("nested", "err", err)\n'
+                    "        if retry {\n"
+                    '            return e.JSON(http.StatusBadGateway, map[string]string{"err": "bad"})\n'
+                    "        }\n"
+                    "        return nil\n"
+                    "    }\n"
+                    "    return nil\n"
+                    "}\n",
+                    True,
+                ),
+                "single_line_if.go": (
+                    "package main\n"
+                    "func handleSingle(app *App, e *core.RequestEvent, err error) error {\n"
+                    '    if err != nil { app.Logger().Error("inline", "err", err) }\n'
+                    '    return e.JSON(http.StatusBadGateway, map[string]string{"err": "outer"})\n'
+                    "}\n",
+                    True,
+                ),
+                "false_helpers.go": (
+                    "package main\n"
+                    'func errLabel() string { return "InternalServerError" }\n'
+                    "func isRetryable(code int) bool { return code == http.StatusBadGateway }\n"
+                    "func handleLabel(app *App) string {\n"
+                    '    app.Logger().Error("label")\n'
+                    "    return errLabel()\n"
+                    "}\n",
+                    True,
+                ),
+                "false_bool_helper.go": (
+                    "package main\n"
+                    "func handleRetry(app *App, code int) bool {\n"
+                    '    app.Logger().Error("retry")\n'
+                    "    return isRetryable(code)\n"
+                    "}\n",
+                    True,
+                ),
+                "cross_pkg_a/fail.go": (
+                    "package cross_pkg_a\n"
+                    "func fail(e *core.RequestEvent) error {\n"
+                    '    return e.JSON(http.StatusInternalServerError, map[string]string{"err": "fail"})\n'
+                    "}\n",
+                    False,
+                ),
+                "cross_pkg_b/handle.go": (
+                    "package cross_pkg_b\n"
+                    "func fail(err error) error { return err }\n"
+                    "func handle(app *App, err error) error {\n"
+                    '    app.Logger().Error("other pkg", "err", err)\n'
+                    "    return fail(err)\n"
+                    "}\n",
+                    True,
+                ),
             }
             for name, (src, _) in files.items():
-                (bound_root / name).write_text(src, encoding="utf-8")
+                target = bound_root / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(src, encoding="utf-8")
             bound_report = audit.scan_repo("bound", bound_root)
             self.assertTrue(bound_report["instrumentation"]["go_redalert"])
             bound_files = {
@@ -926,7 +1105,9 @@ class AuditTests(unittest.TestCase):
             unbound_root.mkdir()
             (unbound_root / "main.go").write_text("package main\nfunc main() { _ = pocketbase.New() }\n", encoding="utf-8")
             for name, (src, _) in files.items():
-                (unbound_root / name).write_text(src, encoding="utf-8")
+                target = unbound_root / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(src, encoding="utf-8")
             unbound_report = audit.scan_repo("unbound", unbound_root)
             self.assertFalse(unbound_report["instrumentation"]["go_redalert"])
             unbound_files = {
@@ -934,7 +1115,7 @@ class AuditTests(unittest.TestCase):
                 for f in unbound_report["findings"]
                 if f["rule"] == "server_error_log_without_redalert"
             }
-            self.assertEqual(unbound_files, set(files))
+            self.assertEqual(unbound_files, {name for name in files if name != "cross_pkg_a/fail.go"})
 
     def test_synchronized_waitgroup_goroutines(self):
         """Suppress WaitGroup workers that propagate errors and downgrade non-propagating ones."""
@@ -996,6 +1177,85 @@ class AuditTests(unittest.TestCase):
                 "    }()\n"
                 "}\n",
                 {3: "medium"},
+            ),
+            "comment_brace.go": (
+                "package workers\n"
+                "func loggedComment() {\n"
+                "    go func() {\n"
+                "        // stray brace }\n"
+                '        slog.Error("logged")\n'
+                "    }()\n"
+                "}\n",
+                {},
+            ),
+            "comment_apostrophe.go": (
+                "package workers\n"
+                "func wgComment(items []Item) {\n"
+                "    var wg sync.WaitGroup\n"
+                "    for _, item := range items {\n"
+                "        wg.Add(1)\n"
+                "        go func() {\n"
+                "            // don't panic here\n"
+                "            defer wg.Done()\n"
+                "            release(item)\n"
+                "        }()\n"
+                "    }\n"
+                "    wg.Wait()\n"
+                "}\n",
+                {6: "low"},
+            ),
+            "commented_wait.go": (
+                "package workers\n"
+                "func commentedWait(wg *sync.WaitGroup) error {\n"
+                "    go func() {\n"
+                "        defer wg.Done()\n"
+                "        if err := work()\x3b err != nil {\n"
+                "            return\n"
+                "        }\n"
+                "    }()\n"
+                "    // caller calls wg.Wait() later\n"
+                "    if err := other()\x3b err != nil {\n"
+                "        return err\n"
+                "    }\n"
+                "    return nil\n"
+                "}\n",
+                {3: "medium"},
+            ),
+            "unrelated_err.go": (
+                "package workers\n"
+                "func unrelatedErr(items []Item) error {\n"
+                "    var wg sync.WaitGroup\n"
+                "    for _, item := range items {\n"
+                "        wg.Add(1)\n"
+                "        go func() {\n"
+                "            defer wg.Done()\n"
+                "            if err := process(item)\x3b err != nil {\n"
+                "                return\n"
+                "            }\n"
+                "        }()\n"
+                "    }\n"
+                "    wg.Wait()\n"
+                "    if err := finalize()\x3b err != nil {\n"
+                "        return err\n"
+                "    }\n"
+                "    return nil\n"
+                "}\n",
+                {6: "low"},
+            ),
+            "sibling_if_wait.go": (
+                "package workers\n"
+                "func siblingIf(a, b bool, wg *sync.WaitGroup) {\n"
+                "    if a {\n"
+                "        go func() {\n"
+                "            defer wg.Done()\n"
+                "            work()\n"
+                "        }()\n"
+                "    }\n"
+                "    if b {\n"
+                "        wg.Wait()\n"
+                "    }\n"
+                "}\n",
+                {4: "medium"},
             ),
         }
         for name, (source, expected) in cases.items():
