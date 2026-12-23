@@ -620,6 +620,397 @@ class AuditTests(unittest.TestCase):
             self.assertEqual(f1.read_text(encoding="utf-8"), f1_text)
             self.assertEqual(f2.read_text(encoding="utf-8"), f2_text)
 
+    def test_go_db_if_err_and_bare_discarded_calls(self):
+        """Skip RunInTransaction inner nil returns and flag discarded or bare DB writes."""
+        cases = {
+            "clean.go": (
+                "package dbapp\n"
+                "func good(app *App, e *Event, group []*Record) error {\n"
+                "    if err := app.RunInTransaction(func(tx *App) error {\n"
+                "        for _, r := range group {\n"
+                "            if err := tx.Delete(r)\x3b err != nil {\n"
+                "                return err\n"
+                "            }\n"
+                "        }\n"
+                "        return nil\n"
+                "    })\x3b err != nil {\n"
+                '        return e.InternalServerError("cleanup failed", err)\n'
+                "    }\n"
+                "    if err := app.Save(group[0])\x3b err == nil {\n"
+                "        return nil\n"
+                "    }\n"
+                "    if _, err := app.DB().Delete(\"t\", nil).Execute()\x3b err != nil {\n"
+                "        return err\n"
+                "    }\n"
+                "    syncMap.Delete(group[0])\n"
+                "    rootCmd.Execute()\n"
+                "    check(\n"
+                "        app.Save(group[0]),\n"
+                "    )\n"
+                "    return nil\n"
+                "}\n",
+                set(),
+                set(),
+            ),
+            "bad_tx.go": (
+                "package dbapp\n"
+                "func badTx(app *App, group []*Record) error {\n"
+                "    if err := app.RunInTransaction(func(tx *App) error {\n"
+                "        return tx.Delete(group[0])\n"
+                "    })\x3b err != nil {\n"
+                '        app.Logger().Warn("cleanup failed")\n'
+                "        return nil\n"
+                "    }\n"
+                "    return nil\n"
+                "}\n",
+                {3},
+                set(),
+            ),
+            "bad_exec.go": (
+                "package dbapp\n"
+                "func badExec(app *App) error {\n"
+                '    if _, err := app.DB().Delete("t", nil).Execute()\x3b err != nil {\n'
+                "        return nil\n"
+                "    }\n"
+                "    return nil\n"
+                "}\n",
+                {3},
+                set(),
+            ),
+            "discard_query.go": (
+                "package dbapp\n"
+                "func f(app *App) {\n"
+                '    _, _ = app.DB().NewQuery("DELETE FROM t").Execute()\n'
+                "}\n",
+                set(),
+                {3},
+            ),
+            "bare_save.go": (
+                "package dbapp\n"
+                "func f(app *App, r *Record) {\n"
+                "    app.Save(r)\n"
+                "}\n",
+                set(),
+                {3},
+            ),
+            "bare_delete.go": (
+                "package dbapp\n"
+                "func f(e *Event, r *Record) {\n"
+                "    e.App.Delete(r)\n"
+                "}\n",
+                set(),
+                {3},
+            ),
+            "bare_tx_exec.go": (
+                "package dbapp\n"
+                "func f(tx *App) {\n"
+                '    tx.Exec("DELETE FROM t")\n'
+                "}\n",
+                set(),
+                {3},
+            ),
+            "bare_execute.go": (
+                "package dbapp\n"
+                "func f(app *App) {\n"
+                '    app.DB().Delete("t", nil).Execute()\n'
+                "}\n",
+                set(),
+                {3},
+            ),
+            "bare_multiline.go": (
+                "package dbapp\n"
+                "func f(app *App) {\n"
+                "    app.DB().\n"
+                '        Delete("t", nil).\n'
+                "        Execute()\n"
+                "}\n",
+                set(),
+                {3},
+            ),
+        }
+        for name, (source, expect_swallowed, expect_ignored) in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp) / "dbapp"
+                root.mkdir()
+                (root / name).write_text(source, encoding="utf-8")
+                report = audit.scan_repo("dbapp", root)
+                swallowed = {f["line"] for f in report["findings"] if f["rule"] == "db_error_swallowed_or_fallback"}
+                ignored = {f["line"] for f in report["findings"] if f["rule"] == "db_ignored_write_error"}
+                self.assertEqual(swallowed, expect_swallowed)
+                self.assertEqual(ignored, expect_ignored)
+
+    def test_package_qualified_go_alert_helpers(self):
+        """Qualify exported Go helpers by package and match bare calls only in the owning package."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "pkgapp"
+            for sub in ("redalert", "routes", "jobs", "events"):
+                (root / sub).mkdir(parents=True)
+            (root / "main.go").write_text(
+                "package main\n"
+                "func main() {\n"
+                "    app := pocketbase.New()\n"
+                "    app.OnServe().BindFunc(routes.Register)\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            (root / "redalert" / "redalert.go").write_text(
+                "package redalert\n"
+                'import ("encoding/json"\n"os")\n'
+                "func Emit(level, journey, code string) {\n"
+                '    _ = json.NewEncoder(os.Stderr).Encode(map[string]any{"openship": "application.failure", "level": level, "journey": journey, "code": code})\n'
+                "}\n",
+                encoding="utf-8",
+            )
+            (root / "routes" / "middleware.go").write_text(
+                "package routes\n"
+                "func Register(se *core.ServeEvent) error {\n"
+                "    se.Router.BindFunc(func(e *core.RequestEvent) error {\n"
+                '        redalert.Emit("error", "GET /items", "http_500")\n'
+                "        return e.Next()\n"
+                "    })\n"
+                "    return se.Next()\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            (root / "jobs" / "sync.go").write_text(
+                "package jobs\n"
+                "func RegisterJobs(app *App) {\n"
+                '    app.Cron().MustAdd("good", "* * * * *", func() {\n'
+                '        redalert.Emit("error", "sync", "sync_failed")\n'
+                "    })\n"
+                '    app.Cron().MustAdd("bad_contract", "* * * * *", func() {\n'
+                '        redalert.Emit("ERROR", "sync", "bad-code")\n'
+                "    })\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            (root / "events" / "bus.go").write_text(
+                "package events\n"
+                "func RegisterBus(app *App, bus *Bus) {\n"
+                '    app.Cron().MustAdd("bus", "* * * * *", func() {\n'
+                '        bus.Emit("not-a-level", "https://example.test", "bad-code")\n'
+                "    })\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            report = audit.scan_repo("pkgapp", root)
+            self.assertTrue(report["instrumentation"]["go_redalert"])
+            by_rule = {(f["rule"], f["file"], f["line"]) for f in report["findings"]}
+            self.assertIn(("redalert_contract_violation", "jobs/sync.go", 7), by_rule)
+            self.assertIn(("cron_job_without_redalert", "events/bus.go", 3), by_rule)
+            self.assertFalse(any(f["file"] == "events/bus.go" and f["rule"] == "redalert_contract_violation" for f in report["findings"]))
+            self.assertFalse(any(f["file"] == "jobs/sync.go" and f["line"] == 3 for f in report["findings"]))
+
+            # Same-package middleware may call unqualified Emit, but bus.Emit still must not match.
+            same_pkg = Path(tmp) / "samepkg"
+            (same_pkg / "redalert").mkdir(parents=True)
+            (same_pkg / "main.go").write_text(
+                "package main\n"
+                "func main() {\n"
+                "    app := pocketbase.New()\n"
+                "    app.OnServe().BindFunc(redalert.Register)\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            (same_pkg / "redalert" / "redalert.go").write_bytes((root / "redalert" / "redalert.go").read_bytes())
+            (same_pkg / "redalert" / "middleware.go").write_text(
+                "package redalert\n"
+                "func Register(se *core.ServeEvent) error {\n"
+                "    se.Router.BindFunc(func(e *core.RequestEvent) error {\n"
+                '        Emit("error", "GET /items", "http_500")\n'
+                "        return e.Next()\n"
+                "    })\n"
+                "    return se.Next()\n"
+                "}\n"
+                "func Other(app *App, bus *Bus) {\n"
+                '    app.Cron().MustAdd("bus", "* * * * *", func() {\n'
+                '        bus.Emit("not-a-level", "https://example.test", "bad-code")\n'
+                "    })\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            same_report = audit.scan_repo("samepkg", same_pkg)
+            self.assertTrue(same_report["instrumentation"]["go_redalert"])
+            same_rules = {(f["rule"], f["file"], f["line"]) for f in same_report["findings"]}
+            self.assertIn(("cron_job_without_redalert", "redalert/middleware.go", 10), same_rules)
+            self.assertFalse(any(f["rule"] == "redalert_contract_violation" for f in same_report["findings"]))
+
+    def test_go_5xx_server_error_log_suppression(self):
+        """Suppress redundant Go error-log alerts only in bound servers returning HTTP 5xx in-block."""
+        with tempfile.TemporaryDirectory() as tmp:
+            bound_root = Path(tmp) / "bound"
+            bound_root.mkdir()
+            (bound_root / "redalert.go").write_bytes((SAMPLES / "redalert.go").read_bytes())
+            (bound_root / "main.go").write_text(
+                "package main\n"
+                "func main() {\n"
+                "    app := pocketbase.New()\n"
+                "    app.OnServe().BindFunc(func(se *core.ServeEvent) error {\n"
+                "        bindRedalert(se)\n"
+                "        return se.Next()\n"
+                "    })\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            files = {
+                "direct_5xx.go": (
+                    "package main\n"
+                    "func handleDirect(app *App, e *core.RequestEvent, err error) error {\n"
+                    "    if err != nil {\n"
+                    '        app.Logger().Error("upstream failed", "err", err)\n'
+                    '        return e.JSON(http.StatusBadGateway, map[string]string{"err": "bad"})\n'
+                    "    }\n"
+                    "    return nil\n"
+                    "}\n",
+                    False,
+                ),
+                "helper_5xx.go": (
+                    "package main\n"
+                    "func errMailFailed(e *core.RequestEvent) error {\n"
+                    '    return e.JSON(http.StatusInternalServerError, map[string]string{"err": "mail"})\n'
+                    "}\n"
+                    "func handleHelper(app *App, e *core.RequestEvent, err error) error {\n"
+                    "    if err != nil {\n"
+                    '        app.Logger().Error("mail failed", "err", err)\n'
+                    "        return errMailFailed(e)\n"
+                    "    }\n"
+                    "    return nil\n"
+                    "}\n",
+                    False,
+                ),
+                "swallowed.go": (
+                    "package main\n"
+                    "func handleSwallowed(app *App, err error) error {\n"
+                    "    if err != nil {\n"
+                    '        app.Logger().Error("swallowed", "err", err)\n'
+                    "        return nil\n"
+                    "    }\n"
+                    "    return nil\n"
+                    "}\n",
+                    True,
+                ),
+                "ok_status.go": (
+                    "package main\n"
+                    "func handleOK(app *App, e *core.RequestEvent, err error) error {\n"
+                    "    if err != nil {\n"
+                    '        app.Logger().Error("ok status", "err", err)\n'
+                    '        return e.JSON(http.StatusOK, map[string]string{"ok": "true"})\n'
+                    "    }\n"
+                    "    return nil\n"
+                    "}\n",
+                    True,
+                ),
+                "escaped.go": (
+                    "package main\n"
+                    "func handleEscaped(app *App, e *core.RequestEvent, err error) error {\n"
+                    "    if err != nil {\n"
+                    '        app.Logger().Error("escaped block", "err", err)\n'
+                    "    }\n"
+                    '    return e.JSON(http.StatusBadGateway, map[string]string{"err": "later"})\n'
+                    "}\n",
+                    True,
+                ),
+            }
+            for name, (src, _) in files.items():
+                (bound_root / name).write_text(src, encoding="utf-8")
+            bound_report = audit.scan_repo("bound", bound_root)
+            self.assertTrue(bound_report["instrumentation"]["go_redalert"])
+            bound_files = {
+                f["file"]
+                for f in bound_report["findings"]
+                if f["rule"] == "server_error_log_without_redalert"
+            }
+            self.assertEqual(bound_files, {name for name, (_, flagged) in files.items() if flagged})
+
+            unbound_root = Path(tmp) / "unbound"
+            unbound_root.mkdir()
+            (unbound_root / "main.go").write_text("package main\nfunc main() { _ = pocketbase.New() }\n", encoding="utf-8")
+            for name, (src, _) in files.items():
+                (unbound_root / name).write_text(src, encoding="utf-8")
+            unbound_report = audit.scan_repo("unbound", unbound_root)
+            self.assertFalse(unbound_report["instrumentation"]["go_redalert"])
+            unbound_files = {
+                f["file"]
+                for f in unbound_report["findings"]
+                if f["rule"] == "server_error_log_without_redalert"
+            }
+            self.assertEqual(unbound_files, set(files))
+
+    def test_synchronized_waitgroup_goroutines(self):
+        """Suppress WaitGroup workers that propagate errors and downgrade non-propagating ones."""
+        cases = {
+            "propagated.go": (
+                "package workers\n"
+                "func fetchAll(ctx context.Context, urls []string) error {\n"
+                "    var wg sync.WaitGroup\n"
+                "    var fetchErr error\n"
+                "    for _, u := range urls {\n"
+                "        wg.Add(1)\n"
+                "        go func() {\n"
+                "            defer wg.Done()\n"
+                "            if _, err := get(ctx, u)\x3b err != nil {\n"
+                "                fetchErr = err\n"
+                "            }\n"
+                "            <-ctx.Done()\n"
+                "        }()\n"
+                "    }\n"
+                "    wg.Wait()\n"
+                "    if fetchErr != nil {\n"
+                "        return fetchErr\n"
+                "    }\n"
+                "    return nil\n"
+                "}\n",
+                {},
+            ),
+            "no_error_prop.go": (
+                "package workers\n"
+                "func releaseAll(items []Item) {\n"
+                "    var wg sync.WaitGroup\n"
+                "    for _, item := range items {\n"
+                "        wg.Add(1)\n"
+                "        go func() {\n"
+                "            defer wg.Done()\n"
+                "            release(item)\n"
+                "        }()\n"
+                "    }\n"
+                "    wg.Wait()\n"
+                "}\n",
+                {6: "low"},
+            ),
+            "ctx_done_only.go": (
+                "package workers\n"
+                "func detachedCtx(ctx context.Context) {\n"
+                "    go func() {\n"
+                "        <-ctx.Done()\n"
+                "        work()\n"
+                "    }()\n"
+                "}\n",
+                {3: "medium"},
+            ),
+            "no_local_wait.go": (
+                "package workers\n"
+                "func detachedWg(wg *sync.WaitGroup) {\n"
+                "    go func() {\n"
+                "        defer wg.Done()\n"
+                "        work()\n"
+                "    }()\n"
+                "}\n",
+                {3: "medium"},
+            ),
+        }
+        for name, (source, expected) in cases.items():
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp) / "workers"
+                root.mkdir()
+                (root / name).write_text(source, encoding="utf-8")
+                report = audit.scan_repo("workers", root)
+                goroutines = {
+                    f["line"]: f["severity"]
+                    for f in report["findings"]
+                    if f["rule"] == "goroutine_unobserved"
+                }
+                self.assertEqual(goroutines, expected)
+
 
 if __name__ == "__main__":
     unittest.main()
