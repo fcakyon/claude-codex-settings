@@ -784,8 +784,11 @@ test("wordy-helper-text flags long text under a heading that already has its con
     "Bad.tsx": [
       `<section><h3>Use your plan</h3><p>${long}</p><button>Connect</button></section>`,
       `<Card><div><Card.Title>Use your plan</Card.Title><Card.Description>${long}</Card.Description></div><Button>Connect</Button></Card>`,
+      `<section><h3>Use your plan</h3>{on ? <><p>${long}</p></> : null}<button>Connect</button></section>`,
     ].join("\n"),
     "Good.tsx": [
+      `<main><section><h3>About</h3><p>${long}</p></section><section><ul><li><button>Delete</button></li></ul></section></main>`,
+      '<section><h3>Sync</h3><p>{on ? "Your meetings sync every few minutes now" : "Sync is paused until you turn it on"}</p><button>Turn off</button></section>',
       "<section><h3>Connect your AI</h3><button>Connect</button></section>",
       "<section><h3>Delete recording</h3><p>This removes the audio and transcript for everyone.</p><button>Delete</button></section>",
       `<article><h2>How it works</h2><p>${long}</p><button>Copy</button></article>`,
@@ -796,7 +799,7 @@ test("wordy-helper-text flags long text under a heading that already has its con
       `<section><h3>Claude</h3><p role="alert">${long}</p><button>Try again</button></section>`,
     ].join("\n"),
   }, { rules: new Set(["wordy-helper-text"]) });
-  assert.deepEqual(findings.map((f) => [path.basename(f.file), f.line]), [1, 2].map((line) => ["Bad.tsx", line]));
+  assert.deepEqual(findings.map((f) => [path.basename(f.file), f.line]), [1, 2, 3].map((line) => ["Bad.tsx", line]));
 });
 
 test("detached-account-logout catches non-interactive chrome avatars and detached icon-only logout buttons while sparing menu triggers, tables, forms, and labeled sign-out", (t) => {

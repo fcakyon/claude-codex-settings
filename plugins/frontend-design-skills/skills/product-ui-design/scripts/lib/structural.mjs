@@ -1739,15 +1739,25 @@ const HELPER_TAG_RE = /^(?:p|(?:\w+\.)?\w*Description)$/;
 const HELPER_TITLE_RE = /^(?:h[2-6]|(?:\w+\.)?\w*(?:Title|Heading))$/;
 const isButtonLike = (n) => isInteractiveElement(n) && n.tagLow !== "a" && !/Link$/.test(n.tagName);
 
+const countWords = (text) => text.split(/\s+/).filter(Boolean).length;
+/** Count the words shown at once, since only one branch of an expression renders. */
+const shownWords = (node) =>
+  node.ownTexts.reduce((sum, t) => sum + countWords(t.text), 0) +
+  node.ownExprs.reduce((sum, e) => sum + Math.max(0, ...extractJsStringChunks(e.expr).map(countWords)), 0) +
+  node.children.reduce((sum, child) => sum + shownWords(child), 0);
+
 /** Flag long static text under a heading whose own block already holds the control. */
 function checkWordyHelperText(node, ancestors, emit) {
   if (!HELPER_TAG_RE.test(node.tagName) || [...ancestors, node].some((n) => n.tagLow === "article" || isNotice(n))) return;
-  const words = getSubtreeText(node).split(/\s+/).filter(Boolean).length;
+  const words = shownWords(node);
   if (words <= MAX_HELPER_WORDS) return;
-  const siblings = ancestors.at(-1)?.children ?? [];
+  const [parent, block] = ancestors.filter((a) => a.tagName).reverse();
+  const siblings = unwrapFragments(parent?.children ?? []);
   if (!siblings.slice(0, siblings.indexOf(node)).some((n) => HELPER_TITLE_RE.test(n.tagName))) return;
-  // The control sits beside the text or beside the heading block, never further away
-  if (!ancestors.slice(-2).some((block) => hasSubtreeTag(block, isButtonLike))) return;
+  // The control sits in the text's own block or directly beside it, never in a neighboring section
+  const isContent = (n) => /^(?:section|article|li|tr)$/.test(n.tagLow) || HELPER_TITLE_RE.test(n.tagName);
+  const holdsControl = (n) => isButtonLike(n) || (!isContent(n) && !hasSubtreeTag(n, isContent) && hasSubtreeTag(n, isButtonLike));
+  if (!hasSubtreeTag(parent, isButtonLike) && !unwrapFragments(block?.children ?? []).some(holdsControl)) return;
   emit(node.openOffset, "wordy-helper-text", "review", `${words} words of helper text beside a control.`, RULE_REMEDIES["wordy-helper-text"]);
 }
 

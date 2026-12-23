@@ -190,6 +190,8 @@ test("flags a rule and a document too long to hold in mind", () => {
   const words = (count) => Array(count).fill("word").join(" ");
   assert.deepEqual(rules(VALID), []);
   assert.deepEqual(rules(`${VALID}\n- ${words(90)}\n`), ["long-rule"]);
+  assert.deepEqual(rules(`${VALID}\n- ${Array(3).fill(words(30)).join("\n  ")}\n`), ["long-rule"], "a wrapped rule counts as one");
+  assert.deepEqual(rules(`${VALID}\n\`\`\`\`md\n\`\`\`js\n${words(90)}\n\`\`\`\n\`\`\`\`\n- ${words(90)}\n`), ["long-rule"], "nested fences stay code");
   assert.deepEqual(rules(`${VALID}\n| ${words(90)} |\n\n\`\`\`\n${words(90)}\n\`\`\`\n`), []);
   assert.deepEqual(rules(`${VALID}\n${`- ${words(40)}\n`.repeat(130)}`), ["long-document"]);
 });

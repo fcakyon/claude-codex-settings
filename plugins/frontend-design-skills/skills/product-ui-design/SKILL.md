@@ -21,7 +21,7 @@ A setting that needs an explanation needs a better name, a better default or no 
 Walk the shortest real path to the result, including Back, interruptions and one failure. Place, selection, focus and draft survive sign-in, navigation, panels and retries. Keep progress visible until the destination renders. See [resume after sign-in](references/control-examples.md#resume-after-sign-in).
 
 - **The most valuable step comes first.** Put the choice most people came for at the top, not below setup for experts.
-- **Failures carry their fix.** Retry temporary ones silently. Otherwise name the cause and put the fixing button, such as **Reconnect**, in the message. See [notices that carry their fix](references/control-examples.md#bad-vs-good-notices-that-carry-their-fix) and [save and retry](references/control-examples.md#save-and-retry).
+- **Failures carry their fix.** Retry temporary ones without asking. Otherwise name the cause and put the fixing button, such as **Reconnect**, in the message. See [notices that carry their fix](references/control-examples.md#bad-vs-good-notices-that-carry-their-fix) and [save and retry](references/control-examples.md#save-and-retry).
 - **The row is the control.** One line of facts: mark or time, title, then [owner or date](references/control-examples.md#bad-vs-good-row-metadata). The title opens the item, where other actions live. One frequent shortcut takes the date's place on hover and focus, so nothing moves. See [row actions](references/control-examples.md#bad-vs-good-row-actions).
 - **Let the app act.** Paste a link and it joins, drop a file and it uploads, an update installs while idle. Use motion to show what changed, such as [placing a new item](references/control-examples.md#bad-vs-good-placing-a-new-item).
 
@@ -75,7 +75,7 @@ Read the design document and shipping screens first, or start a new product from
 - **Say it once.** One logo or product name per view, and no caption that repeats a known mark.
 - **Icons need names.** Icon-only buttons get an `aria-label` and a tooltip. Use the provider's real logo.
 - **Restraint.** No decorative pills or edge stripes. See [alerts and callouts](references/control-examples.md#bad-vs-good-alerts-callouts-and-status-blocks).
-- **Contrast.** Text at 4.5:1 and control boundaries at 3:1 in every theme, also on the first paint after a theme switch. Pair status colors with a symbol or text.
+- **Contrast.** Text at 4.5:1 and control boundaries at 3:1 in every theme, also on the first paint after a theme switch. Pair status colors with a symbol or text, and check focus rings and checked marks on the real surface.
 - **Type.** Few sizes, assigned by role. Text people read or press is at least `14px`, and only short labels and trailing times drop to `13px`.
 - **Charts.** Label points directly, drop the repeated legend and leave room at the axis limits. See [comparison matrix and cost chart](references/control-examples.md#bad-vs-good-comparison-matrix-and-cost-chart).
 - **References** show behavior to borrow, never branding, colors or copy.
