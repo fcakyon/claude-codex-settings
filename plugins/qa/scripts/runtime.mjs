@@ -18,7 +18,7 @@ import {signIn, checkOAuthRedirect, assertDirectRedirect} from './auth.mjs';
 import {withNetwork} from './network.mjs';
 import {createMediaChecks} from './media.mjs';
 import {emulateTouch, gestures, touchGesture} from './touch.mjs';
-import {assertScrollReachable} from './scroll.mjs';
+import {assertScrollReachable, assertScrollStability} from './scroll.mjs';
 import {assertLayout, assertLabelFitsHeight, assertControlFit, assertInlineAlignment, assertLocaleFit, assertTextFit, overflow} from './layout.mjs';
 import {captureAudio} from './audio.mjs';
 import {assertPerformance, describeCost, heaviest, httpCost, isHeavy, matchesRequest, responseCost} from './performance.mjs';
@@ -342,6 +342,7 @@ export async function runSuite(root, {browser, filter = [], exclude = [], readOn
     signIn: page => signIn(qa, page),
     assertDirectRedirect: (response, target) => assertDirectRedirect(response, target, qa.assert),
     assertScrollReachable: (page, opts) => assertScrollReachable(page, opts, qa.assert),
+    assertScrollStability: (page, opts) => assertScrollStability(page, opts, qa.assert),
     assertLayout: layoutCheck(assertLayout),
     assertInlineAlignment: layoutCheck(assertInlineAlignment),
     assertTextFit: layoutCheck(assertTextFit),

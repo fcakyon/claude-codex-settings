@@ -19,4 +19,6 @@ Set `skill_dir` to this SKILL.md's parent directory. Retrieve the closest applic
 
 Turn the relevant behavior into an observable outcome in the project's existing journey. For a keyboard form error, exercise submission, focus recovery, correction and successful saving.
 
+The `state-aware-sticky-headers` guide says a stuck header may change any box property once its parent sets `overflow-anchor: none`. The content under it then jumps by the size of the change in Chromium and WebKit, so keep the header's size in the flow constant and float the part that changes.
+
 The guide corpus and CLI come from the [GoogleChrome release](https://github.com/GoogleChrome/modern-web-guidance/releases). The marketplace maintains this entry point. [Upstream skill and compatibility policy](https://github.com/GoogleChrome/modern-web-guidance/tree/main/skills/modern-web-guidance)
