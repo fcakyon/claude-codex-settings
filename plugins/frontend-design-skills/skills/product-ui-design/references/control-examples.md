@@ -135,7 +135,7 @@ Lead with one box that starts the main task, then at most two short lists, such 
 
 ## Bad vs good: a card that explains itself
 
-A heading that names the action and a row per choice need no sentence. Text appears only when something failed.
+A heading that names the action and a row per choice need no sentence. A short fact such as the plan type stays as a chip, and sentences appear only when something failed.
 
 ```tsx
 // Bad: a label that describes billing, a paragraph, and a status line per row
@@ -145,11 +145,11 @@ A heading that names the action and a row per choice need no sentence. Text appe
   <div><span>Claude</span><p>Not connected yet. Connect to use it in Ask.</p><Button>Connect</Button></div>
 </section>
 
-// Good: the action as the heading, a name beside its control, and only a failure in words
+// Good: the action as the heading, a mark, name and plan beside the control, and only a failure in words
 <section aria-labelledby="connect-ai">
   <h3 id="connect-ai">Connect your AI</h3>
   <div className="flex min-h-11 items-center justify-between gap-3">
-    <span>Claude</span>
+    <span className="flex items-center gap-2"><ClaudeMark />Claude {plan ? <Chip>{plan}</Chip> : null}</span>
     {connected ? <Connected /> : <Button onPress={connect}>Connect</Button>}
   </div>
   {error ? <p role="alert">{error}</p> : null}
