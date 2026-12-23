@@ -1265,6 +1265,17 @@ class AuditTests(unittest.TestCase):
                 }
                 self.assertEqual(goroutines, expected)
 
+    def test_schedule_sample_dedupe_config(self) -> None:
+        """Validate samples/schedule.json parses cleanly with journey-scoped dedupe templates."""
+        sample = json.loads((SAMPLES / "schedule.json").read_text(encoding="utf-8"))
+        dedupe = sample["schedule"]["dedupe"]
+        self.assertEqual(dedupe["replayKey"], "{{body.id}}")
+        for key in ("threadKey", "coalesceKey"):
+            self.assertEqual(dedupe[key], "{{body.resourceId}}:{{body.payload.journey}}:{{body.payload.code}}")
+        self.assertIsInstance(dedupe["coalesceWindowSeconds"], int)
+        self.assertGreaterEqual(dedupe["coalesceWindowSeconds"], 10)
+        self.assertLessEqual(dedupe["coalesceWindowSeconds"], 3600)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,6 @@
 {
   "name": "redalert",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "Send failed user journeys from OpenShip to signed T3 Code webhooks.",
   "homepage": "https://github.com/fcakyon/claude-codex-settings#plugins",
   "repository": "https://github.com/fcakyon/claude-codex-settings",

@@ -37,7 +37,10 @@
       }
     ],
     "dedupe": {
-      "replayKey": "{{body.id}}"
+      "replayKey": "{{body.id}}",
+      "threadKey": "{{body.resourceId}}:{{body.payload.journey}}:{{body.payload.code}}",
+      "coalesceKey": "{{body.resourceId}}:{{body.payload.journey}}:{{body.payload.code}}",
+      "coalesceWindowSeconds": 60
     },
     "maxDeliveryAgeMinutes": 1440
   }
