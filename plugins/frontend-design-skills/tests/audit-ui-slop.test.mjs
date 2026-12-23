@@ -779,7 +779,7 @@ test("dead-end-notice flags a notice that names a fix but only closes, sparing o
 });
 
 test("wordy-helper-text flags long text under a heading that already has its control", (t) => {
-  const long = "Ask answers on the plan you already pay for while this Mac is on and signed in.";
+  const long = "Ask answers on the plan you already pay for while this Mac is on and signed in, and our model answers otherwise.";
   const { findings } = runAudit(t, {
     "Bad.tsx": [
       `<section><h3>Use your plan</h3><p>${long}</p><button>Connect</button></section>`,

@@ -421,7 +421,7 @@ export const RULE_REMEDIES = {
     example: "<button>Update</button>",
   },
   "wordy-helper-text": {
-    suggestion: "Delete the line if people press the right control without it. Otherwise keep one line of about 12 words. See interface-copy.md in writing-guidelines.",
+    suggestion: "Delete the line if people press the right control without it. Otherwise keep one short line, and keep facts such as a plan type as a chip.",
     example: '<h3>Connect your AI</h3><div className="flex items-center justify-between"><span>Claude</span><button type="button">Connect</button></div>',
   },
   "dead-end-notice": {

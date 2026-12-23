@@ -229,77 +229,58 @@ function md3Family(name) {
 export function extractYamlAndSections(markdown) {
   const norm = String(markdown || "").replace(/\r\n/g, "\n");
   const blocks = [];
-  const fm = norm.match(/^---\n([\s\S]*?)\n---(?=\n|$)/);
-  if (fm) blocks.push({ source: "frontmatter", parsed: parseSimpleYaml(fm[1]) });
+  let body = norm;
+
+  const fm = norm.match(/^---\n([\s\S]*?)\n---(?:\n|$)/);
+  if (fm) {
+    blocks.push({ source: "frontmatter", parsed: parseSimpleYaml(fm[1]) });
+    body = norm.slice(fm[0].length);
+  }
 
   const sections = [];
-  // The file's lines with front matter and code left empty, so an index still gives the line number
-  const prose = [];
-  let fence = null;
-  for (const line of norm.replace(fm?.[0] ?? "", (yaml) => yaml.replace(/[^\n]/g, "")).split("\n")) {
-    const [, marker, info] = line.match(/^\s*(`{3,}|~{3,})(.*)$/) ?? [];
-    const opens = !fence && marker && !(marker[0] === "`" && info.includes("`"));
-    prose.push(fence || opens ? "" : line);
-    if (opens) {
-      fence = { marker, lang: info.trim().toLowerCase(), lines: [] };
-    } else if (fence && marker?.startsWith(fence.marker) && !info.trim()) {
-      if (fence.lang === "yaml" || fence.lang === "yml") {
-        blocks.push({ source: "codeblock", parsed: parseSimpleYaml(fence.lines.join("\n")) });
+  let inFence = false;
+  let fenceLang = "";
+  let fenceLines = [];
+
+  for (const line of body.split("\n")) {
+    const fence = line.match(/^```([\w-]*)\s*$/);
+    if (!inFence && fence) {
+      inFence = true;
+      fenceLang = fence[1].toLowerCase();
+      fenceLines = [];
+      continue;
+    }
+    if (inFence) {
+      if (/^```\s*$/.test(line)) {
+        inFence = false;
+        if (fenceLang === "yaml" || fenceLang === "yml") {
+          blocks.push({ source: "codeblock", parsed: parseSimpleYaml(fenceLines.join("\n")) });
+        }
+        fenceLang = "";
+        fenceLines = [];
+      } else {
+        fenceLines.push(line);
       }
-      fence = null;
-    } else if (fence) {
-      fence.lines.push(line);
-    } else {
-      const h2 = line.match(/^##\s+(.+?)\s*$/);
-      if (h2) sections.push(h2[1].trim());
+      continue;
+    }
+    const h2 = line.match(/^##\s+(.+?)\s*$/);
+    if (h2) {
+      sections.push(h2[1].trim());
     }
   }
 
-  return { hasFrontmatter: Boolean(fm), blocks, sections, prose };
+  return { hasFrontmatter: Boolean(fm), blocks, sections };
 }
 
-const MAX_RULE_WORDS = 80;
 const MAX_DOCUMENT_WORDS = 5000;
-const countWords = (text) => text.split(/\s+/).filter(Boolean).length;
-
-/** Warn about rules and files too long for a reader, or an agent, to hold while designing one screen. */
-function lintLength(markdown, prose) {
-  const findings = [];
-  const total = countWords(markdown);
-  if (total > MAX_DOCUMENT_WORDS) {
-    findings.push({
-      severity: "warning",
-      rule: "long-document",
-      path: "",
-      message: `${total} words. Keep DESIGN.md under ${MAX_DOCUMENT_WORDS}: delete what the code, a token or a neighboring rule already says.`,
-    });
-  }
-  let rule = null;
-  const closeRule = () => {
-    if (rule?.words > MAX_RULE_WORDS) {
-      findings.push({
-        severity: "warning",
-        rule: "long-rule",
-        path: `line ${rule.line}`,
-        message: `${rule.words} words in one rule. State one rule in at most ${MAX_RULE_WORDS} and delete the history and exceptions behind it.`,
-      });
-    }
-    rule = null;
-  };
-  prose.forEach((line, index) => {
-    // Table rows are lookups, read one cell at a time
-    if (/^\s*(?:$|#|\|)/.test(line)) return closeRule();
-    if (/^\s*(?:[-*+]|\d+[.)])\s/.test(line)) closeRule();
-    rule ??= { line: index + 1, words: 0 };
-    rule.words += countWords(line);
-  });
-  closeRule();
-  return findings;
-}
 
 export function lintDesignMarkdown(markdown) {
-  const { hasFrontmatter, blocks, sections, prose } = extractYamlAndSections(markdown);
-  const findings = lintLength(markdown, prose);
+  const { hasFrontmatter, blocks, sections } = extractYamlAndSections(markdown);
+  const findings = [];
+  const words = String(markdown || "").split(/\s+/).filter(Boolean).length;
+  if (words > MAX_DOCUMENT_WORDS) {
+    findings.push({ severity: "info", rule: "long-document", path: "", message: `${words} words. Merge repeated rules and drop history first.` });
+  }
   const topKeys = {};
   const seenKeys = new Map();
 

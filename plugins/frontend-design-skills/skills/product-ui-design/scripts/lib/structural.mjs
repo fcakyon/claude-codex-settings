@@ -1734,13 +1734,13 @@ function checkDeadEndNotice(node, ancestors, emit) {
   );
 }
 
-const MAX_HELPER_WORDS = 14;
+const MAX_HELPER_WORDS = 20;
 const HELPER_TAG_RE = /^(?:p|(?:\w+\.)?\w*Description)$/;
 const HELPER_TITLE_RE = /^(?:h[2-6]|(?:\w+\.)?\w*(?:Title|Heading))$/;
 const isButtonLike = (n) => isInteractiveElement(n) && n.tagLow !== "a" && !/Link$/.test(n.tagName);
 
 const countWords = (text) => text.split(/\s+/).filter(Boolean).length;
-/** Count the words shown at once, since only one branch of an expression renders. */
+/** Count the words shown at once. Of several strings in one expression only the longest counts. */
 const shownWords = (node) =>
   node.ownTexts.reduce((sum, t) => sum + countWords(t.text), 0) +
   node.ownExprs.reduce((sum, e) => sum + Math.max(0, ...extractJsStringChunks(e.expr).map(countWords)), 0) +

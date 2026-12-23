@@ -263,12 +263,7 @@ components:
 
 ### Tabs
 
-One control serves each purpose at every level:
-
-- The bottom dock holds the top-level spaces, each an icon over a short label. The current one sits on a `dock-item-active` fill with its icon in `primary`.
-- Collections inside a space, such as **Trails** and **Lifts**, use underline tabs with a `2px` `primary` bar.
-- View modes and record sections, such as **Map** and **List**, use one segmented track that lifts the chosen segment with `elev-1`.
-- Ask sits outside the dock as a detached circle. Labels such as `Trails` and `Weather` stay separated at 320px.
+One control serves each purpose at every level. The bottom dock holds the top-level spaces, each an icon over a short label, and the current one sits on a `dock-item-active` fill whose corners follow the capsule with its icon in `primary`. Collections inside a space, such as **Trails** and **Lifts**, use underline tabs with a `2px` `primary` bar. View modes and record sections, such as **Map** and **List**, use one segmented track that lifts the chosen segment with `elev-1`. Ask sits outside the dock as a detached circle. Check the dock at 320px as well as 390px, so labels such as `Trails` and `Weather` stay separated.
 
 ### Selected rows
 
