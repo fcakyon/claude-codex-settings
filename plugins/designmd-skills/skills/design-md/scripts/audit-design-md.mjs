@@ -272,9 +272,42 @@ export function extractYamlAndSections(markdown) {
   return { hasFrontmatter: Boolean(fm), blocks, sections };
 }
 
+const MAX_RULE_WORDS = 80;
+const MAX_DOCUMENT_WORDS = 5000;
+const countWords = (text) => text.split(/\s+/).filter(Boolean).length;
+
+/** Warn about rules and files too long for a reader, or an agent, to hold while designing one screen. */
+function lintLength(markdown) {
+  const findings = [];
+  const total = countWords(markdown);
+  if (total > MAX_DOCUMENT_WORDS) {
+    findings.push({
+      severity: "warning",
+      rule: "long-document",
+      path: "",
+      message: `${total} words. Keep DESIGN.md under ${MAX_DOCUMENT_WORDS}: delete what the code, a token or a neighboring rule already says.`,
+    });
+  }
+  let fence = false;
+  markdown.split("\n").forEach((line, index) => {
+    if (/^\s*```/.test(line)) fence = !fence;
+    // Table rows are lookups, read one cell at a time
+    if (fence || /^\s*\|/.test(line)) return;
+    const words = countWords(line);
+    if (words <= MAX_RULE_WORDS) return;
+    findings.push({
+      severity: "warning",
+      rule: "long-rule",
+      path: `line ${index + 1}`,
+      message: `${words} words in one rule. State one rule in at most ${MAX_RULE_WORDS} and delete the history and exceptions behind it.`,
+    });
+  });
+  return findings;
+}
+
 export function lintDesignMarkdown(markdown) {
   const { hasFrontmatter, blocks, sections } = extractYamlAndSections(markdown);
-  const findings = [];
+  const findings = lintLength(markdown);
   const topKeys = {};
   const seenKeys = new Map();
 

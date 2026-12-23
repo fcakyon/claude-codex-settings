@@ -10,7 +10,7 @@ license: MIT
 
 Review the files or patterns provided by the user for compliance.
 
-For interface copy, landing pages, marketing sections and product docs, also apply [product pages and docs](references/product-pages.md).
+For words inside an app, apply [interface copy](references/interface-copy.md) first. It wins over the rules below. For landing pages, marketing sections, emails and product docs, also apply [product pages and docs](references/product-pages.md).
 
 Read files, check against rules below. Output concise but complete: sacrifice grammar for brevity. High signal-to-noise.
 

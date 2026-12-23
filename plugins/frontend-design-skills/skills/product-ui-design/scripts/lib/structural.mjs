@@ -1692,6 +1692,7 @@ function checkDetachedAccountLogout(roots, masked, emit) {
 
 const NOTICE_TAG_RE = /^(?:Inline)?(?:Alert|Banner|Callout|Notice|Toast|Snackbar)$/;
 const NOTICE_ROLES = new Set(["alert", "alertdialog", "status"]);
+const isNotice = (n) => NOTICE_TAG_RE.test(n.tagName) || hasNodeRole(n, NOTICE_ROLES);
 // The person must act: "Reconnect your calendar", "Sign in again", "Allow microphone access", "Grant permission"
 const NOTICE_FIX_RE =
   /\b(?:reconnect|re-?authenticate|re-?authori[sz]e|(?:sign|log) in again|(?:allow|enable|grant|restore|update)\b[^.!?]{0,40}\b(?:access|permissions?))\b/i;
@@ -1702,7 +1703,6 @@ const NOTICE_CLOSE_RE =
 const NOTICE_SLOT_RE = /\b(?:actions?|children|cta|buttons?|footer|link)\b/i;
 
 function checkDeadEndNotice(node, ancestors, emit) {
-  const isNotice = (n) => NOTICE_TAG_RE.test(n.tagName) || hasNodeRole(n, NOTICE_ROLES);
   if (!isNotice(node) || ancestors.some(isNotice)) return;
   const controlsIn = (n) => n.children.flatMap((c) => (isInteractiveElement(c) ? [c] : controlsIn(c)));
   // An alert role often sits on the message alone, with its controls beside it
@@ -1734,6 +1734,23 @@ function checkDeadEndNotice(node, ancestors, emit) {
   );
 }
 
+const MAX_HELPER_WORDS = 14;
+const HELPER_TAG_RE = /^(?:p|(?:\w+\.)?\w*Description)$/;
+const HELPER_TITLE_RE = /^(?:h[2-6]|(?:\w+\.)?\w*(?:Title|Heading))$/;
+const isButtonLike = (n) => isInteractiveElement(n) && n.tagLow !== "a" && !/Link$/.test(n.tagName);
+
+/** Flag long static text under a heading whose own block already holds the control. */
+function checkWordyHelperText(node, ancestors, emit) {
+  if (!HELPER_TAG_RE.test(node.tagName) || [...ancestors, node].some((n) => n.tagLow === "article" || isNotice(n))) return;
+  const words = getSubtreeText(node).split(/\s+/).filter(Boolean).length;
+  if (words <= MAX_HELPER_WORDS) return;
+  const siblings = ancestors.at(-1)?.children ?? [];
+  if (!siblings.slice(0, siblings.indexOf(node)).some((n) => HELPER_TITLE_RE.test(n.tagName))) return;
+  // The control sits beside the text or beside the heading block, never further away
+  if (!ancestors.slice(-2).some((block) => hasSubtreeTag(block, isButtonLike))) return;
+  emit(node.openOffset, "wordy-helper-text", "review", `${words} words of helper text beside a control.`, RULE_REMEDIES["wordy-helper-text"]);
+}
+
 export function scanMarkupStructure(masked, ext, ruleFilter, emit) {
   if (!masked.includes("<")) return;
   const on = (rule) => !ruleFilter || ruleFilter.has(rule);
@@ -1752,6 +1769,7 @@ export function scanMarkupStructure(masked, ext, ruleFilter, emit) {
     }
     if (on("unaligned-inline-icon")) checkUnalignedFlexControl(node, iconSymbols, emit);
     if (on("dead-end-notice")) checkDeadEndNotice(node, ancestors, emit);
+    if (on("wordy-helper-text")) checkWordyHelperText(node, ancestors, emit);
     if (on("tight-label-box")) checkTightLabelBox(node, ancestors, emit, hiddenBaseAbove);
     ancestors.push(node);
     for (const ch of node.children) walk(ch, hidden, hiddenBase);

@@ -91,7 +91,7 @@ test('repeat sync keeps repo-owned frontend guidance', async (t) => {
     .sort()
     .map((name) => `product-ui-design/scripts/lib/${name}`)
   assert.ok(libFiles.length > 0, 'product-ui-design/scripts/lib contains helper modules')
-  for (const owned of ['writing-guidelines/references/product-pages.md', 'product-ui-design/SKILL.md', 'product-ui-design/references/control-examples.md', 'product-ui-design/scripts/audit-ui-slop.mjs', ...libFiles, 'frontend-testing-debugging/SKILL.md']) {
+  for (const owned of ['writing-guidelines/references/interface-copy.md', 'writing-guidelines/references/product-pages.md', 'product-ui-design/SKILL.md', 'product-ui-design/references/control-examples.md', 'product-ui-design/scripts/audit-ui-slop.mjs', ...libFiles, 'frontend-testing-debugging/SKILL.md']) {
     assert.equal(first[owned], await readFile(join(repo, skills, owned), 'utf8'), `${owned} survives the sync unchanged`)
   }
   const { stdout: uiZipList } = await exec('unzip', ['-Z1', join(work, skills, 'product-ui-design', 'product-ui-design.zip')])

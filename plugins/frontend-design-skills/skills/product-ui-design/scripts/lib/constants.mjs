@@ -20,6 +20,7 @@ export const RULES = [
   "unaligned-inline-icon",
   "detached-account-logout",
   "dead-end-notice",
+  "wordy-helper-text",
   "version-in-copy",
   "layout-containment-trap",
 ];
@@ -157,6 +158,7 @@ export const STRUCTURAL_RULES = new Set([
   "unaligned-inline-icon",
   "detached-account-logout",
   "dead-end-notice",
+  "wordy-helper-text",
 ]);
 // An update message that names a version, written as x.y.z or as an interpolated `version`, `latestVersion` or `app.version`
 const VERSION = String.raw`v?(?:\d+\.\d+\.\d+|(?:\$?\{|\\\()(?:[\w.]*\.)?(?:version|\w*Version)[})])`;
@@ -417,6 +419,10 @@ export const RULE_REMEDIES = {
   "version-in-copy": {
     suggestion: "Name the action alone. Keep the version in About and diagnostics.",
     example: "<button>Update</button>",
+  },
+  "wordy-helper-text": {
+    suggestion: "Delete the line if people press the right control without it. Otherwise keep one line of about 12 words. See interface-copy.md in writing-guidelines.",
+    example: '<h3>Connect your AI</h3><div className="flex items-center justify-between"><span>Claude</span><button type="button">Connect</button></div>',
   },
   "dead-end-notice": {
     suggestion: "Put the fixing action in the notice, for the exact account and access the error names, and keep closing as a small secondary mark. See notices that carry their fix in control-examples.md.",

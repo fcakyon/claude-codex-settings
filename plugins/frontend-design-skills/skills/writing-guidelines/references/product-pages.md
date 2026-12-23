@@ -1,6 +1,6 @@
 # Product pages and docs
 
-Apply these rules with the main guidelines when the files are a landing page, a marketing section, interface labels, or product docs. `product-ui-design` owns page layout, navigation, and color contrast, and this file owns the words.
+Apply these rules with the main guidelines when the files are a landing page, a marketing section, an email or product docs. Words inside an app follow [interface copy](interface-copy.md), and `product-ui-design` owns layout, navigation and contrast.
 
 ## Transactional email
 
@@ -44,15 +44,3 @@ Review product docs against these rules:
 - An instruction needed on several pages lives on one canonical page, and the others link to it with a one-line summary instead of repeating its steps
 - Give privacy choices such as opting out of analytics in one clear instruction. State what is collected, who receives it, how long it is kept and how to remove it once in the policy
 - Flag a quoted label the UI no longer shows
-
-## Interface labels and chrome
-
-Apply these checks when reviewing visible view headings, toolbar labels, and status indicators:
-
-- Name the action in the user's words. Replace a database label like **Save 3 contacts as known people** with **Save 3 contacts** when the extra words only describe how records are stored. Replace **Queued** with **File received. You can close this tab.** if processing continues after they leave. Remove phrases from the prompt or project brief unless they help someone use the screen.
-- **Trim words, not meaning**: a universal icon such as `+`, search or close can stand alone with an accessible name and a tooltip. A count keeps a visible noun or sits in a row that already names it (`Pending 3`, not a bare `3`), because hover tooltips never appear on touch
-- **Failures**: give each count a noun and a cause. Replace `30 failed` and **Retry failed** with `30 imports need an API key.` and **Add key**. When the app retries on its own, say so and offer no button (`The service is busy. Trying again in 5 minutes.`)
-- **Leave out what only the team reads**, such as versions, IDs and queue counts. Write `Update ready`, not `Version 2.4.1 is ready`
-- **Name the item, not its default story**: drop copy that restates the default origin or what the app did not do, such as `Added by you` or `link saved, content not read`. Lead with what the item is (`Q3 budget`, `Google Doc`, `owner/repo#12`) and add a next step only when one exists (`Connect Drive to read it`)
-- **One line per screen**: follow a screen, popup or modal heading with at most one line of about 10 to 12 words (`We'll email you when your seat opens.`). Cut sentences that restate the heading or narrate obvious mechanics (`We are letting people in gradually`), and drop captions a mark already says, such as `Google account` under a Google `G`
-- **Keep loading wording off compact spinner buttons**: show the spinner alone (`aria-label="Syncing…"`) rather than squeezing `Syncing…` beside an icon inside a fixed-size toolbar button

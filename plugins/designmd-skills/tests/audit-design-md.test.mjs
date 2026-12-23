@@ -184,3 +184,12 @@ test("dark-overlay-flat warns when dark.overlay matches dark.surface and passes 
   );
   assert.deepEqual(flat("#25221f"), []);
 });
+
+test("flags a rule and a document too long to hold in mind", () => {
+  const rules = (markdown) => lintDesignMarkdown(markdown).findings.map((f) => f.rule).filter((rule) => rule.startsWith("long-"));
+  const words = (count) => Array(count).fill("word").join(" ");
+  assert.deepEqual(rules(VALID), []);
+  assert.deepEqual(rules(`${VALID}\n- ${words(90)}\n`), ["long-rule"]);
+  assert.deepEqual(rules(`${VALID}\n| ${words(90)} |\n\n\`\`\`\n${words(90)}\n\`\`\`\n`), []);
+  assert.deepEqual(rules(`${VALID}\n${`- ${words(40)}\n`.repeat(130)}`), ["long-document"]);
+});
