@@ -30,6 +30,8 @@ Emit a synthetic failure with the reserved code `redalert_test` from a controlle
 
 Verify a single recovered warning stays quiet and three matching warnings in five minutes alert once. Test expected cancellation, an unrelated project and duplicate delivery (same delivery ID returns `duplicate`, a burst within the coalesce window returns `coalesced`, and a follow-up while the thread is open queues in that thread). A bounded log tail can miss bursts. Keep independent service health and deployment notifications enabled.
 
+OpenShip reads container stdout and stderr. If a framework writes application logs only to an internal database, see [Instrument an app](../SKILL.md#instrument-an-app) for mirroring redacted 5xx diagnostics to stderr.
+
 To pause delivery, set `enabled` to false on the exact subscription and disable the T3 task. Rotate both ends together and repeat verification after changing either URL or key. Before repeating `redalert_test`, settle or close any open test thread and use a distinct test operation or wait past OpenShip's quiet window.
 
 ## Allow a fix PR
