@@ -13,6 +13,8 @@ Carry place, selection, focus and draft through sign-in, navigation, panels and 
 
 **The row is the control.** At rest a list row is one line of facts: mark or time, title, then the [owner or date](references/control-examples.md#bad-vs-good-row-metadata). Clicking the title opens the item, where every other action lives. The one frequent shortcut takes the time's or date's place on hover and keyboard focus, so nothing moves, and shows by itself when its moment comes, such as **Join** just before a call. In a wide list keep facts and shortcut beside the title, never across empty space. A checkmark means complete. See [row actions](references/control-examples.md#bad-vs-good-row-actions).
 
+**Trim before you add.** Look first for a sentence or a duplicate settings screen to remove, and put the choice most people came for at the top. Stop before a screen turns bare: marks and short facts, such as a plan type, stay. See [a card that explains itself](references/control-examples.md#bad-vs-good-a-card-that-explains-itself).
+
 **Let the app act.** Before adding a button, ask whether the app can do it by itself (paste a link and it joins, drop a file and it uploads, an update installs while idle), then whether the item's own page already holds it. Motion shows what changed, such as a finished todo striking through before the next one slides up.
 
 ## One intent, one control
@@ -108,7 +110,7 @@ node scripts/audit-ui-slop.mjs <dir-or-file...> [--json] [--rule <id[,id...]>] [
 
 - Skips dependencies, build output and minified assets. Use `--include-tests` to scan tests.
 - Comments are masked. Add `ui-slop-ignore` or `ui-slop-ignore <rule-id>` on the finding's line or the line above for intentional exceptions.
-- `dead-end-notice` reads static JSX and HTML text only. Read messages that come from a server, and native Swift or Kotlin views, yourself.
+- `dead-end-notice` and `wordy-helper-text` read static JSX and HTML text only. Read messages that come from a server, and native Swift or Kotlin views, yourself.
 - Exit `1` means findings at or above `--fail-on` (default `review`), `0` none at that threshold, `2` usage error. `--fail-on fix` passes CI on review-only findings.
 
 ### Rules
@@ -132,6 +134,7 @@ node scripts/audit-ui-slop.mjs <dir-or-file...> [--json] [--rule <id[,id...]>] [
 | `unaligned-inline-icon`   | review       | Horizontal icon plus text controls without center alignment (verify library triggers with `qa.assertInlineAlignment`) | Column stacks, icon-only controls, multi-line cards                            | `items-center`                                                        |
 | `detached-account-logout` | review       | Dead avatars in header, aside or nav and detached icon-only logout buttons                                            | Menu-trigger avatars, labeled **Sign out**                                     | Avatar menu with **Settings** and **Sign out**                        |
 | `dead-end-notice`         | review       | Alerts that say reconnect, sign in again or allow access but only close                                               | Notices that hold or receive an action                                         | The fixing action beside a small close mark                           |
+| `wordy-helper-text`       | review       | More than 20 words of helper text under a heading beside its control                                                  | Articles, alerts, one short line, link-only blocks                             | One short line, or none                                               |
 | `crowded-row-actions`     | review       | Rows with two labeled buttons, three buttons, or two non-icon buttons and a link                                      | Decision pairs, full-row triggers, hidden actions, up to two named icons       | [Row actions](references/control-examples.md#bad-vs-good-row-actions) |
 | `tight-label-box`         | review       | Fixed narrow rails or controls with visible labels, unwrapped labeled button rows, multi-column date grids            | Icon-only, short codes, rows that wrap, stack or scroll, mobile 1-column grids | Room for translations, wrapping rows                                  |
 | `version-in-copy`         | review       | `Update to 2.4.1` and `Version {version} is ready`                                                                    | The version itself on About and changelog pages                                | **Update**                                                            |

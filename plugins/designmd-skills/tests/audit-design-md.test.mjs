@@ -184,3 +184,9 @@ test("dark-overlay-flat warns when dark.overlay matches dark.surface and passes 
   );
   assert.deepEqual(flat("#25221f"), []);
 });
+
+test("long-document notes a long file without failing the audit", () => {
+  const notes = (markdown) => lintDesignMarkdown(markdown).findings.filter((f) => f.rule === "long-document").map((f) => f.severity);
+  assert.deepEqual(notes(VALID), []);
+  assert.deepEqual(notes(`${VALID}\n${"word ".repeat(5000)}`), ["info"]);
+});

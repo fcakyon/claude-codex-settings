@@ -272,9 +272,15 @@ export function extractYamlAndSections(markdown) {
   return { hasFrontmatter: Boolean(fm), blocks, sections };
 }
 
+const MAX_DOCUMENT_WORDS = 5000;
+
 export function lintDesignMarkdown(markdown) {
   const { hasFrontmatter, blocks, sections } = extractYamlAndSections(markdown);
   const findings = [];
+  const words = String(markdown || "").split(/\s+/).filter(Boolean).length;
+  if (words > MAX_DOCUMENT_WORDS) {
+    findings.push({ severity: "info", rule: "long-document", path: "", message: `${words} words. Merge repeated rules and drop history first.` });
+  }
   const topKeys = {};
   const seenKeys = new Map();
 

@@ -59,7 +59,11 @@ npx --yes @google/design.md export --format css-tailwind DESIGN.md
 npx --yes @google/design.md export --format dtcg DESIGN.md
 ```
 
-Target `errors: 0` and `warnings: 0`.
+Target `errors: 0` and `warnings: 0`. `long-document` (over 5000 words) is a note and never fails the audit.
+
+## Keep it readable
+
+An agent reads the whole file before touching one button, so give each bullet one rule and start it with what to do. When a file grows long, merge rules that say the same thing and drop dates, PR numbers and old behavior first. Move a detail that concerns one screen next to that screen's code. Keep rules, exceptions and examples that still change a decision.
 
 ## Critical Authoring Rules
 

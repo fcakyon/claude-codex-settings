@@ -49,7 +49,16 @@ Review product docs against these rules:
 
 Apply these checks when reviewing visible view headings, toolbar labels, and status indicators:
 
-- Name the action in the user's words. Replace a database label like **Save 3 contacts as known people** with **Save 3 contacts** when the extra words only describe how records are stored. Replace **Queued** with **File received. You can close this tab.** if processing continues after they leave. Remove phrases from the prompt or project brief unless they help someone use the screen.
+- **Cut sentences, keep facts.** Delete a line when people press the right control without it. A plan type, an account or a date stays as a short chip, since a bare name looks dull and says less.
+
+  | Before | After |
+  | --- | --- |
+  | **Use your ChatGPT or Claude plan** and a paragraph on billing | **Connect your AI** |
+  | `Claude`, "Claude Max Subscription", "Ready to answer" | `Claude` `Max` ✓ Connected |
+
+- **Keep the words that protect people**: what gets deleted, recorded, sent or charged
+- **One name per thing** in the menu, the heading, setup and the docs. Rename one of two neighbors that read alike
+- Name the action in the user's words, two to four of them when that is enough. Replace a database label like **Save 3 contacts as known people** with **Save 3 contacts** when the extra words only describe how records are stored. Replace **Queued** with **File received. You can close this tab.** if processing continues after they leave. Remove phrases from the prompt or project brief unless they help someone use the screen.
 - **Trim words, not meaning**: a universal icon such as `+`, search or close can stand alone with an accessible name and a tooltip. A count keeps a visible noun or sits in a row that already names it (`Pending 3`, not a bare `3`), because hover tooltips never appear on touch
 - **Failures**: give each count a noun and a cause. Replace `30 failed` and **Retry failed** with `30 imports need an API key.` and **Add key**. When the app retries on its own, say so and offer no button (`The service is busy. Trying again in 5 minutes.`)
 - **Leave out what only the team reads**, such as versions, IDs and queue counts. Write `Update ready`, not `Version 2.4.1 is ready`
