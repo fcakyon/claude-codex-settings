@@ -790,14 +790,7 @@ class AuditTests(unittest.TestCase):
                 "}\n",
                 encoding="utf-8",
             )
-            (root / "redalert" / "redalert.go").write_text(
-                "package redalert\n"
-                'import ("encoding/json"\n"os")\n'
-                "func Emit(level, journey, code string) {\n"
-                '    _ = json.NewEncoder(os.Stderr).Encode(map[string]any{"openship": "application.failure", "level": level, "journey": journey, "code": code})\n'
-                "}\n",
-                encoding="utf-8",
-            )
+            (root / "redalert" / "redalert.go").write_bytes((SAMPLES / "redalert_pkg.go").read_bytes())
             (root / "routes" / "middleware.go").write_text(
                 "package routes\n"
                 "func Register(se *core.ServeEvent) error {\n"
@@ -835,6 +828,7 @@ class AuditTests(unittest.TestCase):
             by_rule = {(f["rule"], f["file"], f["line"]) for f in report["findings"]}
             self.assertIn(("redalert_contract_violation", "jobs/sync.go", 7), by_rule)
             self.assertIn(("cron_job_without_redalert", "events/bus.go", 3), by_rule)
+            self.assertFalse(any(f["file"] == "routes/middleware.go" for f in report["findings"]))
             self.assertFalse(any(f["file"] == "events/bus.go" and f["rule"] == "redalert_contract_violation" for f in report["findings"]))
             self.assertFalse(any(f["file"] == "jobs/sync.go" and f["line"] == 3 for f in report["findings"]))
 
