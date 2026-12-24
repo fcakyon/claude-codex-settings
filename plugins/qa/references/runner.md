@@ -68,7 +68,7 @@ By default `qa.assertControlFit` checks `button, a, [role="button"], [role="tab"
 
 ## Speed and size
 
-`qa.assertPerformance` fails when a real action gets slow or heavy, and names the replies that cost the most with server wait and download apart. Seed the largest record a real user has, since small fixtures hide a cost that grows with the data.
+`qa.assertPerformance` fails when a real action gets slow or heavy, and names the replies that cost the most with server wait and download apart. Seed the largest record a real user has, and production row counts in tables the action filters or sorts, since small fixtures hide a cost that grows with the data. Time a lookup that finds nothing too: with `LIMIT 1` a hit stops early, while a miss without a fitting index reads every candidate row.
 
 ```js
 await qa.assertPerformance(
