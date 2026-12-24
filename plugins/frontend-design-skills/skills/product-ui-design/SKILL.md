@@ -82,6 +82,7 @@ Show position in long sequences with a quiet count such as `4/35`. Use motion to
 ## UI engineering hygiene
 
 - `tabular-nums` for numbers and `min-w-0` on truncating flex children.
+- Show the result of a quick answer at once and save in the background. Bring the item back with a note if the save fails, and ignore a second press that lands on the next item.
 - Keep saving, failure and completion mutually exclusive. See [editor states](references/control-examples.md#bad-vs-good-single-toast-slot-and-editor-states).
 - Never block paste. Set `spellCheck={false}` on emails and codes. See [OTP codes](references/control-examples.md#bad-vs-good-otp-verification-codes).
 - Transition color, opacity and transform by name, never layout properties or `all`.
