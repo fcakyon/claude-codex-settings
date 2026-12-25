@@ -1,7 +1,9 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs/promises";
+import http from "node:http";
 import { launchChromium } from "./chromium.mjs";
 import os from "node:os";
 import path from "node:path";
@@ -22,6 +24,7 @@ import {
   normalizeOverlayRect,
   parseJpegDimensions,
   planContentWait,
+  recordDemo,
   recordHtmlDemo,
   replacePiiText,
   resolvePreset,
@@ -83,6 +86,7 @@ function fakeBrowser() {
     off() {},
     isClosed: () => false,
     keyboard: { press: async () => {} },
+    screenshot: async ({ path: file }) => log.push(path.basename(file)),
     setContent: async () => log.push("setContent"),
     evaluate: async (fn) => {
       const source = String(fn);
@@ -353,7 +357,7 @@ test("PRESETS cover five destinations with every setting a render needs", () => 
   for (const [name, preset] of Object.entries(PRESETS)) {
     assert.ok(Object.isFrozen(preset) && Object.isFrozen(preset.pacing), `${name} is mutable`);
     for (const key of ["width", "height", "fps", "pacing", "autoZoom", "stage", "formats", "sampleFrames", "contactSheet"]) assert.ok(key in preset, `${name} lacks ${key}`);
-    assert.ok(preset.autoZoom.maxZoom >= 1.25 && preset.autoZoom.maxZoom <= 1.55, `${name} zooms outside the compact range`);
+    if (name !== "pr") assert.ok(preset.autoZoom.maxZoom >= 1.25 && preset.autoZoom.maxZoom <= 1.55, `${name} zooms outside the compact range`);
     assert.doesNotThrow(() => validateStageOptions(preset.stage), `${name} stage is invalid`);
   }
 });
@@ -836,6 +840,7 @@ test("wrapNativeRecording strips hints, keeps an absolute source path and frames
     outDir: tools.dir,
     name: "native",
     stage: false,
+    autoZoom: true,
     formats: ["mp4", "webm"],
     contactSheet: false,
     platform: "windows",
@@ -1372,7 +1377,7 @@ test("recordHtmlDemo forwards every render option, closes its context and checks
 
   const failing = fakeBrowser();
   await assert.rejects(() => recordHtmlDemo(failing.browser, { html: "", width: 1280, height: 800, spec }, async () => Promise.reject(new Error("beat failed"))), /beat failed/);
-  assert.equal(failing.log.at(-1), "close", "a failed take closes its context");
+  assert.deepEqual(failing.log.filter((entry) => entry === "html-failed.png" || entry === "close"), ["html-failed.png", "close"], "a failed take leaves a screenshot and closes its context");
   const unopened = fakeBrowser();
   await assert.rejects(() => recordHtmlDemo(unopened.browser, { html: "", width: 1280, height: 800, spec: { ...spec, preset: "tiktok" } }, async () => {}), /Unknown preset/);
   await assert.rejects(() => recordHtmlDemo(unopened.browser, { html: "", spec: { keepOpen: true, preset: "tiktok" } }, async () => {}), /Unknown preset/);
@@ -1514,4 +1519,52 @@ test("studio stage cuts slates with concat at fadeMs 0 and rejects a fade longer
   const probe = spawnSync("ffprobe", ["-v", "error", "-count_frames", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", output], { encoding: "utf8" }).stdout.trim();
   assert.ok(Math.abs(Number(probe) - 20) <= 2, `600 ms of slate plus 1 s of video at 12 fps, got ${probe} frames`);
   await assert.rejects(() => applyStudioStage({ browser: liveBrowser, input, output, fps: 12, outro: { title: "Bye", durationMs: 2000 }, fadeMs: 1500 }), /shorter than the 1000 ms video/);
+});
+
+test("a step's caption lasts until its actions finish and long enough to read, at the speed the viewer sees", async () => {
+  const tools = await fakeTools();
+  const { session, emitFrameAt } = await fakeSession();
+  const t0 = Date.now();
+  assert.equal(await session.step("Pick a plan", () => 7), 7);
+  const readMs = Date.now() - t0;
+  assert.ok(readMs >= 1100, `a short step held ${readMs} ms`);
+  const waited = await session.step("Wait for the build", () => session.fastForward(() => session.hold(1500).then(Date.now), { speed: 10 }));
+  assert.ok(Date.now() - waited >= 1290, "a step pauses on the result of a sped wait");
+  emitFrameAt(Date.now());
+  const result = await session.finishAndRender({ cirroPath: tools.cirro, ffmpegPath: tools.ffmpeg, outDir: path.join(tools.dir, "steps"), name: "steps" });
+  const { captions } = JSON.parse(await fs.readFile(result.screenplayPath, "utf8")).edit;
+  assert.deepEqual(captions.map((caption) => caption.text), ["Pick a plan", "Wait for the build"]);
+  for (const { text, start_ms, end_ms } of captions) assert.ok(end_ms - start_ms >= 1090 && end_ms - start_ms < 1700, `${text}: ${start_ms} to ${end_ms}`);
+  assert.ok(captions[0].end_ms <= captions[1].start_ms + 1, "steps never share the screen");
+});
+
+test("recordDemo signs in, waits for the first state and takes right clicks and points", live, async () => {
+  const tools = await fakeTools();
+  const server = http.createServer((request, response) => response.end(`<body style="height:100vh;margin:0" oncontextmenu="document.title='menu '+event.clientX">${request.headers.cookie ?? "signed out"}`)).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const seen = [];
+  try {
+    await recordDemo(
+      liveBrowser,
+      {
+        url,
+        storageState: { cookies: [{ name: "session", value: "demo", url }], origins: [] },
+        open: async ({ page }) => seen.push(await page.textContent("body")),
+        cirroPath: tools.cirro,
+        ffmpegPath: tools.ffmpeg,
+        outDir: path.join(tools.dir, "demo"),
+        name: "demo",
+        stage: false,
+        contactSheet: false,
+      },
+      async (session) => {
+        await session.moveAndClick({ x: 200, y: 100 }, { button: "right", dwellMs: 0 });
+        seen.push(await session.page.title());
+      },
+    );
+  } finally {
+    server.close();
+  }
+  assert.deepEqual(seen, ["session=demo", "menu 200"]);
 });

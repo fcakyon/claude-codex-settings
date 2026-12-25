@@ -352,7 +352,8 @@ function fallbackFrameArgs(layout, theme, output) {
   const [c0, c1] = theme.fallback.map((color) => hex(color, "theme.fallback"));
   const dropped = { ...win, y: win.y + Math.round(18 * k) };
   const graph = [
-    `gradients=s=${W}x${H}:c0=${c0}:c1=${c1}:x0=0:y0=0:x1=${W}:y1=${H}:nb_colors=2:speed=0,format=rgba[bg]`,
+    // ffmpeg 6 takes no lower speed, and this one leaves a still in place.
+    `gradients=s=${W}x${H}:c0=${c0}:c1=${c1}:x0=0:y0=0:x1=${W}:y1=${H}:nb_colors=2:speed=0.00001,format=rgba[bg]`,
     `color=c=black:s=${W}x${H},format=gray,geq=lum='${roundedRectAlpha(dropped, r, false)}',gblur=sigma=${Math.max(4, Math.round(30 * k))}[sa]`,
     `color=c=black:s=${W}x${H},format=rgba[sc]`,
     `[sc][sa]alphamerge,colorchannelmixer=aa=${Math.min(0.9, 0.34 * theme.shadow).toFixed(2)}[sh]`,
