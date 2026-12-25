@@ -632,24 +632,25 @@ test("finishAndRender rejects bad presets, formats, stages and cameras while the
   assert.equal(session.frames.length, 1, "validation must run before the capture stops");
 });
 
-test("finishAndRender runs the Cirro release the lock pins from the user cache", { skip: process.platform !== "linux" && "the cache folder is set through XDG_CACHE_HOME" }, async () => {
+test("finishAndRender runs the Cirro release the lock pins from the user cache", { skip: process.platform === "win32" && "Windows cannot run the stand-in programs" }, async () => {
   const tools = await fakeTools();
   const lock = await fs.readFile(new URL("../skills/cirro-setup/cirro-release.lock", import.meta.url), "utf8");
-  const cached = path.join(tools.dir, "ccs-capture", lock.split(/\s/)[0], `cirro-linux-${process.arch}`, "cirro");
+  const [variable, folder, platform] = process.platform === "darwin" ? ["HOME", "Library/Caches", "macos"] : ["XDG_CACHE_HOME", "", "linux"];
+  const cached = path.join(tools.dir, folder, "ccs-capture", lock.split(/\s/)[0], `cirro-${platform}-${process.arch}`, "cirro");
   const { session } = await fakeSession();
   const options = { ffmpegPath: tools.ffmpeg, outDir: path.join(tools.dir, "cached"), name: "demo", formats: ["mp4"] };
-  const before = process.env.XDG_CACHE_HOME;
-  process.env.XDG_CACHE_HOME = tools.dir;
+  const before = process.env[variable];
+  process.env[variable] = tools.dir;
   try {
     await assert.rejects(() => session.finishAndRender(options), (error) => error.message.includes(cached) && /Cirro Setup/.test(error.message));
     assert.equal(session.frames.length, 1, "a missing Cirro must not stop the capture");
-    const arm = cached.replace(process.arch, "arm64");
+    const arm = cached.replace(`${platform}-${process.arch}`, `${platform}-arm64`);
     await fs.mkdir(path.dirname(arm), { recursive: true });
     await fs.rename(tools.cirro, arm);
     assert.ok((await session.finishAndRender(options)).mp4);
   } finally {
-    if (before === undefined) delete process.env.XDG_CACHE_HOME;
-    else process.env.XDG_CACHE_HOME = before;
+    if (before === undefined) delete process.env[variable];
+    else process.env[variable] = before;
   }
 });
 

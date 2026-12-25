@@ -11,11 +11,11 @@ For a single-skill ZIP install, get the companion instructions and lock from [Ci
 
 ## Record a web page
 
-Start from this script. It covers most takes without reading the recorder's source, and needs `npm i playwright-core` beside it and an installed Chrome.
+Start from this script. It covers most takes without reading the recorder's source, and needs `npm i playwright-core` beside it and an installed Chrome. `<this skill>` is the full path of this folder, with forward slashes on Windows too.
 
 ```js
 import { chromium } from "playwright-core";
-import { createCdpCirroSession } from "<this skill>/scripts/cdp-cirro-recorder.mjs";
+import { createCdpCirroSession } from "file://<this skill>/scripts/cdp-cirro-recorder.mjs";
 
 const browser = await chromium.launch({ channel: "chrome" });
 try {
