@@ -47,8 +47,8 @@ A thick single-side border on a rounded box bends into a crescent. Show a status
 ```tsx
 // Bad: a flat left bar, and a rounded card with a thick left stripe
 <aside className="border-s-2 border-primary ps-5">
-  <h2>Before you start</h2>
-  <p>Export your data first.</p>
+  <h2>Maintenance tonight</h2>
+  <p>Saving is paused from 02:00 to 03:00.</p>
 </aside>
 <div className="rounded-xl border border-l-4 border-l-warning bg-surface p-4">
   <p className="font-semibold">Pending verification</p>
@@ -56,8 +56,8 @@ A thick single-side border on a rounded box bends into a crescent. Show a status
 
 // Good: a hairline top divider for the note, a plain dot and name for the status
 <aside className="border-t border-border pt-7">
-  <h2>Before you start</h2>
-  <p>Export your data first.</p>
+  <h2>Maintenance tonight</h2>
+  <p>Saving is paused from 02:00 to 03:00.</p>
 </aside>
 <p className="flex items-center gap-2 text-sm">
   <span className="size-2 rounded-full bg-warning" aria-hidden="true" />
@@ -105,7 +105,7 @@ Sign-in already enrolled the account, so the modal reports one result. The mark 
 
 ## Bad vs good: consent notes
 
-A note that always appears teaches people to skip it. Show a caution such as the return address only when it is unusual or unverified, and keep raw codes behind a disclosure.
+A note that always appears teaches people to skip it. Show the return address only when it is unusual or unverified, and keep raw codes behind a disclosure.
 
 ```tsx
 // Bad: the same note on every screen, raw scope codes beside each label
