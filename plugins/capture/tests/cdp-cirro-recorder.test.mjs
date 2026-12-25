@@ -622,7 +622,6 @@ test("finishAndRender rejects unsafe names and an empty outDir before any proces
 test("finishAndRender rejects bad presets, formats, stages and cameras while the capture keeps running", async () => {
   const { session } = await fakeSession();
   const base = { cirroPath: "/missing/cirro", outDir: "/tmp/never-written", name: "demo" };
-  await assert.rejects(() => session.finishAndRender({ ...base, cirroPath: "" }), /cirroPath/);
   await assert.rejects(() => session.finishAndRender({ ...base, preset: "tiktok" }), /Unknown preset/);
   await assert.rejects(() => session.finishAndRender({ ...base, formats: ["mov"] }), /formats/);
   await assert.rejects(() => session.finishAndRender({ ...base, formats: [] }), /formats/);
@@ -631,6 +630,52 @@ test("finishAndRender rejects bad presets, formats, stages and cameras while the
   await assert.rejects(() => session.finishAndRender({ ...base, platform: "beos" }), /platform/);
   await assert.rejects(() => session.finishAndRender({ ...base, audio: -1 }), /audio/);
   assert.equal(session.frames.length, 1, "validation must run before the capture stops");
+});
+
+test("finishAndRender runs the Cirro release the lock pins from the user cache", { skip: process.platform !== "linux" && "the cache folder is set through XDG_CACHE_HOME" }, async () => {
+  const tools = await fakeTools();
+  const lock = await fs.readFile(new URL("../skills/cirro-setup/cirro-release.lock", import.meta.url), "utf8");
+  const cached = path.join(tools.dir, "ccs-capture", lock.split("\n")[0], `cirro-linux-${process.arch}`, "cirro");
+  const { session } = await fakeSession();
+  const options = { ffmpegPath: tools.ffmpeg, outDir: path.join(tools.dir, "cached"), name: "demo", formats: ["mp4"] };
+  const before = process.env.XDG_CACHE_HOME;
+  process.env.XDG_CACHE_HOME = tools.dir;
+  try {
+    await assert.rejects(() => session.finishAndRender(options), (error) => error.message.includes(cached) && /Cirro Setup/.test(error.message));
+    assert.equal(session.frames.length, 1, "a missing Cirro must not stop the capture");
+    await fs.mkdir(path.dirname(cached), { recursive: true });
+    await fs.rename(tools.cirro, cached);
+    assert.ok((await session.finishAndRender(options)).mp4);
+  } finally {
+    if (before === undefined) delete process.env.XDG_CACHE_HOME;
+    else process.env.XDG_CACHE_HOME = before;
+  }
+});
+
+test("finishAndRender refuses a caption over the control a beat acts on", async () => {
+  const tools = await fakeTools();
+  const row = { x: 84, y: 725, width: 520, height: 30 };
+  const take = async (name, { targets = [row], type = "click", captionMs = 3000, beatMs = 1000, ...options }) => {
+    const { session, emitFrameAt } = await fakeSession();
+    const t0 = Date.now();
+    emitFrameAt(t0 + 5000);
+    session.caption("Open one to see where it came from", { durationMs: captionMs });
+    session.recordAction({ wallMs: t0 + beatMs, endWallMs: t0 + beatMs + 1500, box: targets[0], targets, type });
+    return session.finishAndRender({ cirroPath: tools.cirro, ffmpegPath: tools.ffmpeg, outDir: path.join(tools.dir, name), name, formats: ["mp4"], ...options });
+  };
+  await assert.rejects(() => take("covered", {}), /"Open one to see where it came from" covers the click target/);
+  await assert.rejects(() => take("scaled", { renderWidth: 2560, renderHeight: 1600, targets: [{ x: 500, y: 760, width: 200, height: 20 }] }), /covers the click target/);
+  const zoomed = (y) => [{ at_ms: 4000, center: { x: 640, y }, zoom: 2 }];
+  const field = { x: 560, y: 560, width: 120, height: 30 };
+  await assert.rejects(() => take("panned-under", { targets: [field], camera: zoomed(400) }), /covers the click target/);
+  await take("panned-clear", { targets: [field], camera: zoomed(560) });
+  await take("ended", { captionMs: 800 });
+  const canvas = { x: 0, y: 0, width: 1280, height: 800 };
+  await take("canvas", { targets: [canvas] });
+  await assert.rejects(() => take("button-in-canvas", { targets: [{ x: 600, y: 725, width: 80, height: 30 }, canvas] }), /covers the click target/);
+  const later = { captionMs: 1, edit: { captions: [{ start_ms: 1500, end_ms: 3000, text: "Open one to see where it came from" }] } };
+  await take("after-the-click", later);
+  await assert.rejects(() => take("while-typing", { type: "type", ...later }), /covers the type target/);
 });
 
 test("session primitives validate their input before touching the page", async () => {
@@ -1097,6 +1142,16 @@ test("moveAndClick frames the focus target with the trigger and holds the camera
       <section id="panel" style="position:absolute;left:20px;top:70px;width:500px;height:300px">Panel</section></body>`);
     await session.moveAndClick(session.page.locator("#tab"), { focus: "#panel", dwellMs: 0 });
     assert.deepEqual(session.actions.at(-1).box, { x: 20, y: 20, width: 500, height: 350 });
+    assert.deepEqual(session.actions.at(-1).targets, [{ x: 20, y: 20, width: 80, height: 30 }], "captions are checked against the control, not the panel");
+    await session.page.evaluate(() => {
+      const list = document.createElement("ul");
+      list.style = "position:absolute;left:20px;top:340px;margin:0;padding:0;list-style:none";
+      list.innerHTML = '<li style="width:520px;height:40px"><button id="title" style="width:120px;height:20px">Title</button> Unassigned</li>';
+      document.body.append(list);
+    });
+    await session.moveAndClick(session.page.locator("#title"), { dwellMs: 0 });
+    assert.deepEqual(session.actions.at(-1).targets.at(-1), { x: 20, y: 340, width: 520, height: 40 }, "a button inside a list row brings its row");
+    await session.page.evaluate(() => document.querySelector("ul").remove());
     assert.ok(session.actions.at(-1).endWallMs >= session.actions.at(-1).wallMs);
 
     await session.moveAndClick(session.page.locator("#tab"), { waitForContent: "#panel", focus: session.page.locator("#panel") });

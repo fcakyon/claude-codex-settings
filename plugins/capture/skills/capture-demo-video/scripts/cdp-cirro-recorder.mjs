@@ -3,7 +3,9 @@
 // Time runs on three clocks. Wall time is Date.now() during capture, source time is the encoded source.mp4, and story
 // time is the Cirro output after clips change speed. Cirro events use source time, while the camera, captions,
 // highlights and redactions use story time.
+import { existsSync, readFileSync } from "node:fs";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import {
   FFMPEG_HEAD,
@@ -82,7 +84,7 @@ export const PRESETS = deepFreeze({
     pacing: { glideMs: 460, preClickMs: 240, clickHoldMs: 180, dwellMs: 1100, charDelayMs: 48, jitterMs: 26, adaptiveDwell: true, readingWpm: 220, waitForAnimations: true },
     autoZoom: { maxZoom: 1.45, leadMs: 900, holdMs: 1200, mergeGapMs: 1200 },
     stage: { theme: "slate", aspect: "16:10", chrome: true },
-    formats: ["mp4", "gif", "poster"],
+    formats: ["mp4", "poster"],
     gif: { fps: 12, width: 960, maxColors: 256 },
     sampleFrames: true,
     contactSheet: true,
@@ -710,14 +712,30 @@ const RENDER_KEYS = ["cirroPath", "ffmpegPath", "outDir", "name", "preset", "aut
 // Working files in outDir, so an output named after one would be overwritten or deleted with it.
 const RESERVED_NAMES = ["source", "render", "stage", "screenplay", "poster-frame", "concat", "frames", "samples"];
 
+/** The executable Cirro Setup caches for this host, at the release its lock pins. */
+function cachedCirro() {
+  const lock = new URL("../../cirro-setup/cirro-release.lock", import.meta.url);
+  if (!existsSync(lock)) throw new Error("The Cirro Setup skill is not installed beside this one, so pass cirroPath");
+  const [release] = readFileSync(lock, "utf8").split("\n");
+  const platform = hostPlatform();
+  const cache = {
+    linux: process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"),
+    macos: path.join(os.homedir(), "Library", "Caches"),
+    windows: process.env.LOCALAPPDATA,
+  }[platform];
+  const file = path.join(cache, "ccs-capture", release, `cirro-${platform}-${process.arch}`, platform === "windows" ? "cirro.exe" : "cirro");
+  if (!existsSync(file)) throw new Error(`Cirro is not at ${file}: follow the Cirro Setup skill, or pass cirroPath`);
+  return file;
+}
+
 /** Validate and merge render options with the preset before any capture stops or any process starts. */
 function resolveJob(options, defaults = {}) {
-  const { cirroPath, ffmpegPath = "ffmpeg", outDir, name, preset = defaults.preset, autoZoom, camera, stage, formats, gifOptions, contactSheet, audio, platform, edit = {}, sampleFrames, keepFrames = false, renderWidth, renderHeight, fps, coverMs } = options;
+  const { ffmpegPath = "ffmpeg", outDir, name, preset = defaults.preset, autoZoom, camera, stage, formats, gifOptions, contactSheet, audio, platform, edit = {}, sampleFrames, keepFrames = false, renderWidth, renderHeight, fps, coverMs } = options;
   if (typeof outDir !== "string" || !outDir) throw new Error("A render needs a non-empty outDir");
   if (typeof name !== "string" || !name || name === "." || name === ".." || RESERVED_NAMES.includes(name) || /[\\/\0]/.test(name)) {
     throw new Error(`Invalid name ${JSON.stringify(name)}: use one plain file name other than ${RESERVED_NAMES.join(", ")}`);
   }
-  if (typeof cirroPath !== "string" || !cirroPath) throw new Error("A render needs cirroPath, the cached Cirro executable");
+  const cirroPath = options.cirroPath || cachedCirro();
   const cfg = resolvePreset(preset);
   const cursor = options.cursor ?? cfg.cursor ?? "auto";
   if (!["auto", "always", "hidden"].includes(cursor)) throw new Error("cursor must be auto, always or hidden");
@@ -848,6 +866,32 @@ export function cursorOpacity(events, clips, storyEnd, fps, coverMs = 0) {
   return alpha;
 }
 
+/**
+ * Refuse a caption over the control or the list row a beat acts on, since that is where the viewer looks. Cirro draws a
+ * caption as one centered line in render pixels, 62 px tall and 32 px above the bottom edge, about 15.5 px a character
+ * plus padding.
+ */
+function assertCaptionsClear(captions, actions, camera, dimensions, render) {
+  for (const { atMs, endMs, type, target } of actions.flatMap(({ targets = [], ...action }) => targets.map((target) => ({ ...action, target })))) {
+    // The camera eases toward the next keyframe, so that one frames the beat.
+    const { center, zoom } = camera.find((keyframe) => keyframe.at_ms >= atMs) ?? camera.at(-1) ?? { center: { x: dimensions.width / 2, y: dimensions.height / 2 }, zoom: 1 };
+    const [scaleX, scaleY] = [(zoom * render.width) / dimensions.width, (zoom * render.height) / dimensions.height];
+    const left = (target.x - center.x) * scaleX + render.width / 2;
+    const top = (target.y - center.y) * scaleY + render.height / 2;
+    const [width, height] = [target.width * scaleX, target.height * scaleY];
+    for (const { start_ms, end_ms, text } of captions) {
+      if (start_ms > (type === "type" ? endMs : atMs) || end_ms <= atMs) continue;
+      const half = (56 + 15.5 * text.length) / 2;
+      const coveredX = Math.min(left + width, render.width / 2 + half) - Math.max(left, render.width / 2 - half);
+      const coveredY = Math.min(top + height, render.height - 32) - Math.max(top, render.height - 94);
+      // A sliver over a large target such as a canvas hides nothing.
+      if (coveredX > 0 && coveredY > 0 && coveredX * coveredY >= 0.2 * width * height) {
+        throw new Error(`The caption ${JSON.stringify(text)} covers the ${type} target at ${Math.round(atMs)} ms: let it end before the beat, or start it after`);
+      }
+    }
+  }
+}
+
 /** Shared by finishAndRender and wrapNativeRecording: screenplay, Cirro render, studio stage and every export. */
 async function renderOutputs(job, { rootDir, recordingPath, dimensions, sourceEndMs, platform, events, actions = [], captions = [], highlights = [], redactions = [], speedSegments = [], wideZones = [], frames }) {
   const { cirroPath, ffmpegPath, browser, name, edit } = job;
@@ -917,6 +961,7 @@ async function renderOutputs(job, { rootDir, recordingPath, dimensions, sourceEn
   const fade = visible && alpha.some((value) => value < 255);
   if (job.cursor === "hidden" || visible === false) screenplay.recording.events = clean;
   await fs.writeFile(screenplayPath, JSON.stringify(screenplay, null, 2));
+  if (!edit.crop) assertCaptionsClear(screenplay.edit.captions ?? [], storyActions, camera, dimensions, screenplay.render);
   await run(cirroPath, ["validate", screenplayPath, "--json"]);
 
   const wants = new Set(job.formats);
@@ -1341,12 +1386,12 @@ export async function createCdpCirroSession(browser, options = {}) {
     return starting;
   }
 
-  /** Register a focus region for the auto camera. wallMs and endWallMs are session.stamp() values. */
-  function recordAction({ wallMs = Date.now(), endWallMs, box, zoom, type = "focus" } = {}) {
+  /** Register a focus region for the auto camera. wallMs and endWallMs are session.stamp() values. No caption may cover a box in targets. */
+  function recordAction({ wallMs = Date.now(), endWallMs, box, targets, zoom, type = "focus" } = {}) {
     if (!Number.isFinite(wallMs)) throw new Error("recordAction needs a finite wallMs");
     if (endWallMs !== undefined && !(Number.isFinite(endWallMs) && endWallMs >= wallMs)) throw new Error("recordAction endWallMs must be finite and not before wallMs");
     assertZoom(zoom, "recordAction zoom");
-    actions.push({ wallMs, endWallMs, box: { ...checkBox(box, "recordAction") }, zoom, type });
+    actions.push({ wallMs, endWallMs, box: { ...checkBox(box, "recordAction") }, targets, zoom, type });
   }
 
   /** Keep the auto camera wide whenever a beat lands inside rect, such as a full-width table. */
@@ -1457,6 +1502,8 @@ export async function createCdpCirroSession(browser, options = {}) {
    */
   async function choreograph(locator, opts, kind) {
     const target = await locate(locator, opts);
+    // A row's title is often the only button in it, while the viewer reads the whole row.
+    const row = await boxesOf(locator.locator('xpath=ancestor-or-self::*[self::li or self::tr or @role="listitem" or @role="row" or @role="option"][1]'));
     const pace = { ...pacing, ...defined(opts) };
     const waitFor = opts.waitForContent ?? Boolean(pacing.waitForAnimations && opts.dwellMs === undefined);
     const adaptive = waitFor === false && pacing.adaptiveDwell && opts.dwellMs === undefined;
@@ -1475,7 +1522,7 @@ export async function createCdpCirroSession(browser, options = {}) {
       if (!focusBox) throw new Error("The focus target has no bounding box, so it is hidden or detached");
       box = unionBox(box, focusBox);
     }
-    recordAction({ wallMs: beatMs, endWallMs: Date.now(), box, zoom: opts.zoom, type: kind });
+    recordAction({ wallMs: beatMs, endWallMs: Date.now(), box, targets: [target.box, ...row], zoom: opts.zoom, type: kind });
   }
   const moveAndClick = (locator, opts = {}) => choreograph(locator, opts, "click");
   const doubleClick = (locator, opts = {}) => choreograph(locator, opts, "double_click");
@@ -1504,7 +1551,7 @@ export async function createCdpCirroSession(browser, options = {}) {
     }
     const endMs = Date.now();
     const box = await locator.boundingBox().catch(() => null);
-    if (box) recordAction({ wallMs: startMs, endWallMs: endMs, box, zoom: opts.zoom, type: "type" });
+    if (box) recordAction({ wallMs: startMs, endWallMs: endMs, box, targets: [box], zoom: opts.zoom, type: "type" });
     await dwellFrom(endMs, "type", { dwellMs: opts.dwellMs });
   }
 
@@ -1788,12 +1835,7 @@ export async function createCdpCirroSession(browser, options = {}) {
  */
 export async function recordHtmlDemo(browser, { html, width, height, colorScheme, spec, renderDefaults = {} }, choreograph) {
   const render = { ...renderDefaults, preset: spec.sessionOptions?.preset ?? renderDefaults.preset, ...Object.fromEntries(RENDER_KEYS.filter((key) => spec[key] !== undefined).map((key) => [key, spec[key]])) };
-  if (!spec.keepOpen) {
-    if (!["cirroPath", "outDir", "name"].every((key) => typeof render[key] === "string" && render[key])) {
-      throw new Error("Rendering needs cirroPath, outDir and name strings, or pass keepOpen: true to drive the session yourself");
-    }
-    resolveJob(render);
-  }
+  if (!spec.keepOpen) resolveJob(render);
   const session = await createCdpCirroSession(browser, { width, height, colorScheme, reducedMotion: spec.reducedMotion ?? "no-preference", ...spec.sessionOptions, preset: render.preset, autoStart: false });
   let handedOff = false;
   try {

@@ -440,7 +440,7 @@ test("recordSceneDemo validates the template, spec and render target before open
   await assert.rejects(recordSceneDemo(null, { ...render, template: "spotlight-card" }), /needs a headline/);
   await assert.rejects(recordSceneDemo(null, { ...render, template: "macos-install" }), /needs an appName/);
   await assert.rejects(recordSceneDemo(null, { ...render, template: "before-after", before: { image: "/no/such/file.gif" }, after: "b" }), /ENOENT/);
-  await assert.rejects(recordSceneDemo(null, { template: "onboarding-permission" }), /cirroPath, outDir and name/);
+  await assert.rejects(recordSceneDemo(null, { template: "onboarding-permission" }), /non-empty outDir/);
 });
 
 test("recordSceneDemo grabs still frames through a file-only ffmpeg and rejects unsafe inputs and frames", async () => {
@@ -456,7 +456,7 @@ test("recordSceneDemo grabs still frames through a file-only ffmpeg and rejects 
     );
     const textFfmpeg = await script(dir, "ffmpeg-text", 'process.stdout.write("not a png");');
     const take = (media, ffmpegPath = pngFfmpeg) => recordSceneDemo(null, { template: "spotlight-card", headline: "x", media: { still: true, ...media }, ffmpegPath });
-    await assert.rejects(take({ video, atMs: 1500 }), /cirroPath, outDir and name/, "a good frame reaches the render step");
+    await assert.rejects(take({ video, atMs: 1500 }), /non-empty outDir/, "a good frame reaches the render step");
     const args = JSON.parse(await fs.readFile(argsLog, "utf8"));
     assert.deepEqual(args.slice(args.indexOf("-ss"), args.indexOf("-i") + 2), ["-ss", "1.5", "-protocol_whitelist", "file", "-i", video]);
     await assert.rejects(take({ video }, textFfmpeg), /no PNG frame/);
@@ -478,7 +478,7 @@ test("recordSceneDemo transcodes clips to a silent seekable WebM with trim, crop
     const silentFfmpeg = await script(dir, "ffmpeg-silent", "");
     const take = (media, ffmpegPath = webmFfmpeg) =>
       recordSceneDemo(null, { template: "spotlight-card", headline: "x", features: [{ title: "Clip", media: { video, ...media } }], ffmpegPath });
-    await assert.rejects(take({ atMs: 500, clipMs: 4000, rate: 1.5, crop: { x: 0.1, y: 0.2, width: 0.8, height: 0.6 } }), /cirroPath, outDir and name/, "a good clip reaches the render step");
+    await assert.rejects(take({ atMs: 500, clipMs: 4000, rate: 1.5, crop: { x: 0.1, y: 0.2, width: 0.8, height: 0.6 } }), /non-empty outDir/, "a good clip reaches the render step");
     const args = JSON.parse(await fs.readFile(argsLog, "utf8"));
     assert.deepEqual(args.slice(args.indexOf("-ss"), args.indexOf("-i") + 2), ["-ss", "0.5", "-t", "4", "-protocol_whitelist", "file", "-i", video]);
     assert.ok(args.includes("-an") && args.includes("libvpx-vp9"));
