@@ -82,7 +82,7 @@ export const PRESETS = deepFreeze({
     height: 800,
     fps: 30,
     pacing: { glideMs: 460, preClickMs: 240, clickHoldMs: 180, dwellMs: 1100, charDelayMs: 48, jitterMs: 26, adaptiveDwell: true, readingWpm: 220, waitForAnimations: true },
-    autoZoom: { maxZoom: 1.45, leadMs: 900, holdMs: 1200, mergeGapMs: 1200 },
+    autoZoom: false,
     stage: { theme: "slate", aspect: "16:10", chrome: true },
     formats: ["mp4", "poster"],
     gif: { fps: 12, width: 960, maxColors: 256 },
@@ -1074,7 +1074,7 @@ function nativeFocusActions(events, viewport) {
  * Wrap native footage, such as `cirro record --window ID --cursor hidden`, in the same screenplay, stage and exports.
  * It defaults to the pr preset. Pass browser for window chrome, slates and a labeled contact sheet, since the ffmpeg
  * fallback draws a plain frame. events are Cirro events in source time. A click, drag or typing event may carry box,
- * zoom and label hints, which steer the camera and contact sheet and never reach the screenplay.
+ * zoom and label hints, which steer the autoZoom camera and the contact sheet and never reach the screenplay.
  */
 export async function wrapNativeRecording({ sourcePath, events = [], wideZones = [], ...options }) {
   const job = resolveJob({ ...options, preset: options.preset ?? "pr" });
@@ -1223,18 +1223,19 @@ const probeContent = async (root, o) => {
 /**
  * Open a recording session. autoRedact: "pii" (or true) swaps sensitive text across every page for realistic
  * placeholders and masks raster media marked [data-redact], while "mask" covers every [data-redact] element with an
- * opaque box. It stays off by default, so pages without secrets record untouched.
+ * opaque box. It stays off by default, so pages without secrets record untouched. storageState is Playwright's saved
+ * sign-in, with cookies and localStorage.
  */
 export async function createCdpCirroSession(browser, options = {}) {
   const sessionPreset = options.preset;
   const cfg = resolvePreset(sessionPreset);
-  const { width = cfg.width, height = cfg.height, colorScheme = "light", reducedMotion = "no-preference", ticker = true, tickerColorA, tickerColorB, autoRedact = false, autoStart = true } = options;
+  const { width = cfg.width, height = cfg.height, colorScheme = "light", reducedMotion = "no-preference", ticker = true, tickerColorA, tickerColorB, storageState, autoRedact = false, autoStart = true } = options;
   const sessionPlatform = assertPlatform(options.platform ?? hostPlatform());
   if (![false, true, "pii", "mask"].includes(autoRedact)) throw new Error('autoRedact must be false, true, "pii" or "mask"');
   const pacing = { ...cfg.pacing, ...defined(options.pacing) };
   const viewport = { width, height };
   const [colorA, colorB] = [tickerColorA, tickerColorB].map((color, i) => color ?? (colorScheme === "dark" ? ["#121212", "#131313"] : ["#f5f5f5", "#f4f4f4"])[i]);
-  const context = await browser.newContext({ viewport: null, colorScheme, reducedMotion });
+  const context = await browser.newContext({ viewport: null, colorScheme, reducedMotion, storageState });
   const frames = [];
   const events = [];
   const actions = [];
@@ -1449,7 +1450,7 @@ export async function createCdpCirroSession(browser, options = {}) {
   }
   async function locatePoint(target, opts) {
     if (typeof target?.boundingBox === "function") return locate(target, opts);
-    if (!isPoint(target) || target.x > width - 1 || target.y > height - 1) throw new Error("A drag end must be a locator or an { x, y } point inside the viewport");
+    if (!isPoint(target) || target.x > width - 1 || target.y > height - 1) throw new Error("The target must be a locator or an { x, y } point inside the viewport");
     const center = { x: Math.round(target.x), y: Math.round(target.y) };
     return { center, box: { x: center.x - 24, y: center.y - 24, width: 48, height: 48 } };
   }
@@ -1485,7 +1486,7 @@ export async function createCdpCirroSession(browser, options = {}) {
   }
 
   // Shift the remaining path after a late input instead of firing several moves in a burst.
-  async function playPointer(plan, kind, label) {
+  async function playPointer(plan, kind, { label, button } = {}) {
     let delay = 0;
     for (const planned of plan) {
       await sleep(planned.wallMs + delay - Date.now());
@@ -1493,7 +1494,7 @@ export async function createCdpCirroSession(browser, options = {}) {
       delay = wallMs - planned.wallMs;
       const { x, y } = planned.position;
       if (planned.type === "click") {
-        await (kind === "double_click" ? page.mouse.dblclick(x, y) : page.mouse.click(x, y));
+        await (kind === "double_click" ? page.mouse.dblclick(x, y) : page.mouse.click(x, y, { button }));
         events.push({ type: kind, position: planned.position, wallMs, label });
       } else {
         await page.mouse.move(x, y);
@@ -1504,22 +1505,22 @@ export async function createCdpCirroSession(browser, options = {}) {
   }
 
   /**
-   * One pointer beat. waitForContent (a selector, a locator or true for the viewport) holds through what the beat
+   * One pointer beat on a locator or an { x, y } point. button: "right" opens a context menu. waitForContent (a selector, a locator or true for the viewport) holds through what the beat
    * revealed, and presets with waitForAnimations do so unless dwellMs is explicit. Passed together, dwellMs is the
    * floor of the content wait. focus widens the camera box to a selector or locator, such as the panel a tab opens,
    * so the auto camera frames it whole instead of cropping it.
    */
-  async function choreograph(locator, opts, kind) {
-    const target = await locate(locator, opts);
+  async function choreograph(to, opts, kind) {
+    const target = await locatePoint(to, opts);
     // A row's title is often the only button in it, while the viewer reads the whole row.
-    const row = await boxesOf(locator.locator('xpath=ancestor-or-self::*[self::li or self::tr or @role="listitem" or @role="row" or @role="option"][1]'));
+    const row = isPoint(to) ? [] : await boxesOf(to.locator('xpath=ancestor-or-self::*[self::li or self::tr or @role="listitem" or @role="row" or @role="option"][1]'));
     const pace = { ...pacing, ...defined(opts) };
     const waitFor = opts.waitForContent ?? Boolean(pacing.waitForAnimations && opts.dwellMs === undefined);
     const adaptive = waitFor === false && pacing.adaptiveDwell && opts.dwellMs === undefined;
     const textBefore = adaptive ? await textLength() : undefined;
     if (waitFor === true) await rememberVisibleText();
     const { events: plan, endMs } = buildClickChoreography({ ...pace, from: last, to: target.center, startMs: Date.now(), doClick: kind !== "hover" });
-    const delay = await playPointer(plan, kind, opts.label);
+    const delay = await playPointer(plan, kind, opts);
     const beatMs = events.at(-2).wallMs;
     last = target.center;
     if (waitFor !== false) await waitForContentReady(waitFor === true ? undefined : waitFor, { sinceMs: beatMs, changedOnly: waitFor === true, minMs: opts.dwellMs });
@@ -1533,10 +1534,10 @@ export async function createCdpCirroSession(browser, options = {}) {
     }
     recordAction({ wallMs: beatMs, endWallMs: Date.now(), box, targets: [target.box, ...row], zoom: opts.zoom, type: kind });
   }
-  const moveAndClick = (locator, opts = {}) => choreograph(locator, opts, "click");
-  const doubleClick = (locator, opts = {}) => choreograph(locator, opts, "double_click");
+  const moveAndClick = (target, opts = {}) => choreograph(target, opts, "click");
+  const doubleClick = (target, opts = {}) => choreograph(target, opts, "double_click");
   // A fixed pacing hovers briefly, while adaptive and content-aware pacing measure the hold themselves.
-  const hover = (locator, opts = {}) => choreograph(locator, pacing.adaptiveDwell || pacing.waitForAnimations ? opts : { dwellMs: 700, ...opts }, "hover");
+  const hover = (target, opts = {}) => choreograph(target, pacing.adaptiveDwell || pacing.waitForAnimations ? opts : { dwellMs: 700, ...opts }, "hover");
 
   /**
    * Type like a person, one key at a time. The Cirro typing badge shows a character count by default, the text only
@@ -1650,7 +1651,24 @@ export async function createCdpCirroSession(browser, options = {}) {
     if (typeof text !== "string" || !text.trim()) throw new Error("caption needs non-empty text");
     if (!Number.isFinite(durationMs) || durationMs <= 0) throw new Error("caption durationMs must be positive");
     const startWallMs = Date.now();
-    captions.push({ text, startWallMs, endWallMs: startWallMs + durationMs });
+    const entry = { text, startWallMs, endWallMs: startWallMs + durationMs };
+    captions.push(entry);
+    return entry;
+  }
+
+  /**
+   * Run one step of the story under its caption. The caption stays until play finishes and long enough to read, counting
+   * a fastForward stretch at the speed the viewer sees and pausing on what it ended with. It returns what play returns.
+   */
+  async function step(text, play) {
+    const entry = caption(text);
+    const value = await play();
+    const sped = speedSegments.filter((segment) => segment.startWallMs >= entry.startWallMs);
+    const skippedMs = sped.reduce((sum, { startWallMs, endWallMs, speed }) => sum + (endWallMs - startWallMs) * (1 - 1 / speed), 0);
+    const readMs = entry.startWallMs + skippedMs + computeReadingDwell({ words: text.trim().split(/\s+/).length, wpm: pacing.readingWpm });
+    await sleep(Math.max(readMs, ...sped.map(({ endWallMs }) => endWallMs + pacing.dwellMs)) - Date.now());
+    entry.endWallMs = Date.now();
+    return value;
   }
 
   /** Record one sped window, refusing one that overlaps another, so the take fails here instead of after capture. */
@@ -1824,6 +1842,7 @@ export async function createCdpCirroSession(browser, options = {}) {
     highlight,
     redact,
     caption,
+    step,
     fastForward,
     markWideZone,
     recordAction,
@@ -1837,20 +1856,39 @@ export async function createCdpCirroSession(browser, options = {}) {
 }
 
 /**
+ * Record one take of a running app and render it. url opens after storageState signs in, open(session) gets the app into its
+ * first state and hides private data before the recording starts, and play(session) is the story. Every other option
+ * is a finishAndRender option, with preset "pr" by default, or goes in sessionOptions.
+ */
+export function recordDemo(browser, { url, open, width, height, colorScheme, storageState, autoRedact, sessionOptions, ...spec }, play) {
+  const load = async (session) => {
+    await session.page.goto(url);
+    await open?.(session);
+  };
+  return recordHtmlDemo(browser, { load, width, height, colorScheme, spec: { ...spec, sessionOptions: { storageState, autoRedact, ...sessionOptions } }, renderDefaults: { preset: "pr" } }, play);
+}
+
+/**
  * Open a recorder session, load html, run choreograph(session), then render. Capture starts after the html loads,
  * and startCapture waits for its fonts and paint, so the first frame is never blank. Every RENDER_KEYS option in spec
  * overrides renderDefaults, and the render target is checked before the browser opens. keepOpen returns the live
- * session instead, and every other path closes it, including failures. Shared by the terminal and scene recorders.
+ * session instead, and every other path closes it, including failures, which leave a <name>-failed.png of the page.
+ * Shared by recordDemo and the terminal and scene recorders.
  */
-export async function recordHtmlDemo(browser, { html, width, height, colorScheme, spec, renderDefaults = {} }, choreograph) {
+export async function recordHtmlDemo(browser, { html, load = ({ page }) => page.setContent(html, { waitUntil: "load" }), width, height, colorScheme, spec, renderDefaults = {} }, choreograph) {
   const render = { ...renderDefaults, preset: spec.sessionOptions?.preset ?? renderDefaults.preset, ...Object.fromEntries(RENDER_KEYS.filter((key) => spec[key] !== undefined).map((key) => [key, spec[key]])) };
   if (!spec.keepOpen) resolveJob(render);
   const session = await createCdpCirroSession(browser, { width, height, colorScheme, reducedMotion: spec.reducedMotion ?? "no-preference", ...spec.sessionOptions, preset: render.preset, autoStart: false });
   let handedOff = false;
   try {
-    await session.page.setContent(html, { waitUntil: "load" });
-    await session.startCapture();
-    await choreograph(session);
+    try {
+      await load(session);
+      await session.startCapture();
+      await choreograph(session);
+    } catch (error) {
+      if (render.outDir) await session.page.screenshot({ path: path.join(render.outDir, `${render.name}-failed.png`) }).catch(() => {});
+      throw error;
+    }
     if (spec.keepOpen) {
       handedOff = true;
       return { session };
