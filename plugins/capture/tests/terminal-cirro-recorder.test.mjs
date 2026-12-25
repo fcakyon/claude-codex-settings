@@ -256,7 +256,7 @@ test("recordTerminalDemo rejects shell strings and malformed exec steps before o
 });
 
 test("recordTerminalDemo asks for a render target unless keepOpen hands the session back", async () => {
-  await assert.rejects(recordTerminalDemo(null, { steps: [{ type: "clear" }] }), /cirroPath, outDir and name/);
+  await assert.rejects(recordTerminalDemo(null, { steps: [{ type: "clear" }] }), /non-empty outDir/);
   await assert.rejects(recordTerminalDemo(null, { ...render, theme: "neon", steps: [{ type: "clear" }] }), /Unknown terminal theme/);
 });
 
