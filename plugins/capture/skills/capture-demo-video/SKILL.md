@@ -11,13 +11,13 @@ For a single-skill ZIP install, get the companion instructions and lock from [Ci
 
 ## Record a web page
 
-Start from this script. It covers most takes without reading the recorder's source.
+Start from this script. It covers most takes without reading the recorder's source, and needs `npm i playwright-core` beside it and an installed Chrome.
 
 ```js
 import { chromium } from "playwright-core";
 import { createCdpCirroSession } from "<this skill>/scripts/cdp-cirro-recorder.mjs";
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ channel: "chrome" });
 try {
   const session = await createCdpCirroSession(browser, { preset: "pr", autoStart: false });
   const { page } = session;
@@ -40,16 +40,18 @@ try {
 - **Session**: `width`, `height`, `colorScheme` and `preset` go to `createCdpCirroSession`. Use `width: 390, height: 844` for a phone. With `autoStart: false`, load the page before `startCapture`, so the first frame is not blank.
 - **Actions**: `moveAndClick`, `doubleClick`, `hover`, `typeText(locator, text)`, `shortcut("Meta+K")`, `drag(from, to)`, `scroll(pixelsOrLocator)` and `highlight(locator)` take Playwright locators and record real input. Click the visible control once and assert the result by name before continuing. Stop a take on a missed click or an empty hover card.
 - **Pacing**: leave `dwellMs` out. `pr`, `landing` and `docs` hold each click, double click and hover until the result is readable, from its video, animations and word count. An explicit `dwellMs` replaces that wait, or sets its minimum when passed with `waitForContent`. Before switching views, `session.waitForContentReady(target)` runs the same wait.
-- **Captions**: `caption(text, { durationMs })` returns at once, so follow it with `hold` when the next click is near the bottom. Cirro draws one centered line 32 px above the bottom edge. `finishAndRender` stops when it covers the control or list row being clicked or typed into. Lines never wrap, so keep them under 20 characters at 390 px wide and 75 at 1280 px.
+- **Captions**: `caption(text, { durationMs })` returns at once, so follow it with `hold` when the next click is near the bottom. Cirro draws one centered line 32 px above the bottom edge. `finishAndRender` prints a `CaptionWarning` when one covers the control or list row being clicked or typed into. Fix its timing and record again. Lines never wrap, so keep them under 20 characters at 390 px wide and 75 at 1280 px.
 - **Output**: `pr` writes `<name>.mp4`, `<name>-poster.png` and a `<name>-contact.png` sheet of up to 12 moments. Check the sheet and the full take for missing states, covered controls, awkward pointer behavior and sensitive material before sharing.
 
 ## Adjust the look
+
+Pass `autoZoom`, `stage`, `formats`, `coverMs` and `cursor` to `finishAndRender`, not to the session, or put the first three in a custom `preset`.
 
 - `preset` is `pr`, `landing`, `docs`, `social`, `terminal`, or `{ base, ...overrides }` with nested `pacing`, `autoZoom`, `stage` and `gif`. `landing` adds `.webm`, and `docs` and `terminal` add `.gif`. Without `preset`, a web take has a fixed dwell, no zoom or stage, and writes `.mp4` and `.webm`, while `wrapNativeRecording` uses `pr`. Pass `formats` to choose from `mp4`, `webm`, `gif` and `poster`.
 - `autoZoom` punches in on compact controls and stays wide on wide targets. When a click opens a larger area, pass that area as `focus` so the camera frames it whole. Call `markWideZone({ x, y, width, height })` for regions that must stay wide. `autoZoom: false` keeps the whole page in view.
 - `stage` adds a backdrop, soft shadow, window chrome and optional intro and outro slates. `stage: false` leaves the bare page.
 - Playback starts at the beginning while the poster shows a settled frame. `coverMs` sets both.
-- The default `cursor: "auto"` fades the pointer after 700 ms of stillness. Use `"hidden"` for hands-off tours or footage with a pointer already in it, and `"always"` when viewers must track it. Pass it to `finishAndRender`, the scene spec or `wrapNativeRecording`.
+- The default `cursor: "auto"` fades the pointer after 700 ms of stillness. Use `"hidden"` for hands-off tours or footage with a pointer already in it, and `"always"` when viewers must track it.
 - Speed through waits with `fastForward(fn, { speed })`, or `fastForward({ startWallMs, endWallMs, speed })` with `session.stamp()` values for work that already finished.
 
 ## Hide private data

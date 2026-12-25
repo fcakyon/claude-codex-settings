@@ -716,15 +716,17 @@ const RESERVED_NAMES = ["source", "render", "stage", "screenplay", "poster-frame
 function cachedCirro() {
   const lock = new URL("../../cirro-setup/cirro-release.lock", import.meta.url);
   if (!existsSync(lock)) throw new Error("The Cirro Setup skill is not installed beside this one, so pass cirroPath");
-  const [release] = readFileSync(lock, "utf8").split("\n");
+  const [release] = readFileSync(lock, "utf8").split(/\s/);
   const platform = hostPlatform();
   const cache = {
     linux: process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"),
     macos: path.join(os.homedir(), "Library", "Caches"),
     windows: process.env.LOCALAPPDATA,
   }[platform];
-  const file = path.join(cache, "ccs-capture", release, `cirro-${platform}-${process.arch}`, platform === "windows" ? "cirro.exe" : "cirro");
-  if (!existsSync(file)) throw new Error(`Cirro is not at ${file}: follow the Cirro Setup skill, or pass cirroPath`);
+  // Setup picks the build for the hardware, so an x64 Node on an ARM machine finds the arm64 one.
+  const files = [process.arch, "arm64"].map((arch) => path.join(cache, "ccs-capture", release, `cirro-${platform}-${arch}`, platform === "windows" ? "cirro.exe" : "cirro"));
+  const file = files.find((candidate) => existsSync(candidate));
+  if (!file) throw new Error(`Cirro is not at ${files[0]}: follow the Cirro Setup skill, or pass cirroPath`);
   return file;
 }
 
@@ -867,11 +869,12 @@ export function cursorOpacity(events, clips, storyEnd, fps, coverMs = 0) {
 }
 
 /**
- * Refuse a caption over the control or the list row a beat acts on, since that is where the viewer looks. Cirro draws a
- * caption as one centered line in render pixels, 62 px tall and 32 px above the bottom edge, about 15.5 px a character
- * plus padding.
+ * Name each caption drawn over the control or the list row a beat acts on, since that is where the viewer looks. Cirro
+ * draws a caption as one centered line in render pixels, 62 px tall and 32 px above the bottom edge, about 15.5 px a
+ * character plus padding.
  */
-function assertCaptionsClear(captions, actions, camera, dimensions, render) {
+function coveringCaptions(captions, actions, camera, dimensions, render) {
+  const found = new Set();
   for (const { atMs, endMs, type, target } of actions.flatMap(({ targets = [], ...action }) => targets.map((target) => ({ ...action, target })))) {
     // The camera eases toward the next keyframe, so that one frames the beat.
     const { center, zoom } = camera.find((keyframe) => keyframe.at_ms >= atMs) ?? camera.at(-1) ?? { center: { x: dimensions.width / 2, y: dimensions.height / 2 }, zoom: 1 };
@@ -886,10 +889,11 @@ function assertCaptionsClear(captions, actions, camera, dimensions, render) {
       const coveredY = Math.min(top + height, render.height - 32) - Math.max(top, render.height - 94);
       // A sliver over a large target such as a canvas hides nothing.
       if (coveredX > 0 && coveredY > 0 && coveredX * coveredY >= 0.2 * width * height) {
-        throw new Error(`The caption ${JSON.stringify(text)} covers the ${type} target at ${Math.round(atMs)} ms: let it end before the beat, or start it after`);
+        found.add(`The caption ${JSON.stringify(text)} covers the ${type} target at ${Math.round(atMs)} ms: let it end before the beat, or start it after`);
       }
     }
   }
+  return found;
 }
 
 /** Shared by finishAndRender and wrapNativeRecording: screenplay, Cirro render, studio stage and every export. */
@@ -922,7 +926,10 @@ async function renderOutputs(job, { rootDir, recordingPath, dimensions, sourceEn
   if (!job.platform && shortcutPlatforms.length > 1) throw new Error(`Shortcut events mix platforms (${shortcutPlatforms.join(", ")}): pass one platform to finishAndRender`);
   const recordingPlatform = job.platform ?? shortcutPlatforms[0];
   if (shortcutPlatforms.length && !recordingPlatform) throw new Error(`Shortcut events need a platform: ${PLATFORMS.join(", ")}`);
-  const storyActions = actions.map((action) => ({ ...action, atMs: toStory(action.atMs), endMs: action.endMs === undefined ? undefined : toStory(action.endMs) })).sort((a, b) => a.atMs - b.atMs);
+  const toStoryAction = (action) => ({ ...action, atMs: toStory(action.atMs), endMs: action.endMs === undefined ? undefined : toStory(action.endMs) });
+  const storyActions = actions.map(toStoryAction).sort((a, b) => a.atMs - b.atMs);
+  // toStory moves a beat that edit.clips cut to the next kept frame, where nobody sees it.
+  const shownActions = actions.filter((action) => sourceToStoryMs(clamp(action.atMs, 0, sourceEndMs - 1), clips, false) !== null).map(toStoryAction);
   const camera = job.camera
     ? job.camera.map((keyframe) => ({ ...keyframe, at_ms: clampStory(keyframe.at_ms) }))
     : job.autoZoom
@@ -961,8 +968,10 @@ async function renderOutputs(job, { rootDir, recordingPath, dimensions, sourceEn
   const fade = visible && alpha.some((value) => value < 255);
   if (job.cursor === "hidden" || visible === false) screenplay.recording.events = clean;
   await fs.writeFile(screenplayPath, JSON.stringify(screenplay, null, 2));
-  if (!edit.crop) assertCaptionsClear(screenplay.edit.captions ?? [], storyActions, camera, dimensions, screenplay.render);
   await run(cirroPath, ["validate", screenplayPath, "--json"]);
+
+  // A warning keeps the take, since a flow that changed app data may not run twice.
+  if (!edit.crop) for (const message of coveringCaptions(screenplay.edit.captions ?? [], shownActions, camera, dimensions, screenplay.render)) process.emitWarning(message, "CaptionWarning");
 
   const wants = new Set(job.formats);
   const needsVideo = ["mp4", "webm", "gif"].some((format) => wants.has(format));

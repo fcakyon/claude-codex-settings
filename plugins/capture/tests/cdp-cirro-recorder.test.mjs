@@ -635,7 +635,7 @@ test("finishAndRender rejects bad presets, formats, stages and cameras while the
 test("finishAndRender runs the Cirro release the lock pins from the user cache", { skip: process.platform !== "linux" && "the cache folder is set through XDG_CACHE_HOME" }, async () => {
   const tools = await fakeTools();
   const lock = await fs.readFile(new URL("../skills/cirro-setup/cirro-release.lock", import.meta.url), "utf8");
-  const cached = path.join(tools.dir, "ccs-capture", lock.split("\n")[0], `cirro-linux-${process.arch}`, "cirro");
+  const cached = path.join(tools.dir, "ccs-capture", lock.split(/\s/)[0], `cirro-linux-${process.arch}`, "cirro");
   const { session } = await fakeSession();
   const options = { ffmpegPath: tools.ffmpeg, outDir: path.join(tools.dir, "cached"), name: "demo", formats: ["mp4"] };
   const before = process.env.XDG_CACHE_HOME;
@@ -643,8 +643,9 @@ test("finishAndRender runs the Cirro release the lock pins from the user cache",
   try {
     await assert.rejects(() => session.finishAndRender(options), (error) => error.message.includes(cached) && /Cirro Setup/.test(error.message));
     assert.equal(session.frames.length, 1, "a missing Cirro must not stop the capture");
-    await fs.mkdir(path.dirname(cached), { recursive: true });
-    await fs.rename(tools.cirro, cached);
+    const arm = cached.replace(process.arch, "arm64");
+    await fs.mkdir(path.dirname(arm), { recursive: true });
+    await fs.rename(tools.cirro, arm);
     assert.ok((await session.finishAndRender(options)).mp4);
   } finally {
     if (before === undefined) delete process.env.XDG_CACHE_HOME;
@@ -652,30 +653,45 @@ test("finishAndRender runs the Cirro release the lock pins from the user cache",
   }
 });
 
-test("finishAndRender refuses a caption over the control a beat acts on", async () => {
+test("finishAndRender warns about a caption over the control a beat acts on and keeps the take", async () => {
   const tools = await fakeTools();
+  const text = "Open one to see where it came from";
   const row = { x: 84, y: 725, width: 520, height: 30 };
+  const warnings = [];
+  const onWarning = (warning) => warnings.push(warning.message);
+  process.on("warning", onWarning);
   const take = async (name, { targets = [row], type = "click", captionMs = 3000, beatMs = 1000, ...options }) => {
     const { session, emitFrameAt } = await fakeSession();
     const t0 = Date.now();
     emitFrameAt(t0 + 5000);
-    session.caption("Open one to see where it came from", { durationMs: captionMs });
+    session.caption(text, { durationMs: captionMs });
     session.recordAction({ wallMs: t0 + beatMs, endWallMs: t0 + beatMs + 1500, box: targets[0], targets, type });
-    return session.finishAndRender({ cirroPath: tools.cirro, ffmpegPath: tools.ffmpeg, outDir: path.join(tools.dir, name), name, formats: ["mp4"], ...options });
+    warnings.length = 0;
+    const result = await session.finishAndRender({ cirroPath: tools.cirro, ffmpegPath: tools.ffmpeg, outDir: path.join(tools.dir, name), name, formats: ["mp4"], ...options });
+    await fs.access(result.mp4);
+    return warnings.map((message) => /^The caption "(.+)" covers the (\w+) target/.exec(message)?.slice(1));
   };
-  await assert.rejects(() => take("covered", {}), /"Open one to see where it came from" covers the click target/);
-  await assert.rejects(() => take("scaled", { renderWidth: 2560, renderHeight: 1600, targets: [{ x: 500, y: 760, width: 200, height: 20 }] }), /covers the click target/);
+  const covered = (type) => [[text, type]];
   const zoomed = (y) => [{ at_ms: 4000, center: { x: 640, y }, zoom: 2 }];
   const field = { x: 560, y: 560, width: 120, height: 30 };
-  await assert.rejects(() => take("panned-under", { targets: [field], camera: zoomed(400) }), /covers the click target/);
-  await take("panned-clear", { targets: [field], camera: zoomed(560) });
-  await take("ended", { captionMs: 800 });
   const canvas = { x: 0, y: 0, width: 1280, height: 800 };
-  await take("canvas", { targets: [canvas] });
-  await assert.rejects(() => take("button-in-canvas", { targets: [{ x: 600, y: 725, width: 80, height: 30 }, canvas] }), /covers the click target/);
-  const later = { captionMs: 1, edit: { captions: [{ start_ms: 1500, end_ms: 3000, text: "Open one to see where it came from" }] } };
-  await take("after-the-click", later);
-  await assert.rejects(() => take("while-typing", { type: "type", ...later }), /covers the type target/);
+  const later = { captionMs: 1, edit: { captions: [{ start_ms: 1500, end_ms: 3000, text }] } };
+  const cut = { captionMs: 1, edit: { clips: [{ start_ms: 2000, end_ms: 5000 }], captions: [{ start_ms: 0, end_ms: 2000, text }] } };
+  try {
+    assert.deepEqual(await take("covered", {}), covered("click"));
+    assert.deepEqual(await take("scaled", { renderWidth: 2560, renderHeight: 1600, targets: [{ x: 500, y: 760, width: 200, height: 20 }] }), covered("click"));
+    assert.deepEqual(await take("panned-under", { targets: [field], camera: zoomed(400) }), covered("click"));
+    assert.deepEqual(await take("panned-clear", { targets: [field], camera: zoomed(560) }), []);
+    assert.deepEqual(await take("ended", { captionMs: 800 }), []);
+    assert.deepEqual(await take("canvas", { targets: [canvas] }), []);
+    assert.deepEqual(await take("button-in-canvas", { targets: [{ x: 600, y: 725, width: 80, height: 30 }, canvas] }), covered("click"));
+    assert.deepEqual(await take("after-the-click", later), []);
+    assert.deepEqual(await take("while-typing", { type: "type", ...later }), covered("type"));
+    assert.deepEqual(await take("cut-away", cut), [], "a click that edit.clips removed is never on screen");
+    assert.deepEqual(await take("kept", { ...cut, beatMs: 2500 }), covered("click"));
+  } finally {
+    process.off("warning", onWarning);
+  }
 });
 
 test("session primitives validate their input before touching the page", async () => {
@@ -1151,6 +1167,9 @@ test("moveAndClick frames the focus target with the trigger and holds the camera
     });
     await session.moveAndClick(session.page.locator("#title"), { dwellMs: 0 });
     assert.deepEqual(session.actions.at(-1).targets.at(-1), { x: 20, y: 340, width: 520, height: 40 }, "a button inside a list row brings its row");
+    await session.page.evaluate(() => { document.querySelector("li").innerHTML = '<input style="box-sizing:border-box;width:200px;height:30px;margin:0;display:block">'; });
+    await session.typeText(session.page.locator("input"), "a", { click: false, dwellMs: 0 });
+    assert.deepEqual(session.actions.at(-1).targets, [{ x: 20, y: 340, width: 200, height: 30 }]);
     await session.page.evaluate(() => document.querySelector("ul").remove());
     assert.ok(session.actions.at(-1).endWallMs >= session.actions.at(-1).wallMs);
 
