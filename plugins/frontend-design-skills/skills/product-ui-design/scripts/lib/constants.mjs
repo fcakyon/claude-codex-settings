@@ -23,6 +23,7 @@ export const RULES = [
   "wordy-helper-text",
   "version-in-copy",
   "layout-containment-trap",
+  "double-focus-line",
 ];
 
 export const RULE_SET = new Set(RULES);
@@ -407,6 +408,10 @@ export const RULE_REMEDIES = {
       suggestion: "Needs human context: move the blur, transform or filter to a `::before` layer, or render the fixed dock or sheet outside this element.",
       example: ".app-header::before { content: \"\"; position: absolute; inset: 0; z-index: -1; backdrop-filter: blur(16px); }",
     },
+  },
+  "double-focus-line": {
+    suggestion: "Needs human context: use one 2px focus outline with zero offset.",
+    example: '<a className="rounded-md border border-border focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-primary">',
   },
   "crowded-row-actions": {
     suggestion: "Keep status visible, move occasional commands into More and show at most two icons. See row actions in control-examples.md.",
