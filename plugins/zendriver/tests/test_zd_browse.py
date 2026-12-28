@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
 from pathlib import Path
@@ -313,6 +314,17 @@ class ZdBrowseTests(unittest.TestCase):
 
     def test_classify_google_screen_routes_rejections_and_challenges(self) -> None:
         """Classify chooser, rejections, loading passkey, TOTP, and generic phone challenges."""
+        signin = "https://accounts.google.com/v3/signin"
+        for path, text, screen in (
+            ("/challenge/ipe/verify", "Wrong code. Try again.", "email_code_rejected"),
+            ("/speedbump/changepassword", "New password", "unsupported_challenge"),
+        ):
+            self.assertEqual(
+                zd_browse.classify_google_screen(
+                    signin + path, text, False, False, False
+                ),
+                screen,
+            )
         base = "https://accounts.google.com/v3/signin/challenge/pwd"
         self.assertEqual(
             zd_browse.classify_google_screen(
@@ -1300,6 +1312,172 @@ class AsyncHelperTests(unittest.IsolatedAsyncioTestCase):
             dt = real_monotonic() - t0
             self.assertEqual(timed["reason"], "transition_timeout")
             self.assertLess(dt, 0.5)
+
+    async def test_run_google_login_recovers_with_authenticator_and_emailed_code(
+        self,
+    ) -> None:
+        """Pass every recovery screen without the password, and need the flag to do it."""
+        signin = "https://accounts.google.com/v3/signin"
+        other = "Try another way"
+        # Page: (path, visible text, page behind the other-ways link).
+        pages = {
+            "identifier": ("/identifier", "Sign in", ""),
+            "password": ("/challenge/pwd", other, "passkey"),
+            "passkey": ("/challenge/pk", other, "presend"),
+            "presend": ("/challenge/pk/presend", other, "choices"),
+            "choices": (
+                "/challenge/selection",
+                f"Enter your password\n{other}",
+                "phone",
+            ),
+            "phone": ("/challenge/dp", f"Do you have your phone?\n{other}", "recovery"),
+            "recovery": (
+                "/challenge/selection",
+                "Get a verification code from the Google Authenticator app\n"
+                "Get a verification code at \u2022\u2022\u2022 00",
+                "",
+            ),
+            "totp": ("/challenge/totp", "Enter code", ""),
+            "emails": (
+                "/challenge/selection",
+                "Get a verification code at user@example.com\n"
+                f"Get a verification code at bac\u2022\u2022@example.com\n{other}",
+                "",
+            ),
+            "code": ("/challenge/ipe/verify", f"Enter code\n{other}", "phone"),
+            "nudge": (
+                "/speedbump/changepassword/changepasswordnudge",
+                "Continue\nUpdate password",
+                "",
+            ),
+            "done": ("", "Security Checkup", ""),
+        }
+        clicks = {
+            "#identifierNext button": "password",
+            "Google Authenticator": "totp",
+            "Get a verification code at bac\u2022\u2022@example.com": "code",
+            "Next": "nudge",
+            "Continue": "done",
+            "#totpNext button": "emails",
+        }
+        at = ["identifier"]
+        filled: list[str] = []
+
+        async def _inspect(target: object) -> tuple[str, str]:
+            path, text, _ = pages[at[0]]
+            url = (
+                "https://myaccount.google.com/security-checkup/3"
+                if at[0] == "done"
+                else signin + path
+            )
+            return url, zd_browse.classify_google_screen(
+                url,
+                text,
+                at[0] == "identifier",
+                at[0] == "password",
+                at[0] == "totp",
+                at[0] == "code",
+            )
+
+        async def _body(target: object) -> str:
+            return pages[at[0]][1]
+
+        async def _has_text(target: object, text: str) -> bool:
+            return text in pages[at[0]][1]
+
+        async def _other_ways(target: object) -> str:
+            at[0] = pages[at[0]][2]
+            return "clicked"
+
+        async def _click(target: object, elem: str) -> bool:
+            at[0] = clicks[elem]
+            if at[0] == "code":
+                asyncio.get_running_loop().call_later(
+                    0.2, code_file.write_text, "654321\n"
+                )
+            return True
+
+        async def _href(target: object) -> str:
+            return (await _inspect(target))[0]
+
+        async def _fill(target: object, elem: str, value: str, **kwargs: bool) -> bool:
+            filled.append(value)
+            return True
+
+        fake_cdp = types.SimpleNamespace(
+            network=types.SimpleNamespace(get_cookies=lambda **kw: kw)
+        )
+        tab = mock.Mock()
+        tab.find = tab.select = mock.AsyncMock(side_effect=lambda text, **kw: text)
+        tab.evaluate = mock.AsyncMock(return_value="https://mail.google.com/mail/u/0/")
+        tab.send = mock.AsyncMock(return_value=[])
+        browser = mock.Mock()
+        browser.get = mock.AsyncMock(return_value=tab)
+
+        async def _fake_with_browser(
+            profile: str | None, headed: bool, fn: zd_browse.Callable
+        ) -> dict:
+            return await fn(browser)
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.dict(
+                sys.modules,
+                {
+                    "zendriver": types.SimpleNamespace(cdp=fake_cdp),
+                    "zendriver.cdp": fake_cdp,
+                },
+            ),
+            mock.patch.multiple(
+                zd_browse,
+                SCREEN_SETTLE_SECONDS=0,
+                _with_browser=_fake_with_browser,
+                _fetch_op_credentials=lambda *a, **kw: ("user@example.com", "pw"),
+                _read_op_otp_fresh=mock.AsyncMock(
+                    side_effect=lambda *a: ("123456", int(time.time() // 30))
+                ),
+                _inspect_google_screen=_inspect,
+                _body_text=_body,
+                _has_text=_has_text,
+                _has_visible_selector=mock.AsyncMock(return_value=True),
+                _current_google_href=_href,
+                _click_other_ways=_other_ways,
+                _select_visible_element=mock.AsyncMock(
+                    side_effect=lambda target, sel, **kw: sel
+                ),
+                _atomic_google_click=_click,
+                _atomic_google_fill=_fill,
+                has_google_session_cookie=lambda cookies: True,
+                _read_active_google_account_label=mock.AsyncMock(
+                    return_value="Google Account: User (user@example.com)"
+                ),
+            ),
+        ):
+            code_file = Path(tmp) / "code"
+            inbox = "https://mail.google.com/mail/u/0/"
+            base = ["google-login", "--item", "Google (user)", "--continue-url", inbox]
+            flag = ["--recovery-code-file", str(code_file)]
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                res = await zd_browse.run_google_login(
+                    zd_browse.parse_args(base + flag)
+                )
+            self.assertTrue(res["signed_in"])
+            self.assertEqual(filled, ["user@example.com", "123456", "654321"])
+            self.assertIn(mock.call(inbox), browser.get.await_args_list)
+            self.assertFalse(code_file.exists())
+            self.assertIn("bac\u2022\u2022@example.com", stderr.getvalue())
+
+            code_file.touch()
+            with self.assertRaisesRegex(ValueError, "already exists"):
+                await zd_browse.run_google_login(zd_browse.parse_args(base + flag))
+
+            # Without the flag, stop once "Try another way" only repeats known screens.
+            pages["phone"] = (*pages["phone"][:2], "code")
+            at[0] = "code"
+            blocked = await zd_browse.run_google_login(zd_browse.parse_args(base))
+            self.assertEqual(blocked["reason"], "unsupported_challenge")
+            self.assertEqual(blocked["final_url"], f"{signin}/challenge/ipe/verify")
 
     async def test_run_google_login_preserves_and_guards_account_slot(self) -> None:
         """Require landed account slot proof and redact arbitrary paths in JSON output."""

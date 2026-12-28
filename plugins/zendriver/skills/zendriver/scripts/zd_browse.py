@@ -22,6 +22,19 @@ from typing import Any
 TOTP_STRICT_SELECTORS = '#totpPin, input[name="totpPin"]'
 TEL_SELECTOR = 'input[type="tel"]'
 PASSWORD_SELECTOR = 'input[name="Passwd"]'
+EMAIL_CODE_SELECTOR = "#idvPinId"
+EMAIL_CODE_TIMEOUT_SECONDS = 900
+# A click during Google's page transition leaves the next screen loaded but never shown.
+SCREEN_SETTLE_SECONDS = 1.5
+GOOGLE_FAILED_SCREENS = frozenset(
+    {
+        "account_not_found",
+        "password_rejected",
+        "totp_rejected",
+        "email_code_rejected",
+        "unsupported_challenge",
+    }
+)
 GOOGLE_LOGIN_URL = "https://accounts.google.com/ServiceLogin"
 GOOGLE_MYACCOUNT_URL = "https://myaccount.google.com/"
 GOOGLE_AUTH_COOKIES = frozenset({"SID", "__Secure-1PSID", "__Secure-3PSID"})
@@ -37,7 +50,7 @@ ACCOUNT_LABEL_BARE_RE = re.compile(
 TOTP_PATH_RE = re.compile(r"(?:^|/)challenge/totp(?:/|$)", re.I)
 USER_SLOT_RE = re.compile(r"/u/([^/]*)(?=/|$)")
 ACCOUNTS_SAFE_PATH_RE = re.compile(
-    r"^/(?:ServiceLogin|(?:v3/signin|signin/v2)(?:/(?:identifier|accountchooser|rejected|challenge/(?:pwd|totp|selection|pk(?:/presend)?|ipp|dp|sk|bc)))?)/?$",
+    r"^/(?:ServiceLogin|(?:v3/signin|signin/v2)(?:/(?:identifier|accountchooser|rejected|challenge/(?:pwd|totp|selection|pk(?:/presend)?|ipp|ipe/verify|dp|sk|bc)|speedbump/changepassword/changepasswordnudge))?)/?$",
     re.I,
 )
 MYACCOUNT_SAFE_PATH_RE = re.compile(r"^/(?:u/[0-9]+/?)?$")
@@ -412,6 +425,10 @@ def classify_google_screen(
         and not has_totp
     ):
         return "account_chooser"
+    if "/challenge/ipe/" in path:
+        return "email_code_rejected" if "Wrong code" in body_text else "email_code"
+    if "/speedbump/changepassword/changepasswordnudge" in path:
+        return "password_nudge"
     if "/challenge/pk" in path:
         if "Use your passkey" in body_text or not has_password:
             return "passkey"
@@ -771,6 +788,14 @@ async def _google_dom_click_text(tab: Any, substring: str) -> str:
     )
 
 
+async def _click_other_ways(tab: Any) -> str:
+    """Click `Try another way`, or `More ways` when Google shows that label instead."""
+    result = await _google_dom_click_text(tab, "Try another way")
+    if result == "missing":
+        result = await _google_dom_click_text(tab, "More ways")
+    return result
+
+
 async def _atomic_google_element_call(
     tab: Any, elem: Any, body_js: str, args: list[Any] | None = None
 ) -> bool:
@@ -956,11 +981,20 @@ async def _has_visible_selector(tab: Any, selector: str) -> bool:
 
 async def _has_text(tab: Any, substring: str) -> bool:
     """Return True when visible body text contains `substring`."""
-    return bool(
-        await tab.evaluate(
-            f"(document.body?.innerText || '').includes({json.dumps(substring)})"
-        )
+    return substring in await _body_text(tab)
+
+
+async def _body_text(tab: Any) -> str:
+    """Return the visible body text."""
+    return await tab.evaluate("document.body?.innerText || ''")
+
+
+async def _email_code_option(tab: Any, account: str) -> str:
+    """Return the emailed-code choice, preferring a recovery address over `account` itself."""
+    options = re.findall(
+        r"^Get a verification code at \S+@\S+$", await _body_text(tab), re.M
     )
+    return min(options, key=lambda option: account in option.lower(), default="")
 
 
 async def _current_google_href(tab: Any) -> str:
@@ -1286,6 +1320,12 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
     login_url = build_google_login_url(args.continue_url)
     username, password = _fetch_op_credentials(args.item, args.vault, env=op_env)
     expected_account = username.strip().lower()
+    code_file = args.recovery_code_file
+    if code_file:
+        code_file = code_file.expanduser()
+        if code_file.exists():
+            raise SafeValueError("Recovery code file already exists")
+        password = ""
     profile_label = args.profile or "temporary"
 
     def _fail(reason: str, raw_url: str) -> dict[str, Any]:
@@ -1317,12 +1357,7 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
             )
         except asyncio.TimeoutError:
             return _fail(f"{screen}_timeout", fallback_href)
-        if next_screen in (
-            "account_not_found",
-            "password_rejected",
-            "totp_rejected",
-            "unsupported_challenge",
-        ):
+        if next_screen in GOOGLE_FAILED_SCREENS:
             reason = (
                 "wrong_password" if next_screen == "password_rejected" else next_screen
             )
@@ -1345,18 +1380,22 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
 
         await wait_until(_initial_ready, timeout=12.0)
 
-        for _ in range(10):
+        sent_to = "the recovery email"
+        left_selections: set[str] = set()
+        for _ in range(15):
             href, screen = await _inspect_google_screen(tab)
             if screen == "external":
                 break
-            if screen in (
-                "account_not_found",
-                "password_rejected",
-                "totp_rejected",
-                "unsupported_challenge",
-            ):
+            if screen in GOOGLE_FAILED_SCREENS:
                 reason = "wrong_password" if screen == "password_rejected" else screen
                 return _fail(reason, href)
+
+            if screen == "email_code" and not code_file:
+                screen = "selection"
+            if screen in ("passkey", "selection", "password_nudge") or (
+                screen == "password" and code_file
+            ):
+                await asyncio.sleep(SCREEN_SETTLE_SECONDS)
 
             if screen == "transition":
                 err = await _wait_and_check(
@@ -1427,25 +1466,30 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
                     await wait_until(_try_way_or_changed, timeout=6.0)
                 if await _screen_changed(tab, "passkey"):
                     continue
-                click_res = await _google_dom_click_text(tab, "Try another way")
-                if click_res == "unexpected_origin":
+                if await _click_other_ways(tab) == "unexpected_origin":
                     return _fail("unexpected_origin", href)
-                if click_res == "missing":
-                    if (
-                        await _google_dom_click_text(tab, "More ways")
-                        == "unexpected_origin"
-                    ):
-                        return _fail("unexpected_origin", href)
-                err = await _wait_and_check(
-                    tab, screen, href, lambda: _screen_changed(tab, "passkey"), 10.0
-                )
+
+                # A second passkey screen can follow at another URL.
+                async def _left_passkey_page() -> bool:
+                    return await _current_google_href(tab) != href
+
+                err = await _wait_and_check(tab, screen, href, _left_passkey_page, 10.0)
                 if err:
                     return err
                 continue
 
             if screen == "password":
+                if code_file:
+                    if await _click_other_ways(tab) == "unexpected_origin":
+                        return _fail("unexpected_origin", href)
+                    err = await _wait_and_check(
+                        tab, screen, href, lambda: _screen_changed(tab, screen), 10.0
+                    )
+                    if err:
+                        return err
+                    continue
                 if not password:
-                    return _fail("wrong_password", href)
+                    return _fail("password_timeout", href)
                 pw_inp = await _select_visible_element(
                     tab, PASSWORD_SELECTOR, timeout=5.0
                 )
@@ -1470,8 +1514,10 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
                     return _fail("unexpected_origin", href)
 
                 async def _selection_ready() -> bool:
-                    return await _has_text(tab, "Google Authenticator") or (
-                        bool(password) and await _has_text(tab, "Enter your password")
+                    return (
+                        await _has_text(tab, "Google Authenticator")
+                        or await _has_text(tab, "Enter your password")
+                        or bool(await _email_code_option(tab, expected_account))
                     )
 
                 await wait_until(_selection_ready, timeout=3.0)
@@ -1494,20 +1540,37 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
                         return err
                     continue
                 if not await _has_text(tab, "Google Authenticator"):
-                    click_res = await _google_dom_click_text(tab, "Try another way")
-                    if click_res == "unexpected_origin":
-                        return _fail("unexpected_origin", href)
-                    if click_res == "missing":
-                        if (
-                            await _google_dom_click_text(tab, "More ways")
-                            == "unexpected_origin"
-                        ):
+                    option = await _email_code_option(tab, expected_account)
+                    if code_file and option:
+                        row = await tab.find(option, best_match=True, timeout=5)
+                        if not await _atomic_google_click(tab, row):
                             return _fail("unexpected_origin", href)
-                    await wait_until(
-                        lambda: _has_text(tab, "Google Authenticator"), timeout=10.0
-                    )
-                if not await _has_text(tab, "Google Authenticator"):
-                    return _fail("unsupported_challenge", href)
+                        err = await _wait_and_check(
+                            tab,
+                            screen,
+                            href,
+                            lambda: _has_visible_selector(tab, EMAIL_CODE_SELECTOR),
+                            10.0,
+                        )
+                        if err:
+                            return err
+                        sent_to = option.split()[-1]
+                        continue
+                    before = await _body_text(tab)
+                    if before in left_selections:
+                        return _fail("unsupported_challenge", href)
+                    left_selections.add(before)
+                    if await _click_other_ways(tab) == "unexpected_origin":
+                        return _fail("unexpected_origin", href)
+
+                    async def _other_ways_shown() -> bool:
+                        return await _body_text(tab) != before and await _screen_changed(
+                            tab, "unsupported_challenge"
+                        )
+
+                    if not await wait_until(_other_ways_shown, timeout=10.0):
+                        return _fail("unsupported_challenge", href)
+                    continue
                 auth_opt = await tab.find(
                     "Google Authenticator", best_match=True, timeout=5
                 )
@@ -1519,6 +1582,55 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
                     href,
                     lambda: _has_visible_selector(tab, TOTP_STRICT_SELECTORS),
                     10.0,
+                )
+                if err:
+                    return err
+                continue
+
+            if screen == "email_code":
+                print(
+                    f"Google sent a code to {sent_to}. Save it to {code_file}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+
+                async def _code_saved() -> bool:
+                    try:
+                        return bool(validate_otp_code(code_file.read_text()))
+                    except (OSError, SafeValueError):
+                        return False
+
+                if not await wait_until(
+                    _code_saved, timeout=EMAIL_CODE_TIMEOUT_SECONDS, interval=1.0
+                ):
+                    return _fail("email_code_timeout", href)
+                code = validate_otp_code(code_file.read_text())
+                code_file.unlink()
+                code_inp = await _select_visible_element(tab, EMAIL_CODE_SELECTOR)
+                if code_inp is None:
+                    return _fail("email_code_timeout", href)
+                if not await _atomic_google_fill(tab, code_inp, code):
+                    return _fail("unexpected_origin", href)
+                next_btn = await tab.find("Next", best_match=True, timeout=5)
+                if not await _atomic_google_click(tab, next_btn):
+                    return _fail("unexpected_origin", href)
+                err = await _wait_and_check(
+                    tab, screen, href, lambda: _screen_changed(tab, "email_code"), 12.0
+                )
+                if err:
+                    return err
+                continue
+
+            if screen == "password_nudge":
+                skip_btn = await tab.find("Continue", best_match=True, timeout=5)
+                if not await _atomic_google_click(tab, skip_btn):
+                    return _fail("unexpected_origin", href)
+                err = await _wait_and_check(
+                    tab,
+                    screen,
+                    href,
+                    lambda: _screen_changed(tab, screen),
+                    12.0,
                 )
                 if err:
                     return err
@@ -1613,6 +1725,9 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
                     return err
                 continue
 
+        if code_file and screen == "external":
+            # Recovery ends on Security Checkup instead of the requested page.
+            tab = await browser.get(args.continue_url)
         raw_final = await tab.evaluate("location.href")
         raw_final_str = raw_final if isinstance(raw_final, str) else ""
         if is_google_accounts_url(raw_final_str):
@@ -1621,8 +1736,7 @@ async def run_google_login(args: argparse.Namespace) -> dict[str, Any]:
                 "wrong_password"
                 if final_screen == "password_rejected"
                 else final_screen
-                if final_screen
-                in ("account_not_found", "totp_rejected", "unsupported_challenge")
+                if final_screen in GOOGLE_FAILED_SCREENS
                 else "login_incomplete"
             )
             return _fail(reason, raw_final_str)
@@ -1779,6 +1893,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--continue-url",
         default=GOOGLE_MYACCOUNT_URL,
         help="Post-login destination URL",
+    )
+
+    login_p.add_argument(
+        "--recovery-code-file",
+        type=Path,
+        help="After wrong_password, skip the password: use the authenticator code, then wait up to 15 minutes for a person to save Google's emailed code in this new file",
     )
 
     call_p = subparsers.add_parser(
