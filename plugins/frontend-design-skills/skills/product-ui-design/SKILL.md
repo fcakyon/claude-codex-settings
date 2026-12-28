@@ -140,6 +140,7 @@ node scripts/audit-ui-slop.mjs <dir-or-file...> [--json] [--rule <id[,id...]>] [
 | `tight-label-box`         | review       | Fixed narrow rails or controls with visible labels, unwrapped labeled button rows, multi-column date grids            | Icon-only, short codes, rows that wrap, stack or scroll, mobile 1-column grids | Room for translations, wrapping rows                                  |
 | `version-in-copy`         | review       | `Update to 2.4.1` and `Version {version} is ready`                                                                    | The version itself on About and changelog pages                                | **Update**                                                            |
 | `layout-containment-trap` | review       | Layout or paint containment, or a blur, transform or filter above a fixed descendant                                  | `contain: none`, `size`, `inline-size`, `style`, `::before` blur layers        | Remove containment, `overflow-x: clip`, `::before` blur               |
+| `double-focus-line`       | review       | A bordered control whose focus ring or outline has a gap, so two lines show                                           | Borderless controls, `ring-inset`, zero offset                                 | One 2px outline directly on the border                                |
 
 ### Acting on findings
 

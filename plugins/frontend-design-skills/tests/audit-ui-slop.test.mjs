@@ -261,6 +261,7 @@ export function Landing() {
     "Landing.tsx:20:pulsing-kicker-badge:review",
   ]);
   const coveredElsewhere = new Set([
+    "double-focus-line",
     "tight-label-box",
     "rounded-accent-border",
     "left-accent-bar",
@@ -1259,6 +1260,39 @@ test("neutral tokens, zero chroma colors and translucent hex glows stay off acce
     "tokens.css:11:rounded-accent-border:fix",
     "tokens.css:16:rounded-accent-border:fix",
     "tokens.css:18:rounded-accent-border:fix",
+  ]);
+});
+
+test("double-focus-line flags a gapped focus line only on a bordered control", (t) => {
+  const { findings } = runAudit(t, {
+    "Focus.tsx": [
+      '<a className="rounded-md border-2 border-primary focus-visible:outline-2 focus-visible:outline-offset-2">Back</a>',
+      '<input className="rounded-md border focus:ring-2 focus:ring-offset-[3px]" />',
+      '<label className="rounded-lg border focus-within:outline-2 focus-within:outline-offset-2">Number</label>',
+      '<button className="rounded-md bg-primary focus-visible:outline-2 focus-visible:outline-offset-2">Save</button>',
+      '<a className="rounded-md border focus-visible:outline-2 focus-visible:outline-offset-0">Back</a>',
+      '<a className="rounded-md border border-transparent focus-visible:outline-2 focus-visible:outline-offset-2">Back</a>',
+      '<a className="border focus-visible:ring-offset-2">Link</a>',
+      '<a className="border border-0! focus-visible:outline-2 focus-visible:outline-offset-2">Link</a>',
+      '<a className="border-[0px] focus-visible:outline-2 focus-visible:outline-offset-2">Link</a>',
+      '<a className="border md:border-0 md:focus-visible:outline-2 md:focus-visible:outline-offset-2">Link</a>',
+      '<a className="border border-slate-400/0 focus-visible:outline-2 focus-visible:outline-offset-2">Link</a>',
+      '<a className="border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:!outline-offset-0">Link</a>',
+      '<a className="border focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-inset!">Link</a>',
+      '<button className={outlined ? "border focus-visible:outline-2 focus-visible:outline-offset-0" : "border-0 focus-visible:outline-2 focus-visible:outline-offset-2"}>Save</button>',
+      '<button className="border focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-offset-1">More</button>',
+      '<button className={outlined ? "border border-slate-300" : "bg-blue-600 focus-visible:ring-2 focus-visible:ring-offset-2"}>Save</button>',
+      '<button className="border md:focus-visible:ring-2 max-md:focus-visible:ring-offset-2">Save</button>',
+      '<button className="border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-none">Save</button>',
+      '<button className="border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-offset-[0px]!">Save</button>',
+      '<a className="border-b focus-visible:outline-2 focus-visible:outline-offset-2">Tab</a>',
+      '<a className="border focus-visible:outline-2 focus-visible:-outline-offset-2">Card</a>',
+    ].join("\n"),
+  });
+  assert.deepEqual(findings.map((f) => `${f.line}:${f.rule}:${f.confidence}`), [
+    "1:double-focus-line:review",
+    "2:double-focus-line:review",
+    "3:double-focus-line:review",
   ]);
 });
 

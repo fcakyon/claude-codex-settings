@@ -756,6 +756,9 @@ function parseBorderWidthSuffix(suffix) {
   return wm ? parseFloat(wm[2] ?? wm[1]) : null;
 }
 
+const FOCUS_GAP_RE = /^(.*?focus(?:-visible|-within)?:)(ring|outline)-offset-(?:\[\d*)?[1-9]/;
+const FOCUS_LINE_CANCEL_RE = /^!?(?:border-(?:0|none|transparent|\[0.*\]|.+\/0)|(?:ring|outline)-offset-(?:0|\[0.*\])|ring-inset)!?$/;
+
 export function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagText, emit) {
   if (tokens.length === 0) return null;
   const tagLow = (tagName ?? "").toLowerCase();
@@ -1002,6 +1005,19 @@ export function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagT
 
   if (baseSet.has("transition-all")) {
     emit(offset, "transition-all", "fix", "Uses `transition-all` instead of explicit transition properties.", RULE_REMEDIES["transition-all"].tw);
+  }
+
+  // A gap leaves the border visible beside the focus line. A token that cancels either one, or a ternary between class strings, clears the finding.
+  const gap = tokens.find((tok) => FOCUS_GAP_RE.test(tok));
+  if (gap && !/\?[\w\s(]*["'`]/.test(fullTagText)) {
+    const [, variant, line] = FOCUS_GAP_RE.exec(gap);
+    if (
+      tokens.some((tok) => tok.startsWith(variant + line) && /^(?:-[1-9]|-\[\d.*\])?$/.test(tok.slice(variant.length + line.length))) &&
+      tokens.some((tok) => /^border(?:-[1-9]\d*|-\[\d.*\])?$/.test(tok)) &&
+      ![...baseSet].some((b) => FOCUS_LINE_CANCEL_RE.test(b) || (line === "outline" && /^!?outline-(?:none|hidden)!?$/.test(b)))
+    ) {
+      emit(offset, "double-focus-line", "review", `\`${gap}\` draws a second line outside the border.`, RULE_REMEDIES["double-focus-line"]);
+    }
   }
 
   const containTok = impContainToken || (hasBaseContainNone ? "" : baseContainToken) || variantContainToken;
