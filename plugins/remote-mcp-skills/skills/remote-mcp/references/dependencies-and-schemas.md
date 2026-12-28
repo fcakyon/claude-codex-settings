@@ -165,10 +165,10 @@ Static `<endpoint>/server-card` and stateless MRTR `input_required` response:
       "method": "elicitation/create",
       "params": {
         "mode": "form",
-        "message": "Type DELETE to permanently remove archive workspace-12.",
+        "message": "Permanently delete archive workspace-12? Nothing changes unless you approve.",
         "requestedSchema": {
           "type": "object",
-          "properties": { "confirm": { "type": "string" } },
+          "properties": { "confirm": { "type": "string", "title": "Confirm", "enum": ["approve"] } },
           "required": ["confirm"]
         }
       }
