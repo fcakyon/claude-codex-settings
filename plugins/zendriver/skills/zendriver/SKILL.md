@@ -33,6 +33,8 @@ xvfb-run -a --server-args="-screen 0 1280x900x24" uv run --no-project --with zen
   --headed
 ```
 
+In your own scripts, also pass `browser_args=["--ozone-platform=x11"]` to `zd.start` under `xvfb-run`. On a Linux desktop with a Wayland session, Chrome otherwise ignores the virtual display and hangs before its debugging port opens. `zd_browse.py --headed` adds it.
+
 On macOS (`darwin`), pass `--headed` when testing logins or BotGuard flows interactively on desktop, and keep default `headless=True` for background checks.
 
 ## Profile Isolation and Clean Shutdown

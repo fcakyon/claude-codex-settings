@@ -271,6 +271,14 @@ class ZdBrowseTests(unittest.TestCase):
                 "alice@example.com", ["Google Account: alice@example.com"]
             )
         )
+        member = ["Google Account: Alice  \n(alice@example.com), Google membership"]
+        self.assertTrue(zd_browse.account_matches("alice@example.com", member))
+        self.assertFalse(
+            zd_browse.account_matches(
+                "alice@example.com",
+                ["Google Account: A (alice@example.com), X\nattacker@example.com"],
+            )
+        )
         self.assertFalse(
             zd_browse.account_matches(
                 "alice", ["Google Account: Alice\n(alice@other.example)"]
@@ -781,6 +789,36 @@ class AsyncHelperTests(unittest.IsolatedAsyncioTestCase):
         stalled_browser._process.wait.assert_not_called()
         stalled_browser.connection.aclose.assert_awaited_once()
         stalled_browser.stop.assert_awaited_once()
+
+    async def test_headed_linux_uses_x11_and_failed_start_is_not_a_profile_lock(
+        self,
+    ) -> None:
+        """Pass the X11 flag for headed runs on a Linux display and name a failed start as such."""
+        for platform, headed, display, expected in (
+            ("linux", True, ":99", ["--x", "--ozone-platform=x11"]),
+            ("linux", False, ":99", ["--x"]),
+            ("linux", True, "", ["--x"]),
+            ("darwin", True, ":99", ["--x"]),
+        ):
+            zd = types.ModuleType("zendriver")
+            zd.start = mock.AsyncMock(side_effect=RuntimeError("Failed to connect"))
+            with (
+                self.subTest(platform=platform, headed=headed, display=display),
+                tempfile.TemporaryDirectory() as tmp,
+                mock.patch.dict(sys.modules, {"zendriver": zd}),
+                mock.patch.dict(os.environ, {"DISPLAY": display}),
+                mock.patch.object(sys, "platform", platform),
+            ):
+                os.symlink(
+                    f"{socket.gethostname()}-99999999", Path(tmp) / "SingletonLock"
+                )
+                with self.assertRaisesRegex(
+                    zd_browse.SafeRuntimeError, "did not start"
+                ):
+                    await zd_browse._with_browser(
+                        tmp, headed, mock.AsyncMock(), ["--x"]
+                    )
+                self.assertEqual(zd.start.await_args.kwargs["browser_args"], expected)
 
     async def test_run_inspect_sanitizes_urls_and_requests_png_screenshot(self) -> None:
         """Redact inspect URLs by default, preserve them with --raw-urls, and pass PNG format."""

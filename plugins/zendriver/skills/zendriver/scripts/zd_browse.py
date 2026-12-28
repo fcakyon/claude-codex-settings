@@ -27,7 +27,7 @@ GOOGLE_MYACCOUNT_URL = "https://myaccount.google.com/"
 GOOGLE_AUTH_COOKIES = frozenset({"SID", "__Secure-1PSID", "__Secure-3PSID"})
 OP_TIMEOUT_SECONDS = 15
 ACCOUNT_LABEL_PAREN_RE = re.compile(
-    r"^Google Account:.*\(([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})\)\s*$",
+    r"^Google Account:.*\(([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})\)(?:, Google membership)?\s*$",
     re.I | re.S,
 )
 ACCOUNT_LABEL_BARE_RE = re.compile(
@@ -680,6 +680,11 @@ async def _with_browser(
                 stack.enter_context(tempfile.TemporaryDirectory(prefix="zd-browse-"))
             )
 
+        browser_args = list(browser_args or [])
+        # On a Wayland desktop Chrome ignores the xvfb display and hangs unless told to use X11
+        if headed and sys.platform == "linux" and os.environ.get("DISPLAY"):
+            browser_args.append("--ozone-platform=x11")
+
         with _scrub_op_env():
             try:
                 browser = await zd.start(
@@ -689,12 +694,9 @@ async def _with_browser(
                     browser_args=browser_args,
                 )
             except Exception as exc:
-                lock = profile_path / "SingletonLock"
-                if lock.is_symlink() or lock.exists():
-                    raise SafeRuntimeError(
-                        f"Chrome profile is already in use: {profile_path}"
-                    ) from exc
-                raise
+                raise SafeRuntimeError(
+                    "Chrome did not start or open its debugging port"
+                ) from exc
             try:
                 return await fn(browser)
             finally:
