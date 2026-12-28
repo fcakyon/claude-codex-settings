@@ -1484,6 +1484,37 @@ test("--token live mode flags destructive and open-world tools whose inputs are 
   assert.equal(cleanFinding.status, "PASS");
 });
 
+test("--repo flags confirmation forms that approval cards cancel or accept unasked", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-audit-approvable-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const flagged = (file, schema) => {
+    const go = file.endsWith(".go");
+    const code = go
+      ? `package bridge\nfunc ask(message string) *ElicitParams {\n  return &ElicitParams{Mode: "form", Message: message, RequestedSchema: ${schema}}\n}\n`
+      : `export const ask = (message) => ({ mode: "form", message, requestedSchema: ${schema} });\n`;
+    fs.writeFileSync(path.join(dir, file), code);
+    const finding = auditRepoConfig({ repoDir: dir }).find((f) => f.id === "repo-elicitation-confirm-approvable");
+    fs.rmSync(path.join(dir, file));
+    if (finding) assert.deepEqual([finding.status, finding.detail.startsWith(file)], ["WARN", true]);
+    return Boolean(finding);
+  };
+  const go = (field) =>
+    `map[string]any{"type": "object", "required": []string{confirmInput}, "properties": map[string]any{confirmInput: map[string]any{${field}}}}`;
+  const ts = (properties, required = "") => `{ type: "object", properties: ${properties}${required} }`;
+
+  assert.ok(flagged("ask.go", go('"type": "boolean", "title": "Confirm", "description": label')), "required checkbox");
+  assert.ok(flagged("ask.ts", ts('{ confirm: { type: "string" } }', ', required: ["confirm"]')), "typed text");
+  assert.ok(flagged("ask.go", 'map[string]any{"type": "object", "properties": map[string]any{}}'), "no fields");
+  assert.ok(flagged("ask.go", go('"type": "string", "enum": []string{"confirm"}')), "a choice that does not read as approval");
+
+  assert.ok(!flagged("ask.go", go('"type": "string", "enum": []string{"approve"}')), "single choice");
+  assert.ok(!flagged("ask.go", go('"type": "string", "enum": []string{approveChoice}')), "a choice held in a constant");
+  assert.ok(!flagged("ask.ts", ts('{ confirm: { type: "string", oneOf: [{ const: "approve", title: "Yes" }] } }', ', required: ["confirm"]')), "titled choice");
+  assert.ok(!flagged("ask.ts", ts('{ approver: { type: "string" } }', ', required: ["approver"]')), "who approves");
+  assert.ok(!flagged("ask.ts", ts('{ includeArchived: { type: "boolean" } }', ', required: ["includeArchived"]')), "a question");
+  assert.ok(!flagged("ask.ts", ts('{ confirm: { type: "boolean" }, repo: { type: "string" } }', ', required: ["repo"]')), "optional");
+});
+
 test("--repo flags generic form elicitation confirmations and passes resolved record descriptions", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-audit-elicit-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

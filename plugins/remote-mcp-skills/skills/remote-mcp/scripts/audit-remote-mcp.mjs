@@ -414,7 +414,7 @@ const NEXT_CONSENT_FILE_RE = /[/\\](?:next\.config\.[cm]?[jt]s|page\.[jt]sx)$/;
 const GENERIC_CONFIRM_DESC_VALUE_RE =
   /^["'`]\s*(?:confirm(?:\s+action)?\??|are\s+you\s+sure\??|proceed\??|approve(?:\s+action)?\??)\s*["'`]$/i;
 const STATIC_TITLE_EXPR_RE = /\b(?:spec|tool)\.[Tt]itle\b/;
-const CONFIRM_FIELD_NAME_RE = /^(?:confirm|confirmed|approve)$/i;
+const CONFIRM_FIELD_NAME_RE = /^(?:confirm|approve(?!r))/i;
 
 function findEnclosingObjectBounds(code, targetIdx, ext) {
   const stack = [];
@@ -476,8 +476,9 @@ function isConfirmationFieldGenericOrStatic(propName, propBlock, messageUsesStat
   return descValues.some((val) => GENERIC_CONFIRM_DESC_VALUE_RE.test(val) || STATIC_TITLE_EXPR_RE.test(val));
 }
 
-function hasGenericFormElicitationConfirm(code, ext = ".go") {
-  if (!/\b[Rr]equestedSchema\b/.test(code) || !/["'`]form["'`]/.test(code)) return false;
+// Each literal form elicitation schema in the code, with the object around it and its fields.
+function* formElicitations(code, ext) {
+  if (!/\b[Rr]equestedSchema\b/.test(code) || !/["'`]form["'`]/.test(code)) return;
 
   const schemaRe = /\b[Rr]equestedSchema["'`]?\s*:\s*(?:map\[[^\]]+\](?:any|interface\s*\{\s*\})\s*)?\{/g;
   while (schemaRe.exec(code) !== null) {
@@ -486,32 +487,68 @@ function hasGenericFormElicitationConfirm(code, ext = ".go") {
     if (closeIdx < 0) continue;
     const outer = findEnclosingObjectBounds(code, openIdx, ext);
     if (!outer) continue;
-    const outerWithoutSchema = `${code.slice(outer.start, openIdx)}${code.slice(closeIdx + 1, outer.end + 1)}`;
-    if (!/["'`]?[Mm]ode["'`]?\s*:\s*["'`]form["'`]/.test(outerWithoutSchema)) continue;
+    const request = `${code.slice(outer.start, openIdx)}${code.slice(closeIdx + 1, outer.end + 1)}`;
+    if (!/["'`]?[Mm]ode["'`]?\s*:\s*["'`]form["'`]/.test(request)) continue;
 
-    const messageUsesStaticTitle = extractPropValues(outerWithoutSchema, /\b[Mm]essage["'`]?\s*:/, ext).some((val) =>
-      STATIC_TITLE_EXPR_RE.test(val),
-    );
-    const schemaBlock = code.slice(openIdx, closeIdx + 1);
-    const propsMatch = /["'`]?properties["'`]?\s*:\s*(?:map\[[^\]]+\](?:any|interface\s*\{\s*\})\s*)?\{/.exec(schemaBlock);
+    const schema = code.slice(openIdx, closeIdx + 1);
+    const propsMatch = /["'`]?properties["'`]?\s*:\s*(?:map\[[^\]]+\](?:any|interface\s*\{\s*\})\s*)?\{/.exec(schema);
     if (!propsMatch) continue;
     const propsOpen = propsMatch.index + propsMatch[0].length - 1;
-    const propsClose = scanBalanced(schemaBlock, propsOpen, "{", "}", ext);
+    const propsClose = scanBalanced(schema, propsOpen, "{", "}", ext);
     if (propsClose < 0) continue;
 
-    const propsInner = schemaBlock.slice(propsOpen + 1, propsClose);
+    const properties = schema.slice(propsOpen + 1, propsClose);
+    const fields = [];
     const entryRe = /["'`]?([A-Za-z0-9_-]+)["'`]?\s*:\s*(?:map\[[^\]]+\](?:any|interface\s*\{\s*\})\s*)?\{/g;
     let entry;
-    while ((entry = entryRe.exec(propsInner)) !== null) {
+    while ((entry = entryRe.exec(properties)) !== null) {
       const propOpen = entryRe.lastIndex - 1;
-      const propClose = scanBalanced(propsInner, propOpen, "{", "}", ext);
+      const propClose = scanBalanced(properties, propOpen, "{", "}", ext);
       if (propClose < 0) break;
-      const propBlock = propsInner.slice(propOpen, propClose + 1);
-      if (isConfirmationFieldGenericOrStatic(entry[1], propBlock, messageUsesStaticTitle, ext)) {
-        return true;
-      }
+      fields.push({ name: entry[1], block: properties.slice(propOpen, propClose + 1) });
       entryRe.lastIndex = propClose + 1;
     }
+    const required = extractPropValues(
+      `${schema.slice(1, propsMatch.index)}${schema.slice(propsClose + 1, -1)}`,
+      /\brequired["'`]?\s*:/,
+      ext,
+    ).join(" ");
+    yield { request, properties, fields, required };
+  }
+}
+
+function hasGenericFormElicitationConfirm(code, ext) {
+  for (const { request, fields } of formElicitations(code, ext)) {
+    const messageUsesStaticTitle = extractPropValues(request, /\b[Mm]essage["'`]?\s*:/, ext).some((val) =>
+      STATIC_TITLE_EXPR_RE.test(val),
+    );
+    if (fields.some(({ name, block }) => isConfirmationFieldGenericOrStatic(name, block, messageUsesStaticTitle, ext)))
+      return true;
+  }
+  return false;
+}
+
+// Choices held in constants cannot be read here, so they pass.
+function offersApproval(choices) {
+  const literals = choices.replace(/["'`]\w+["'`]\s*:/g, "").match(/["'`][^"'`]*["'`]/g);
+  return choices !== "" && (!literals || literals.some((value) => /^.(?:once|accept|approve|allow).$/i.test(value)));
+}
+
+// AlCode's Approve and Decline card fills in a choice that reads as approval. It cancels a required checkbox, text box or
+// other choice, and Codex in full access accepts a form without fields by itself.
+function hasUnapprovableFormElicitationConfirm(code, ext) {
+  for (const { properties, fields, required } of formElicitations(code, ext)) {
+    if (properties.trim() === "") return true;
+    if (
+      fields.some(
+        ({ name, block }) =>
+          CONFIRM_FIELD_NAME_RE.test(name) &&
+          new RegExp(`(?<![\\w-])${name}(?![\\w-])`).test(required) &&
+          /\btype["'`]?\s*:\s*["'`](?:boolean|string)["'`]/.test(block) &&
+          !offersApproval(extractPropValues(block, /\b(?:enum|oneOf)["'`]?\s*:/, ext).join(" ")),
+      )
+    )
+      return true;
   }
   return false;
 }
@@ -561,6 +598,7 @@ function checkServerSourcePatterns(findings, absRepo, sourceFiles, staticWellKno
   let hasAiCatalog = staticWellKnownFiles.some((f) => /(?:^|\/)\.well-known\/ai-catalog\.json$/i.test(f));
   const unconditionalPublicCacheFiles = [];
   const genericConfirmElicitationFiles = [];
+  const unapprovableConfirmFiles = [];
   const nextConsentPages = new Map();
   const nextConfigs = new Map();
 
@@ -648,6 +686,9 @@ function checkServerSourcePatterns(findings, absRepo, sourceFiles, staticWellKno
     }
     if (hasGenericFormElicitationConfirm(code, ext)) {
       genericConfirmElicitationFiles.push(rel);
+    }
+    if (hasUnapprovableFormElicitationConfirm(code, ext)) {
+      unapprovableConfirmFiles.push(rel);
     }
   }
 
@@ -787,6 +828,20 @@ function checkServerSourcePatterns(findings, absRepo, sourceFiles, staticWellKno
     );
   }
 
+  if (unapprovableConfirmFiles.length > 0) {
+    findings.push(
+      makeFinding(
+        "repo-elicitation-confirm-approvable",
+        "repo",
+        "WARN",
+        "medium",
+        "Approval cards may not be able to answer a confirmation form",
+        `${unapprovableConfirmFiles.join(", ")} asks for confirmation with a required checkbox, text box or choice other than "approve", or with a form that has no fields. Clients that show only Approve and Decline (AlCode) cancel the first without a prompt, and Codex in full access accepts the second without asking anyone.`,
+        'Use one required string field with a single choice, such as { type: "string", enum: ["approve"] }, put the record details in the message, and run the tool only for accept with that value. Keep a typed confirmation only where cancelling in such clients is acceptable.',
+      ),
+    );
+  }
+
   if (genericConfirmElicitationFiles.length > 0) {
     findings.push(
       makeFinding(
@@ -796,7 +851,7 @@ function checkServerSourcePatterns(findings, absRepo, sourceFiles, staticWellKno
         "medium",
         "Form elicitation confirmation lacks resolved record details",
         `${genericConfirmElicitationFiles.join(", ")} uses a static tool title or generic label in a form elicitation confirmation schema instead of describing the resolved target record.`,
-        `Resolve the authoritative target record server-side before eliciting confirmation in ${genericConfirmElicitationFiles.join(", ")} and include the specific item summary in both the elicitation message and the confirm field description (failing fast on missing or unauthorized IDs).`,
+        `Resolve the authoritative target record server-side before eliciting confirmation in ${genericConfirmElicitationFiles.join(", ")} and include the specific item summary in the elicitation message, and in the confirm field description if it has one (failing fast on missing or unauthorized IDs).`,
       ),
     );
   }
@@ -1925,7 +1980,7 @@ function checkToolSurface(tools, instructions) {
       {
         severity: "medium",
         action:
-          "Add an optional human-readable context parameter (such as title, name, or summary) alongside opaque IDs so client approval prompts show what is affected, instruct the model to name the target in chat before calling, and resolve the authoritative stored record server-side into both message and requestedSchema field descriptions during MCP form elicitation.",
+          "Add an optional human-readable context parameter (such as title, name, or summary) alongside opaque IDs so client approval prompts show what is affected, instruct the model to name the target in chat before calling, and resolve the authoritative stored record server-side into the message, and into the confirm field description if it has one, during MCP form elicitation.",
       },
     ),
   ];
