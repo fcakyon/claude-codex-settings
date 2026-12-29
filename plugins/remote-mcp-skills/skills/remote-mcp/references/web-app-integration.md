@@ -35,6 +35,27 @@ Never expose database tables or REST CRUD endpoints 1:1 as MCP tools. Agents pic
   - Later pages carry only the paged list, the totals and the paging fields ([MCP Apps UI](mcp-apps-ui.md#bridge-lifecycle-and-webmcp-interoperability)), and every page returns only the reference data its rows use, never a workspace-wide list. Test with production-shaped fixtures over a real MCP session, since a too-large result returns in-band as `isError` and rarely reaches server logs.
 - **Return self-correcting errors**: When arguments fail validation or business rules, return `isError: true` with plain guidance explaining what failed and what valid input looks like. Never leak stack traces, SQL text, or raw HTTP status jargon.
 
+### Pagination checks
+
+With a token, the audit samples up to six read-only, closed-world tools without required inputs or views. It follows up to four pages when one list has an unambiguous cursor, offset or page token. It checks for repeated IDs, stalled continuations, oversized results and failed calls. A sample cannot prove that every row arrived. Use a stable test dataset for that.
+
+Pass `--page-cases cases.json` alongside `--url` and `--token-env` for up to six explicit checks. Explicit checks also require a read-only, closed-world tool without a view, but can supply required arguments. Each selects a top-level collection and follows its own continuation for at most 20 pages. For example, seed a project with three tasks, then save this JSON locally.
+
+```json
+[
+  {
+    "tool": "acme_read_project",
+    "args": { "project_id": "demo", "limit": 2 },
+    "items": "tasks",
+    "input": "task_offset",
+    "next": "next_task_offset",
+    "expectedIds": ["a", "b", "c"]
+  }
+]
+```
+
+Use a separate case for each independently paged collection. The audit keeps the original arguments and sends the returned field named by `next` as `input`. Set `id` for a row key other than `id`. Omit `expectedIds` to check progress without asserting membership. Seed enough data to force a page cut by size as well as by count. Automatic findings warn. A broken explicit case fails the high severity check. Do not include credentials or real customer data.
+
 ## Choosing November 2026 MCP primitives
 
 Map each product capability to the right MCP primitive during design instead of stuffing everything into synchronous tool text.

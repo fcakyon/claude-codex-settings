@@ -10,7 +10,7 @@ import http from "node:http";
 import https from "node:https";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseArgs as parseCliArgs } from "node:util";
+import { isDeepStrictEqual, parseArgs as parseCliArgs } from "node:util";
 
 const SEVERITY_RANK = { high: 3, medium: 2, low: 1, none: 0 };
 const SEVERITY_PRIORITY = { high: "P0", medium: "P1", low: "P2" };
@@ -1619,7 +1619,7 @@ async function rpcCall(
   mcpUrl,
   { token, timeoutMs, method, params = {}, version = STATELESS_VERSION, includeRawText = false },
 ) {
-  const maxBodyBytes = method === "initialize" || method === "server/discover" ? MAX_DISCOVERY_BYTES : undefined;
+  const maxBodyBytes = method === "initialize" || method === "server/discover" ? MAX_DISCOVERY_BYTES : method === "tools/call" ? 512 * 1024 : undefined;
   const res = await fetchProbe(mcpUrl, {
     method: "POST",
     headers: {
@@ -1647,14 +1647,15 @@ async function rpcCall(
     maxBodyBytes,
   });
   const rawText = String(res.text || "");
-  const sseFrames = [...rawText.matchAll(/^data:\s*(\{.*\})\s*$/gm)]
+  const sseFrames = !res.headers.get("content-type")?.includes("text/event-stream") ? [] : [...rawText.matchAll(/^data:\s*(\{.*\})\s*$/gm)]
     .map((m) => parseJsonObject({ text: m[1] }))
     .filter(Boolean);
   const payload = sseFrames.length
     ? (sseFrames.findLast((frame) => frame.id === 1 && ("result" in frame || "error" in frame)) ?? sseFrames.at(-1))
     : parseJsonObject({ text: rawText });
-  const failure = res.bytes > maxBodyBytes
-    ? `Discovery response exceeds ${maxBodyBytes} bytes`
+  const oversized = res.bytes > maxBodyBytes;
+  const failure = oversized
+    ? `MCP response exceeds ${maxBodyBytes} bytes`
     : res.error || payload?.error?.message || `HTTP ${res.status}`;
   const sanitize = (text) => {
     const str = String(text ?? "");
@@ -1662,6 +1663,7 @@ async function rpcCall(
   };
   return {
     ok: Boolean(res.ok),
+    oversized,
     status: res.status || 0,
     durationMs: res.durationMs || 0,
     result: payload && "result" in payload ? payload.result : undefined,
@@ -1820,37 +1822,159 @@ async function probeToolErrorContract(call, tools) {
   });
 }
 
-// Closed-world read tools that need no arguments run at their largest page, since a list that fits a test workspace can overflow a
-// real one once rows carry store fields or related records.
-async function probeReadToolPayloads(call, tools) {
-  const reads = tools
-    .filter(
-      (t) =>
-        isNonEmptyString(t.name) &&
-        t.annotations?.readOnlyHint === true &&
-        t.annotations?.destructiveHint !== true &&
-        t.annotations?.openWorldHint === false &&
-        !isNonEmptyString(t._meta?.ui?.resourceUri) &&
-        !isNonEmptyString(t._meta?.["ui/resourceUri"]) &&
-        !t.inputSchema?.required?.length,
-    )
-    .slice(0, MAX_PAYLOAD_PROBES);
-  const problems = await Promise.all(
-    reads.map(async (t) => {
-      const max = t.inputSchema?.properties?.limit?.maximum;
-      const res = await call("tools/call", { name: t.name, arguments: Number.isFinite(max) ? { limit: max } : {} });
-      const chars = JSON.stringify(res.result ?? null).length;
-      if ((res.result?.isError || res.rpcError) && /too (?:large|big)|smaller (?:page|limit)/i.test(extractErrorText(res))) {
-        return `${t.name} fails as too large at its default or maximum page`;
+const PAGE_KEYS = [
+  ["cursor", "next_cursor"], ["cursor", "nextCursor"],
+  ["offset", "next_offset"], ["offset", "nextOffset"],
+  ["page_token", "next_page_token"], ["pageToken", "nextPageToken"],
+];
+
+function isRowId(value) {
+  return isNonEmptyString(value) || Number.isFinite(value);
+}
+
+function isPageCase(c) {
+  return isPlainObject(c) &&
+    [c.tool, c.items, c.input, c.next].every(isNonEmptyString) &&
+    (c.args === undefined || isPlainObject(c.args)) &&
+    (c.id === undefined || isNonEmptyString(c.id)) &&
+    (c.expectedIds === undefined || (Array.isArray(c.expectedIds) && c.expectedIds.every(isRowId)));
+}
+
+function pageBody(result) {
+  if (isPlainObject(result?.structuredContent)) return result.structuredContent;
+  const blocks = result?.content;
+  return Array.isArray(blocks) && blocks.length === 1 && blocks[0]?.type === "text" ? parseJsonObject(blocks[0]) : null;
+}
+
+function failedPage(response) {
+  return !response.ok || response.status < 200 || response.status >= 300 || response.rpcError ||
+    !isPlainObject(response.result) || response.result.isError;
+}
+
+function numericOffset(properties, input) {
+  return /offset$/i.test(input) && properties[input]?.type !== "string";
+}
+
+// A fixture selects one collection when a response pages multiple lists independently.
+async function walkPages(call, tool, args, first, fixture) {
+  const body = pageBody(first.result);
+  const properties = tool.inputSchema?.properties ?? {};
+  const more = (data) => data?.has_more === true || data?.hasMore === true;
+  let { items, input, next } = fixture ?? {};
+  if (!fixture) {
+    if (failedPage(first) || body?.has_more === false || body?.hasMore === false) return null;
+    const arrays = Object.keys(body ?? {}).filter((k) => Array.isArray(body[k]));
+    if (arrays.length !== 1) return null;
+    const declared = PAGE_KEYS.filter(([key]) => Object.hasOwn(properties, key));
+    const keys = declared.filter(([, field]) => body[field] != null && body[field] !== "");
+    if (declared.length && !keys.length && more(body)) return "reports more rows without a usable continuation";
+    if (keys.length !== 1) return null;
+    [items] = arrays;
+    [input, next] = keys[0];
+  }
+  const tokens = new Set(Object.hasOwn(args, input) ? [args[input]] : []);
+  const ids = new Set();
+  const expected = fixture?.expectedIds;
+  let response = first;
+  let offset = args[input] ?? 0;
+  const limit = fixture ? 20 : 4;
+  for (let page = 1; page <= limit; page++) {
+    if (response.oversized) return `page ${page} exceeds the result cap`;
+    if (failedPage(response)) return `failed on page ${page}`;
+    if (page > 1 && JSON.stringify(response.result ?? null).length > MAX_TOOL_RESULT_CHARS) return `page ${page} exceeds the result cap`;
+    const data = page === 1 ? body : pageBody(response.result);
+    const rows = data?.[items];
+    if (!Array.isArray(rows)) return `missing collection on page ${page}`;
+    for (const row of rows) {
+      const id = row?.[fixture?.id ?? "id"];
+      if (!isRowId(id)) {
+        if (expected || fixture?.id) return `missing row ID on page ${page}`;
+        continue;
       }
-      return chars > MAX_TOOL_RESULT_CHARS ? `${t.name} returned ${chars} chars, over the ${MAX_TOOL_RESULT_CHARS} char cap` : "";
-    }),
+      if (ids.has(id)) return `repeated row ID on page ${page}`;
+      if (expected && expected[ids.size] !== id) return `unexpected row order or membership on page ${page}`;
+      ids.add(id);
+    }
+    const value = data[next];
+    if (value == null || value === "" || data.has_more === false || data.hasMore === false) {
+      if (more(data)) return "reports more rows without a continuation";
+      if (expected && ids.size !== expected.length) return "ended before all expected rows arrived";
+      return page === 1 && !expected ? null : "";
+    }
+    if (!isNonEmptyString(value) && !Number.isSafeInteger(value)) return "invalid continuation";
+    if (tokens.has(value)) return "repeated continuation";
+    if (numericOffset(properties, input) && (!Number.isSafeInteger(value) || value <= offset)) return "offset did not advance";
+    if (page === limit) return fixture ? "fixture exceeded the page budget" : null;
+    tokens.add(value);
+    offset = value;
+    response = await call("tools/call", { name: tool.name, arguments: { ...args, [input]: value } });
+  }
+}
+
+function hasToolView(t) {
+  return isNonEmptyString(t._meta?.ui?.resourceUri) || isNonEmptyString(t._meta?.["ui/resourceUri"]);
+}
+
+async function probeReadToolPayloads(call, tools, pageCases) {
+  const reads = tools.filter((t) =>
+    isNonEmptyString(t.name) &&
+    t.annotations?.readOnlyHint === true &&
+    t.annotations?.destructiveHint !== true &&
+    t.annotations?.openWorldHint === false &&
+    !hasToolView(t),
   );
-  return toolFinding("live-tools-read-payload", "Read tool result size", problems, {
-    severity: "medium",
-    action:
-      "Return client-facing fields instead of store records, keep the structured JSON near 40% of the cap since hosts also carry it as text, shrink lists in a stated order instead of failing, and return next_cursor or has_more when a page was trimmed.",
-  });
+  const probes = reads.filter((t) => !t.inputSchema?.required?.length)
+    .slice(0, MAX_PAYLOAD_PROBES).map((t) => {
+      const max = t.inputSchema?.properties?.limit?.maximum;
+      return { tool: t.name, args: Number.isFinite(max) ? { limit: max } : {} };
+    });
+  const firstPages = [];
+  const run = async (probe) => {
+    const tool = reads.find((t) => t.name === probe.tool);
+    const args = probe.args ?? {};
+    const properties = tool?.inputSchema?.properties ?? {};
+    const label = probe.items ? `${probe.tool}.${probe.items}` : probe.tool;
+    if (!tool) return { pagination: label + " is missing or ineligible for read probes", failed: true };
+    if (probe.items && !Object.hasOwn(properties, probe.input)) {
+      return { pagination: label + " does not declare the configured page input", failed: true };
+    }
+    if (probe.items && numericOffset(properties, probe.input) && Object.hasOwn(args, probe.input) && !Number.isSafeInteger(args[probe.input])) {
+      return { pagination: label + " needs an integer offset", failed: true };
+    }
+    const params = { name: tool.name, arguments: args };
+    const cached = firstPages.find((entry) => isDeepStrictEqual(entry.params, params));
+    const request = cached?.request ?? call("tools/call", params);
+    if (!cached) firstPages.push({ params, request });
+    const res = await request;
+    const chars = JSON.stringify(res.result ?? null).length;
+    let size = "";
+    if (res.oversized) size = `${tool.name} exceeded the response byte limit`;
+    else if ((res.result?.isError || res.rpcError) && /too (?:large|big)|smaller (?:page|limit)/i.test(extractErrorText(res))) {
+      size = probe.items ? `${label} fails as too large at the configured page size` : `${tool.name} fails as too large at its default or maximum page`;
+    } else if (chars > MAX_TOOL_RESULT_CHARS) size = `${tool.name} returned ${chars} chars, over the ${MAX_TOOL_RESULT_CHARS} char cap`;
+    if (size) return { size, pagination: probe.items ? size : null, failed: Boolean(probe.items) };
+    if (!probe.items && pageCases.some((c) => c.tool === tool.name)) return { size, pagination: null };
+    const issue = await walkPages(call, tool, args, res, probe.items ? probe : undefined);
+    return { size, pagination: issue && `${label} ${issue}`, failed: Boolean(probe.items && issue) };
+  };
+  const results = [];
+  const pending = [...probes, ...pageCases];
+  while (pending.length) results.push(...await Promise.all(pending.splice(0, 3).map(run)));
+  const pages = [...new Set(results.map((r) => r.pagination).filter((v) => v !== null))];
+  const failed = results.some((r) => r.failed);
+  return [
+    toolFinding("live-tools-read-payload", "Read tool result size", [...new Set(results.map((r) => r.size))], {
+      severity: "medium",
+      action: "Trim oversized replies and return a continuation for the first omitted row.",
+    }),
+    pages.length
+      ? toolFinding("live-tools-pagination", "Read tool pagination", pages, {
+          status: failed ? "FAIL" : "WARN",
+          severity: failed ? "high" : "medium",
+          action: "Preserve filters, advance past returned rows and verify the full ordered result against seeded IDs.",
+        })
+      : makeFinding("live-tools-pagination", "live", "SKIP", "none", "Read tool pagination", "No unambiguous walk completed within the sample budget. Supply --page-cases with seeded data."),
+  ];
 }
 
 function toolFinding(id, title, problems, { status = "WARN", severity = "low", action }) {
@@ -1901,7 +2025,7 @@ function checkToolSurface(tools, instructions) {
   const noAnnotationTitle = tools.filter((t) => isPlainObject(t.annotations) && !isNonEmptyString(t.annotations.title));
   const shortDescription = tools.filter((t) => String(t.description || "").split(/\s+/).filter(Boolean).length < MIN_DESCRIPTION_WORDS);
   const firstParagraph = String(instructions || "").trim().split(/\r?\n\s*\r?\n/)[0];
-  const withView = tools.filter((t) => isNonEmptyString(t._meta?.ui?.resourceUri) || isNonEmptyString(t._meta?.["ui/resourceUri"]));
+  const withView = tools.filter(hasToolView);
   const dataViews = withView.filter((t) =>
     String(t.name).replace(/([a-z\d])([A-Z])/g, "$1_$2").toLowerCase().split(/[^a-z\d]+/).some((w) => DATA_TOOL_WORDS.has(w)),
   );
@@ -1986,7 +2110,7 @@ function checkToolSurface(tools, instructions) {
   ];
 }
 
-async function probeToolSurface(mcpUrl, token, timeoutMs) {
+async function probeToolSurface(mcpUrl, token, timeoutMs, pageCases) {
   const call = (method, params, version, includeRawText = false) =>
     rpcCall(mcpUrl, { token, timeoutMs, method, params, version, includeRawText });
   const initialize = call("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "audit-remote-mcp", version: "1" } }, "2025-11-25");
@@ -2017,7 +2141,7 @@ async function probeToolSurface(mcpUrl, token, timeoutMs) {
       makeFinding("live-tools-list", "live", "PASS", "none", "Authenticated tools/list succeeded", `${tools.length} tools listed from ${mcpUrl}.`),
       ...checkToolSurface(tools, discovery?.instructions),
       await probeToolErrorContract(call, tools),
-      await probeReadToolPayloads(call, tools),
+      ...await probeReadToolPayloads(call, tools, pageCases),
       iconProbe.finding,
     ],
     iconChecks: iconProbe.checks,
@@ -2592,7 +2716,11 @@ async function probeServerCard(baseUrl, mcpUrl, timeoutMs) {
 }
 
 /** Probe a live remote MCP server over HTTP(S) for auth, Origin, PRM, ASM/OIDC, authorize, and Server Card compliance. */
-export async function auditLiveEndpoint({ url, timeoutMs = DEFAULT_TIMEOUT_MS, token, iconBudgetMs = DEFAULT_ICON_BUDGET_MS } = {}) {
+export async function auditLiveEndpoint({ url, timeoutMs = DEFAULT_TIMEOUT_MS, token, pageCases = [], iconBudgetMs = DEFAULT_ICON_BUDGET_MS } = {}) {
+  if (!Array.isArray(pageCases) || pageCases.length > MAX_PAYLOAD_PROBES || !pageCases.every(isPageCase)) {
+    throw new Error(`Expected up to ${MAX_PAYLOAD_PROBES} --page-cases with tool, items, input and next.`);
+  }
+  if (pageCases.length && !token) throw new Error("Pagination cases require authenticated live checks.");
   const targets = resolveLiveTargets(url);
   if (!targets) {
     return [
@@ -2620,7 +2748,7 @@ export async function auditLiveEndpoint({ url, timeoutMs = DEFAULT_TIMEOUT_MS, t
     probeServerCard(baseUrl, mcpUrl, timeoutMs),
     probePublicFavicon(baseUrl, timeoutMs),
     token
-      ? probeToolSurface(mcpUrl, token, timeoutMs)
+      ? probeToolSurface(mcpUrl, token, timeoutMs, pageCases)
       : Promise.resolve({ findings: [skipServerInfoIcons("Use --token-env to inspect signed-in server metadata.")], iconChecks: [] }),
   ]);
 
@@ -2718,7 +2846,7 @@ export async function runRemoteMcpAuditAsync(opts = {}) {
     maxWidgetBytes: opts.maxWidgetBytes,
   });
   if (opts.url) {
-    findings.push(...(await auditLiveEndpoint({ url: opts.url, timeoutMs: opts.timeoutMs, token: opts.token, iconBudgetMs: opts.iconBudgetMs })));
+    findings.push(...(await auditLiveEndpoint({ url: opts.url, timeoutMs: opts.timeoutMs, token: opts.token, pageCases: opts.pageCases, iconBudgetMs: opts.iconBudgetMs })));
   }
   reconcileLiveVerifiedRepoFindings(findings);
   if (findings.length === 0) {
@@ -2744,6 +2872,7 @@ function parseArgs(argv) {
       url: { type: "string" },
       "timeout-ms": { type: "string" },
       token: { type: "string" },
+      "page-cases": { type: "string" },
       "token-env": { type: "string" },
       "skills-dir": { type: "string" },
       "plugin-dir": { type: "string" },
@@ -2765,6 +2894,7 @@ function parseArgs(argv) {
     [values["plugin-dir"], "--plugin-dir"],
     [values.token, "--token"],
     [values["token-env"], "--token-env"],
+    [values["page-cases"], "--page-cases"],
     [values.format, "--format"],
     [values["fail-on"], "--fail-on"],
   ]) {
@@ -2794,7 +2924,17 @@ function parseArgs(argv) {
   const pluginDir = values["plugin-dir"] || "";
   const repo = values.repo || (!url && !widgetFiles.length && !skillsDir && !pluginDir ? process.cwd() : "");
 
-  return { repo, url, token, timeoutMs, widgetFiles, skillsDir, pluginDir, maxWidgetBytes, format, failOn, help: false };
+  let pageCases = [];
+  if (values["page-cases"] !== undefined) {
+    if (!token) throw new Error("--page-cases requires authenticated live checks.");
+    try {
+      pageCases = JSON.parse(fs.readFileSync(values["page-cases"], "utf8").replace(/^\uFEFF/, ""));
+    } catch {
+      throw new Error("Cannot read --page-cases JSON.");
+    }
+    if (Array.isArray(pageCases) && !pageCases.length) throw new Error("Empty --page-cases file.");
+  }
+  return { repo, url, token, pageCases, timeoutMs, widgetFiles, skillsDir, pluginDir, maxWidgetBytes, format, failOn, help: false };
 }
 
 function formatMarkdown(report) {
@@ -2841,6 +2981,7 @@ const HELP_TEXT = `Usage: audit-remote-mcp.mjs [options]
   --token <bearer>               Add authenticated tool and server icon checks (needs --url, visible in process lists)
   --token-env <VAR>              Read the bearer token from environment variable VAR instead (preferred)
   --timeout-ms <n>               HTTP probe timeout in milliseconds (default: 8000)
+  --page-cases <file>            JSON fixtures for authenticated read tool pagination
   --widget-file <file>           Check built singlefile widget HTML bundle (repeatable)
   --skills-dir <path>            Check Skills over MCP SKILL.md frontmatter and body size
   --plugin-dir <path>            Check multi-host Agent Plugin manifests, OpenAI listing metadata, and server.json
