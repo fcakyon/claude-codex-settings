@@ -981,6 +981,8 @@ const toolFindings = (findings) => Object.fromEntries(findings.filter((f) => f.i
 test("--token live mode passes a compliant tool surface, follows nextCursor, and sends stateless headers", async (t) => {
   const { baseUrl, seen } = await startFakeMcp(t);
   const findings = toolFindings(await auditLiveEndpoint({ url: `${baseUrl}/mcp`, token: TOKEN }));
+  assert.equal(findings["live-tools-pagination"].status, "SKIP");
+  delete findings["live-tools-pagination"];
   assert.deepEqual(Object.keys(findings).sort(), [
     "live-tools-annotations",
     "live-tools-confirmation-context",
@@ -2057,4 +2059,130 @@ test("reconciles repo-origin-guard and repo-server-card WARNs only when correspo
   assert.ok(failById["repo-origin-guard"].action);
   assert.equal(failById["repo-server-card"].status, "WARN");
   assert.ok(failById["repo-server-card"].action);
+});
+
+test("automatic pagination follows declared continuations, holds filters and bounds long walks", async (t) => {
+  const make = (name) => ({ ...GOOD_TOOLS[0], name, inputSchema: { type: "object", properties: {
+    cursor: { type: "string" }, limit: { type: "integer", maximum: 25 },
+  } } });
+  const tools = ["healthy", "cycle", "overlap", "endless", "broken", "oversize"].map(make);
+  const { baseUrl, seen } = await startFakeMcp(t, { tools, callTool({ params: { name, arguments: args } }) {
+    const page = Number(args.cursor || 0);
+    if (name === "broken" && page) return { result: { isError: true } };
+    const body = { rows: [{ id: name === "overlap" ? "private-row" : page }] };
+    if (name === "oversize" && page) body.payload = "x".repeat(100_000);
+    if (!page || name === "endless" || name === "cycle") body.nextCursor = String(name === "cycle" ? 1 : page + 1);
+    return { result: { content: [{ type: "text", text: JSON.stringify(body) }] } };
+  } });
+  const finding = toolFindings(await auditLiveEndpoint({ url: baseUrl, token: TOKEN }))["live-tools-pagination"];
+  assert.equal(finding.status, "WARN");
+  assert.match(finding.detail, /cycle repeated continuation/);
+  assert.match(finding.detail, /overlap repeated row ID/);
+  assert.match(finding.detail, /broken failed on page 2/);
+  assert.match(finding.detail, /oversize page 2 exceeds/);
+  assert.doesNotMatch(finding.detail, /healthy|private-row/);
+  const calls = (name) => seen.filter((r) => r.params?.name === name).map((r) => r.params.arguments);
+  assert.deepEqual(calls("healthy"), [{ limit: 25 }, { limit: 25, cursor: "1" }]);
+  assert.equal(calls("endless").length, 4);
+});
+
+test("seeded CLI checks one collection in a required-argument tool and detects dropped rows", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-pages-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "cases.json");
+  const tool = { ...GOOD_TOOLS[0], inputSchema: { type: "object", required: ["parent"], properties: {
+    parent: { type: "string" }, row_offset: { type: "integer" },
+  } } };
+  const { baseUrl, seen } = await startFakeMcp(t, { tools: [tool], callTool({ params: { arguments: args } }) {
+    if (!args.parent) return { result: { isError: true, content: [{ type: "text", text: "Missing parent" }] } };
+    return { result: { structuredContent: args.row_offset ? { records: [{ key: 3 }] } :
+      { records: [{ key: 1 }, { key: 2 }], notes: [], next_row_offset: 2 } } };
+  } });
+  for (const expectedIds of [[1, 2, 3], [1, 2, 3, 4], [1, 3, 2]]) {
+    fs.writeFileSync(file, JSON.stringify([{ tool: tool.name, args: { parent: "private-parent" }, items: "records",
+      input: "row_offset", next: "next_row_offset", id: "key", expectedIds }]));
+    const result = await runCli(["--url", baseUrl, "--token-env", "TEST_TOKEN", "--page-cases", file, "--json"], { ...process.env, TEST_TOKEN: TOKEN });
+    assert.doesNotMatch(result.stdout, /private-parent/);
+    const finding = toolFindings(JSON.parse(result.stdout).findings)["live-tools-pagination"];
+    assert.equal(finding.status, expectedIds[1] === 2 && expectedIds.length === 3 ? "PASS" : "FAIL");
+  }
+  assert.deepEqual(seen.find((r) => r.params?.arguments?.row_offset)?.params.arguments, { parent: "private-parent", row_offset: 2 });
+});
+
+test("offset probes flag stalled and missing continuations and skip ineligible tools", async (t) => {
+  const tools = ["stalled", "missing", "write", "external", "view"].map((name) => ({
+    ...GOOD_TOOLS[0], name, inputSchema: { type: "object", properties: { offset: { type: "integer" } } },
+    annotations: { ...ANNOTATIONS, readOnlyHint: name !== "write", openWorldHint: name === "external" },
+    ...(name === "view" && { _meta: GOOD_TOOLS[2]._meta }),
+  }));
+  const { baseUrl, seen } = await startFakeMcp(t, { tools, callTool({ params }) {
+    return { result: { structuredContent: { rows: [], has_more: true, ...(params.name === "stalled" && { next_offset: 0 }) } } };
+  } });
+  const pageCases = tools.slice(2).map(({ name }) => ({ tool: name, items: "rows", input: "offset", next: "next_offset" }));
+  const finding = toolFindings(await auditLiveEndpoint({ url: baseUrl, token: TOKEN, pageCases }))["live-tools-pagination"];
+  assert.match(finding.detail, /stalled offset did not advance/);
+  assert.match(finding.detail, /missing reports more rows/);
+  assert.match(finding.detail, /ineligible/);
+  assert.ok(!seen.some((r) => ["write", "external", "view"].includes(r.params?.name)));
+});
+
+test("pagination fixtures reject invalid inputs before contacting a server", async () => {
+  const options = { url: "http://127.0.0.1:1", token: TOKEN };
+  const seed = { tool: "list", items: "rows", input: "cursor", next: "next_cursor" };
+  for (const pageCases of [Array(7).fill(seed), [{}], [{ ...seed, expectedIds: [{}] }]]) {
+    await assert.rejects(auditLiveEndpoint({ ...options, pageCases }), /page-cases/);
+  }
+  await assert.rejects(auditLiveEndpoint({ ...options, token: "", pageCases: [seed] }), /authenticated/);
+});
+
+test("fixtures share the first read, preserve maximum size checks and reject HTTP failures", async (t) => {
+  const tool = { ...GOOD_TOOLS[0], inputSchema: { type: "object", properties: {
+    limit: { type: "integer", maximum: 200 }, cursor: { type: "string" }, offset: { type: "integer" },
+  } } };
+  const { baseUrl, seen } = await startFakeMcp(t, { tools: [tool], callTool({ params: { arguments: args } }) {
+    if (args.limit === 200) return { result: { structuredContent: { text: "x".repeat(600_000) } } };
+    if (args.cursor) return { status: 429, result: { structuredContent: { rows: [{ id: 2 }] } } };
+    if (args.offset) return { result: { structuredContent: { notes: [{ id: 2 }], has_more: false, next_offset: 0 } } };
+    return { result: { structuredContent: { rows: [{ id: 1 }], notes: [{ id: 1 }], next_cursor: "token", next_offset: 1 } } };
+  } });
+  const pageCases = [["rows", "cursor"], ["notes", "offset"]].map(([items, input]) =>
+    ({ tool: tool.name, args: { limit: 1 }, items, input, next: "next_" + input, expectedIds: [1, 2] }));
+  const findings = toolFindings(await auditLiveEndpoint({ url: baseUrl, token: TOKEN, pageCases }));
+  assert.match(findings["live-tools-read-payload"].detail, /response byte limit/);
+  assert.match(findings["live-tools-pagination"].detail, /\.rows failed on page 2/);
+  assert.doesNotMatch(findings["live-tools-pagination"].detail, /\.notes/);
+  assert.equal(seen.filter((r) => r.params?.name === tool.name).length, 4);
+});
+
+test("string offsets stay opaque and configured row keys must exist", async (t) => {
+  const tool = { ...GOOD_TOOLS[0], inputSchema: { type: "object", properties: { offset: { type: "string" } } } };
+  const { baseUrl, seen } = await startFakeMcp(t, { tools: [tool], callTool({ params }) {
+    return { result: { structuredContent: params.arguments.offset ? { rows: [{ id: 2 }] } :
+      { rows: [{ id: 1 }], next_offset: "opaque" } } };
+  } });
+  const options = { url: baseUrl, token: TOKEN };
+  const check = async (pageCases) => toolFindings(await auditLiveEndpoint({ ...options, pageCases }))["live-tools-pagination"];
+  assert.equal((await check([])).status, "PASS");
+  assert.ok(seen.some((r) => r.params?.arguments?.offset === "opaque"));
+  const fixture = { tool: tool.name, input: "offset", next: "next_offset", items: "rows", id: "missing" };
+  const result = await check([fixture, { ...fixture, input: "other", args: { other: "never" } }]);
+  assert.equal(result.status, "FAIL");
+  assert.match(result.detail, /missing row ID/);
+  assert.match(result.detail, /does not declare/);
+  assert.ok(!seen.some((r) => r.params?.arguments?.other));
+});
+
+test("empty cursors neither count as walks nor mask a live offset", async (t) => {
+  const tool = { ...GOOD_TOOLS[0], inputSchema: { type: "object", properties: { cursor: { type: "string" }, offset: { type: "integer" } } } };
+  let paged = false;
+  const { baseUrl } = await startFakeMcp(t, { tools: [tool], callTool({ params }) {
+    const offset = params.arguments.offset ?? 0;
+    const data = { rows: [{ id: offset }], next_cursor: "" };
+    if (paged && !offset) data.next_offset = 1;
+    return { result: { structuredContent: data } };
+  } });
+  const check = async () => toolFindings(await auditLiveEndpoint({ url: baseUrl, token: TOKEN }))["live-tools-pagination"].status;
+  assert.equal(await check(), "SKIP");
+  paged = true;
+  assert.equal(await check(), "PASS");
 });
