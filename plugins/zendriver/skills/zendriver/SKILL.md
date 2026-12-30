@@ -83,6 +83,8 @@ xvfb-run -a --server-args="-screen 0 1280x900x24" uv run --no-project --with zen
   --headed
 ```
 
+  If it returns `wrong_password`, do not retry the password. Follow [When Google Rejects the Password](./references/auth-and-totp.md#when-google-rejects-the-password) to sign in with the authenticator code and an emailed code.
+
 - **Join a Meet, Zoom or Teams web call with a WAV file as the microphone and hold it** (see [meeting-tests.md](./references/meeting-tests.md) for hosting, admitting guests, and recording caption traffic):
 
 ```bash
