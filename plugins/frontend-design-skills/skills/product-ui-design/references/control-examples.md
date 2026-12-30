@@ -1338,7 +1338,7 @@ if (!reduced) row.animate([{ transform: `translateY(${dy}px)` }, { transform: "n
 
 ## Bad vs good: keyboard handlers and client search
 
-For Enter on text fields during IME composition, see `modern-web-guidance` (`ime-safe-enter-submit`). Global shortcuts skip events that are already handled, repeated or composing, yield while a modal dialog is open, and leave Ctrl+letter alone on macOS, where it edits text.
+For Enter on text fields during IME composition, see `modern-web-guidance` (`ime-safe-enter-submit`). Global shortcuts skip events that are already handled, repeated or composing, yield while a modal dialog is open, and leave Ctrl+letter alone on macOS, where it edits text. Arrow-key tab handlers ignore `Alt`, `Ctrl` and `Meta` so browser Back and word-jump shortcuts keep working.
 
 ```tsx
 // Bad: the shortcut fires over dialogs and during composition
@@ -1353,6 +1353,12 @@ const onKey = (e: KeyboardEvent) => {
   if (document.querySelector('[role="alertdialog"], [role="dialog"][aria-modal="true"]')) return;
   e.preventDefault();
   togglePanel();
+};
+
+const onTabKeyDown = (e: KeyboardEvent, move: (dir: 1 | -1) => void) => {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.key === "ArrowRight" || e.key === "ArrowDown") move(1);
+  if (e.key === "ArrowLeft" || e.key === "ArrowUp") move(-1);
 };
 ```
 
@@ -1647,4 +1653,113 @@ Top-align split hero columns beside variable-height tabbed previews, keep all pa
     <div hidden={tab !== "mcp"}><MCPSetupCard theme="auto" /></div>
   </div>
 </div>
+```
+
+## Bad vs good: landing chapters and guided setup stages
+
+Pairs with [tabbed hero stage](#bad-vs-good-tabbed-hero-stage-and-dark-mode-theme-sync), [keyboard handlers](#bad-vs-good-keyboard-handlers-and-client-search) and [touch sizes](#bad-vs-good-touch-sizes-and-phone-sheets) (`--control`). Scale miniature pointer scenes from a parent container's `cqw` size and nest the pointer inside its click target.
+
+```tsx
+// Bad: bordered endpoint box over side-by-side setup cards, dark window on dark stage, detached pointer
+<section>
+  <div className="rounded-xl border p-4">
+    <code aria-label="Endpoint URL">https://app.example.com/endpoint</code>
+  </div>
+  <div className="grid gap-4 md:grid-cols-2">
+    <div className="rounded-xl border p-5">
+      <IconChip /> <h3>Client A</h3>
+      <ol><li><span className="circle">1</span> Open Settings</li></ol>
+    </div>
+    <div className="rounded-xl border p-5">
+      <IconChip /> <h3>Client B</h3>
+      <ol><li><span className="circle">1</span> Open Integrations</li></ol>
+    </div>
+  </div>
+  <div className="stage-dark">
+    <DarkPreviewWindow />
+    <Pointer style={{ left: 214, top: 132 }} />
+  </div>
+</section>
+
+// Good: single derived data-play flag, contrast-inverted stage, hairline rail, nested em pointer
+<section className="stage-shell" data-play={(playing && !held) || undefined}>
+  <div className="client-bar">
+    <div role="tablist" aria-label="Client" onKeyDown={(e) => onTabKeyDown(e, moveClient)}>
+      {clients.map((c) => (
+        <button key={c.id} role="tab" aria-selected={client === c.id}>{c.label}</button>
+      ))}
+    </div>
+    <div className="endpoint-bar">
+      <code>https://app.example.com/endpoint</code>
+      <button type="button" onClick={copy}>Copy</button>
+    </div>
+  </div>
+
+  <div className="stage-grid">
+    <ol className="hairline-rail">
+      {steps.map((s, i) => (
+        <li key={s.id} data-active={i === active || undefined}>
+          <button type="button" onClick={() => select(i)}>
+            <span>{i + 1}</span> {s.title}
+          </button>
+          <span className="rail-progress" aria-hidden="true" />
+        </li>
+      ))}
+    </ol>
+
+    <div className={windowTheme === "dark" ? "stage-backdrop stage-backdrop--light" : "stage-backdrop stage-backdrop--dark"}>
+      <button
+        type="button"
+        className="stage-pause"
+        aria-pressed={paused}
+        onClick={() => setPaused((p) => !p)}
+      >
+        {paused ? "Play" : "Pause"}
+      </button>
+
+      <div className="mini-frame">
+        <div className="mini-scene">
+          <span className="stage-loop" aria-hidden="true" />
+          <button type="button" className="mini-target">
+            <BrandMark className="mini-mark" />
+            <span>Integrations</span>
+            <Pointer className="mini-pointer" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+```
+
+```css
+/* Resting styles match the finished frame for SSR, no-JS and reduced motion */
+/* Wrap .mini-scene so cqw resolves against .mini-frame, not itself */
+.mini-frame { container-type: inline-size; }
+.mini-scene { aspect-ratio: 16 / 10; font-size: 2.6cqw; }
+.mini-mark { width: 1.2em; height: 1.2em; }
+.mini-target { position: relative; }
+.mini-pointer { position: absolute; inset-inline-end: 0.9em; inset-block-start: 0.8em; }
+
+/* Compositor-only progress fill. One data-play flag pauses clock and inner loops offscreen or held */
+.rail-progress { transform-origin: left; }
+.stage-shell:not([data-play]) .rail-progress,
+.stage-shell:not([data-play]) .stage-loop {
+  animation-play-state: paused;
+}
+
+/* Reveal staggered rail items immediately when keyboard focus enters the rail */
+.hairline-rail:has(:focus-visible) > li {
+  opacity: 1;
+  transform: none;
+  transition-delay: 0ms;
+}
+
+.stage-pause { min-width: var(--control); min-height: var(--control); }
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-pause { display: none; }
+  .rail-progress,
+  .stage-loop { animation: none; }
+}
 ```
