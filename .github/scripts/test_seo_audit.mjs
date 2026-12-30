@@ -1428,216 +1428,95 @@ esac
   assert.equal(credRes.rendered?.available, false)
 })
 
+const tag = (key, content) => `<meta ${key.startsWith('og:') ? 'property' : 'name'}="${key}" content="${content}">`
+const cardPage = (u, tags, body = '') => ({
+  body: html(u.origin, u.pathname, Object.entries(tags).map(([key, content]) => tag(key, content)).join(''), body),
+})
+
 test('checkHead probes Twitterbot/1.0 on HTML and share images and validates X card rules', async (t) => {
-  const fakeWebp = (width, height) => {
-    const buf = Buffer.alloc(30)
-    buf.write('RIFF', 0, 'latin1')
-    buf.writeUInt32LE(22, 4)
-    buf.write('WEBP', 8, 'latin1')
-    buf.write('VP8X', 12, 'latin1')
-    buf.writeUIntLE(width - 1, 24, 3)
-    buf.writeUIntLE(height - 1, 27, 3)
-    return buf
-  }
-
-  const blocked = await serve(t, (u, req) => {
+  const large = { 'twitter:card': 'summary_large_image' }
+  const { origin } = await serve(t, (u, req) => {
     const isTwitter = /Twitterbot/i.test(req.headers['user-agent'] ?? '')
-    if (u.pathname === '/og.png') {
-      if (isTwitter) return { status: 403, type: 'text/html', body: 'Forbidden' }
-      return { type: 'image/png', body: fakePng(1200, 630) }
-    }
-    if (u.pathname === '/tw.webp') {
-      if (isTwitter && req.method === 'HEAD') return { status: 405, body: '' }
-      return { type: 'image/webp', body: fakeWebp(1200, 630) }
-    }
-    if (u.pathname === '/redir-get-only') {
-      return { status: 302, headers: { location: '/s3-get-only.png' } }
-    }
-    if (u.pathname === '/s3-get-only.png') {
-      if (isTwitter && req.method === 'HEAD') return { status: 403, type: 'application/xml', body: '' }
-      return { type: 'image/png', body: fakePng(1200, 630) }
-    }
-    if (u.pathname === '/gone.png') {
-      if (isTwitter) return { status: 404, type: 'text/plain', body: 'Not found' }
-      return { type: 'image/png', body: fakePng(1200, 630) }
-    }
-    if (u.pathname === '/blocked-og') {
-      return {
-        body: html(
-          u.origin,
-          '/blocked-og',
-          `<meta name="twitter:card" content="SUMMARY_LARGE_IMAGE"><meta property="og:image" content="${u.origin}/og.png">`,
-        ),
-      }
-    }
-    if (u.pathname === '/redir-get') {
-      return {
-        body: html(
-          u.origin,
-          '/redir-get',
-          `<meta name="twitter:card" content="summary_large_image"><meta property="og:image" content="${u.origin}/redir-get-only">`,
-        ),
-      }
-    }
-    if (u.pathname === '/gone') {
-      return {
-        body: html(
-          u.origin,
-          '/gone',
-          `<meta name="twitter:card" content="summary_large_image"><meta property="og:image" content="${u.origin}/gone.png">`,
-        ),
-      }
-    }
-    if (u.pathname === '/') {
-      if (isTwitter) return { status: 403, body: 'Blocked' }
-      return {
-        body: html(
-          u.origin,
-          '/',
-          [
-            '<meta property="og:title" content="Home">',
-            '<meta property="og:description" content="Complete guide to X link previews and card validation checks.">',
-            `<meta property="og:url" content="${u.origin}/">`,
-            `<meta property="og:image" content="${u.origin}/og.png">`,
-            '<meta property="og:image:type" content="image/jpeg">',
-            '<meta property="og:image:width" content="1200">',
-            '<meta property="og:image:height" content="630">',
-            '<meta property="og:image:alt" content="Home card">',
-            '<meta name="twitter:card" content="bogus_card">',
-            `<meta name="twitter:title" content="${'T'.repeat(71)}">`,
-            `<meta name="twitter:image" content="${u.origin}/tw.webp">`,
-            `<meta name="twitter:image:alt" content="${'A'.repeat(421)}">`,
-          ].join(''),
-          '',
-          'Home Page Title',
-          'Complete guide to X link previews and card validation checks.',
-        ),
-      }
-    }
+    const image = (path) => `${u.origin}${path}`
+    const png = (width, height) => ({ type: 'image/png', body: fakePng(width, height) })
+    if (isTwitter && u.pathname === '/') return { status: 403, body: 'Blocked' }
+    if (isTwitter && u.pathname === '/og.png') return { status: 403, body: 'Forbidden' }
+    if (isTwitter && u.pathname === '/gone.png') return { status: 404, body: 'Not found' }
+    return {
+      '/og.png': png(1200, 630),
+      '/gone.png': png(1200, 630),
+      '/final.png': png(1200, 630),
+      '/small.png': png(280, 150),
+      '/huge.png': png(4200, 2100),
+      '/tw.webp': { type: 'image/webp', body: 'webp' },
+      '/moved': { status: 302, headers: { location: '/final.png' } },
+      '/': cardPage(u, {
+        'og:image': image('/og.png'),
+        'og:image:type': 'image/jpeg',
+        'twitter:card': 'bogus_card',
+        'twitter:title': 'T'.repeat(71),
+        'twitter:image': image('/tw.webp'),
+        'twitter:image:alt': 'A'.repeat(421),
+      }),
+      '/blocked-og': cardPage(u, { 'twitter:card': 'SUMMARY_LARGE_IMAGE', 'og:image': image('/og.png') }),
+      '/redirected': cardPage(u, { ...large, 'og:image': image('/moved') }),
+      '/gone': cardPage(u, { ...large, 'og:image': image('/gone.png') }),
+      '/oversized': cardPage(u, { ...large, 'og:image': image('/small.png'), 'twitter:image': image('/huge.png') }),
+      '/hash-dup': cardPage(u, { ...large, 'og:image': image('/small.png#a'), 'twitter:image': image('/small.png#b') }),
+      '/small': cardPage(u, { ...large, 'og:image': image('/small.png') }),
+      '/missing-card': cardPage(u, { 'og:image': image('/small.png'), 'twitter:image': '/huge.png' }),
+    }[u.pathname]
   })
+  const some = (messages, pattern) => assert(messages.some((m) => pattern.test(m)), `${pattern}: ${JSON.stringify(messages)}`)
+  const none = (messages, pattern) => assert(!messages.some((m) => pattern.test(m)), `${pattern}: ${JSON.stringify(messages)}`)
+  const heads = Object.fromEntries(
+    await Promise.all(
+      ['', 'blocked-og', 'redirected', 'gone', 'oversized', 'hash-dup', 'small', 'missing-card'].map(async (path) => [path, await checkHead(`${origin}/${path}`)]),
+    ),
+  )
 
-  const report = await checkHead(blocked.origin)
-  const twAgent = report.agents.find((a) => a.agent === 'twitterbot')
-  const browserAgent = report.agents.find((a) => a.agent === 'browser')
-  assert.equal(twAgent.status, 403)
-  assert.equal(browserAgent.status, 200)
-  assert(browserAgent.warnings.some((w) => /twitter:card "bogus_card" is not a valid X card type/.test(w)))
-  assert(browserAgent.warnings.some((w) => /twitter:title is 71 characters/.test(w)))
-  assert(browserAgent.warnings.some((w) => /twitter:image:alt is 421 characters/.test(w)))
-  assert(!report.site.warnings.some((w) => /returned 403 to Twitterbot\/1\.0/.test(w)))
-  assert(!report.site.errors.some((e) => /returned 403 to Twitterbot\/1\.0/.test(e)))
-  assert(report.site.warnings.some((w) => /og:image:type says "image\/jpeg", but the server returned "image\/png"/.test(w)))
-  assert(!report.site.warnings.some((w) => w.includes('twitter:image is image/webp')))
-  const ogShare = report.site.shareImages.find((img) => img.label === 'og:image')
-  const twShare = report.site.shareImages.find((img) => img.label === 'twitter:image')
+  const { agents, site } = heads['']
+  const browser = agents.find((a) => a.agent === 'browser')
+  assert.equal(agents.find((a) => a.agent === 'twitterbot').status, 403)
+  assert.equal(browser.status, 200)
+  some(browser.warnings, /twitter:card "bogus_card" is not a valid X card type/)
+  some(browser.warnings, /twitter:title is 71 characters/)
+  some(browser.warnings, /twitter:image:alt is 421 characters/)
+  none([...site.warnings, ...site.errors], /returned 403 to Twitterbot\/1\.0/)
+  some(site.warnings, /og:image:type says "image\/jpeg", but the server returned "image\/png"/)
+  none(site.warnings, /twitter:image is image\/webp/)
+  const [ogShare, twShare] = site.shareImages
   assert.equal(ogShare.twitterbot, null)
   assert.equal(twShare.twitterbot.status, 200)
   assert.equal(twShare.twitterbot.type, 'image/webp')
 
-  const blockedOgReport = await checkHead(`${blocked.origin}/blocked-og`)
-  assert(blockedOgReport.agents[0].warnings.some((w) => /twitter:card "SUMMARY_LARGE_IMAGE" is not a valid X card type/.test(w)))
-  assert(blockedOgReport.site.warnings.some((w) => /returned 403 to Twitterbot\/1\.0 \(possible bot filter or rate limit\)/.test(w)))
-
-  const redirGetReport = await checkHead(`${blocked.origin}/redir-get`)
-  assert.equal(redirGetReport.site.shareImages[0].twitterbot.status, 200)
-  assert.equal(redirGetReport.site.shareImages[0].twitterbot.type, 'image/png')
-  assert.equal(redirGetReport.site.shareImages[0].twitterbot.url, `${blocked.origin}/s3-get-only.png`)
-
-  const goneReport = await checkHead(`${blocked.origin}/gone`)
-  assert(goneReport.site.errors.some((e) => /returned 404 to Twitterbot\/1\.0/.test(e)))
-
-  const bounds = await serve(t, (u) => {
-    if (u.pathname === '/small.png') return { type: 'image/png', body: fakePng(280, 150) }
-    if (u.pathname === '/huge.png') return { type: 'image/png', body: fakePng(4200, 2100) }
-    if (u.pathname === '/missing-card') {
-      return {
-        body: html(
-          u.origin,
-          '/missing-card',
-          `<meta property="og:image" content="${u.origin}/small.png"><meta name="twitter:image" content="/huge.png">`,
-        ),
-      }
-    }
-    if (u.pathname === '/small') {
-      return {
-        body: html(
-          u.origin,
-          '/small',
-          `<meta name="twitter:card" content="summary_large_image"><meta property="og:image" content="${u.origin}/small.png">`,
-        ),
-      }
-    }
-    if (u.pathname === '/hash-dup') {
-      return {
-        body: html(
-          u.origin,
-          '/hash-dup',
-          `<meta name="twitter:card" content="summary_large_image"><meta property="og:image" content="${u.origin}/small.png#a"><meta name="twitter:image" content="${u.origin}/small.png#b">`,
-        ),
-      }
-    }
-    if (u.pathname === '/') {
-      return {
-        body: html(
-          u.origin,
-          '/',
-          `<meta name="twitter:card" content="summary_large_image"><meta property="og:image" content="${u.origin}/small.png"><meta name="twitter:image" content="${u.origin}/huge.png">`,
-        ),
-      }
-    }
-  })
-
-  const boundsHead = await checkHead(bounds.origin)
-  assert(boundsHead.site.errors.some((e) => /4200x2100, over X's 4096x4096 maximum/.test(e)))
-  assert(!boundsHead.site.errors.some((e) => /280x150, under X's 300x157 minimum/.test(e)))
-  const hashDupHead = await checkHead(`${bounds.origin}/hash-dup`)
-  assert.equal(hashDupHead.site.shareImages.length, 1)
-  const smallHead = await checkHead(`${bounds.origin}/small`)
-  assert(smallHead.site.errors.some((e) => /280x150, under X's 300x157 minimum for summary_large_image/.test(e)))
-  const missingCardHead = await checkHead(`${bounds.origin}/missing-card`)
-  assert(missingCardHead.agents[0].warnings.some((w) => /has no twitter:card, and X has no Open Graph fallback/.test(w)))
-  assert(missingCardHead.agents[0].warnings.some((w) => /twitter:image should be an absolute URL: "\/huge\.png"/.test(w)))
+  some(heads['blocked-og'].agents[0].warnings, /twitter:card "SUMMARY_LARGE_IMAGE" is not a valid X card type/)
+  some(heads['blocked-og'].site.warnings, /returned 403 to Twitterbot\/1\.0 \(possible bot filter or rate limit\)/)
+  const redirected = heads.redirected.site.shareImages[0].twitterbot
+  assert.equal(redirected.status, 200)
+  assert.equal(redirected.type, 'image/png')
+  assert.equal(redirected.url, `${origin}/final.png`)
+  some(heads.gone.site.errors, /returned 404 to Twitterbot\/1\.0/)
+  some(heads.oversized.site.errors, /4200x2100, over X's 4096x4096 maximum/)
+  none(heads.oversized.site.errors, /280x150, under X's 300x157 minimum/)
+  assert.equal(heads['hash-dup'].site.shareImages.length, 1)
+  some(heads.small.site.errors, /280x150, under X's 300x157 minimum for summary_large_image/)
+  some(heads['missing-card'].agents[0].warnings, /has no twitter:card, and X has no Open Graph fallback/)
+  some(heads['missing-card'].agents[0].warnings, /twitter:image should be an absolute URL: "\/huge\.png"/)
 })
 
 test('auditSite checks Twitterbot robots policy on HTML and share images plus subpage X card tags', async (t) => {
   const { origin } = await serve(t, (u) => {
-    if (u.pathname === '/robots.txt') {
-      return {
-        type: 'text/plain',
-        body: 'User-agent: *\nAllow: /\nUser-agent: Twitterbot\nDisallow: /cards/blocked.png',
-      }
-    }
-    if (u.pathname === '/cards/blocked.png' || u.pathname === '/cards/ok.png') {
-      return { type: 'image/png', body: fakePng(1200, 630) }
-    }
-    if (u.pathname === '/') {
-      return {
-        body: html(
-          u.origin,
-          '/',
-          `<meta name="twitter:card" content="summary_large_image"><meta property="og:image" content="${u.origin}/cards/blocked.png">`,
-          '<a href="/sub">Sub</a><a href="/bad-tw">Bad</a>',
-        ),
-      }
-    }
-    if (u.pathname === '/bad-tw') {
-      return {
-        body: html(
-          u.origin,
-          '/bad-tw',
-          `<meta name="twitter:card" content="summary_large_image"><meta property="og:image" content="${u.origin}/cards/blocked.png"><meta name="twitter:image" content="http://[::1">`,
-        ),
-      }
-    }
-    if (u.pathname === '/sub') {
-      return {
-        body: html(
-          u.origin,
-          '/sub',
-          `<meta name="twitter:card" content="invalid_card"><meta property="og:image" content="${u.origin}/cards/ok.png"><meta name="twitter:image" content="/cards/ok.png">`,
-        ),
-      }
-    }
+    const blocked = { 'twitter:card': 'summary_large_image', 'og:image': `${u.origin}/cards/blocked.png` }
+    const png = { type: 'image/png', body: fakePng(1200, 630) }
+    return {
+      '/robots.txt': { type: 'text/plain', body: 'User-agent: *\nAllow: /\nUser-agent: Twitterbot\nDisallow: /cards/blocked.png' },
+      '/cards/blocked.png': png,
+      '/cards/ok.png': png,
+      '/': cardPage(u, blocked, '<a href="/sub">Sub</a><a href="/bad-tw">Bad</a>'),
+      '/bad-tw': cardPage(u, { ...blocked, 'twitter:image': 'http://[::1' }),
+      '/sub': cardPage(u, { 'twitter:card': 'invalid_card', 'og:image': `${u.origin}/cards/ok.png`, 'twitter:image': '/cards/ok.png' }),
+    }[u.pathname]
   })
 
   const result = await auditSite(origin)

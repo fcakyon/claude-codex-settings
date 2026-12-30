@@ -31,7 +31,7 @@ export const twitterCardWarning = (card) =>
     ? `twitter:card "${card}" is not a valid X card type. Use summary, summary_large_image, app, or player.`
     : null;
 const contentTypeOf = (headers) => headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";
-const errorMessageOf = (error) => error.cause?.code ?? error.cause?.message ?? error.message;
+const isImageType = (type) => type.startsWith("image/") || type === "application/octet-stream";
 const RUNS_JAVASCRIPT = new Set(["browser", "googlebot"]);
 const CACHE_PARAM = "check_head";
 const MAX_REDIRECTS = 10;
@@ -862,18 +862,13 @@ const inspect = async ([agent, userAgent], target, options = {}) => {
       warnings.push(`twitter:image should be an absolute URL: "${twitter.image}".`);
     }
   }
-  const normalizeShareKey = (parsed) => {
-    if (!parsed) return null;
-    parsed.hash = "";
-    return toPreviewUrl(parsed, url.origin, previewOrigin)?.href ?? parsed.href;
-  };
-  const ogImageUrl = openGraph.image ? URL.parse(openGraph.image, url) : null;
-  const twImageUrl = twitter.image ? URL.parse(twitter.image, url) : null;
-  const ogKey = normalizeShareKey(ogImageUrl);
-  const twKey = normalizeShareKey(twImageUrl);
+  const [ogImageUrl, twImageUrl] = [openGraph.image, twitter.image].map((value) => {
+    const parsed = toPreviewUrl(value, url.origin, previewOrigin, url);
+    if (parsed) parsed.hash = "";
+    return parsed;
+  });
   const isSameShareImage =
-    Boolean(openGraph.image && twitter.image) &&
-    (twitter.image === openGraph.image || Boolean(twKey && twKey === ogKey));
+    twitter.image && (twitter.image === openGraph.image || (twImageUrl && twImageUrl.href === ogImageUrl?.href));
   const shareImages = [
     ["og:image", openGraph.image],
     ["twitter:image", !isSameShareImage && twitter.image],
@@ -896,22 +891,16 @@ const inspect = async ([agent, userAgent], target, options = {}) => {
     for (const key of ["og:title", "og:description"]) {
       if (!content(key)) warnings.push(`The page has no ${key}, which WhatsApp needs for a preview.`);
     }
-    if (!twitter.card) {
-      warnings.push("The page has no twitter:card, and X has no Open Graph fallback for card type, so X may skip rendering a link preview.");
-    } else {
-      const cardWarning = twitterCardWarning(twitter.card);
-      if (cardWarning) warnings.push(cardWarning);
-    }
-    const twitterTitle = content("twitter:title");
-    const twitterTitleLen = twitterTitle ? length(twitterTitle) : 0;
-    if (twitterTitleLen > 70) {
-      warnings.push(`twitter:title is ${twitterTitleLen} characters. X truncates card titles past 70 characters.`);
-    }
-    const twitterImageAlt = content("twitter:image:alt");
-    const twitterImageAltLen = twitterImageAlt ? length(twitterImageAlt) : 0;
-    if (twitterImageAltLen > 420) {
-      warnings.push(`twitter:image:alt is ${twitterImageAltLen} characters. X caps card image alt text at 420 characters.`);
-    }
+    const cardWarning = twitter.card
+      ? twitterCardWarning(twitter.card)
+      : "The page has no twitter:card, and X has no Open Graph fallback for card type, so X may skip rendering a link preview.";
+    if (cardWarning) warnings.push(cardWarning);
+    const titleLength = length(content("twitter:title") ?? "");
+    if (titleLength > 70)
+      warnings.push(`twitter:title is ${titleLength} characters. X truncates card titles past 70 characters.`);
+    const altLength = length(content("twitter:image:alt") ?? "");
+    if (altLength > 420)
+      warnings.push(`twitter:image:alt is ${altLength} characters. X caps card image alt text at 420 characters.`);
   }
 
   const h1 = [...doc.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1\s*>/gi)].map(([, text]) =>
@@ -1121,7 +1110,7 @@ const downloadAsset = async (url) => {
           // Browsers sniff favicons, so a generic binary type still counts when the header is an image.
           const problem = !response.ok
             ? `returned ${response.status}`
-            : !type.startsWith("image/") && type !== "application/octet-stream"
+            : !isImageType(type)
               ? `is ${type || "untyped"}, not an image`
               : null;
           if (problem || length >= 5 * KB * KB) {
@@ -1260,15 +1249,20 @@ const inspectManifest = async (href, pageUrl, fetchAsset, resolvePreviewUrl) => 
     return { url: resolved.href, unchecked: error.cause?.code ?? error.cause?.message ?? error.message };
   }
 };
-const probe = async (url, redirect = "manual") => {
+const probe = async (url, redirect = "manual", userAgent = AGENTS.browser) => {
   try {
     return await fetchWithRetry(
       url,
-      { headers: { "user-agent": AGENTS.browser }, redirect },
+      { headers: { "user-agent": userAgent }, redirect },
       {
         consume: async (response) => {
           await response.body?.cancel();
-          return { location: response.headers.get("location"), status: response.status };
+          return {
+            location: response.headers.get("location"),
+            status: response.status,
+            type: contentTypeOf(response.headers),
+            url: response.url,
+          };
         },
       }
     );
@@ -1376,42 +1370,6 @@ const checkRedirectChain = (label, chain, expectedPage, warnings) => {
   }
 };
 
-// Probe share images as Twitterbot/1.0 following redirects manually so GET fallback hits the final hop without downloading bytes.
-const probeTwitterImage = async (startUrl) => {
-  const send = (targetUrl, method) =>
-    fetchWithRetry(
-      targetUrl,
-      { method, redirect: "manual", headers: { "user-agent": AGENTS.twitterbot } },
-      {
-        consume: async (response) => {
-          const type = contentTypeOf(response.headers);
-          const location = response.headers.get("location");
-          await response.body?.cancel();
-          return { location, status: response.status, type };
-        },
-      }
-    );
-  try {
-    let current = startUrl;
-    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      let res = await send(current, "HEAD");
-      if (res.status >= 300 && res.status < 400 && res.location) {
-        const next = URL.parse(res.location, current);
-        if (!next || !/^https?:$/i.test(next.protocol)) {
-          return { status: res.status, type: res.type, url: current.href, unchecked: `invalid redirect "${res.location}"` };
-        }
-        current = next;
-        continue;
-      }
-      if ([400, 403, 404, 405, 501].includes(res.status)) res = await send(current, "GET");
-      return { status: res.status, type: res.type, ...(current.href !== startUrl.href ? { url: current.href } : {}) };
-    }
-    return { unchecked: "redirect limit reached", url: current.href };
-  } catch (error) {
-    return { unchecked: errorMessageOf(error) };
-  }
-};
-
 // Site checks run once with the browser user agent, against the page the browser reached.
 const checkSite = async ({ site, twitter, url }, { expectNoindex = false } = {}) => {
   const page = new URL(url);
@@ -1424,17 +1382,13 @@ const checkSite = async ({ site, twitter, url }, { expectNoindex = false } = {})
   };
   // Each asset URL is downloaded once per run, however many tags point at it.
   const assets = new Map();
-  const memoAsset = (pair) => {
-    const { declaredUrl, fetchUrl } = pair;
-    if (!assets.has(fetchUrl.href)) assets.set(fetchUrl.href, downloadAsset(fetchUrl));
-    return assets.get(fetchUrl.href).then((asset) =>
-      fetchUrl.href === declaredUrl.href ? asset : { ...asset, url: declaredUrl.href }
-    );
-  };
   const fetchAsset = async (href, base) => {
     const pair = resolvePreviewUrl(href, base);
     if (!pair) return { url: href ?? null, problem: href ? "is not a valid URL" : "has no href" };
-    return memoAsset(pair);
+    const { declaredUrl, fetchUrl } = pair;
+    if (!assets.has(fetchUrl.href)) assets.set(fetchUrl.href, downloadAsset(fetchUrl));
+    const asset = await assets.get(fetchUrl.href);
+    return fetchUrl.href === declaredUrl.href ? asset : { ...asset, url: declaredUrl.href };
   };
 
   const errors = [];
@@ -1454,17 +1408,22 @@ const checkSite = async ({ site, twitter, url }, { expectNoindex = false } = {})
     return probes.get(key);
   };
   const touchLinked = site.icons.some((icon) => icon.rel.includes("apple-touch-icon"));
-  const resolvedShares = site.shareImages.map(([label, href]) => ({ label, href, pair: resolvePreviewUrl(href, page) }));
-  const xCardLabel = resolvedShares.some((entry) => entry.label === "twitter:image" && entry.pair) ? "twitter:image" : "og:image";
+  const xCardLabel = site.shareImages.some(([label, href]) => label === "twitter:image" && URL.canParse(href, page)) ? "twitter:image" : "og:image";
   const [shares, logo, icons, rootTouchIcon, unknown, twinHop, httpHop, manifest, staticAssets] = await Promise.all([
     Promise.all(
-      resolvedShares.map(async ({ label, href, pair }) => {
-        if (!pair) return { url: href ?? null, problem: href ? "is not a valid URL" : "has no href", label, twitterbot: null };
-        const [asset, twitterbot] = await Promise.all([
-          memoAsset(pair),
-          label === xCardLabel ? probeTwitterImage(pair.fetchUrl) : null,
+      site.shareImages.map(async ([label, href]) => {
+        const pair = label === xCardLabel ? resolvePreviewUrl(href, page) : null;
+        const [asset, rawTwitterbot] = await Promise.all([
+          fetchAsset(href, page),
+          pair && probe(pair.fetchUrl, "follow", AGENTS.twitterbot),
         ]);
-        return { ...asset, label, twitterbot: asset.problem || asset.unchecked ? null : twitterbot };
+        const twitterbot =
+          asset.problem || asset.unchecked || !rawTwitterbot
+            ? null
+            : rawTwitterbot.url === pair.fetchUrl.href && rawTwitterbot.url !== pair.declaredUrl.href
+              ? { ...rawTwitterbot, url: pair.declaredUrl.href }
+              : rawTwitterbot;
+        return { ...asset, label, twitterbot };
       })
     ),
     site.organization?.logo ? fetchAsset(site.organization.logo, page) : null,
@@ -1490,22 +1449,17 @@ const checkSite = async ({ site, twitter, url }, { expectNoindex = false } = {})
     return asset.problem || asset.unchecked;
   };
 
-  const twitterCardType = twitter?.card ?? null;
   for (const image of shares) {
     const { label, twitterbot } = image;
     if (broken(label, image)) continue;
-    const targetDesc = twitterbot?.url ? `${image.url} (-> ${twitterbot.url})` : image.url;
+    const targetDesc = twitterbot?.url && twitterbot.url !== image.url ? `${image.url} (-> ${twitterbot.url})` : image.url;
     if (twitterbot?.unchecked) {
       warnings.push(`${label} ${targetDesc} could not be checked as Twitterbot/1.0 (${twitterbot.unchecked}).`);
     } else if ([401, 403, 429].includes(twitterbot?.status)) {
       warnings.push(`${label} ${targetDesc} returned ${twitterbot.status} to Twitterbot/1.0 (possible bot filter or rate limit).`);
     } else if (twitterbot?.status >= 400) {
       errors.push(`${label} ${targetDesc} returned ${twitterbot.status} to Twitterbot/1.0, so X cannot fetch the card image.`);
-    } else if (
-      twitterbot?.type &&
-      !twitterbot.type.startsWith("image/") &&
-      twitterbot.type !== "application/octet-stream"
-    ) {
+    } else if (twitterbot?.type && !isImageType(twitterbot.type)) {
       warnings.push(`${label} ${targetDesc} returned ${twitterbot.type} to Twitterbot/1.0 instead of an image.`);
     }
     const imageUrl = URL.parse(image.url);
@@ -1522,15 +1476,11 @@ const checkSite = async ({ site, twitter, url }, { expectNoindex = false } = {})
       errors.push(`${label} is SVG, which X, Meta and Discord don't render. Use PNG or JPEG.`);
       continue;
     }
-    const isTwitterImage = label === "twitter:image";
-    const allowedFormats = isTwitterImage ? TWITTER_SHARE_FORMATS : SHARE_FORMATS;
-    if (!allowedFormats.test(image.type)) {
-      warnings.push(
-        isTwitterImage
-          ? `${label} is ${image.type}. X documents JPEG, PNG, WebP and GIF card images.`
-          : `${label} is ${image.type}. Meta documents only JPEG, PNG and GIF share images.`
-      );
-    }
+    const [formats, advice] =
+      label === "twitter:image"
+        ? [TWITTER_SHARE_FORMATS, "X documents JPEG, PNG, WebP and GIF card images"]
+        : [SHARE_FORMATS, "Meta documents only JPEG, PNG and GIF share images"];
+    if (!formats.test(image.type)) warnings.push(`${label} is ${image.type}. ${advice}.`);
     if (image.bytes >= 5 * KB * KB)
       errors.push(`${label} is ${(image.bytes / KB / KB).toFixed(1)} MB. LinkedIn and X reject images of 5 MB or more.`);
     else if (label === "og:image" && image.bytes > 600 * KB)
@@ -1540,7 +1490,7 @@ const checkSite = async ({ site, twitter, url }, { expectNoindex = false } = {})
     if (label === xCardLabel) {
       if (width > 4096 || height > 4096)
         errors.push(`${label} is ${width}x${height}, over X's 4096x4096 maximum.`);
-      if (twitterCardType === "summary_large_image" && (width < 300 || height < 157))
+      if (twitter.card === "summary_large_image" && (width < 300 || height < 157))
         errors.push(`${label} is ${width}x${height}, under X's 300x157 minimum for summary_large_image.`);
     }
     if (side(image) < 200) errors.push(`${label} is ${width}x${height}, under Meta's 200x200 minimum.`);
@@ -1549,8 +1499,7 @@ const checkSite = async ({ site, twitter, url }, { expectNoindex = false } = {})
     if (label === "og:image" && (width / height < 1.7 || width / height > 2.1))
       warnings.push(`og:image is ${(width / height).toFixed(2)}:1. Meta and LinkedIn crop to about 1.91:1.`);
   }
-  const ogShare = shares.find((image) => image.label === "og:image");
-  const share = ogShare?.size ? ogShare : undefined;
+  const share = shares.find((image) => image.label === "og:image");
   warnings.push(...snippetLengthWarnings(site.snippets));
   const meta = site.shareImageMeta;
   if (site.shareImages.length) {
@@ -1558,13 +1507,13 @@ const checkSite = async ({ site, twitter, url }, { expectNoindex = false } = {})
       if (!expectNoindex) {
         warnings.push("og:image has no og:image:width and og:image:height, so Meta and Discord download it before rendering.");
       }
-    } else if (share && (meta.width !== share.size.width || meta.height !== share.size.height)) {
+    } else if (share?.size && (meta.width !== share.size.width || meta.height !== share.size.height)) {
       warnings.push(
         `og:image:width and og:image:height say ${meta.width}x${meta.height}, but the file is ${share.size.width}x${share.size.height}.`
       );
     }
-    if (meta.type && ogShare?.type && meta.type !== ogShare.type) {
-      warnings.push(`og:image:type says "${meta.type}", but the server returned "${ogShare.type}".`);
+    if (meta.type && share?.type && meta.type !== share.type) {
+      warnings.push(`og:image:type says "${meta.type}", but the server returned "${share.type}".`);
     }
     if (!expectNoindex && !meta.alt)
       warnings.push("og:image has no og:image:alt, which the Open Graph protocol asks for.");

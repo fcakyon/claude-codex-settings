@@ -592,26 +592,19 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
           const snippets = { title: page.titles[0], description: page.descriptions[0], 'og:description': page.ogDescription, 'twitter:description': page.twitterDescription }
           for (const message of snippetLengthWarnings(snippets)) add('page.snippet-length', 'review', requested, message)
         }
-        const validTwitterImage = parsedTwitterImage ? page.twitterImage : null
-        const xImage = validTwitterImage || page.ogImage
-        const shareValues = validTwitterImage && validTwitterImage !== page.ogImage ? [page.ogImage, validTwitterImage].filter(Boolean) : [xImage].filter(Boolean)
-        for (const imgVal of shareValues) {
-          const parsedImg = URL.parse(imgVal, res.url)
-          if (!parsedImg) continue
-          parsedImg.hash = ''
-          const checkRobots = Boolean(robots && imgVal === xImage)
-          const isGenerated = isGeneratedImageRoute(parsedImg)
-          if (!checkRobots && !isGenerated) continue
-          const probeUrl = previewOrigin ? toPreviewUrl(parsedImg, origin, previewOrigin) : parsedImg
-          if (probeUrl.origin !== origin) continue
-          const probeHref = probeUrl.href
-          if (checkRobots && !checkedTwitterImages.has(probeHref)) {
+        const xImage = parsedTwitterImage ? page.twitterImage : page.ogImage
+        for (const imgVal of new Set([page.ogImage, xImage].filter(Boolean))) {
+          const imgUrl = urlOf(imgVal, res.url)
+          if (!imgUrl) continue
+          const probeHref = toLocalUrl(imgUrl)
+          if (new URL(probeHref).origin !== origin) continue
+          if (robots && imgVal === xImage && !checkedTwitterImages.has(probeHref)) {
             checkedTwitterImages.add(probeHref)
             if (robots.isAllowed(probeHref, 'Twitterbot') === false) {
-              add('robots.twitter-image', 'fail', parsedImg.href, 'robots.txt disallows Twitterbot from fetching this share image, which prevents X link previews.', 'robots')
+              add('robots.twitter-image', 'fail', imgUrl, 'robots.txt disallows Twitterbot from fetching this share image, which prevents X link previews.', 'robots')
             }
           }
-          if (!isGenerated || checkedGeneratedImages.has(probeHref)) continue
+          if (!isGeneratedImageRoute(imgUrl) || checkedGeneratedImages.has(probeHref)) continue
           if (robots && robots.isAllowed(probeHref, 'Googlebot') === false) continue
           checkedGeneratedImages.add(probeHref)
           generatedImageProbes.push(probeHeaders(probeHref, origin, (next) => !robots || robots.isAllowed(next, 'Googlebot') !== false))
