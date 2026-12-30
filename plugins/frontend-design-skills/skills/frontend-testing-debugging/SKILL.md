@@ -48,4 +48,4 @@ After editing and rebuilding, re-run the failing interaction and affected journe
 
 Report tested URLs, viewports, findings, visual evidence and remaining gaps concisely. Close only task-created tabs, sessions and preview servers, restoring viewport overrides.
 
-Pairs with `product-ui-design` (UI/UX rules), `ui-regression` (state/locale coverage and verdicts), `modern-web-guidance` (browser API behavior), `openai-frontend-design` (new visual direction), React skills and image generation (when new assets are requested).
+Pairs with `product-ui-design` (UI/UX rules and new visual direction), `ui-regression` (state/locale coverage and verdicts), `modern-web-guidance` (browser API behavior), React skills and image generation (when new assets are requested).

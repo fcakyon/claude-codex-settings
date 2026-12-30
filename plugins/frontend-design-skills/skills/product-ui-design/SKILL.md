@@ -1,6 +1,6 @@
 ---
 name: product-ui-design
-description: This skill should be used when the user asks to "polish the UI", "improve product UX", "design app controls", "reduce friction", "review my UI", "check accessibility", "audit design", or "create design rules". Design and review usable, distinctive product interfaces for new or existing apps.
+description: This skill should be used when the user asks to "polish the UI", "improve product UX", "design app controls", "reduce friction", "review my UI", "check accessibility", "audit design", "create design rules", "art direction", or "a visual redesign". Design and review usable, lively product interfaces and landing pages.
 ---
 
 # Product UI design
@@ -15,7 +15,7 @@ Carry place, selection, focus and draft through sign-in, navigation, panels and 
 
 **Trim before you add.** Look first for a sentence or a duplicate settings screen to remove, and put the choice most people came for at the top. Stop before a screen turns bare: marks and short facts, such as a plan type, stay. See [a card that explains itself](references/control-examples.md#bad-vs-good-a-card-that-explains-itself).
 
-**Let the app act.** Before adding a button, ask whether the app can do it by itself (paste a link and it joins, drop a file and it uploads, an update installs while idle), then whether the item's own page already holds it. Motion shows what changed, such as a finished todo striking through before the next one slides up.
+**Let the app act.** Before adding a button, ask whether the app can do it by itself (paste a link and it joins, drop a file and it uploads, an update installs while idle), then whether the item's own page already holds it.
 
 ## One intent, one control
 
@@ -47,7 +47,7 @@ Carry place, selection, focus and draft through sign-in, navigation, panels and 
 | Choose a look, such as a theme         | Small live pictures of each choice, the current one marked.                                                                                                                                                              |
 | Begin on an empty or signed-out screen | At most one short line, then the next real actions as buttons, naming the item in progress.                                                                                                                              |
 | Read a screenshot or attachment        | A full-size viewer with zoom, opened on click.                                                                                                                                                                           |
-| Remove a record                        | `Delete` with Undo when restorable, a one-line confirm only when not. [Reversible deletion](references/control-examples.md#bad-vs-good-reversible-deletion)                                                              |
+| Remove a record                        | A small confirm beside the control, even for a `×` on a row. [Removing an item](references/control-examples.md#bad-vs-good-removing-an-item)                                                                             |
 
 Let independent setup steps run in any order, and resume the task after provider or OS consent.
 
@@ -69,15 +69,19 @@ See [control examples](references/control-examples.md) for consent notes, saved 
 
 Read the design document and shipping screens first, or for a new product start from audience, task and real content. Record accepted choices in `DESIGN.md` (per `design-md` when installed).
 
-- **Say it once.** Show a logo or product name once per view. Let a recognized mark carry provider meaning without a caption that repeats it.
-- **Icons need names.** Icon-only buttons get an `aria-label` and a tooltip. Use the actual provider’s logo and name the choices in a picker.
-- **Restraint.** Remove decorative pills and edge stripes. Review the [auditor rules](#rules) in context. See [alerts and callouts](references/control-examples.md#bad-vs-good-alerts-callouts-and-status-blocks).
-- **Legible contrast.** Text at 4.5:1 and control boundaries at 3:1 in every theme. Send and primary actions keep the brand color and a legible foreground on the first paint after a theme switch. Inspect focus rings and checked and mixed marks on the actual surface. Pair status colors with a symbol or text.
-- **Type.** Few sizes, assigned by role, so peer views share one title size. Text people read or press is at least `14px`, and only short labels and trailing times drop to `13px`.
+- **Alive, not bare.** Replace generated-looking decoration with something real: the product's own UI, profile photos, file and link type icons, chips or a live number. A plain gray screen of text fails too.
+- **Color with a job.** Fill the main action with the brand accent, never default black. Keep status colors vivid, never mixed with the text color, and define them once as light and dark tokens shared by every app. Tell people, dates, links and kinds apart with colored chips and icons. Row actions stay monochrome.
+- **Glass and light.** Use visible glass on surfaces that content passes behind: docks, pinned bars, composers, menus. Keep it to one layer, with an opaque fallback under reduced transparency. A soft glow on a highlighted card or a new item and a gradient stage behind a demo are welcome. Skip hover glows and gradients on small badges.
+- **Motion.** In the app, animate what changed: a finished todo strikes through before the next slides up, a [new item moves into place](references/control-examples.md#bad-vs-good-placing-a-new-item), a panel grows from its trigger. Landing demos and brand marks may move on their own: loop them at a readable pace, pause offscreen and hold a still frame under reduced motion. No blinking dots or text that only flies in.
+- **Compact.** Spend space on content: small headings, modest radii, side by side on wide screens, no empty reserved columns.
+- **Say it once.** Show a logo, title or action once per view. A recognized mark carries provider meaning without a caption that repeats it.
+- **Icons need names.** Icon-only buttons get an `aria-label` and a tooltip. Show a label when the icon alone hides the meaning. Use the provider's real logo in color, legible on light and dark, and one icon per concept.
+- **No edge stripes.** Never decorate a card, modal, menu or button with a colored line on its left side. Only the selected row of a list may carry a thin bar. See [alerts and callouts](references/control-examples.md#bad-vs-good-alerts-callouts-and-status-blocks).
+- **Legible contrast.** Text at 4.5:1 and control boundaries at 3:1 in every theme. Primary actions keep a legible foreground on the first paint after a theme switch. If white falls short on the accent, deepen the accent before turning to black content. Inspect focus rings and checked and mixed marks on the actual surface. Pair status colors with a symbol or text.
+- **Type.** Few sizes, assigned by role, so peer views share one title size. Body text follows the platform, `14px` on the web and `13px` on Mac, and only short labels and trailing times go smaller.
 - **Charts.** Label sparse points directly and drop a legend that repeats those labels. Leave room for labels at the axis limits. See [comparison matrix and cost chart](references/control-examples.md#bad-vs-good-comparison-matrix-and-cost-chart).
 - **References are interaction evidence.** Borrow how a reference behaves, never its branding, colors or copy.
-
-Show position in long sequences with a quiet count such as `4/35`. Use motion to explain changes like [placing a new item](references/control-examples.md#bad-vs-good-placing-a-new-item).
+- **New looks.** Render two or three real directions with believable content before building one. A landing page opens on the working product in motion, one short benefit headline and one action. Skip stock hero kits, invented mock UI, stat blocks and enterprise phrasing.
 
 ## UI engineering hygiene
 
@@ -98,7 +102,7 @@ Show position in long sequences with a quiet count such as `4/35`. Use motion to
 2. Test with linked sample records that produce realistic outcomes, plus long labels, crowded lists and empty states. Show actual captures, label recreations and state what remains unverified.
 3. Exercise success, failure and recovery with keyboard, pointer and touch. For every error a person can settle, press its button and count the steps to the fix. One is right. Repeat it from each surface that starts the action, since a list, a detail view and a native app often show the same failure differently or not at all. A drag must not also trigger a click. Check focus after dismissal, selection after Back, and draft after a panel closes.
 4. Check light and dark on each platform at supported sizes, including the first paint after a theme switch. Use the capture matrix in `frontend-testing-debugging` and [narrow rails](references/control-examples.md#bad-vs-good-narrow-rails-and-translated-labels).
-5. Compare actual before and after captures at the same viewport and state. Check for clipped labels, stuck hover states and overlays blocking controls.
+5. Show before and after captures of every UI change unasked, at the same viewport and state. Check for clipped labels, stuck hover states and overlays blocking controls.
 6. Demonstrate a useful result. Aim at the live control, hold on the change long enough to read it, hide the idle cursor and skip clicks that only tour tabs.
 
 ## Static UI-slop audit
@@ -123,9 +127,8 @@ node scripts/audit-ui-slop.mjs <dir-or-file...> [--json] [--rule <id[,id...]>] [
 | `pulsing-kicker-badge`    | review       | Pinging badge dots and styled uppercase eyebrows                                                                      | Static status indicators                                                       | Steady dot, real meter or direct headline                             |
 | `gradient-text`           | review       | Gradient `background-clip: text`                                                                                      | Solid ink                                                                      | Solid foreground                                                      |
 | `sticky-viewport-gap`     | review       | Full-height sticky block that centers its contents                                                                    | Content-sized sticky blocks                                                    | Content-sized sticky with a top offset                                |
-| `ambient-gradient-blob`   | review       | Large blurred positioned or colored orbs                                                                              | Blurred media, unpositioned blurs                                              | Whitespace and surface contrast                                       |
-| `heavy-glass-panel`       | review       | Static heavy backdrop blur or translucent blurred cards                                                               | Sticky headers, docks, tab bars, scrims                                        | Solid surface token                                                   |
-| `neon-glow-shadow`        | review       | Colored outer glows at `>= 0.25` alpha                                                                                | Neutral shadows, focus rings, faint highlights                                 | `1px` accent border and neutral shadow                                |
+| `ambient-gradient-blob`   | review       | Large blurred positioned or colored orbs                                                                              | Blurred media, unpositioned blurs, gradient stages                             | Real product visual on a soft gradient stage                          |
+| `heavy-glass-panel`       | review       | Heavy backdrop blur on a content card in the page flow                                                                | Floating, sticky and overlay surfaces: bars, docks, menus, composers, toasts   | Glass on the bar that floats, solid cards below it                    |
 | `emoji-as-ui-icon`        | review       | Decorative emoji in headings, controls, badges and nav labels                                                         | Emoji as content in body text and cells                                        | SVG icon with `aria-hidden` or plain text                             |
 | `hover-scale-card`        | review       | Cards that scale `>= 1.04` on hover                                                                                   | Images, buttons, icons, avatars, `active:scale-*`                              | Border or background transition                                       |
 | `transition-all`          | fix          | `transition: all` and `transition-all`                                                                                | Named properties                                                               | Explicit property list                                                |
@@ -137,7 +140,7 @@ node scripts/audit-ui-slop.mjs <dir-or-file...> [--json] [--rule <id[,id...]>] [
 | `dead-end-notice`         | review       | Alerts that say reconnect, sign in again or allow access but only close                                               | Notices that hold or receive an action                                         | The fixing action beside a small close mark                           |
 | `wordy-helper-text`       | review       | More than 20 words of helper text under a heading beside its control                                                  | Articles, alerts, one short line, link-only blocks                             | One short line, or none                                               |
 | `crowded-row-actions`     | review       | Rows with two labeled buttons, three buttons, or two non-icon buttons and a link                                      | Decision pairs, full-row triggers, hidden actions, up to two named icons       | [Row actions](references/control-examples.md#bad-vs-good-row-actions) |
-| `tight-label-box`         | review       | Fixed narrow rails or controls with visible labels, unwrapped labeled button rows, multi-column date grids            | Icon-only, short codes, rows that wrap, stack or scroll, mobile 1-column grids | Room for translations, wrapping rows                                  |
+| `tight-label-box`         | review       | Fixed narrow rails or controls with visible labels, three labeled buttons that cannot wrap, multi-column date grids   | Icon-only, short codes, rows that wrap, stack or scroll, mobile 1-column grids | Room for translations, wrapping rows                                  |
 | `version-in-copy`         | review       | `Update to 2.4.1` and `Version {version} is ready`                                                                    | The version itself on About and changelog pages                                | **Update**                                                            |
 | `layout-containment-trap` | review       | Layout or paint containment, or a blur, transform or filter above a fixed descendant                                  | `contain: none`, `size`, `inline-size`, `style`, `::before` blur layers        | Remove containment, `overflow-x: clip`, `::before` blur               |
 | `double-focus-line`       | review       | A bordered control whose focus ring or outline has a gap, so two lines show                                           | Borderless controls, `ring-inset`, zero offset                                 | One 2px outline directly on the border                                |

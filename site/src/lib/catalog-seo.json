@@ -237,7 +237,7 @@
       "related": [
         "heroui-skills/heroui-migration",
         "react-skills/react-best-practices",
-        "frontend-design-skills/anthropic-frontend-design"
+        "frontend-design-skills/product-ui-design"
       ]
     },
     "heroui-skills/heroui-migration": {
@@ -511,20 +511,10 @@
         "frontend-design-skills/writing-guidelines"
       ]
     },
-    "frontend-design-skills/anthropic-frontend-design": {
-      "title": "Download the Anthropic frontend design skill",
-      "description": "Pick a distinct visual direction, typography and layout for a new or reshaped interface, and avoid choices that read as templated defaults.",
-      "related": ["frontend-design-skills/writing-guidelines", "frontend-design-skills/product-ui-design"]
-    },
     "frontend-design-skills/frontend-testing-debugging": {
       "title": "Frontend UI debugging and responsive testing skill",
       "description": "Debug rendered frontend changes with browser evidence and reference screenshots. Check responsive layouts and reuse project QA journeys where available.",
       "related": ["qa/ui-regression", "qa/run-qa"]
-    },
-    "frontend-design-skills/openai-frontend-design": {
-      "title": "Download the OpenAI frontend design skill",
-      "description": "Build new pages, dashboards and hero sections from generated concept images, then implement them faithfully and verify the result in a browser.",
-      "related": ["frontend-design-skills/frontend-testing-debugging", "frontend-design-skills/product-ui-design"]
     },
     "frontend-design-skills/writing-guidelines": {
       "title": "Apply writing guidelines with an agent skill",
@@ -1091,7 +1081,7 @@
     "ultralytics-branding/ultralytics-branding": {
       "title": "Ultralytics brand colors, typography and content skill",
       "description": "Apply Ultralytics brand guidance to documents, slides, websites and marketing content. Use the official colors, typography, logo rules and naming conventions.",
-      "related": ["frontend-design-skills/anthropic-frontend-design", "openai-office-skills/slides"]
+      "related": ["frontend-design-skills/product-ui-design", "openai-office-skills/slides"]
     },
     "ultralytics-dev/ultralytics-platform": {
       "title": "Ultralytics Platform models, data and training skill",
@@ -1118,8 +1108,7 @@
       "description": "Write Google-spec DESIGN.md files with structured color, type, and component tokens. Audit repos for contrast ratios, orphaned tokens, and layout rules.",
       "related": [
         "designmd-skills/extract-design-md",
-        "frontend-design-skills/product-ui-design",
-        "frontend-design-skills/anthropic-frontend-design"
+        "frontend-design-skills/product-ui-design"
       ]
     },
     "designmd-skills/extract-design-md": {

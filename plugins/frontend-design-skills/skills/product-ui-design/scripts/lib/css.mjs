@@ -6,7 +6,6 @@ import {
   CSS_BLUR_RE,
   CSS_EXTS,
   CSS_INSET_SHADOW_RE,
-  CSS_OUTER_GLOW_RE,
   JS_EXTS,
   MEDIA_SELECTOR_RE,
   MEDIA_TAGS,
@@ -369,23 +368,6 @@ export function getCssSegments(masked, ext) {
   return segments;
 }
 
-function parseBoxAlpha(colorText) {
-  const s = colorText.toLowerCase();
-  const hexAlpha = /#(?:[0-9a-f]{3}([0-9a-f])|[0-9a-f]{6}([0-9a-f]{2}))\b/.exec(s);
-  if (hexAlpha) return parseInt(hexAlpha[1]?.repeat(2) ?? hexAlpha[2], 16) / 255;
-  if (s.includes("#")) return 1;
-  const slashAlpha = /\/\s*(\d*\.?\d+)(%?)\s*\)/.exec(s);
-  if (slashAlpha) {
-    const num = parseFloat(slashAlpha[1]);
-    return slashAlpha[2] ? num / 100 : num;
-  }
-  const rgba = /rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*(0(?:\.\d+)?|1(?:\.0+)?)\s*\)/.exec(s);
-  if (rgba) return parseFloat(rgba[1]);
-  const mix = /color-mix\([^,]+,\s*[^,)]+\s+(\d+(?:\.\d+)?)%/.exec(s);
-  if (mix) return parseFloat(mix[1]) / 100;
-  return 1;
-}
-
 function extractBlurPx(decl) {
   if (!decl) return null;
   const bm = CSS_BLUR_RE.exec(decl.value);
@@ -459,7 +441,9 @@ export function checkDeclarations(decls, { selector = "", tagName = "", syntax =
   const isNavRail = /(?:aria-current|aria-selected|\.toc\b|\bnav\b|\btab\b)/i.test(selLow);
   // Bars drawn by pseudo-elements, shadows or gradients pass only on a selected state, never on a `.nav-card` or `.tab-panel`.
   const isSelectedRail = /(?:aria-current|aria-selected|\[data-(?:state|selected)|\.(?:is-)?(?:active|selected|current)\b)/i.test(selLow);
-  const isTriangle = parseLengthPx(last("width")?.value) === 0 && parseLengthPx(last("height")?.value) === 0;
+  const isTriangle =
+    (parseLengthPx(last("width")?.value) === 0 && parseLengthPx(last("height")?.value) === 0) ||
+    ["border-top", "border-bottom"].every((prop) => /^(?:[3-9]|\d{2,})px\b.*\btransparent$/i.test(last(prop)?.value ?? ""));
 
   let cachedLeftRadius = null;
   const getLeftRadius = () => (cachedLeftRadius ??= hasNonZeroRadius(decls, true));
@@ -542,39 +526,23 @@ export function checkDeclarations(decls, { selector = "", tagName = "", syntax =
     }
   }
 
-  // 4. box-shadow: inset left stripe AND neon-glow-shadow (use last box-shadow decl)
+  // 4. box-shadow: inset left stripe (use last box-shadow decl)
   const boxShadowDecl = last("box-shadow");
   if (boxShadowDecl && boxShadowDecl.value.toLowerCase() !== "none") {
-    let glowLayers = 0;
-    let strongGlow = false;
     for (const layer of splitTopLevel(boxShadowDecl.value, /,/)) {
-      if (/^inset\b/i.test(layer)) {
-        const insetMatch = CSS_INSET_SHADOW_RE.exec(layer);
-        if (insetMatch) {
-          const xPx = parseLengthPx(insetMatch[1]) ?? 0;
-          const blurPx = insetMatch[2] ? parseLengthPx(insetMatch[2]) ?? 0 : 0;
-          if (xPx >= 2 && xPx <= 8 && blurPx <= 2 && !/transparent\s*$/i.test(layer) && !isActiveRail(isSelectedRail, xPx)) {
-            emit(
-              boxShadowDecl.offset || fallbackOffset,
-              "left-accent-bar",
-              "fix",
-              `Inset horizontal box-shadow (${insetMatch[1]} 0) fakes a left accent stripe.`,
-              RULE_REMEDIES["left-accent-bar"].css,
-            );
-          }
-        }
-        continue;
+      const insetMatch = CSS_INSET_SHADOW_RE.exec(layer);
+      if (!insetMatch) continue;
+      const xPx = parseLengthPx(insetMatch[1]) ?? 0;
+      const blurPx = insetMatch[2] ? (parseLengthPx(insetMatch[2]) ?? 0) : 0;
+      if (xPx >= 2 && xPx <= 8 && blurPx <= 2 && !/transparent\s*$/i.test(layer) && !isActiveRail(isSelectedRail, xPx)) {
+        emit(
+          boxShadowDecl.offset || fallbackOffset,
+          "left-accent-bar",
+          "fix",
+          `Inset horizontal box-shadow (${insetMatch[1]} 0) fakes a left accent stripe.`,
+          RULE_REMEDIES["left-accent-bar"].css,
+        );
       }
-      const gm = CSS_OUTER_GLOW_RE.exec(layer);
-      if (!gm) continue;
-      const color = gm[2].trim();
-      if ((parseLengthPx(gm[1]) ?? 0) >= 20 && !isNeutralCssColor(color)) {
-        glowLayers++;
-        if (parseBoxAlpha(color) >= 0.25) strongGlow = true;
-      }
-    }
-    if (glowLayers >= 2 || strongGlow) {
-      emit(boxShadowDecl.offset || fallbackOffset, "neon-glow-shadow", "review", "Strong colored outer glow box-shadow.", RULE_REMEDIES["neon-glow-shadow"]);
     }
   }
 
@@ -624,7 +592,7 @@ export function checkDeclarations(decls, { selector = "", tagName = "", syntax =
 
   // 8. heavy-glass-panel
   const bdFilter = last("backdrop-filter") ?? last("-webkit-backdrop-filter");
-  if (bdFilter && pos !== "sticky" && pos !== "fixed" && !/(?:header|nav|navbar|dock|tab-?bar|modal|dialog|overlay|scrim|backdrop|drawer)/i.test(selLow)) {
+  if (bdFilter && !["sticky", "fixed", "absolute"].includes(pos) && !/(?:header|nav|navbar|dock|tab-?bar|modal|dialog|overlay|scrim|backdrop|drawer|popover|dropdown|tooltip|toast|composer|menu(?![-\w]))/i.test(selLow)) {
     const bdBlur = extractBlurPx(bdFilter);
     if (bdBlur && bdBlur.px >= 24) {
       emit(bdFilter.offset || fallbackOffset, "heavy-glass-panel", "review", `Heavy ${bdBlur.raw} backdrop blur on a static surface.`, RULE_REMEDIES["heavy-glass-panel"]);
@@ -632,7 +600,7 @@ export function checkDeclarations(decls, { selector = "", tagName = "", syntax =
   }
 
   // 9. hover-scale-card (CSS rule-only)
-  if (isCssRule && /:hover\b/i.test(selLow) && !/(?:^|[\s>+~])(?:img|svg|button)\b|icon|avatar|logo|\.btn/i.test(selLow)) {
+  if (isCssRule && /:hover\b/i.test(selLow) && !/(?:^|[\s>+~])(?:img|svg|button)\b|icon|avatar|logo|slider-thumb|range-thumb|\.btn/i.test(selLow)) {
     const tr = last("transform")?.value ?? "";
     const sc = last("scale")?.value ?? "";
     const sm = /scale(?:3d|x|y)?\(\s*(1\.\d+)/i.exec(tr) ?? /^(1\.\d+)/.exec(sc);
@@ -732,11 +700,6 @@ function isAccentTwColor(color) {
   return ACCENT_TOKEN_RE.test(base) || base.startsWith("[");
 }
 
-function parseTwOpacity(token) {
-  const m = /\/(\d+(?:\.\d+)?)$/.exec(token);
-  return m ? parseFloat(m[1]) / 100 : 1;
-}
-
 /** Return the width in px of a narrow bar token such as `w-0.5` or `w-[3px]`, or null. */
 function narrowBarPx(b) {
   const m = /^(?:w-(0\.5|1|1\.5)|(?:min-)?w-\[([2-8])px\])$/.exec(b);
@@ -783,9 +746,6 @@ export function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagT
   let hasBlackAlphaBg = false;
   let hasHugeBlur = false;
   let insetTw = null;
-  let arbGlow = null;
-  let largeShadow = false;
-  let colorShadowToken = "";
   let hoverScaleToken = "";
   let barNarrow = false;
   let barStretch = false;
@@ -862,15 +822,6 @@ export function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagT
 
     const insetBar = /^shadow-\[inset_([2-8])px_0(?:px)?_/i.exec(b);
     if (!insetTw && insetBar) insetTw = { token: b, px: Number(insetBar[1]) };
-    if (!arbGlow) {
-      const gm = /^shadow-\[0_0_(\d+)px_([^\]]+)\]/i.exec(b);
-      if (gm && parseInt(gm[1], 10) >= 20) arbGlow = { raw: b, color: gm[2].replace(/_/g, " ") };
-    }
-    if (/^shadow-(?:lg|xl|2xl)$/.test(b)) largeShadow = true;
-    else if (!colorShadowToken && /^shadow-[a-z]+(?:-\d+)?(?:\/\d+)?$/.test(b) && !/^shadow-(?:none|2xs|xs|sm|md|lg|xl|2xl|inner)$/.test(b)) {
-      colorShadowToken = b;
-    }
-
     if (/^size-(?:1|1\.5|2|2\.5)$/.test(b)) {
       hasTinyWidth = true;
       hasTinyHeight = true;
@@ -956,7 +907,7 @@ export function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagT
     emit(offset, "left-accent-bar", "fix", `Inset shadow \`${insetTw.token}\` draws a left edge stripe.`, RULE_REMEDIES["left-accent-bar"].tw);
   }
 
-  if (!emittedBorderStripe && isEmptyTag && (tagLow === "div" || tagLow === "span") && !hasAnimateOrCursor && barNarrow && barStretch && barBg && !/splitter|resize|divider|separator|cursor|caret/i.test(fullTagText)) {
+  if (!emittedBorderStripe && isEmptyTag && (tagLow === "div" || tagLow === "span") && !hasAnimateOrCursor && !(baseSet.has("absolute") && baseSet.has("-translate-x-1/2") && !baseSet.has("left-0")) && barNarrow && barStretch && barBg && !/splitter|resize|divider|separator|cursor|caret/i.test(fullTagText)) {
     emit(offset, "left-accent-bar", "fix", "Empty thin stretched element renders a decorative vertical bar.", RULE_REMEDIES["left-accent-bar"].tw);
   }
 
@@ -985,18 +936,9 @@ export function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagT
     }
   }
 
-  const isChromeOrScrim = tagLow === "header" || tagLow === "nav" || baseSet.has("sticky") || baseSet.has("fixed") || baseSet.has("inset-0") || hasBlackAlphaBg;
+  const isChromeOrScrim = tagLow === "header" || tagLow === "nav" || ["sticky", "fixed", "absolute", "inset-0"].some((c) => baseSet.has(c)) || hasBlackAlphaBg;
   if (!isChromeOrScrim && (heavyBlurTw || (hasCardRadius && hasBackdropBlur && hasFrostedWhiteBg))) {
     emit(offset, "heavy-glass-panel", "review", "Heavy glassmorphic blur on a non-navigation card or panel.", RULE_REMEDIES["heavy-glass-panel"]);
-  }
-
-  if (arbGlow && !isNeutralCssColor(arbGlow.color) && parseBoxAlpha(arbGlow.color) >= 0.25) {
-    emit(offset, "neon-glow-shadow", "review", `Strong colored glow \`${arbGlow.raw}\`.`, RULE_REMEDIES["neon-glow-shadow"]);
-  } else if (largeShadow && colorShadowToken) {
-    const col = colorShadowToken.slice("shadow-".length);
-    if (isAccentTwColor(col) && parseTwOpacity(col) >= 0.25) {
-      emit(offset, "neon-glow-shadow", "review", `Large colored elevation glow \`${colorShadowToken}\`.`, RULE_REMEDIES["neon-glow-shadow"]);
-    }
   }
 
   if (hoverScaleToken && hasCardRadius && tagLow !== "img" && tagLow !== "svg" && tagLow !== "button" && !hasSizeToken && !/avatar|icon|logo/i.test(fullTagText)) {

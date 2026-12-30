@@ -11,8 +11,8 @@ Lead with what happened or what the reader needs to do. Cut generic greetings, w
 Review landing copy against these rules:
 
 - Headline states the outcome in 4 to 7 sharp words, not corporate boilerplate or mechanism jargon (`Fast local search, minus the setup.`, not `Unified Enterprise Search Infrastructure Platform`)
-- Supporting line names who it is for and what it works with in one crisp sentence, kept to 1 or 2 balanced lines with no single-word orphan line
-- Keep modern, direct developer voice with zero corporate filler or buzzwords
+- Add a supporting line only when the headline and visual leave open who it is for. Keep it to one crisp sentence, 1 or 2 balanced lines with no single-word orphan line
+- Write in the audience's own lively, direct words, with zero corporate filler or buzzwords. Developer voice is for developer products
 - For section subtitles, keep one only when it states a real reading rule (`Lower is better. Each metric has its own scale.`)
 - Name compact hero stats with concrete nouns (`6 OAuth2`, `1 binary`) instead of cryptic shorthand (`6 + 6`), and omit raw URL slugs (`/docs/slug/`) beside titled doc links
 - Primary action label names the real artifact: **Download for Mac**, **Open playground**, or **Add to Chrome**. Use **Get started** or **Sign in** only when the account itself is the product, and never **Learn more**
@@ -30,7 +30,7 @@ Review landing copy against these rules:
 ## SEO and share snippets
 
 - Use short `<title>` tags (under 60 characters) and concise meta, OG, and X descriptions (roughly 50 to 120 characters) as truncation cues so search snippets and phones show one complete sentence without clipping
-- Keep Open Graph card headlines short and subtitles under 6 words, relying on the product visual instead of paragraph text
+- Give Open Graph cards one large short headline, the logo and the product visual, with no subtitle, small text or web address
 - Verify current tool, client, model and SDK names and their canonical root domains before publishing examples (never retired or rebranded product names, or stale subdomains)
 
 ## Docs pages
