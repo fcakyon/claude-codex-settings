@@ -18,7 +18,6 @@ import {
   SKIP_DIRS,
   STICKY_TAG_RE,
   STRUCTURAL_RULES,
-  STYLE_TAG_EXTS,
   TACTICAL_KICKER_RE,
   TEST_DIRS,
   TEST_FILE_RE,
@@ -268,10 +267,9 @@ function collectProjectCssContext(files, ruleFilter) {
   const cache = new Map();
   for (const file of files) {
     const ext = path.extname(file).toLowerCase();
-    if (!CSS_EXTS.has(ext) && (!STYLE_TAG_EXTS.has(ext) || ext === ".svg")) continue;
+    if (!CSS_EXTS.has(ext)) continue;
     const src = fs.readFileSync(file, "utf8");
     if (isMinifiedSource(src)) continue;
-    if (!CSS_EXTS.has(ext) && !/<style\b/i.test(src)) continue;
     const masked = maskSource(src, ext);
     const segmentBlocks = getCssSegments(masked, ext).map((segment) =>
       parseCssBlocks(segment.text, segment.offset, { includeTopLevel: segment.includeTopLevel }),
@@ -315,18 +313,23 @@ function checkFile(file, src, ruleFilter, findings, cssCtx, cached = null) {
     : getCssSegments(masked, ext).map((segment) =>
         parseCssBlocks(segment.text, segment.offset, { includeTopLevel: segment.includeTopLevel }),
       );
+  const scanMarkup = MARKUP_EXTS.has(ext) && masked.includes("<");
+  let cssLayers = cssCtx ? [cssCtx] : [];
+  if (!cached && segmentBlocks.length > 0 && cssCtx && scanMarkup) {
+    const localCssCtx = createCssContext();
+    for (const blocks of segmentBlocks) collectCssContext(blocks, localCssCtx, ruleFilter);
+    if (localCssCtx.base.size || localCssCtx.mobile.size) cssLayers = [cssCtx, localCssCtx];
+  }
   for (const blocks of segmentBlocks) {
     for (const block of blocks) checkDeclarations(block.decls, { selector: block.selector }, emit);
     if (!ruleFilter || ruleFilter.has("layout-containment-trap")) checkFixedDescendantTraps(blocks, emit);
-    if (!ruleFilter || ruleFilter.has("tight-label-box") || ruleFilter.has("flex-icon-shrink")) {
-      checkCssResponsiveRisks(blocks, cssCtx, ruleFilter, emit);
-    }
+    checkCssResponsiveRisks(blocks, ruleFilter, emit);
   }
 
   if (MARKUP_EXTS.has(ext)) {
     scanMarkupTags(masked, ext, navLinks, emit);
     if (!ruleFilter || [...STRUCTURAL_RULES].some((r) => ruleFilter.has(r))) {
-      scanMarkupStructure(masked, ext, ruleFilter, emit, cssCtx);
+      scanMarkupStructure(masked, ext, ruleFilter, emit, cssLayers);
     }
   }
   if (MARKUP_EXTS.has(ext) || ext === ".swift") {

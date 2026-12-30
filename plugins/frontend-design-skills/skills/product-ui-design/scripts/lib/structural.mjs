@@ -42,7 +42,7 @@ import {
   RULE_REMEDIES,
   TW_TOKEN_RE,
 } from "./constants.mjs";
-import { countGridTemplateTracks, isNeutralCssColor, isNoShrinkValue, parseLengthPx, splitTopLevel, stripVariantPrefix } from "./css.mjs";
+import { countGridTemplateTracks, isNeutralCssColor, parseLengthPx, resolveNoShrinkDecls, splitTopLevel, stripVariantPrefix } from "./css.mjs";
 import {
   areMutuallyExclusive,
   extractAttrValues,
@@ -274,12 +274,33 @@ function isBesideBrandLockup(pillNode, ancestors, iconSymbols) {
   return Boolean(hasPrevMark && prevIsWordmark);
 }
 
-function hasAnyClass(classes, target) {
-  if (!target?.size) return false;
+function getSingleCssClassProp(cls, cssLayers, prop) {
+  let value;
+  for (const tier of ["base", "mobile"]) {
+    for (const ctx of cssLayers) {
+      const found = ctx[tier].get(cls)?.[prop];
+      if (found !== undefined) value = found;
+    }
+  }
+  return value;
+}
+
+function hasCssFlag(classes, cssLayers, flag) {
+  if (!cssLayers?.length) return false;
   for (const cls of classes) {
-    if (target.has(cls)) return true;
+    if (getSingleCssClassProp(cls, cssLayers, flag) === true) return true;
   }
   return false;
+}
+
+function getCssClassProp(classes, cssLayers, prop) {
+  if (!cssLayers?.length) return undefined;
+  let value;
+  for (const cls of classes) {
+    const found = getSingleCssClassProp(cls, cssLayers, prop);
+    if (found !== undefined) value = found;
+  }
+  return value;
 }
 
 function isPillShape(node, baseSet, inline) {
@@ -344,7 +365,7 @@ function isSurfaceCard(node, cssCtx) {
   if (isInteractiveElement(node) || node.tagLow === "dl" || node.tagLow === "table") return false;
   if (node.tagName === "Card" || node.tagName === "CardRoot") return true;
   const baseSet = getNodeBaseSet(node);
-  if (hasAnyClass(baseSet, cssCtx?.cardClasses)) return true;
+  if (hasCssFlag(baseSet, cssCtx, "card")) return true;
   const inline = getNodeInlineDecls(node);
   const hasCardRadius =
     [...baseSet].some((b) => /^rounded(?:-(?:xs|sm|md|lg|xl|2xl|3xl|\[[^\]]+\]))?$/.test(b)) ||
@@ -465,7 +486,7 @@ function checkTextOnlyFeatureGrid(gridNode, iconSymbols, cssCtx, emit) {
   });
   const gridColsDecl = !isMultiColTw ? (inline.find((d) => d.prop === "grid-template-columns")?.value ?? "") : "";
   const isMultiColInline = Boolean(gridColsDecl && countGridTemplateTracks(gridColsDecl) >= 2);
-  const isMultiColCss = hasAnyClass(baseSet, cssCtx?.gridClasses);
+  const isMultiColCss = hasCssFlag(baseSet, cssCtx, "grid");
   if (!isMultiColTw && !isMultiColInline && !isMultiColCss) return;
 
   let textOnlyCount = 0;
@@ -525,16 +546,22 @@ function hasInlineIconAttr(tagText, iconSymbols) {
   return false;
 }
 
+function isTransparentIconWrapper(ch) {
+  return (
+    ch.tagLow !== "svg" &&
+    ch.tagLow !== "style" &&
+    ch.tagLow !== "script" &&
+    !isSrOnlyNode(ch) &&
+    !hasSubtreeVisibleText(ch)
+  );
+}
+
 function hasDirectInlineIcon(controlNode, iconSymbols) {
   if (hasInlineIconAttr(controlNode.tagText, iconSymbols)) return true;
   const walk = (n) => {
     for (const ch of n.children) {
       if (isInlineIconName(ch.tagName, iconSymbols)) return true;
-      if (ch.tagLow === "svg" || ch.tagLow === "style" || ch.tagLow === "script") continue;
-      if (getNodeBaseSet(ch).has("sr-only")) continue;
-      // Stop descending when an intermediate container owns its own visible text row.
-      if (hasSubtreeVisibleText(ch)) continue;
-      if (walk(ch)) return true;
+      if (isTransparentIconWrapper(ch) && walk(ch)) return true;
     }
     return false;
   };
@@ -1148,14 +1175,29 @@ function isInlineFlexColumn(inline) {
   );
 }
 
-function isHorizontalFlexAtBase(baseClasses, inline) {
+function isHorizontalFlexAtBase(baseClasses, inline, cssLayers = null) {
   const inlineDisplay = inline.findLast((d) => d.prop === "display")?.value?.toLowerCase();
   const hasInlineFlex = inlineDisplay === "flex" || inlineDisplay === "inline-flex";
   const hasTwFlex = baseClasses.has("flex") || baseClasses.has("inline-flex");
-  if (!hasTwFlex && !hasInlineFlex) return false;
+  if (!hasTwFlex && !hasInlineFlex) {
+    if (inlineDisplay || !cssLayers?.length) return false;
+    if ([...baseClasses].some((c) => LABEL_BOX_DISPLAY_RE.test(c))) return false;
+    const cssDisplay = getCssClassProp(baseClasses, cssLayers, "display");
+    if (cssDisplay !== "flex" && cssDisplay !== "inline-flex") return false;
+  }
   if (inlineDisplay && !hasInlineFlex) return false;
   if (baseClasses.has("flex-col") || baseClasses.has("flex-col-reverse")) return false;
-  return !isInlineFlexColumn(inline);
+  if (isInlineFlexColumn(inline)) return false;
+  if (
+    cssLayers?.length &&
+    !inline.some((d) => d.prop === "flex-direction" || d.prop === "flex-flow") &&
+    !baseClasses.has("flex-row") &&
+    !baseClasses.has("flex-row-reverse")
+  ) {
+    const cssDir = getCssClassProp(baseClasses, cssLayers, "flexDir");
+    if (cssDir && /^column/i.test(cssDir)) return false;
+  }
+  return true;
 }
 
 function wrapsOrScrollsAtBase(baseClasses, inline) {
@@ -1775,26 +1817,28 @@ function isPlainTextPill(node, iconSymbols) {
   return countWords(text) <= 3;
 }
 
+const PILL_ROSTER_SKIP_TAGS = new Set(["ul", "ol", "li", "table", "tr", "nav", "dialog"]);
+
 function checkTextPillRoster(node, iconSymbols, emit) {
-  const baseSet = getNodeBaseSet(node);
+  const baseClasses = labelBoxClasses(node, "");
   const inline = getNodeInlineDecls(node);
-  if (!isHorizontalFlexAtBase(baseSet, inline)) return;
+  if (!isHorizontalFlexAtBase(baseClasses, inline)) return;
   const unwrapped = unwrapFragments(node.children);
   if (unwrapped.length < 3) return;
-  let hits = 0;
+  const pills = [];
   for (let i = 0; i < unwrapped.length; i++) {
-    if (hits + (unwrapped.length - i) < 3) return;
-    if (isHiddenAtBase(unwrapped[i])) continue;
-    if (isPlainTextPill(unwrapped[i], iconSymbols) && ++hits >= 3) {
-      emit(
-        node.openOffset,
-        "decorative-brand-pill",
-        "review",
-        "Row of 3 or more text-only rounded pills without icons or logos.",
-        RULE_REMEDIES["decorative-brand-pill"].pillRoster,
-      );
-      return;
-    }
+    const child = unwrapped[i];
+    if (!isHiddenAtBase(child) && isPlainTextPill(child, iconSymbols)) pills.push(child);
+    if (pills.length + (unwrapped.length - i - 1) < 3) return;
+  }
+  if (actionRowSimultaneousGroups(pills).some((group) => group.length >= 3)) {
+    emit(
+      node.openOffset,
+      "decorative-brand-pill",
+      "review",
+      "Row of 3 or more text-only rounded pills without icons or logos.",
+      RULE_REMEDIES["decorative-brand-pill"].pillRoster,
+    );
   }
 }
 
@@ -1805,9 +1849,14 @@ function checkPlainEyebrow(headingNode, emit) {
   if (headingNode.tagLow !== "h1" || !headingNode.parent) return;
   const siblings = unwrapFragments(headingNode.parent.children).filter((ch) => ch.tagName);
   const idx = siblings.indexOf(headingNode);
-  if (idx <= 0) return;
-  const prev = siblings[idx - 1];
-  if ((prev.tagLow !== "p" && prev.tagLow !== "span") || prev.ownExprs.length > 0) return;
+  let prev = null;
+  for (let i = idx - 1; i >= 0; i--) {
+    const candidate = siblings[i];
+    if (isHiddenAtBase(candidate) || areMutuallyExclusive(candidate, headingNode)) continue;
+    prev = candidate;
+    break;
+  }
+  if (!prev || (prev.tagLow !== "p" && prev.tagLow !== "span") || prev.ownExprs.length > 0) return;
   if (EYEBROW_SKIP_ATTR_RE.test(prev.tagText) || isInteractiveElement(prev)) return;
   if (hasSubtreeTag(prev, (d) => d.ownExprs.length > 0 || isInteractiveElement(d) || d.tagLow === "svg" || MEDIA_TAGS.has(d.tagLow) || isTinyDotElement(d))) {
     return;
@@ -1845,46 +1894,37 @@ function checkPlainEyebrow(headingNode, emit) {
 }
 
 function hasIconNoShrink(node) {
-  const baseSet = getNodeBaseSet(node);
-  if (baseSet.has("shrink-0") || baseSet.has("flex-none")) return true;
-  const inline = getNodeInlineDecls(node);
-  for (let i = inline.length - 1; i >= 0; i--) {
-    if (isNoShrinkValue(inline[i].prop, inline[i].value)) return true;
-    if (inline[i].prop === "flex-shrink" || inline[i].prop === "flex") return false;
-  }
-  return false;
+  const baseClasses = labelBoxClasses(node, "");
+  if (baseClasses.has("shrink-0") || baseClasses.has("flex-none")) return true;
+  const resolved = resolveNoShrinkDecls(getNodeInlineDecls(node));
+  return resolved === true;
 }
 
-function checkFlexIconShrink(node, ancestors, iconSymbols, cssCtx, emit) {
+function checkFlexIconShrink(node, ancestors, iconSymbols, cssLayers, emit) {
   const isInlineControl =
     INLINE_CONTROL_TAGS.has(node.tagLow) ||
     INLINE_CONTROL_COMPONENTS.has(node.tagName) ||
     INLINE_CONTROL_TRIGGER_RE.test(node.tagName) ||
     (/\brole\s*=/i.test(node.tagText) && hasNodeRole(node, TAB_ROLES));
   if (!isInlineControl) return;
-  const baseSet = getNodeBaseSet(node);
+  const baseClasses = labelBoxClasses(node, "");
   const inline = getNodeInlineDecls(node);
-  if (!isHorizontalFlexAtBase(baseSet, inline)) return;
+  if (!isHorizontalFlexAtBase(baseClasses, inline, cssLayers)) return;
   const hasNowrap =
-    baseSet.has("whitespace-nowrap") ||
+    baseClasses.has("whitespace-nowrap") ||
     inline.some((d) => d.prop === "white-space" && /^nowrap$/i.test(d.value.trim())) ||
-    hasAnyClass(baseSet, cssCtx?.nowrapClasses);
+    hasCssFlag(baseClasses, cssLayers, "mobileNowrap");
   const parent = ancestors.at(-1);
   const parentInGrid =
-    Boolean(parent) && (baseGridColumnCount(parent) >= 2 || hasAnyClass(getNodeBaseSet(parent), cssCtx?.gridClasses));
+    Boolean(parent) && (baseGridColumnCount(parent) >= 2 || hasCssFlag(labelBoxClasses(parent, ""), cssLayers, "grid"));
   if (!hasNowrap && !parentInGrid) return;
-  if (hasAnyClass(baseSet, cssCtx?.iconNoShrinkClasses)) return;
-  const iconNodes = [];
-  const collectIcons = (n) => {
-    for (const ch of n.children) {
-      if (isInlineIconName(ch.tagName, iconSymbols)) iconNodes.push(ch);
-      else if (ch.tagLow !== "svg" && ch.tagLow !== "style" && ch.tagLow !== "script" && !getNodeBaseSet(ch).has("sr-only") && !hasSubtreeVisibleText(ch)) {
-        collectIcons(ch);
-      }
-    }
-  };
-  collectIcons(node);
-  if (iconNodes.length === 0 || iconNodes.every(hasIconNoShrink) || !hasSubtreeVisibleText(node)) return;
+  if (getCssClassProp(baseClasses, cssLayers, "iconNoShrink") === true) return;
+  const directIconItems = [];
+  for (const ch of unwrapFragments(node.children)) {
+    if (isInlineIconName(ch.tagName, iconSymbols)) directIconItems.push(ch);
+    else if (isTransparentIconWrapper(ch) && hasDirectInlineIcon(ch, iconSymbols)) directIconItems.push(ch);
+  }
+  if (directIconItems.length === 0 || directIconItems.every(hasIconNoShrink) || !hasSubtreeVisibleText(node)) return;
   emit(
     node.openOffset,
     "flex-icon-shrink",
@@ -1894,33 +1934,34 @@ function checkFlexIconShrink(node, ancestors, iconSymbols, cssCtx, emit) {
   );
 }
 
-export function scanMarkupStructure(masked, ext, ruleFilter, emit, cssCtx = null) {
+export function scanMarkupStructure(masked, ext, ruleFilter, emit, cssLayers = null) {
   if (!masked.includes("<")) return;
   const on = (rule) => !ruleFilter || ruleFilter.has(rule);
   const { roots, allNodes } = parseMarkupElements(masked, ext);
   if (allNodes.length === 0) return;
   const iconSymbols = extractIconSymbols(masked);
   const ancestors = [];
-  const walk = (node, hiddenAbove = false, hiddenBaseAbove = false) => {
+  const walk = (node, hiddenAbove = false, hiddenBaseAbove = false, inPillSkipAbove = false) => {
     const hidden = hiddenAbove || (on("crowded-row-actions") && hidesRowActions(node));
     const hiddenBase = hiddenBaseAbove || isHiddenAtBase(node);
+    const inPillSkip = inPillSkipAbove || PILL_ROSTER_SKIP_TAGS.has(node.tagLow);
     if (on("header-legal-link")) checkHeaderLegalLink(node, ancestors, emit);
     if (on("decorative-brand-pill")) {
       checkDecorativeBrandPill(node, ancestors, allNodes, iconSymbols, emit);
-      checkTextPillRoster(node, iconSymbols, emit);
+      if (!inPillSkip) checkTextPillRoster(node, iconSymbols, emit);
     }
     if (on("pulsing-kicker-badge")) checkPlainEyebrow(node, emit);
-    if (on("text-only-feature-grid")) checkTextOnlyFeatureGrid(node, iconSymbols, cssCtx, emit);
+    if (on("text-only-feature-grid")) checkTextOnlyFeatureGrid(node, iconSymbols, cssLayers, emit);
     if (on("crowded-row-actions") && isListRow(node) && !hidden && !isInsideMenuBodyPath(node, ancestors)) {
       checkRowActions(node, iconSymbols, emit);
     }
     if (on("unaligned-inline-icon")) checkUnalignedFlexControl(node, iconSymbols, emit);
-    if (on("flex-icon-shrink")) checkFlexIconShrink(node, ancestors, iconSymbols, cssCtx, emit);
+    if (on("flex-icon-shrink")) checkFlexIconShrink(node, ancestors, iconSymbols, cssLayers, emit);
     if (on("dead-end-notice")) checkDeadEndNotice(node, ancestors, emit);
     if (on("wordy-helper-text")) checkWordyHelperText(node, ancestors, emit);
     if (on("tight-label-box")) checkTightLabelBox(node, ancestors, emit, hiddenBaseAbove);
     ancestors.push(node);
-    for (const ch of node.children) walk(ch, hidden, hiddenBase);
+    for (const ch of node.children) walk(ch, hidden, hiddenBase, inPillSkip);
     ancestors.pop();
   };
   for (const root of roots) walk(root);

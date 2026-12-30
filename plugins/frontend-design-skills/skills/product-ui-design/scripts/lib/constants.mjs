@@ -152,6 +152,7 @@ export const REGEX_PREFIX_KEYWORDS = new Set([
 export const STRUCTURAL_RULES = new Set([
   "header-legal-link",
   "decorative-brand-pill",
+  "pulsing-kicker-badge",
   "text-only-feature-grid",
   "crowded-row-actions",
   "tight-label-box",

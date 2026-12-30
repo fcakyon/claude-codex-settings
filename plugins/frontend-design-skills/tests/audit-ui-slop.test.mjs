@@ -1812,17 +1812,29 @@ test("taste-aligned rules catch plain eyebrows, pill rosters, shrinking flex ico
 .wide-grid { display: grid; grid-template-columns: 46px 170px minmax(240px, 1.5fr) minmax(150px, 0.75fr) 112px; }
 .safe-grid { display: grid; grid-template-columns: 36px minmax(120px, 160px) minmax(180px, 1.5fr) minmax(120px, 0.75fr) 112px; }
 .scroll-grid { display: grid; grid-template-columns: 200px 200px 200px 200px; overflow-x: auto; }
+.block-grid { display: block; grid-template-columns: 200px 200px 200px 200px; }
 .feature-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .feature-card { border: 1px solid #ddd; border-radius: 12px; background: #fff; }
+.bad-tab { display: flex; flex-direction: column; }
+.fixed-tab { display: flex; flex-direction: column; }
 .fixed-tab svg { flex: 0 0 auto; }
+.text-only-tab { display: flex; flex-direction: row; }
+.desktop-safe-tab { display: flex; flex-direction: row; white-space: nowrap; }
+@media (min-width: 1024px) {
+  .header .desktop-safe-tab > img { flex-shrink: 0; }
+}
 @media (max-width: 760px) {
   .bad-tab { flex-direction: row; white-space: nowrap; }
-  .ellipsis-tab { white-space: nowrap; text-overflow: ellipsis; }
+  .grouped-tab, .tab-panel { white-space: nowrap; }
+  .bad-ellipsis-tab { white-space: nowrap; text-overflow: ellipsis; }
+  .good-ellipsis-tab { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+  .text-only-tab { white-space: nowrap; }
   .fixed-tab { flex-direction: row; }
+  .mobile-overflow-grid { display: grid; grid-template-columns: repeat(4, 200px); }
 }
 `,
     "Hero.tsx": `
-export function Hero() {
+export function Hero({ alt }) {
   return (
     <section>
       <p className="text-sm text-muted">Battle-tested skills, plugins &amp; settings</p>
@@ -1833,6 +1845,15 @@ export function Hero() {
         <span className="rounded-full border px-3">Antigravity</span>
       </div>
       <div className="flex gap-2">
+        {alt ? <span className="rounded-full border px-3">Claude Code</span> : <span className="rounded-full border px-3">Codex</span>}
+        <span className="rounded-full border px-3">Antigravity</span>
+      </div>
+      <ul><li><div className="flex gap-2">
+        <span className="rounded-full border px-3">Alpha</span>
+        <span className="rounded-full border px-3">Beta</span>
+        <span className="rounded-full border px-3">Gamma</span>
+      </div></li></ul>
+      <div className="flex gap-2">
         <span className="rounded-full border px-3">Pro</span>
         <span className="rounded-full border px-3">Active</span>
         <span className="rounded-full border px-3">Pending</span>
@@ -1841,6 +1862,10 @@ export function Hero() {
         <span className="rounded-full border px-3"><Logo />Claude</span>
         <span className="rounded-full border px-3"><Logo />Codex</span>
         <span className="rounded-full border px-3"><Logo />Antigravity</span>
+      </div>
+      <div>
+        <p hidden className="text-sm text-muted">Hidden eyebrow copy</p>
+        {alt ? <p className="text-sm text-muted">Opposite branch copy</p> : <h1>Visible heading</h1>}
       </div>
     </section>
   );
@@ -1852,14 +1877,30 @@ export function Controls() {
     <div className="grid grid-cols-2">
       <button className="inline-flex items-center gap-2 whitespace-nowrap"><Icon /><span>Claude Code</span></button>
       <button className="inline-flex items-center gap-2 whitespace-nowrap"><Icon className="shrink-0" /><span>Codex</span></button>
+      <button className="inline-flex items-center gap-2 whitespace-nowrap"><Icon className="md:shrink-0" /><span>Desktop only</span></button>
+      <button className="inline-flex items-center gap-2 whitespace-nowrap"><span className="w-5"><Icon className="shrink-0" /></span><span>Wrapped</span></button>
+      <button className="inline-flex items-center gap-2 whitespace-nowrap"><Icon style={{ flexShrink: 0 }} /><span>Inline unitless</span></button>
+      <button className="inline-flex items-center gap-2 whitespace-nowrap"><Icon style={{ flex: "1 0 auto" }} /><span>Shorthand zero</span></button>
+      <button className="inline-flex items-center gap-2 whitespace-nowrap"><Icon style={{ flexShrink: 0, flex: "1 1 auto" }} /><span>Overridden</span></button>
+      <button className="bad-tab"><Icon /><span>Separate block</span></button>
+      <button className="fixed-tab"><Icon /><span>Protected tab</span></button>
+      <button className="text-only-tab"><span>Text only</span></button>
+      <button className="desktop-safe-tab"><img src="a.png" alt="" /><span>Desktop only rule</span></button>
     </div>
   );
 }
 `,
-    "CssGrid.astro": `
+    "ScopedA.astro": `
+<style>.scoped-grid { display: grid; grid-template-columns: 1fr 1fr; } .scoped-card { border: 1px solid #ddd; border-radius: 8px; }</style>
 <div class="feature-grid">
   <div class="feature-card"><h2>One</h2><p>Plain copy only.</p></div>
   <div class="feature-card"><h2>Two</h2><p>Plain copy only.</p></div>
+</div>
+`,
+    "ScopedB.astro": `
+<div class="scoped-grid">
+  <div class="scoped-card"><h2>One</h2><p>Unrelated component.</p></div>
+  <div class="scoped-card"><h2>Two</h2><p>Unrelated component.</p></div>
 </div>
 `,
   });
@@ -1867,14 +1908,29 @@ export function Controls() {
     findings.map((f) => `${path.basename(f.file)}:${f.line}:${f.rule}`),
     [
       "Controls.tsx:5:flex-icon-shrink",
-      "CssGrid.astro:2:text-only-feature-grid",
+      "Controls.tsx:7:flex-icon-shrink",
+      "Controls.tsx:8:flex-icon-shrink",
+      "Controls.tsx:11:flex-icon-shrink",
+      "Controls.tsx:12:flex-icon-shrink",
+      "Controls.tsx:15:flex-icon-shrink",
       "Hero.tsx:5:pulsing-kicker-badge",
       "Hero.tsx:7:decorative-brand-pill",
+      "ScopedA.astro:3:text-only-feature-grid",
       "styles.css:2:tight-label-box",
-      "styles.css:9:flex-icon-shrink",
-      "styles.css:9:tight-label-box",
+      "styles.css:17:tight-label-box",
+      "styles.css:18:tight-label-box",
+      "styles.css:19:tight-label-box",
+      "styles.css:21:tight-label-box",
+      "styles.css:23:tight-label-box",
     ],
   );
+});
+
+test("--rule pulsing-kicker-badge runs plain eyebrow checks in isolation", (t) => {
+  const { findings } = runAudit(t, {
+    "Hero.tsx": '<section><p className="text-sm text-muted">Battle-tested skills and plugins</p><h1>Ship faster</h1></section>',
+  }, { rules: ["pulsing-kicker-badge"] });
+  assert.deepEqual(findings.map((f) => `${f.line}:${f.rule}`), ["1:pulsing-kicker-badge"]);
 });
 
 test("narrowed exemptions still flag real stripes and card zooms", (t) => {

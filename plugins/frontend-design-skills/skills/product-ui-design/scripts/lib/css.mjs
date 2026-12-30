@@ -970,12 +970,23 @@ export function analyzeClassTokens(tokens, offset, tagName, isEmptyTag, fullTagT
   return baseSet;
 }
 
+const UNITLESS_STYLE_PROPS = new Set([
+  "flex-shrink",
+  "flex-grow",
+  "flex",
+  "opacity",
+  "z-index",
+  "line-height",
+  "order",
+  "font-weight",
+]);
+
 export function parseInlineStyleObject(text, baseOffset) {
   const decls = [];
   for (const m of text.matchAll(/\b([A-Za-z-]+)\s*:\s*(?:"([^"]*)"|'([^']*)'|(\d+(?:\.\d+)?))/g)) {
     const rawProp = m[1];
     const prop = rawProp.includes("-") ? rawProp.toLowerCase() : rawProp.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
-    const value = (m[2] ?? m[3] ?? `${m[4]}px`).trim();
+    const value = (m[2] ?? m[3] ?? (UNITLESS_STYLE_PROPS.has(prop) ? m[4] : `${m[4]}px`)).trim();
     decls.push({ prop, value, offset: baseOffset + m.index });
   }
   return decls;
@@ -983,22 +994,32 @@ export function parseInlineStyleObject(text, baseOffset) {
 
 export function createCssContext() {
   return {
-    gridClasses: new Set(),
-    cardClasses: new Set(),
-    nowrapClasses: new Set(),
-    iconNoShrinkClasses: new Set(),
+    base: new Map(),
+    mobile: new Map(),
   };
 }
 
-export function isNoShrinkValue(prop, value) {
-  const v = value.trim();
-  if (prop === "flex-shrink") return /^0(?:\.0+)?$/.test(v);
-  return prop === "flex" && /^(?:none|0\s+0(?:\s+|$))/i.test(v);
-}
+const NUMBER_RE = /^\d+(?:\.\d+)?$/;
 
-const isNoShrinkDecl = (byProp) =>
-  isNoShrinkValue("flex-shrink", byProp.get("flex-shrink")?.value ?? "") ||
-  isNoShrinkValue("flex", byProp.get("flex")?.value ?? "");
+/** Resolve whether `flex-shrink` / `flex` declarations on one rule or element prevent shrinking. */
+export function resolveNoShrinkDecls(decls, byProp = null) {
+  if (!byProp && !decls.length) return null;
+  const resolved = byProp ?? winningDecls(decls);
+  const fs = resolved.get("flex-shrink");
+  const fl = resolved.get("flex");
+  if (!fs && !fl) return null;
+  const useFs = Boolean(
+    fs && (!fl || (fs.important && !fl.important) || (fs.important === fl.important && fs.order > fl.order)),
+  );
+  if (useFs) {
+    const v = fs.value.trim();
+    return NUMBER_RE.test(v) ? parseFloat(v) === 0 : null;
+  }
+  const v = fl.value.trim().toLowerCase();
+  if (v === "none") return true;
+  const parts = splitTopLevel(v, /\s/);
+  return parts.length >= 2 && NUMBER_RE.test(parts[0]) && NUMBER_RE.test(parts[1]) && parseFloat(parts[1]) === 0;
+}
 
 function gridTemplateMinWidthPx(value) {
   const cleaned = value.trim();
@@ -1028,69 +1049,106 @@ export function countGridTemplateTracks(value) {
   return gridTemplateMinWidthPx(value).tracks;
 }
 
-function tailClassNames(singleSelector) {
-  const tail = singleSelector.trim().split(/[\s>+~]+/).at(-1) ?? "";
-  const cleaned = tail.replace(/::?[\w-]+(?:\([^)]*\))?/g, "").replace(/\[[^\]]*\]/g, "");
-  const classes = [];
-  for (const m of cleaned.matchAll(/\.([A-Za-z_-][A-Za-z0-9_-]*)/g)) classes.push(m[1]);
-  return classes;
+function simpleClassName(singleSelector) {
+  const cleaned = singleSelector.trim().replace(/::?[\w-]+(?:\([^)]*\))?/g, "");
+  const m = /^\.([A-Za-z_-][A-Za-z0-9_-]*)$/.exec(cleaned);
+  return m ? m[1] : null;
 }
+
+function iconOwnerClassName(singleSelector) {
+  const m = /^(.+?)[\s>+~]+(?:svg|img)(?:\b|$)/i.exec(singleSelector.trim());
+  return m ? simpleClassName(m[1]) : null;
+}
+
+const isGridDisplay = (display) => !display || display === "grid" || display === "inline-grid";
 
 const isScrollableDecl = (byProp) =>
   /^(?:auto|scroll)$/i.test(byProp.get("overflow-x")?.value?.trim() ?? "") ||
   /^(?:auto|scroll)$/i.test(byProp.get("overflow")?.value?.trim() ?? "");
 
-const hasEllipsisDecl = (byProp) => /^ellipsis$/i.test(byProp.get("text-overflow")?.value?.trim() ?? "");
+const hasWorkingEllipsisDecl = (byProp) => {
+  if (!/^ellipsis$/i.test(byProp.get("text-overflow")?.value?.trim() ?? "")) return false;
+  return /^(?:hidden|clip)$/i.test(byProp.get("overflow-x")?.value?.trim() ?? "") ||
+    /^(?:hidden|clip)$/i.test(byProp.get("overflow")?.value?.trim() ?? "");
+};
 
 const CONTROL_SELECTOR_RE = /(?:^|[\s>+~.])(?:[\w-]*?(?:tab|btn|button|chip|pill)|a)(?=$|[\s.:[#>,+~])/i;
-const NOT_CONTROL_CONTAINER_RE = /(?:tab-?(?:list|bar|panel|group)|panels?|groups?|wrapper|container|header|nav\s+a|icon-button|badge)/i;
+const NOT_CONTROL_CONTAINER_RE = /\b(?:tab-?(?:list|bar|panel|group)|panels?|groups?|wrapper|container|header|nav\s+a|icon-button|badge)\b/i;
 
-/** Collect plain-CSS multi-column grids, surface cards, nowrap controls, and no-shrink icon rules for markup checks. */
+function getOrCreateClassState(layer, name) {
+  let state = layer.get(name);
+  if (!state) {
+    state = {};
+    layer.set(name, state);
+  }
+  return state;
+}
+
+/** Collect simple-selector mobile/base CSS facts (grid, card, flex, nowrap, icon no-shrink) for markup checks. */
 export function collectCssContext(blocks, ctx = createCssContext(), ruleFilter = null) {
   const needGridCard = !ruleFilter || ruleFilter.has("text-only-feature-grid") || ruleFilter.has("flex-icon-shrink");
+  const needCard = !ruleFilter || ruleFilter.has("text-only-feature-grid");
   const needIcons = !ruleFilter || ruleFilter.has("flex-icon-shrink");
   for (const block of blocks) {
-    const byProp = winningDecls(block.decls);
-    let selectors = null;
-    let classes = null;
-    const getSelectors = () => (selectors ??= selectorList(block.selector));
-    const getClasses = () => (classes ??= getSelectors().flatMap(tailClassNames));
-
-    if (needGridCard) {
-      const colsVal = byProp.get("grid-template-columns")?.value;
-      if (colsVal && countGridTemplateTracks(colsVal) >= 2) {
-        const display = byProp.get("display")?.value?.toLowerCase();
-        if (!display || display === "grid" || display === "inline-grid") {
-          for (const cls of getClasses()) ctx.gridClasses.add(cls);
-        }
+    const [lo, maxW] = mediaWidthRange(block.media);
+    if (lo !== 0) continue;
+    const simpleNames = [];
+    const iconOwners = [];
+    for (const sel of selectorList(block.selector)) {
+      const name = simpleClassName(sel);
+      if (name) simpleNames.push(name);
+      if (needIcons) {
+        const owner = iconOwnerClassName(sel);
+        if (owner) iconOwners.push(owner);
       }
-      if (!ruleFilter || ruleFilter.has("text-only-feature-grid")) {
-        const hasSurface = Boolean(
+    }
+    if (!simpleNames.length && !iconOwners.length) continue;
+
+    const layer = maxW === Infinity ? ctx.base : ctx.mobile;
+    const byProp = winningDecls(block.decls);
+
+    if (needGridCard && simpleNames.length) {
+      const display = byProp.get("display")?.value?.toLowerCase();
+      const colsVal = byProp.get("grid-template-columns")?.value;
+      const isMultiGrid = Boolean(colsVal && countGridTemplateTracks(colsVal) >= 2 && isGridDisplay(display));
+      const r = byProp.get("border-radius")?.value;
+      const radiusPx = r ? parseLengthPx(r.split(/\s+/)[0]) : null;
+      const hasCardSurface =
+        needCard &&
+        Boolean(
           byProp.get("border") ||
             byProp.get("border-color") ||
             byProp.get("background") ||
             byProp.get("background-color") ||
             byProp.get("box-shadow"),
-        );
-        if (hasSurface && hasNonZeroRadius(block.decls, false)) {
-          const radius = byProp.get("border-radius")?.value;
-          const px = radius ? parseLengthPx(radius.split(/\s+/)[0]) : null;
-          if (px === null || (px > 0 && px < 999)) {
-            for (const cls of getClasses()) ctx.cardClasses.add(cls);
-          }
-        }
+        ) &&
+        hasNonZeroRadius(block.decls, false) &&
+        (radiusPx === null || (radiusPx > 0 && radiusPx < 999));
+      for (const name of simpleNames) {
+        if (!display && !isMultiGrid && !hasCardSurface) continue;
+        const state = getOrCreateClassState(layer, name);
+        if (display) state.display = display;
+        if (isMultiGrid) state.grid = true;
+        else if (!isGridDisplay(display)) state.grid = false;
+        if (hasCardSurface) state.card = true;
       }
     }
+
     if (needIcons) {
-      const ws = byProp.get("white-space")?.value?.trim();
-      if (ws && /^nowrap$/i.test(ws)) {
-        for (const cls of getClasses()) ctx.nowrapClasses.add(cls);
+      const dir = byProp.get("flex-direction")?.value?.trim().toLowerCase();
+      const ws = byProp.get("white-space")?.value?.trim().toLowerCase();
+      const setNowrap = maxW <= 760 && (ws === "nowrap" || ws === "normal" || ws === "pre-wrap");
+      if (simpleNames.length && (dir || setNowrap)) {
+        for (const name of simpleNames) {
+          const state = getOrCreateClassState(layer, name);
+          if (dir) state.flexDir = dir;
+          if (setNowrap) state.mobileNowrap = ws === "nowrap";
+        }
       }
-      if (isNoShrinkDecl(byProp)) {
-        for (const sel of getSelectors()) {
-          const m = /^(.*?)[\s>+~]+(?:svg|img)(?:\b|$)/i.exec(sel.trim());
-          if (!m) continue;
-          for (const cls of tailClassNames(m[1])) ctx.iconNoShrinkClasses.add(cls);
+      if (iconOwners.length) {
+        const noShrink = resolveNoShrinkDecls(block.decls, byProp);
+        if (noShrink !== null) {
+          for (const owner of iconOwners) getOrCreateClassState(layer, owner).iconNoShrink = noShrink;
         }
       }
     }
@@ -1098,58 +1156,47 @@ export function collectCssContext(blocks, ctx = createCssContext(), ruleFilter =
   return ctx;
 }
 
-/** Check plain-CSS rules for wide fixed grids, mobile nowrap buttons/tabs, and mobile shrinking flex icons. */
-export function checkCssResponsiveRisks(blocks, cssCtx, ruleFilter, emit) {
-  const checkTight = !ruleFilter || ruleFilter.has("tight-label-box");
-  const checkShrink = !ruleFilter || ruleFilter.has("flex-icon-shrink");
-  const noShrink = cssCtx?.iconNoShrinkClasses;
-
+/** Check plain-CSS rules for wide fixed grids (desktop and mobile) and mobile nowrap controls. */
+export function checkCssResponsiveRisks(blocks, ruleFilter, emit) {
+  if (ruleFilter && !ruleFilter.has("tight-label-box")) return;
   for (const block of blocks) {
     const byProp = winningDecls(block.decls);
-    const colsDecl = checkTight ? byProp.get("grid-template-columns") : null;
+    const colsDecl = byProp.get("grid-template-columns");
     const wsDecl = byProp.get("white-space");
     const isNowrap = Boolean(wsDecl && /^nowrap$/i.test(wsDecl.value.trim()));
     if (!colsDecl && !isNowrap) continue;
     const [, maxW] = mediaWidthRange(block.media);
 
-    if (colsDecl && maxW === Infinity && !isScrollableDecl(byProp)) {
-      const { tracks, minPx } = gridTemplateMinWidthPx(colsDecl.value);
-      if (tracks >= 4 && minPx > 700) {
-        emit(
-          colsDecl.offset,
-          "tight-label-box",
-          "review",
-          `CSS grid has ${tracks} tracks summing to ${Math.round(minPx)}px minimum without horizontal scroll.`,
-          RULE_REMEDIES["tight-label-box"].cssGrid,
-        );
+    if (colsDecl && !isScrollableDecl(byProp)) {
+      const display = byProp.get("display")?.value?.trim().toLowerCase();
+      if (isGridDisplay(display)) {
+        const { tracks, minPx } = gridTemplateMinWidthPx(colsDecl.value);
+        const overflows =
+          maxW < Infinity ? tracks >= 2 && minPx > maxW : tracks >= 4 && minPx > 700;
+        if (overflows) {
+          emit(
+            colsDecl.offset,
+            "tight-label-box",
+            "review",
+            `CSS grid has ${tracks} tracks summing to ${Math.round(minPx)}px minimum without horizontal scroll.`,
+            RULE_REMEDIES["tight-label-box"].cssGrid,
+          );
+        }
       }
     }
 
     if (!isNowrap || maxW > 760) continue;
-    if (!CONTROL_SELECTOR_RE.test(block.selector) || NOT_CONTROL_CONTAINER_RE.test(block.selector)) continue;
-
-    if (checkTight && !hasEllipsisDecl(byProp) && !isScrollableDecl(byProp)) {
+    if (hasWorkingEllipsisDecl(byProp) || isScrollableDecl(byProp)) continue;
+    const offending = selectorList(block.selector).filter(
+      (sel) => CONTROL_SELECTOR_RE.test(sel) && !NOT_CONTROL_CONTAINER_RE.test(sel),
+    );
+    if (offending.length > 0) {
       emit(
         wsDecl.offset,
         "tight-label-box",
         "review",
-        `Mobile rule sets \`white-space: nowrap\` on \`${block.selector}\` without ellipsis or scroll.`,
+        `Mobile rule sets \`white-space: nowrap\` on \`${offending.join(", ")}\` without ellipsis or scroll.`,
         RULE_REMEDIES["tight-label-box"].mobileNowrap,
-      );
-    }
-
-    if (!checkShrink) continue;
-    const display = byProp.get("display")?.value?.toLowerCase();
-    const dir = byProp.get("flex-direction")?.value ?? "";
-    const isRowFlex = /^row/i.test(dir) || ((display === "flex" || display === "inline-flex") && !/^column/i.test(dir));
-    const classes = selectorList(block.selector).flatMap(tailClassNames);
-    if (isRowFlex && classes.length > 0 && !(noShrink?.size && classes.some((cls) => noShrink.has(cls)))) {
-      emit(
-        wsDecl.offset,
-        "flex-icon-shrink",
-        "review",
-        `Mobile flex control \`${block.selector}\` sets \`white-space: nowrap\` with no \`svg\`/\`img\` \`flex-shrink: 0\` rule.`,
-        RULE_REMEDIES["flex-icon-shrink"].css,
       );
     }
   }
