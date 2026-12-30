@@ -10,8 +10,8 @@ Lead with what happened or what the reader needs to do. Cut generic greetings, w
 
 Review landing copy against these rules:
 
-- Headline states the outcome in 4 to 7 sharp words, not corporate boilerplate, mechanism jargon (`Fast local search, minus the setup.`, not `Unified Enterprise Search Infrastructure Platform`) or flat inventory labels (`Installable plugins for coding agents`)
-- Check the repo description, README and `llms.txt` before writing hero or meta copy so it leads with the product's core promise rather than a secondary option
+- Headline states the outcome in 4 to 7 sharp words (`Fast local search, minus the setup.`), not corporate jargon (`Unified Enterprise Search Infrastructure Platform`) or an inventory label (`Installable plugins for coding agents`)
+- Lead hero and meta copy with the core promise in the repo description, README and `llms.txt`, not a secondary option
 - Add a supporting line only when the headline and visual leave open who it is for. Keep it to one crisp sentence, 1 or 2 balanced lines with no single-word orphan line
 - Write in the audience's own lively, direct words, with zero corporate filler or buzzwords. Developer voice is for developer products
 - For section subtitles, keep one only when it states a real reading rule (`Lower is better. Each metric has its own scale.`)

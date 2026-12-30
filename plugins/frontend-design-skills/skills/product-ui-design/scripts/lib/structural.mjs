@@ -44,6 +44,7 @@ import {
   TW_TOKEN_RE,
 } from "./constants.mjs";
 import {
+  appendToMapList,
   countGridTemplateTracks,
   DESKTOP_CSS_WIDTH,
   hasCardSurfaceDecls,
@@ -55,7 +56,6 @@ import {
   pickWinningProp,
   resolveCssClassDecls,
   resolveIconNoShrink,
-  splitTopLevel,
   stripVariantPrefix,
   winningDecls,
 } from "./css.mjs";
@@ -74,10 +74,9 @@ import {
   hasSubtreeTag,
   isInteractiveElement,
   parseMarkupElements,
-  readAttrValue,
   unwrapFragments,
 } from "./dom.mjs";
-import { findBalancedEnd, isRegexStart, scanTagAttrs, scanTemplateLiteral, skipQuoted, skipRegexLiteral, skipTemplateLiteral } from "./mask.mjs";
+import { findBalancedEnd, isRegexStart, scanTagAttrs, scanTemplateLiteral, skipJsLiteral, skipQuoted, skipRegexLiteral, skipTemplateLiteral } from "./mask.mjs";
 
 function isHeaderContainer(ancestors) {
   for (const anc of ancestors) {
@@ -291,13 +290,15 @@ function isBesideBrandLockup(pillNode, ancestors, iconSymbols) {
   return Boolean(hasPrevMark && prevIsWordmark);
 }
 
+const PILL_COMPONENTS = new Set(["Badge", "Chip", "Pill"]);
+const TINTED_BG_RE = /^bg-(?!(?:transparent|none|white|black|background|surface|inherit|current)$)/;
+
 function isPillShape(node, baseSet, inline) {
-  const isPillComponent = node.tagName === "Badge" || node.tagName === "Chip" || node.tagName === "Pill";
   const hasExplicitNonPillRadius = [...baseSet].some((b) => /^rounded-(?:none|xs|sm|md|lg|xl|2xl|3xl)$/.test(b));
   const hasRoundedFull =
     baseSet.has("rounded-full") ||
     inline.some((d) => d.prop === "border-radius" && (parseLengthPx(d.value) ?? 0) >= 999);
-  return hasRoundedFull || (isPillComponent && !hasExplicitNonPillRadius);
+  return hasRoundedFull || (PILL_COMPONENTS.has(node.tagName) && !hasExplicitNonPillRadius);
 }
 
 function checkDecorativeBrandPill(node, ancestors, allNodes, iconSymbols, emit) {
@@ -309,7 +310,6 @@ function checkDecorativeBrandPill(node, ancestors, allNodes, iconSymbols, emit) 
 
   const baseSet = getNodeBaseSet(node);
   const inline = getNodeInlineDecls(node);
-  const isPillComponent = node.tagName === "Badge" || node.tagName === "Chip" || node.tagName === "Pill";
   if (!isPillShape(node, baseSet, inline)) return;
 
   const text = getSubtreeText(node);
@@ -338,9 +338,9 @@ function checkDecorativeBrandPill(node, ancestors, allNodes, iconSymbols, emit) 
   if (!inHeader || blockedHeaderAncestor) return;
 
   const hasTintedBg =
-    [...baseSet].some((b) => b.startsWith("bg-") && !/^bg-(?:transparent|none|white|black|background|surface|inherit|current)$/.test(b)) ||
+    [...baseSet].some((b) => TINTED_BG_RE.test(b)) ||
     inline.some((d) => (d.prop === "background" || d.prop === "background-color") && !/^(?:transparent|none)$/i.test(d.value.trim())) ||
-    (isPillComponent && /\b(?:color|variant)\s*=/.test(node.tagText));
+    (PILL_COMPONENTS.has(node.tagName) && /\b(?:color|variant)\s*=/.test(node.tagText));
   if (!hasTintedBg) return;
 
   if (/^(?:\d+\+?|(?:⌘|Ctrl|Alt|Shift|Meta|\^|\+|K|\/)+)$/i.test(labelOnly) && exprs.length === 0) return;
@@ -692,14 +692,11 @@ function checkRowActions(row, iconSymbols, emit) {
   }
 }
 
+const isInlineControl = (node) =>
+  INLINE_CONTROL_TAGS.has(node.tagLow) || INLINE_CONTROL_COMPONENTS.has(node.tagName) || INLINE_CONTROL_TRIGGER_RE.test(node.tagName);
+
 function checkUnalignedFlexControl(node, iconSymbols, emit) {
-  if (
-    !INLINE_CONTROL_TAGS.has(node.tagLow) &&
-    !INLINE_CONTROL_COMPONENTS.has(node.tagName) &&
-    !INLINE_CONTROL_TRIGGER_RE.test(node.tagName)
-  ) {
-    return;
-  }
+  if (!isInlineControl(node)) return;
   const baseSet = getNodeBaseSet(node);
   if (!baseSet.has("flex") && !baseSet.has("inline-flex")) return;
   if (
@@ -966,19 +963,12 @@ function findTopLevelTernary(expr) {
   let questionIdx = -1;
   let i = 0;
   while (i < expr.length) {
+    const next = skipJsLiteral(expr, i);
+    if (next !== i) {
+      i = next;
+      continue;
+    }
     const c = expr[i];
-    if (c === '"' || c === "'") {
-      i = skipQuoted(expr, i, { stopOnNewline: true });
-      continue;
-    }
-    if (c === "`") {
-      i = skipTemplateLiteral(expr, i);
-      continue;
-    }
-    if (c === "/" && isRegexStart(expr, i)) {
-      i = skipRegexLiteral(expr, i);
-      continue;
-    }
     if (c === "{") brace++;
     else if (c === "}" && brace > 0) brace--;
     else if (c === "(") paren++;
@@ -1798,7 +1788,7 @@ function isPlainTextPill(node, iconSymbols) {
   if (!isPillShape(node, baseSet, inline)) return false;
   let hasBorderOrBg = false;
   for (const b of baseSet) {
-    if (b === "border" || (/^bg-/.test(b) && !/^bg-(?:transparent|none|white|black|background|surface|inherit|current)$/.test(b))) {
+    if (b === "border" || TINTED_BG_RE.test(b)) {
       hasBorderOrBg = true;
       break;
     }
@@ -1865,11 +1855,9 @@ function checkPlainEyebrow(headingNode, emit) {
   if (!text || text.length > 60 || /\d{4}|^\d+\s+|[·•/›]/.test(text)) return;
   const words = countWords(text);
   if (words < 2 || words > 8) return;
-  const baseSet = getNodeBaseSet(prev);
-  const inline = getNodeInlineDecls(prev);
   let isMutedOrEyebrow = /\b(?:eyebrow|kicker|tagline|overline|lead-label|subtitle)\b/i.test(prev.tagText);
   if (!isMutedOrEyebrow) {
-    for (const b of baseSet) {
+    for (const b of getNodeBaseSet(prev)) {
       if (EYEBROW_MUTED_CLASS_RE.test(b)) {
         isMutedOrEyebrow = true;
         break;
@@ -1877,7 +1865,7 @@ function checkPlainEyebrow(headingNode, emit) {
     }
   }
   if (!isMutedOrEyebrow) {
-    isMutedOrEyebrow = inline.some((d) => {
+    isMutedOrEyebrow = getNodeInlineDecls(prev).some((d) => {
       if (d.prop !== "color") return false;
       const v = d.value.trim();
       return /^var\(--(?:muted|secondary|subtle)/i.test(v) || (isNeutralCssColor(v) && /^#[5-9a-f]/i.test(v));
@@ -1933,9 +1921,11 @@ function readQuotedSpec(text, pos) {
   return { value: text.slice(pos + 1, end - 1), next: end };
 }
 
+const isWordCh = (ch) => Boolean(ch && /[A-Za-z0-9_$]/.test(ch));
+
 function readIdent(text, pos) {
   let end = pos;
-  while (end < text.length && /[A-Za-z0-9_$]/.test(text[end])) end++;
+  while (isWordCh(text[end])) end++;
   return end > pos ? { value: text.slice(pos, end), next: end } : null;
 }
 
@@ -1991,22 +1981,13 @@ export function extractRelativeImports(masked) {
   let i = 0;
   let atLineStart = true;
   while (i < masked.length) {
+    const next = skipJsLiteral(masked, i);
+    if (next !== i) {
+      i = next;
+      atLineStart = false;
+      continue;
+    }
     const c = masked[i];
-    if (c === '"' || c === "'") {
-      i = skipQuoted(masked, i, { stopOnNewline: true });
-      atLineStart = false;
-      continue;
-    }
-    if (c === "`") {
-      i = skipTemplateLiteral(masked, i);
-      atLineStart = false;
-      continue;
-    }
-    if (c === "/" && isRegexStart(masked, i)) {
-      i = skipRegexLiteral(masked, i);
-      atLineStart = false;
-      continue;
-    }
     if (c === "\n" || c === ";") {
       atLineStart = true;
       i++;
@@ -2117,15 +2098,6 @@ export function pickInnermostScope(scopes, offset) {
   return best;
 }
 
-function addLocalBinding(locals, name, entry) {
-  let list = locals.get(name);
-  if (!list) {
-    list = [];
-    locals.set(name, list);
-  }
-  list.push(entry);
-}
-
 function extractParamIconNames(paramText) {
   const names = [];
   let inType = false;
@@ -2185,7 +2157,6 @@ function extractParamIconNames(paramText) {
   return names;
 }
 
-const isWordCh = (ch) => Boolean(ch && /[A-Za-z0-9_$]/.test(ch));
 const TYPE_CONT_BEFORE_BRACE = new Set([":", "|", "&", "(", "[", "<", ",", "=", ">", "?"]);
 
 function findFnBodyRange(masked, openParen) {
@@ -2370,21 +2341,12 @@ function findFnParamScopes(masked) {
   return out;
 }
 
-/** Check whether an element or deferred icon root prevents shrinking at mobile width. */
-export function hasElementOwnNoShrink(nodeOrInfo, cssLayers, { buttonClasses = null, itemTag = null, isDirectChild = false } = {}) {
-  const itemClasses = nodeOrInfo.itemClasses ?? labelBoxClasses(nodeOrInfo, "");
-  const itemInline = nodeOrInfo.inline ?? getNodeInlineDecls(nodeOrInfo);
-  return resolveIconNoShrink({ itemClasses, itemInline, buttonClasses, itemTag, isDirectChild, cssLayers, widthPx: MOBILE_CSS_WIDTH });
-}
-
 const CLASS_PROP_NAMES = new Set(["className", "class", "class:list"]);
-const STYLE_PROP_NAMES = new Set(["style"]);
-const HIDDEN_PROP_NAMES = new Set(["hidden"]);
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const CLASS_ATTR_RE = new RegExp(`\\b(?:${[...CLASS_PROP_NAMES].map(escapeRe).join("|")})\\s*=`);
-const STYLE_ATTR_RE = new RegExp(`\\b(?:${[...STYLE_PROP_NAMES].map(escapeRe).join("|")})\\s*=`);
+const STYLE_ATTR_RE = /\bstyle\s*=/;
 
-function splitBalancedTopLevel(text, sepChar, firstOnly = false) {
+function splitBalancedTopLevel(text, sepChar, { firstOnly = false } = {}) {
   const parts = [];
   let start = 0;
   let depth = 0;
@@ -2402,18 +2364,18 @@ function splitBalancedTopLevel(text, sepChar, firstOnly = false) {
     if (c === "{" || c === "[" || c === "(" || c === "<") depth++;
     else if ((c === "}" || c === "]" || c === ")" || c === ">") && depth > 0) depth--;
     else if (c === sepChar && depth === 0) {
-      if (firstOnly) return text.slice(0, i).trim();
+      if (firstOnly) return [text.slice(0, i)];
       parts.push(text.slice(start, i));
       start = i + 1;
     }
     i++;
   }
-  if (firstOnly) return text.trim();
+  if (firstOnly) return [text];
   parts.push(text.slice(start));
   return parts;
 }
 
-const stripTopLevelSuffix = (text, stopChar) => splitBalancedTopLevel(text, stopChar, true);
+const stripTopLevelSuffix = (text, stopChar) => splitBalancedTopLevel(text, stopChar, { firstOnly: true })[0].trim();
 
 const EXCL_CLASSNAME = 1;
 const EXCL_CLASS = 2;
@@ -2443,10 +2405,10 @@ function parseDestructuredProps(body, out) {
       out.classProps.add(alias);
       if (key === "className") exclMask |= EXCL_CLASSNAME;
       else if (key === "class") exclMask |= EXCL_CLASS;
-    } else if (STYLE_PROP_NAMES.has(key)) {
+    } else if (key === "style") {
       out.styleProps.add(alias);
       exclMask |= EXCL_STYLE;
-    } else if (HIDDEN_PROP_NAMES.has(key)) {
+    } else if (key === "hidden") {
       out.hiddenProps.add(alias);
       exclMask |= EXCL_HIDDEN;
     }
@@ -2502,8 +2464,8 @@ function getPropMatchers(propInfo) {
   propInfo._sig = sig;
   propInfo._matchers = {
     cls: buildPropMatcher(propInfo.classProps, propInfo.wholeProps, CLASS_PROP_NAMES),
-    style: buildPropMatcher(propInfo.styleProps, propInfo.wholeProps, STYLE_PROP_NAMES),
-    hidden: buildPropMatcher(propInfo.hiddenProps, propInfo.wholeProps, HIDDEN_PROP_NAMES),
+    style: buildPropMatcher(propInfo.styleProps, propInfo.wholeProps, ["style"]),
+    hidden: buildPropMatcher(propInfo.hiddenProps, propInfo.wholeProps, ["hidden"]),
   };
   return propInfo._matchers;
 }
@@ -2515,7 +2477,7 @@ function extractComponentProps(paramText, bodyPrelude, ext) {
   const classExclMask = JS_EXTS.has(ext) ? EXCL_CLASSNAME : EXCL_CLASS;
   const out = { wholeProps: new Set(), classProps: new Set(), styleProps: new Set(), hiddenProps: new Set(), restExcluded: null, classExclMask, _sig: "", _matchers: null };
   if (JS_EXTS.has(ext) && paramText) {
-    const firstRaw = splitBalancedTopLevel(paramText, ",")[0] ?? "";
+    const firstRaw = splitBalancedTopLevel(paramText, ",")[0];
     const first = stripTopLevelSuffix(stripTopLevelSuffix(firstRaw, "="), ":");
     if (first.startsWith("{") && first.endsWith("}")) {
       parseDestructuredProps(first.slice(1, -1), out);
@@ -2624,7 +2586,7 @@ function scanTagForwarding(tagText, propInfo) {
       else if (exprIsBarePropRef(expr, matchers.cls)) classForward = "replace";
       else if (exprRefsProp(expr, matchers.cls)) classForward = "merge";
       else classForward = "none";
-    } else if (STYLE_PROP_NAMES.has(attrName)) {
+    } else if (attrName === "style") {
       if (valKind !== "expr") styleForward = "none";
       else if (expr.startsWith("{") && findBalancedEnd(expr, 0, "{", "}") === expr.length - 1) styleForward = analyzeStyleObjectExpr(expr, matchers.style);
       else if (exprIsBarePropRef(expr, matchers.style)) styleForward = "replace";
@@ -2648,9 +2610,8 @@ export function mergeIconClasses(rootClasses, callSiteClasses) {
 /** Check whether a resolved icon root remains visually hidden after applying forwarded props. */
 export function isIconRootVisuallyHidden(rootInfo, itemClasses, inline, hasCallSiteHiddenFalse = false, hasCallSiteHiddenTrue = false) {
   if (rootInfo.hiddenOverridable ? hasCallSiteHiddenTrue || (rootInfo.hiddenAttr && !hasCallSiteHiddenFalse) : rootInfo.hiddenAttr) return true;
-  if (inline?.length && inline.some((d) => d.prop === "display" || d.prop === "visibility" || d.prop === "opacity")) {
-    const eff = winningDecls(inline);
-    for (const d of eff.values()) {
+  if (inline?.some((d) => d.prop === "display" || d.prop === "visibility" || d.prop === "opacity")) {
+    for (const d of winningDecls(inline).values()) {
       if (isHiddenDecl(d)) return true;
     }
   }
@@ -2674,23 +2635,31 @@ function makeIconRootInfo(r, defLocalCss, propInfo) {
 
 const DECL_KW_RE = /\b(?:const|let|var)\b/;
 
+/** Describe every icon root in `[start, end)`, re-reading props only after a new declaration, or return null when any root is not concrete. */
+function collectIconRootInfos(roots, start, end, masked, bodyStart, paramText, ext, fileLocalCss) {
+  if (start >= end) return null;
+  const infos = [];
+  let props = null;
+  let prevEnd = bodyStart;
+  for (let k = start; k < end; k++) {
+    const r = roots[k];
+    if (!props || DECL_KW_RE.test(masked.slice(prevEnd, r.openOffset))) {
+      props = extractComponentProps(paramText, masked.slice(bodyStart, r.openOffset), ext);
+    }
+    prevEnd = r.openOffset;
+    const info = makeIconRootInfo(r, fileLocalCss, props);
+    if (!info) return null;
+    infos.push(info);
+  }
+  return infos;
+}
+
 function collectLocalIconComponents(masked, ext, fileName, roots, fileLocalCss, fileExports) {
   const rec = { default: null, named: new Map(), locals: new Map() };
   fileExports.set(fileName, rec);
   if (!JS_EXTS.has(ext)) {
     const visibleRoots = roots.filter((r) => r.tagLow !== "style" && r.tagLow !== "script");
-    if (visibleRoots.length > 0) {
-      let cachedProps = null;
-      let prevEnd = 0;
-      const infos = visibleRoots.map((r) => {
-        if (!cachedProps || DECL_KW_RE.test(masked.slice(prevEnd, r.openOffset))) {
-          cachedProps = extractComponentProps("", masked.slice(0, r.openOffset), ext);
-        }
-        prevEnd = r.openOffset;
-        return makeIconRootInfo(r, fileLocalCss, cachedProps);
-      });
-      rec.default = infos.every(Boolean) ? infos : null;
-    }
+    rec.default = collectIconRootInfos(visibleRoots, 0, visibleRoots.length, masked, 0, "", ext, fileLocalCss);
     return;
   }
   const hasIconName = HAS_LOCAL_ICON_NAME_RE.test(masked);
@@ -2717,24 +2686,12 @@ function collectLocalIconComponents(masked, ext, fileName, roots, fileLocalCss, 
     if (!range) continue;
     const paramText = def.isFn ? masked.slice(def.end, range.parenEnd) : extractArrowParamText(masked, def.end - 2);
     while (rootIdx < roots.length && roots[rootIdx].openOffset < range.bodyStart) rootIdx++;
-    const rootInfos = [];
-    let hasConcreteOnly = true;
-    let cachedProps = null;
-    let prevEnd = range.bodyStart;
-    for (let k = rootIdx; k < roots.length && roots[k].openOffset < range.bodyEnd; k++) {
-      const r = roots[k];
-      if (!cachedProps || DECL_KW_RE.test(masked.slice(prevEnd, r.openOffset))) {
-        cachedProps = extractComponentProps(paramText, masked.slice(range.bodyStart, r.openOffset), ext);
-      }
-      prevEnd = r.openOffset;
-      const info = makeIconRootInfo(r, fileLocalCss, cachedProps);
-      if (!info) hasConcreteOnly = false;
-      else rootInfos.push(info);
-    }
-    const resolvedInfos = rootInfos.length > 0 && hasConcreteOnly ? rootInfos : null;
+    let endIdx = rootIdx;
+    while (endIdx < roots.length && roots[endIdx].openOffset < range.bodyEnd) endIdx++;
+    const resolvedInfos = collectIconRootInfos(roots, rootIdx, endIdx, masked, range.bodyStart, paramText, ext, fileLocalCss);
     const scope = pickInnermostScope(scopes, def.index);
     if (def.name) {
-      addLocalBinding(rec.locals, def.name, { start: scope.start, end: scope.end, rootInfos: resolvedInfos });
+      appendToMapList(rec.locals, def.name, { start: scope.start, end: scope.end, rootInfos: resolvedInfos });
       if (scope.topLevel && def.exported && !def.isDefault && resolvedInfos) rec.named.set(def.name, resolvedInfos);
     }
     if (scope.topLevel && def.isDefault && resolvedInfos) rec.default = resolvedInfos;
@@ -2744,11 +2701,11 @@ function collectLocalIconComponents(masked, ext, fileName, roots, fileLocalCss, 
       const name = m[1];
       if (defKeySet.has(`${name}:${m.index}`)) continue;
       const scope = pickInnermostScope(scopes, m.index);
-      addLocalBinding(rec.locals, name, { start: scope.start, end: scope.end, rootInfos: null });
+      appendToMapList(rec.locals, name, { start: scope.start, end: scope.end, rootInfos: null });
     }
     for (const fn of findFnParamScopes(masked)) {
       for (const name of extractParamIconNames(fn.paramText)) {
-        addLocalBinding(rec.locals, name, { start: fn.bodyStart, end: fn.bodyEnd, rootInfos: null });
+        appendToMapList(rec.locals, name, { start: fn.bodyStart, end: fn.bodyEnd, rootInfos: null });
       }
     }
   }
@@ -2769,12 +2726,7 @@ function collectLocalIconComponents(masked, ext, fileName, roots, fileLocalCss, 
 }
 
 function checkFlexIconShrink(node, ancestors, iconSymbols, cssLayers, emit, getRelativeImports) {
-  const isInlineControl =
-    INLINE_CONTROL_TAGS.has(node.tagLow) ||
-    INLINE_CONTROL_COMPONENTS.has(node.tagName) ||
-    INLINE_CONTROL_TRIGGER_RE.test(node.tagName) ||
-    (/\brole\s*=/i.test(node.tagText) && hasNodeRole(node, TAB_ROLES));
-  if (!isInlineControl) return;
+  if (!isInlineControl(node) && !(/\brole\s*=/i.test(node.tagText) && hasNodeRole(node, TAB_ROLES))) return;
   const baseClasses = labelBoxClasses(node, "");
   const inline = getNodeInlineDecls(node);
   const cssByProp = resolveCssClassDecls(baseClasses, cssLayers, MOBILE_CSS_WIDTH, inline);
@@ -2809,11 +2761,7 @@ function checkFlexIconShrink(node, ancestors, iconSymbols, cssLayers, emit, getR
     const isDirectChild = item.parent === node || item.parent?.tagName === "";
     const callSiteClasses = labelBoxClasses(item, "");
     const callSiteInline = getNodeInlineDecls(item);
-    const ownRes = hasElementOwnNoShrink({ itemClasses: callSiteClasses, inline: callSiteInline }, cssLayers, {
-      buttonClasses: baseClasses,
-      itemTag,
-      isDirectChild,
-    });
+    const ownRes = resolveIconNoShrink({ itemClasses: callSiteClasses, itemInline: callSiteInline, buttonClasses: baseClasses, itemTag, isDirectChild, cssLayers });
     if (ownRes === true && !isLocalIconComp) continue;
     if (hasSubtreeVisibleText(node, (n) => n === item || areMutuallyExclusive(n, item) || (n !== node && isVisuallyHiddenAtBase(n)))) {
       vulnerable.push({ item, ownRes, isLocalIconComp, isDirectChild, callSiteClasses, callSiteInline });

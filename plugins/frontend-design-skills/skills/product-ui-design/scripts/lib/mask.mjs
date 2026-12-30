@@ -102,25 +102,26 @@ export function skipTemplateLiteral(text, start, limit = text.length) {
   return scanTemplateLiteral(text, start, { limit });
 }
 
+/** Return the index past a string, template or regex literal starting at `i`, or `i` when none starts there. */
+export function skipJsLiteral(text, i, limit = text.length) {
+  const c = text[i];
+  if (c === '"' || c === "'") return skipQuoted(text, i, { stopOnNewline: true });
+  if (c === "`") return skipTemplateLiteral(text, i, limit);
+  return c === "/" && isRegexStart(text, i) ? skipRegexLiteral(text, i) : i;
+}
+
 /** Find matching closing delimiter starting at `openIdx` (respecting strings/templates/regexes), or -1 if unclosed. */
 export function findBalancedEnd(text, openIdx, openCh, closeCh, maxLen = Infinity) {
   let depth = 0;
   const limit = Math.min(text.length, openIdx + maxLen);
   let i = openIdx;
   while (i < limit) {
+    const next = skipJsLiteral(text, i, limit);
+    if (next !== i) {
+      i = next;
+      continue;
+    }
     const c = text[i];
-    if (c === '"' || c === "'") {
-      i = skipQuoted(text, i, { stopOnNewline: true });
-      continue;
-    }
-    if (c === "`") {
-      i = skipTemplateLiteral(text, i, limit);
-      continue;
-    }
-    if (c === "/" && isRegexStart(text, i)) {
-      i = skipRegexLiteral(text, i);
-      continue;
-    }
     if (c === openCh) depth++;
     else if (c === closeCh) {
       depth--;
@@ -315,14 +316,8 @@ export function maskSource(src, ext = ".tsx", navLinks = null) {
 }
 
 const isTagSpace = (c) => c === 32 || c === 9 || c === 10 || c === 13 || c === 12;
-const isTagNameChar = (c) =>
-  (c >= 65 && c <= 90) ||
-  (c >= 97 && c <= 122) ||
-  (c >= 48 && c <= 57) ||
-  c === 95 ||
-  c === 58 ||
-  c === 46 ||
-  c === 45;
+const isTagNameStart = (c) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95 || c === 58;
+const isTagNameChar = (c) => isTagNameStart(c) || (c >= 48 && c <= 57) || c === 46 || c === 45;
 
 /** Iterate attributes and JSX spreads in an HTML/JSX opening tag via `onEntry(entry)`. */
 export function scanTagAttrs(tagText, onEntry) {
@@ -341,8 +336,7 @@ export function scanTagAttrs(tagText, onEntry) {
       continue;
     }
     const start = i;
-    const first = tagText.charCodeAt(i);
-    if (!((first >= 65 && first <= 90) || (first >= 97 && first <= 122) || first === 95 || first === 58)) {
+    if (!isTagNameStart(tagText.charCodeAt(i))) {
       i++;
       continue;
     }

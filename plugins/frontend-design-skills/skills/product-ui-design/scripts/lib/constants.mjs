@@ -68,6 +68,7 @@ export const MARKUP_EXTS = new Set([...JS_EXTS, ...HTML_TEMPLATE_EXTS, ".astro"]
 export const CODE_EXTS = new Set([...CSS_EXTS, ...MARKUP_EXTS, ".swift", ".svg"]);
 export const HTML_COMMENT_EXTS = new Set([...STYLE_TAG_EXTS, ".tsx", ".jsx"]);
 export const SLASH_COMMENT_EXTS = new Set([".scss", ".less", ".swift", ".astro", ...JS_EXTS]);
+export const EXTERNAL_URL_RE = /^(?:https?:|data:|\/\/)/i;
 export const EMBED_OPEN_RE = /<(script|style|textarea|title)\b([^>]*)>/yi;
 
 export const MAX_FILE_BYTES = 500_000;
@@ -314,7 +315,7 @@ export const RULE_REMEDIES = {
       example: '<h2 className="text-2xl font-semibold tracking-tight">Concrete product outcome</h2>',
     },
     plainEyebrow: {
-      suggestion: "Needs human context: remove a plain muted eyebrow above `<h1>` when the headline can stand on its own.",
+      suggestion: "Needs human context: drop a muted eyebrow above `<h1>` when the headline stands on its own.",
       example: '<h1 className="text-4xl font-semibold tracking-tight text-foreground">Teach your AI agent how to ship.</h1>',
     },
   },
@@ -366,7 +367,7 @@ export const RULE_REMEDIES = {
       example: '<a href="/" className="inline-flex items-center gap-2 font-semibold"><BrandMark className="size-6" /><span>Product</span></a>',
     },
     pillRoster: {
-      suggestion: "Needs human context: replace rows of text-only rounded pills with unlabelled full-color brand logos when naming tools or models, or plain text or a list for categories.",
+      suggestion: "Needs human context: name tools or models with unlabelled full-color brand logos, and categories with plain text or a list.",
       example: '<div className="flex items-center gap-4"><ClaudeLogo /><CodexLogo /><AntigravityLogo /></div>',
     },
   },
@@ -404,7 +405,7 @@ export const RULE_REMEDIES = {
       example: "grid-template-columns: 36px minmax(120px, 160px) minmax(180px, 1.5fr) minmax(120px, 0.75fr) 112px;",
     },
     mobileNowrap: {
-      suggestion: "Let mobile tab or button labels wrap (or add `text-overflow: ellipsis` or `overflow-x: auto`) so narrow screens do not clip or collapse icons.",
+      suggestion: "Let mobile tab or button labels wrap, or add `overflow: hidden` with `text-overflow: ellipsis` or `overflow-x: auto`, so narrow screens do not clip them.",
       example: "@media (max-width: 760px) { .tool-tab { padding: 8px 10px; line-height: 1.2; } }",
     },
   },
@@ -436,11 +437,11 @@ export const RULE_REMEDIES = {
   },
   "flex-icon-shrink": {
     tw: {
-      suggestion: "Needs human context: add `shrink-0` to the icon and let the label wrap so narrow viewports (`320px`) do not collapse the icon.",
+      suggestion: "Needs human context: add `shrink-0` to the icon and let the label wrap so the icon keeps its width at `320px`.",
       example: '<button type="button" className="inline-flex items-center gap-2"><ToolIcon className="size-5 shrink-0" aria-hidden="true" /><span>Tool name</span></button>',
     },
     css: {
-      suggestion: "Needs human context: prevent icons inside flex buttons or tabs from shrinking under `nowrap` or narrow grid columns.",
+      suggestion: "Needs human context: add `flex: 0 0 auto` to the icon and let the label wrap so the icon keeps its width at `320px`.",
       example: ".tool-tab svg { flex: 0 0 auto; }",
     },
   },

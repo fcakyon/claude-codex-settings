@@ -6,6 +6,7 @@ import {
   CSS_BLUR_RE,
   CSS_EXTS,
   CSS_INSET_SHADOW_RE,
+  EXTERNAL_URL_RE,
   JS_EXTS,
   MEDIA_SELECTOR_RE,
   MEDIA_TAGS,
@@ -89,7 +90,7 @@ export function isNeutralCssColor(raw) {
   return cm ? splitTopLevel(cm[1], /,/).slice(1).every((arg) => isNeutralCssColor(arg.replace(/^[\d.]+%\s+|\s+[\d.]+%$/g, ""))) : false;
 }
 
-export function splitTopLevel(val, sepRe) {
+function splitTopLevel(val, sepRe) {
   const parts = [];
   let cur = "";
   let depth = 0;
@@ -259,14 +260,21 @@ function resolveCssSelector(parentSel, childSel) {
 
 const ANON_LAYER_PREFIX = "\0anon:";
 
-const qualifyAnonLayers = (layerName, fileId) =>
+export const qualifyAnonLayers = (layerName, fileId) =>
   fileId > 0 && layerName.includes(ANON_LAYER_PREFIX) ? layerName.replaceAll(ANON_LAYER_PREFIX, `${ANON_LAYER_PREFIX}f${fileId}:`) : layerName;
+
+export const applyEdgeLayer = (layerName, edgeLayer) =>
+  edgeLayer ? (layerName ? `${edgeLayer}.${layerName}` : edgeLayer) : layerName;
+
+/** Add layer names to `target`, qualifying anonymous ones by `fileId` and nesting them under `edgeLayer`. */
+export function addLayerNames(target, names, edgeLayer = "", fileId = 0) {
+  for (const name of names ?? []) target.add(applyEdgeLayer(qualifyAnonLayers(name, fileId), edgeLayer));
+}
 
 function buildLayerRankMap(layerOrder) {
   if (!layerOrder?.size) return null;
   const root = { children: new Map() };
   for (const name of layerOrder) {
-    if (!name) continue;
     let cur = root;
     for (const seg of name.split(".")) {
       let next = cur.children.get(seg);
@@ -294,8 +302,6 @@ function buildLayerRankMap(layerOrder) {
   return ranks;
 }
 
-const EXTERNAL_CSS_URL_RE = /^(?:https?:|data:|\/\/)/i;
-
 function stripFnArg(rest, re) {
   if (!re.test(rest)) return null;
   const open = rest.indexOf("(");
@@ -311,7 +317,7 @@ function parseCssImportStmt(stmt, anonCounter) {
   if (!specMatch) return null;
   const spec = (specMatch[1] ?? specMatch[2] ?? specMatch[3] ?? specMatch[4] ?? specMatch[5] ?? "").trim();
   if (!spec) return null;
-  const isExternal = EXTERNAL_CSS_URL_RE.test(spec);
+  const isExternal = EXTERNAL_URL_RE.test(spec);
   let rest = specMatch[6].trim();
   if (isExternal && !rest) return null;
   let layer = "";
@@ -881,15 +887,7 @@ const EXCLUSIVE_MEDIA_FEATURES = new Set([
 
 function hasContradictoryConds(condParts) {
   if (!condParts || condParts.length < 2) return false;
-  let hasSyntax = false;
-  for (let i = 0; i < condParts.length; i++) {
-    const p = condParts[i];
-    if (p.includes(":") || p.startsWith("not ")) {
-      hasSyntax = true;
-      break;
-    }
-  }
-  if (!hasSyntax) return false;
+  if (!condParts.some((p) => p.includes(":") || p.startsWith("not "))) return false;
   const featureVals = new Map();
   const pos = new Set();
   const neg = new Set();
@@ -914,9 +912,11 @@ function hasContradictoryConds(condParts) {
   return false;
 }
 
-export const branchKey = (b) => `${b.lo}:${b.loOpen}:${b.hi}:${b.hiOpen}:${b.condParts?.length ? b.condParts.join("&") : ""}`;
+const pickRange = ({ lo, loOpen, hi, hiOpen }) => ({ lo, loOpen, hi, hiOpen });
+const rangeKey = (b) => `${b.lo}:${b.loOpen}:${b.hi}:${b.hiOpen}`;
+export const branchKey = (b) => `${rangeKey(b)}:${b.condParts?.length ? b.condParts.join("&") : ""}`;
 
-export function intersectBranch(a, b) {
+function intersectBranch(a, b) {
   const useBLo = b.lo > a.lo || (b.lo === a.lo && b.loOpen && !a.loOpen);
   const useBHi = b.hi < a.hi || (b.hi === a.hi && b.hiOpen && !a.hiOpen);
   const condParts = mergeCondParts(a.condParts, b.condParts);
@@ -935,16 +935,7 @@ export function intersectBranch(a, b) {
 function applyMediaBound(branch, op, length) {
   const px = parseLengthPx(length);
   if (px === null) return;
-  const bound =
-    op === ">"
-      ? { lo: px, loOpen: true, hi: Infinity, hiOpen: false }
-      : op === ">="
-        ? { lo: px, loOpen: false, hi: Infinity, hiOpen: false }
-        : op === "<"
-          ? { lo: 0, loOpen: false, hi: px, hiOpen: true }
-          : op === "<="
-            ? { lo: 0, loOpen: false, hi: px, hiOpen: false }
-            : { lo: px, loOpen: false, hi: px, hiOpen: false };
+  const bound = { lo: op[0] === "<" ? 0 : px, loOpen: op === ">", hi: op[0] === ">" ? Infinity : px, hiOpen: op === "<" };
   const merged = intersectBranch(branch, bound);
   Object.assign(branch, merged ?? { lo: Infinity, loOpen: false, hi: -Infinity, hiOpen: false });
 }
@@ -1036,7 +1027,7 @@ export function mediaScreenBranches(media, atConds = []) {
 }
 
 /** Return whether a media query list can match screen viewports. */
-export const isScreenMedia = (media) => mediaScreenBranches([media]).length > 0;
+const isScreenMedia = (media) => mediaScreenBranches([media]).length > 0;
 
 /** Flag a rule whose blur, transform or filter traps a `position: fixed` rule nested under it in the same stylesheet and an overlapping `@media` width range. */
 export function checkFixedDescendantTraps(blocks, emit) {
@@ -1387,7 +1378,7 @@ export function parseInlineStyleObject(text, baseOffset) {
 
 export const DESKTOP_CSS_WIDTH = 1024;
 export const MOBILE_CSS_WIDTH = 320;
-export const CARD_SURFACE_PROPS = ["border", "border-color", "border-width", "border-style", "background", "background-color", "box-shadow"];
+const CARD_SURFACE_PROPS = new Set(["border", "border-color", "border-width", "border-style", "background", "background-color", "box-shadow"]);
 const RADIUS_PROPS = [
   "border-radius",
   "border-top-left-radius",
@@ -1414,7 +1405,7 @@ const RESPONSIVE_RISK_PROPS = new Set([
   "text-overflow",
 ]);
 
-export const isSurfaceDeclValue = (val) => Boolean(val && !/^(?:none|0|0px|transparent)$/i.test(val.trim()));
+const isSurfaceDeclValue = (val) => Boolean(val && !/^(?:none|0|0px|transparent)$/i.test(val.trim()));
 
 export function createCssContext(fileId = 0) {
   return {
@@ -1428,25 +1419,19 @@ export function createCssContext(fileId = 0) {
 
 const NUMBER_RE = /^\d+(?:\.\d+)?$/;
 
-export { qualifyAnonLayers };
-
 function declNoShrinkValue(decl) {
-  if (!decl) return null;
+  if (decl.prop !== "flex-shrink" && decl.prop !== "flex") return null;
+  const v = decl.value.trim().toLowerCase();
   if (decl.prop === "flex-shrink") {
-    const v = decl.value.trim().toLowerCase();
     if (v === "initial" || v === "unset") return false;
     return NUMBER_RE.test(v) ? parseFloat(v) === 0 : null;
   }
-  if (decl.prop === "flex") {
-    const v = decl.value.trim().toLowerCase();
-    if (v === "none") return true;
-    if (/^(?:inherit|revert(?:-layer)?)$/.test(v) || /\bvar\(/i.test(v)) return null;
-    const parts = splitTopLevel(v, /\s/);
-    if (parts.length === 1) return false;
-    if (parts.length >= 2 && NUMBER_RE.test(parts[0])) return NUMBER_RE.test(parts[1]) ? parseFloat(parts[1]) === 0 : false;
-    return null;
-  }
-  return null;
+  if (v === "none") return true;
+  if (/^(?:inherit|revert(?:-layer)?)$/.test(v) || /\bvar\(/.test(v)) return null;
+  const parts = splitTopLevel(v, /\s/);
+  if (parts.length === 1) return false;
+  if (!NUMBER_RE.test(parts[0])) return null;
+  return NUMBER_RE.test(parts[1]) && parseFloat(parts[1]) === 0;
 }
 
 function gridTemplateMinWidthPx(value) {
@@ -1487,7 +1472,7 @@ function parseIconSelector(singleSelector) {
   return m ? { owner: m[1], direct: Boolean(m[2]), tag: m[3].toLowerCase() } : null;
 }
 
-const isGridDisplay = (display) => !display || display === "grid" || display === "inline-grid";
+const isGridDisplay = (display) => !display || /^(?:inline-)?grid$/i.test(display.trim());
 
 const isScrollableValue = (val) => /^(?:auto|scroll)$/i.test(val);
 const isEllipsisValue = (val) => /^ellipsis$/i.test(val);
@@ -1516,7 +1501,8 @@ function effectiveColumnGapPx(byProp) {
 const CONTROL_SELECTOR_RE = /(?:^|[\s>+~.])(?:[\w-]*?(?:tab|btn|button|chip|pill)|a)(?=$|[\s.:[#>,+~])/i;
 const NOT_CONTROL_CONTAINER_RE = /\b(?:tab-?(?:list|bar|panel|group)|panels?|groups?|wrapper|container|header|nav\s+a|icon-button|badge)\b/i;
 
-function appendContextEntry(map, name, entry) {
+/** Append `entry` to the list stored under `name`, creating the list on first use. */
+export function appendToMapList(map, name, entry) {
   let list = map.get(name);
   if (!list) {
     list = [];
@@ -1535,9 +1521,7 @@ function pickContextDecls(decls, propSet) {
 
 /** Collect simple-selector and direct icon CSS declarations with media branches, layer, and cascade order. */
 export function collectCssContext(blocks, ctx = createCssContext(), ruleFilter = null) {
-  for (const name of blocks.layerOrder ?? []) {
-    if (name) ctx.layerOrder.add(qualifyAnonLayers(name, ctx.fileId));
-  }
+  addLayerNames(ctx.layerOrder, blocks.layerOrder, "", ctx.fileId);
   const needCard = !ruleFilter || ruleFilter.has("text-only-feature-grid");
   const needIcons = !ruleFilter || ruleFilter.has("flex-icon-shrink");
   const classProps = new Set(CSS_CTX_GRID_PROPS);
@@ -1568,20 +1552,17 @@ export function collectCssContext(blocks, ctx = createCssContext(), ruleFilter =
       const base = { lo: branch.lo, loOpen: branch.loOpen, hi: branch.hi, hiOpen: branch.hiOpen, conditional: branch.conditional, seq, layer };
       if (classDecls.length) {
         const entry = { ...base, decls: classDecls };
-        for (const name of simpleNames) appendContextEntry(ctx.classes, name, entry);
+        for (const name of simpleNames) appendToMapList(ctx.classes, name, entry);
       }
       if (iconDecls.length) {
         for (const iconSel of iconSelectors) {
-          appendContextEntry(ctx.icons, iconSel.owner, { ...base, direct: iconSel.direct, tag: iconSel.tag, decls: iconDecls });
+          appendToMapList(ctx.icons, iconSel.owner, { ...base, direct: iconSel.direct, tag: iconSel.tag, decls: iconDecls });
         }
       }
     }
   }
   return ctx;
 }
-
-export const applyEdgeLayer = (layerName, edgeLayer) =>
-  edgeLayer ? (layerName ? `${edgeLayer}.${layerName}` : edgeLayer) : layerName;
 
 // Returns 0 = miss, 1 = unconditional match, 2 = conditional match.
 function matchEntryAtWidth(entry, edgeBranches, edgeConditional, widthPx) {
@@ -1601,15 +1582,11 @@ function combinedLayerOrder(cssLayers, orderedOnly = false) {
   let seen = null;
   for (const { ctx, sourceGroup, edgeLayer = "" } of cssLayers) {
     if (orderedOnly && sourceGroup === 0) continue;
-    if (edgeLayer) {
-      seen ??= new Set();
-      seen.add(edgeLayer);
-    }
-    if (!ctx?.layerOrder?.size) continue;
+    const hasOrder = ctx?.layerOrder?.size > 0;
+    if (!edgeLayer && !hasOrder) continue;
     seen ??= new Set();
-    for (const name of ctx.layerOrder) {
-      if (name) seen.add(applyEdgeLayer(name, edgeLayer));
-    }
+    if (edgeLayer) seen.add(edgeLayer);
+    if (hasOrder) addLayerNames(seen, ctx.layerOrder, edgeLayer);
   }
   return seen;
 }
@@ -1727,7 +1704,6 @@ export function resolveIconNoShrink({ itemClasses, itemInline = [], buttonClasse
   const candidates = [];
   for (let i = 0; i < itemInline.length; i++) {
     const d = itemInline[i];
-    if (d.prop !== "flex-shrink" && d.prop !== "flex") continue;
     const noShrink = declNoShrinkValue(d);
     if (noShrink === null) continue;
     candidates.push(makeShrinkCandidate(noShrink, { important: Boolean(d.important), inline: true, specificity: Infinity, order: d.offset ?? i }));
@@ -1743,18 +1719,12 @@ export function resolveIconNoShrink({ itemClasses, itemInline = [], buttonClasse
         filter: (entry) => entry.tag === itemTag && (!entry.direct || isDirectChild),
       });
     }
-    const hasLayers = entries.some((e) => e.layerName);
-    const cachedRanks = hasLayers ? getCssLayerRanks(cssLayers) : null;
+    const cachedRanks = entries.some((e) => e.layerName) ? getCssLayerRanks(cssLayers) : null;
     orderedRanks = cachedRanks?.orderedRanks ?? null;
-    const getLayerRank = (layerName) => {
-      if (!layerName) return Infinity;
-      if (orderedRanks?.has(layerName)) return orderedRanks.get(layerName);
-      return layerRankOf(layerName, cachedRanks.full());
-    };
+    const getLayerRank = (layerName) => (layerName ? (orderedRanks?.get(layerName) ?? layerRankOf(layerName, cachedRanks.full())) : Infinity);
     for (const { sourceGroup, fileId, specificity, entry, conditional, layerName } of entries) {
       const layerRank = getLayerRank(layerName);
       for (const d of entry.decls) {
-        if (d.prop !== "flex-shrink" && d.prop !== "flex") continue;
         const noShrink = declNoShrinkValue(d);
         if (noShrink === null || (conditional && noShrink === true)) continue;
         candidates.push(makeShrinkCandidate(noShrink, { important: Boolean(d.important), layerRank, layerName, specificity, sourceGroup, fileId, order: d.offset ?? 0 }));
@@ -1810,9 +1780,8 @@ function resolveIconCandidates(candidates, orderedRanks) {
 
 export function isCssMultiColGrid(byProp) {
   if (!byProp) return false;
-  const display = byProp.get("display")?.value?.trim().toLowerCase();
   const colsVal = byProp.get("grid-template-columns")?.value;
-  return Boolean(colsVal && countGridTemplateTracks(colsVal) >= 2 && isGridDisplay(display));
+  return Boolean(colsVal && countGridTemplateTracks(colsVal) >= 2 && isGridDisplay(byProp.get("display")?.value));
 }
 
 function hasVisibleBorder(byProp) {
@@ -1846,11 +1815,9 @@ const hasCardSurface = (byProp) =>
       isSurfaceDeclValue(byProp.get("box-shadow")?.value),
   );
 
-const SURFACE_PROP_RE = /^(?:background(?:-color)?|border(?:-(?:style|width|color))?|box-shadow)$/;
-
 /** Check whether a declaration array creates a visible card surface after cascade merging. */
 export function hasCardSurfaceDecls(decls) {
-  if (!decls?.some((d) => SURFACE_PROP_RE.test(d.prop))) return false;
+  if (!decls?.some((d) => CARD_SURFACE_PROPS.has(d.prop))) return false;
   return hasCardSurface(winningDecls(decls));
 }
 
@@ -1963,7 +1930,7 @@ function sweepSelector(sel, entries, checkNowrap, state) {
     const wMin = curX < MOBILE_CSS_WIDTH ? MOBILE_CSS_WIDTH : curX;
     const shapedByMedia = curX > 0 || nextX < Infinity;
     const cols = byProp.get("grid-template-columns");
-    if (cols && !emittedGridOffsets.has(cols.offset) && isGridDisplay(byProp.get("display")?.value?.trim().toLowerCase()) && !isScrollableDecl(byProp)) {
+    if (cols && !emittedGridOffsets.has(cols.offset) && isGridDisplay(byProp.get("display")?.value) && !isScrollableDecl(byProp)) {
       let metrics = gridMetricsCache.get(cols.offset);
       if (!metrics) {
         metrics = gridTemplateMinWidthPx(cols.value);
@@ -2004,7 +1971,7 @@ function entryRiskPropMask(decls) {
   let mask = 0;
   for (const d of decls) {
     if (d.prop === "grid-template-columns") mask |= RISK_GRID_COLS;
-    else if (d.prop === "display" && isGridDisplay(d.value.trim().toLowerCase())) mask |= 2;
+    else if (d.prop === "display" && isGridDisplay(d.value)) mask |= 2;
     else if (d.prop === "gap") mask |= 4;
     else if (d.prop === "column-gap") mask |= 8;
     else if (d.prop === "overflow" && !isScrollableValue(d.value.trim().split(/\s+/)[0] ?? "")) mask |= 16;
@@ -2036,11 +2003,11 @@ export function checkCssResponsiveRisks(blocks, ruleFilter, emit) {
       const condParts = branch.condParts ?? [];
       const condKey = condParts.join(" && ");
       for (const sel of selectors) {
-        appendContextEntry(bySelector, sel, {
+        appendToMapList(bySelector, sel, {
           id: nextEntryId++,
           lo: branch.lo,
-          hi: branch.hi,
           loOpen: branch.loOpen,
+          hi: branch.hi,
           hiOpen: branch.hiOpen,
           condParts,
           condKey,
@@ -2078,10 +2045,10 @@ export function checkCssResponsiveRisks(blocks, ruleFilter, emit) {
         singletons.set(e.condKey, group);
       }
       group.propMask |= e.propMask;
-      const rKey = `${e.lo}:${e.loOpen}:${e.hi}:${e.hiOpen}`;
+      const rKey = rangeKey(e);
       if (!group.rangeKeys.has(rKey)) {
         group.rangeKeys.add(rKey);
-        group.ranges.push({ lo: e.lo, loOpen: e.loOpen, hi: e.hi, hiOpen: e.hiOpen });
+        group.ranges.push(pickRange(e));
       }
     }
     const checkNowrap = CONTROL_SELECTOR_RE.test(sel) && !NOT_CONTROL_CONTAINER_RE.test(sel);
