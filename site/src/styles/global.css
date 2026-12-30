@@ -509,6 +509,7 @@ button.tree-row:hover { background: var(--surface-hover); }
     border-color 160ms ease,
     color 160ms ease;
 }
+.install-tool-tab svg { flex: 0 0 auto; }
 .install-tool-tab:hover { border-color: var(--border-strong); background: var(--surface); }
 .install-tool-tab.is-active { border-color: var(--terminal); background: var(--terminal); color: #fff; box-shadow: 0 8px 16px -10px rgb(17 19 24 / 70%); }
 
@@ -762,7 +763,7 @@ footer a:hover { color: var(--text); }
   .install-tool-tabs,
   .compact-install .install-tool-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .install-tool-tab,
-  .compact-install .install-tool-tab { min-height: 48px; flex-direction: row; align-items: center; gap: 8px; padding: 0 8px 0 10px; font-size: 14px; white-space: nowrap; }
+  .compact-install .install-tool-tab { min-height: 48px; flex-direction: row; align-items: center; gap: 8px; padding: 8px 8px 8px 10px; font-size: 14px; line-height: 1.2; }
   .guide-panel { padding: 22px 16px; scroll-margin-top: 200px; }
   .file-list a {
     grid-template-columns: 1fr 22px;
