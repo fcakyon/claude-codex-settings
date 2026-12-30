@@ -310,8 +310,10 @@ function parseCssImportStmt(stmt, anonCounter) {
   const specMatch = /^(?:url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]+))\s*\)|"([^"]*)"|'([^']*)')([\s\S]*)$/i.exec(m[1].trim());
   if (!specMatch) return null;
   const spec = (specMatch[1] ?? specMatch[2] ?? specMatch[3] ?? specMatch[4] ?? specMatch[5] ?? "").trim();
-  if (!spec || EXTERNAL_CSS_URL_RE.test(spec)) return null;
+  if (!spec) return null;
+  const isExternal = EXTERNAL_CSS_URL_RE.test(spec);
   let rest = specMatch[6].trim();
+  if (isExternal && !rest) return null;
   let layer = "";
   let hasSupports = false;
   const layerArg = stripFnArg(rest, /^layer\s*\(/i);
@@ -321,6 +323,7 @@ function parseCssImportStmt(stmt, anonCounter) {
     layer = `${ANON_LAYER_PREFIX}${++anonCounter.value}`;
     rest = rest.slice(5).trim();
   }
+  if (isExternal && !layer) return null;
   const supportsArg = stripFnArg(rest, /^supports\s*\(/i);
   if (supportsArg) {
     hasSupports = true;
@@ -328,6 +331,7 @@ function parseCssImportStmt(stmt, anonCounter) {
   }
   const media = rest.trim().toLowerCase();
   if (media && !isScreenMedia(media)) return null;
+  if (isExternal) return layer ? { spec: "", layer, hasSupports, media } : null;
   return { spec, layer, hasSupports, media };
 }
 
@@ -377,7 +381,7 @@ export function parseCssBlocks(cssText, baseOffset, { includeTopLevel = false, a
         } else if (stack.length === 0 && !sawRule) {
           const imp = parseCssImportStmt(stmt, anonCounter);
           if (imp) prelude.push({ kind: "import", imp });
-          else if (!/^@charset\b/i.test(stmt)) sawRule = true;
+          else if (!/^@(?:charset|import)\b/i.test(stmt)) sawRule = true;
         }
       }
       headerStart = i + 1;
@@ -463,6 +467,12 @@ export function parseCssBlocks(cssText, baseOffset, { includeTopLevel = false, a
 
 const MEDIA_ATTR_ONLY = new Set(["media"]);
 
+/** Build a CSS style-segment descriptor from an opening `<style>` tag and its body text. */
+export function makeStyleSegment(openTag, text, offset, tagOffset) {
+  const media = (readHtmlTagAttrs(openTag, MEDIA_ATTR_ONLY).get("media") ?? "").trim().toLowerCase();
+  return { text, offset, tagOffset, media, includeTopLevel: false };
+}
+
 export function getCssSegments(masked, ext) {
   if (CSS_EXTS.has(ext)) return [{ text: masked, offset: 0, includeTopLevel: false }];
   const segments = [];
@@ -475,9 +485,7 @@ export function getCssSegments(masked, ext) {
       closeRe.lastIndex = bodyStart;
       const closeMatch = closeRe.exec(masked);
       if (!closeMatch) continue;
-      const openTag = masked.slice(m.index, bodyStart);
-      const media = (readHtmlTagAttrs(openTag, MEDIA_ATTR_ONLY).get("media") ?? "").trim().toLowerCase();
-      segments.push({ text: masked.slice(bodyStart, closeMatch.index), offset: bodyStart, tagOffset: m.index, media, includeTopLevel: false });
+      segments.push(makeStyleSegment(masked.slice(m.index, bodyStart), masked.slice(bodyStart, closeMatch.index), bodyStart, m.index));
     }
   }
   if (JS_EXTS.has(ext) && masked.includes("`")) {

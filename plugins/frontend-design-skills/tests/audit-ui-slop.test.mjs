@@ -2912,6 +2912,76 @@ export function Use() { return (<div>
   assert.deepEqual(findingKeys(lateImportRes), ["lt.html:1:flex-icon-shrink"]);
 });
 
+test("skipped imports, inert style tags, shared HTML page CSS, rest prop exclusions, and media-qualified diamond perf", (t) => {
+  // 1. External and print @import statements keep the prelude open and register layered names
+  const skippedImportRes = runAudit(t, {
+    "protect.css": `.sk svg { flex-shrink: 0; }`,
+    "print.css": `.sk svg { flex-shrink: 1; }`,
+    "entry.css": `@import url("https://fonts.example/css");\n@import "print.css" print;\n@import "./protect.css";`,
+    "sk.html": `<head><link rel="stylesheet" href="entry.css"></head><body><button class="flex items-center whitespace-nowrap sk"><svg /><span>S</span></button></body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(skippedImportRes), []);
+
+  const missingLayerRes = runAudit(t, {
+    "layer.css": `@import "missing.css" layer(defaults);\n@layer overrides { .ml svg { flex-shrink: 1; } }\n@layer defaults { .ml svg { flex-shrink: 0; } }`,
+    "ml.html": `<head><link rel="stylesheet" href="layer.css"></head><body><button class="flex items-center whitespace-nowrap ml"><svg /><span>M</span></button></body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(missingLayerRes), ["ml.html:1:flex-icon-shrink"]);
+
+  // 2. Inert <style> inside <template>, <script>, and quoted attrs does not supply CSS
+  const inertStyleRes = runAudit(t, {
+    "inert.html": `<head><script>const s = "<style>.in svg { flex-shrink: 0; }</style>";</script></head><body>
+<div data-example="<style>.in svg { flex-shrink: 0; }</style>"></div>
+<template><style>.in svg { flex-shrink: 0; }</style></template>
+<button class="flex items-center whitespace-nowrap in"><svg /><span>I</span></button>
+</body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(inertStyleRes), ["inert.html:4:flex-icon-shrink"]);
+
+  // 3. HTML markup receives CSS imported by its module script, and empty HTML pages do not fall back to unlinked CSS
+  const htmlFromScriptRes = runAudit(t, {
+    "protect.css": `.hs svg { flex-shrink: 0; }`,
+    "main.ts": `import "./protect.css";\nexport const ok = true;`,
+    "index.html": `<head></head><body><button class="flex items-center whitespace-nowrap hs"><svg /><span>H</span></button><script type="module" src="./main.ts"></script></body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(htmlFromScriptRes), []);
+
+  const noFallbackRes = runAudit(t, {
+    "orphan.css": `.nf svg { flex-shrink: 0; }`,
+    "App.tsx": `export function App() { return <button className="flex items-center whitespace-nowrap nf"><svg /><span>N</span></button>; }`,
+    "index.html": `<head></head><body><script type="module" src="./App.tsx"></script></body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(noFallbackRes), ["App.tsx:1:flex-icon-shrink"]);
+
+  // 4. Destructured rest props exclude stripped keys from spread forwarding
+  const restExclRes = runAudit(t, {
+    "ExclIcon.tsx": `export function ExclIcon({ hidden, ...rest }) { return <svg {...rest} />; }`,
+    "KeepIcon.tsx": `export function KeepIcon({ title, ...rest }) { return <svg {...rest} aria-label={title} />; }`,
+    "Use.tsx": `import { ExclIcon } from "./ExclIcon";
+import { KeepIcon } from "./KeepIcon";
+export function Use() { return (<div>
+  <button className="flex items-center whitespace-nowrap"><ExclIcon hidden /><span>1</span></button>
+  <button className="flex items-center whitespace-nowrap"><KeepIcon hidden title="k" /><span>2</span></button>
+</div>); }`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(restExclRes), ["Use.tsx:4:flex-icon-shrink"]);
+
+  // 5. 16-level media-qualified binary diamond finishes in O(V+E) time
+  const mediaDiamond = {};
+  for (let i = 0; i < 16; i++) {
+    const px = i + 1;
+    mediaDiamond[`m${i}.css`] = i < 15
+      ? `@import "m${i + 1}.css" (min-height: ${px}px);\n@import "m${i + 1}.css" (min-resolution: ${px}dppx);`
+      : `.md svg { flex-shrink: 0; }`;
+  }
+  mediaDiamond["md.html"] = `<head><link rel="stylesheet" href="m0.css"></head><body><button class="flex items-center whitespace-nowrap md"><svg /><span>M</span></button></body>`;
+  const mdStart = performance.now();
+  const mdRes = runAudit(t, mediaDiamond, { rules: ["flex-icon-shrink"] });
+  const mdElapsed = performance.now() - mdStart;
+  assert.deepEqual(findingKeys(mdRes), ["md.html:1:flex-icon-shrink"]);
+  assert.ok(mdElapsed < 100, `expected <100ms for 16-level media diamond, got ${mdElapsed.toFixed(1)}ms`);
+});
+
 test("--rule pulsing-kicker-badge runs plain eyebrow checks in isolation", (t) => {
   const { findings } = runAudit(t, {
     "Hero.tsx": '<section><p className="text-sm text-muted">Battle-tested skills and plugins</p><h1>Ship faster</h1></section>',

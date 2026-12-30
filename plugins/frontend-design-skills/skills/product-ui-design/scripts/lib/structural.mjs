@@ -2415,13 +2415,22 @@ function splitBalancedTopLevel(text, sepChar, firstOnly = false) {
 
 const stripTopLevelSuffix = (text, stopChar) => splitBalancedTopLevel(text, stopChar, true);
 
+const EXCL_CLASS = 1;
+const EXCL_STYLE = 2;
+const EXCL_HIDDEN = 4;
+
 function parseDestructuredProps(body, out) {
+  let exclMask = 0;
+  let rests = null;
   for (const raw of splitBalancedTopLevel(body, ",")) {
     const item = raw.trim();
     if (!item) continue;
     if (item.startsWith("...")) {
       const rest = readIdent(item, skipWs(item, 3));
-      if (rest) out.wholeProps.add(rest.value);
+      if (rest) {
+        out.wholeProps.add(rest.value);
+        (rests ??= []).push(rest.value);
+      }
       continue;
     }
     const noDefault = stripTopLevelSuffix(item, "=");
@@ -2429,9 +2438,22 @@ function parseDestructuredProps(body, out) {
     if (!m) continue;
     const key = m[1] ?? m[2] ?? m[3];
     const alias = m[4] ?? key;
-    if (CLASS_PROP_NAMES.has(key)) out.classProps.add(alias);
-    else if (STYLE_PROP_NAMES.has(key)) out.styleProps.add(alias);
-    else if (HIDDEN_PROP_NAMES.has(key)) out.hiddenProps.add(alias);
+    if (CLASS_PROP_NAMES.has(key)) {
+      out.classProps.add(alias);
+      exclMask |= EXCL_CLASS;
+    } else if (STYLE_PROP_NAMES.has(key)) {
+      out.styleProps.add(alias);
+      exclMask |= EXCL_STYLE;
+    } else if (HIDDEN_PROP_NAMES.has(key)) {
+      out.hiddenProps.add(alias);
+      exclMask |= EXCL_HIDDEN;
+    }
+  }
+  if (rests && exclMask) {
+    out.restExcluded ??= new Map();
+    for (const restName of rests) {
+      out.restExcluded.set(restName, (out.restExcluded.get(restName) ?? 0) | exclMask);
+    }
   }
 }
 
@@ -2488,7 +2510,7 @@ const exprIsBarePropRef = (expr, matcher) => Boolean(matcher.bare?.test(stripOut
 const exprRefsProp = (expr, matcher) => Boolean(matcher.ref?.test(stripStringLiterals(expr)));
 
 function extractComponentProps(paramText, bodyPrelude, ext) {
-  const out = { wholeProps: new Set(), classProps: new Set(), styleProps: new Set(), hiddenProps: new Set(), _sig: "", _matchers: null };
+  const out = { wholeProps: new Set(), classProps: new Set(), styleProps: new Set(), hiddenProps: new Set(), restExcluded: null, _sig: "", _matchers: null };
   if (JS_EXTS.has(ext) && paramText) {
     const firstRaw = splitBalancedTopLevel(paramText, ",")[0] ?? "";
     const first = stripTopLevelSuffix(stripTopLevelSuffix(firstRaw, "="), ":");
@@ -2574,10 +2596,14 @@ function scanTagForwarding(tagText, propInfo) {
   const matchers = getPropMatchers(propInfo);
   scanTagAttrs(tagText, (entry) => {
     if (entry.kind === "spread") {
-      if (entry.expr.startsWith("...") && propInfo.wholeProps.has(stripOuterParens(entry.expr.slice(3)))) {
-        classForward = "replace";
-        styleForward = "replace";
-        hiddenOverridable = true;
+      if (entry.expr.startsWith("...")) {
+        const restName = stripOuterParens(entry.expr.slice(3));
+        if (propInfo.wholeProps.has(restName)) {
+          const excl = propInfo.restExcluded?.get(restName) ?? 0;
+          if (!(excl & EXCL_CLASS)) classForward = "replace";
+          if (!(excl & EXCL_STYLE)) styleForward = "replace";
+          if (!(excl & EXCL_HIDDEN)) hiddenOverridable = true;
+        }
       }
       return;
     }
