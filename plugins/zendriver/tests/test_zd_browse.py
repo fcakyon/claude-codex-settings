@@ -12,7 +12,6 @@ import socket
 import subprocess
 import sys
 import tempfile
-import time
 import types
 import unittest
 from pathlib import Path
@@ -1428,14 +1427,13 @@ class AsyncHelperTests(unittest.IsolatedAsyncioTestCase):
                     "zendriver.cdp": fake_cdp,
                 },
             ),
+            mock.patch.object(zd_browse.time, "time", return_value=35.0),
             mock.patch.multiple(
                 zd_browse,
                 SCREEN_SETTLE_SECONDS=0,
                 _with_browser=_fake_with_browser,
                 _fetch_op_credentials=lambda *a, **kw: ("user@example.com", "pw"),
-                _read_op_otp_fresh=mock.AsyncMock(
-                    side_effect=lambda *a: ("123456", int(time.time() // 30))
-                ),
+                _read_op_otp_fresh=mock.AsyncMock(return_value=("123456", 1)),
                 _inspect_google_screen=_inspect,
                 _body_text=_body,
                 _has_text=_has_text,
