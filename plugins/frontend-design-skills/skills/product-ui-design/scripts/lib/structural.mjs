@@ -46,7 +46,7 @@ import {
 import {
   countGridTemplateTracks,
   DESKTOP_CSS_WIDTH,
-  isCardSurfaceDecl,
+  hasCardSurfaceDecls,
   isCssMultiColGrid,
   isCssSurfaceCard,
   isNeutralCssColor,
@@ -369,8 +369,7 @@ function isSurfaceCard(node, cssLayers) {
   );
   const hasShadow = [...baseSet].some((b) => /^shadow(?:-(?:2xs|xs|sm|md|lg|xl|2xl|inner|\[[^\]]+\]))?$/.test(b));
   const hasRing = [...baseSet].some((b) => /^ring(?:-(?:1|2|inset|[a-z]+(?:-\d+)?(?:\/\d+)?))?$/.test(b));
-  const hasInlineSurface = inline.some(isCardSurfaceDecl);
-  return hasBorder || hasBg || hasShadow || hasRing || hasInlineSurface;
+  return hasBorder || hasBg || hasShadow || hasRing || hasCardSurfaceDecls(inline);
 }
 
 function hasCardMediaAttr(tagText) {
@@ -1934,20 +1933,44 @@ function readIdent(text, pos) {
   return end > pos ? { value: text.slice(pos, end), next: end } : null;
 }
 
-/** Extract relative JS module bindings and relative stylesheet side-effect imports in linear time. */
+/** Extract relative JS module bindings and relative stylesheet imports, skipping strings, templates, and regexes. */
 export function extractRelativeImports(masked) {
   const bindings = new Map();
   const cssSpecs = [];
   let i = 0;
-  while ((i = masked.indexOf("import", i)) !== -1) {
-    const after = masked[i + 6];
-    let prevPos = i - 1;
-    while (prevPos >= 0 && (masked[prevPos] === " " || masked[prevPos] === "\t")) prevPos--;
-    const atStmtStart = prevPos < 0 || masked[prevPos] === ";" || masked[prevPos] === "\n";
-    if (!atStmtStart || !after || !/[\s"'*{]/.test(after)) {
-      i += 6;
+  let atLineStart = true;
+  while (i < masked.length) {
+    const c = masked[i];
+    if (c === '"' || c === "'") {
+      i = skipQuoted(masked, i, { stopOnNewline: true });
+      atLineStart = false;
       continue;
     }
+    if (c === "`") {
+      i = skipTemplateLiteral(masked, i);
+      atLineStart = false;
+      continue;
+    }
+    if (c === "/" && isRegexStart(masked, i)) {
+      i = skipRegexLiteral(masked, i);
+      atLineStart = false;
+      continue;
+    }
+    if (c === "\n" || c === ";") {
+      atLineStart = true;
+      i++;
+      continue;
+    }
+    if (c === " " || c === "\t" || c === "\r") {
+      i++;
+      continue;
+    }
+    if (!atLineStart || c !== "i" || !masked.startsWith("import", i) || !/[\s"'*{]/.test(masked[i + 6] ?? "")) {
+      atLineStart = false;
+      i++;
+      continue;
+    }
+    atLineStart = false;
     let pos = skipWs(masked, i + 6);
     if (masked[pos] === '"' || masked[pos] === "'") {
       const spec = readQuotedSpec(masked, pos);
@@ -2004,8 +2027,6 @@ export function extractRelativeImports(masked) {
         i += 6;
         continue;
       }
-      defaultName = "";
-      namedBody = "";
       pos = skipWs(masked, ns.next);
     }
 
@@ -2099,26 +2120,27 @@ function addLocalBinding(locals, name, entry) {
 function extractParamIconNames(paramText) {
   const names = [];
   let inType = false;
-  let depth = 0;
-  const braceStack = [];
+  let angleParenDepth = 0;
+  const structStack = [];
   let i = 0;
   while (i < paramText.length) {
     const c = paramText[i];
-    const inBraceType = Boolean(braceStack[braceStack.length - 1]?.isType);
-    if (c === "{") {
-      braceStack.push({ isType: inType || inBraceType });
+    const top = structStack[structStack.length - 1];
+    const inStructType = Boolean(top?.isType);
+    if (c === "{" || c === "[") {
+      structStack.push({ kind: c, isType: inType || inStructType });
       inType = false;
-    } else if (c === "}") {
-      braceStack.pop();
+    } else if (c === "}" || c === "]") {
+      if (structStack.length) structStack.pop();
       inType = false;
-    } else if (c === "(" || c === "[" || c === "<") {
-      depth++;
-    } else if (c === ")" || c === "]" || c === ">") {
-      if (depth > 0) depth--;
+    } else if (c === "(" || c === "<") {
+      angleParenDepth++;
+    } else if (c === ")" || c === ">") {
+      if (angleParenDepth > 0) angleParenDepth--;
     } else if (c === ",") {
-      if (depth === 0) inType = false;
+      if (angleParenDepth === 0) inType = false;
     } else if (c === "=") {
-      if (depth === 0) {
+      if (angleParenDepth === 0 && !inType && !inStructType) {
         let d = 0;
         i++;
         while (i < paramText.length) {
@@ -2127,7 +2149,7 @@ function extractParamIconNames(paramText) {
           else if (ch === ")" || ch === "]" || ch === "}") {
             if (d > 0) d--;
             else {
-              braceStack.pop();
+              if (structStack.length) structStack.pop();
               break;
             }
           } else if (ch === "," && d === 0) {
@@ -2138,12 +2160,12 @@ function extractParamIconNames(paramText) {
         }
       }
     } else if (c === ":") {
-      if (depth === 0 && !braceStack.length) inType = true;
-    } else if (!inType && !inBraceType && depth === 0 && /[A-Za-z_$]/.test(c)) {
+      if (angleParenDepth === 0 && !structStack.length) inType = true;
+    } else if (!inType && !inStructType && angleParenDepth === 0 && /[A-Za-z_$]/.test(c)) {
       const id = readIdent(paramText, i);
       if (id) {
         const after = skipWs(paramText, id.next);
-        const isAliasedKey = braceStack.length > 0 && paramText[after] === ":";
+        const isAliasedKey = top?.kind === "{" && paramText[after] === ":";
         if (!isAliasedKey && LOCAL_ICON_NAME_RE.test(id.value)) names.push(id.value);
         i = id.next;
         continue;
@@ -2155,12 +2177,53 @@ function extractParamIconNames(paramText) {
 }
 
 const isWordCh = (ch) => Boolean(ch && /[A-Za-z0-9_$]/.test(ch));
+const TYPE_CONT_BEFORE_BRACE = new Set([":", "|", "&", "(", "[", "<", ",", "=", ">", "?"]);
 
 function findFnBodyRange(masked, openParen) {
   const parenEnd = findBalancedEnd(masked, openParen, "(", ")");
   if (parenEnd === -1) return null;
-  const braceIdx = masked.indexOf("{", parenEnd + 1);
-  if (braceIdx === -1 || masked.slice(parenEnd + 1, braceIdx).includes(";")) return null;
+  let pos = skipWs(masked, parenEnd + 1);
+  let braceIdx = -1;
+  if (masked[pos] === "{") {
+    braceIdx = pos;
+  } else {
+    if (masked[pos] !== ":") return null;
+    pos++;
+    let depth = 0;
+    let lastSig = ":";
+    while (pos < masked.length) {
+      const c = masked[pos];
+      if (c === '"' || c === "'") {
+        pos = skipQuoted(masked, pos, { stopOnNewline: true });
+        lastSig = "x";
+        continue;
+      }
+      if (c === "`") {
+        pos = skipTemplateLiteral(masked, pos);
+        lastSig = "x";
+        continue;
+      }
+      if (c === ";" && depth === 0) return null;
+      if (c === "(" || c === "[" || c === "<") {
+        depth++;
+      } else if (c === ")" || c === "]" || c === ">") {
+        if (depth > 0) depth--;
+      } else if (c === "{") {
+        if (depth === 0 && !TYPE_CONT_BEFORE_BRACE.has(lastSig)) {
+          braceIdx = pos;
+          break;
+        }
+        const end = findBalancedEnd(masked, pos, "{", "}");
+        if (end === -1) return null;
+        pos = end + 1;
+        lastSig = "}";
+        continue;
+      }
+      if (!/\s/.test(c)) lastSig = c;
+      pos++;
+    }
+  }
+  if (braceIdx === -1) return null;
   const bodyEnd = findBalancedEnd(masked, braceIdx, "{", "}");
   return bodyEnd === -1 ? null : { parenEnd, bodyStart: braceIdx + 1, bodyEnd };
 }
@@ -2177,13 +2240,24 @@ function readArrowBodyRange(masked, afterPos, { unwrapParens = false } = {}) {
   return { bodyStart: pos, bodyEnd };
 }
 
+function skipQuotedBack(masked, idx) {
+  const quote = masked[idx];
+  idx--;
+  while (idx >= 0 && (masked[idx] !== quote || masked[idx - 1] === "\\")) idx--;
+  return idx;
+}
+
 function arrowParamEnd(masked, arrowPos) {
   let p = arrowPos - 1;
   while (p >= 0 && /\s/.test(masked[p])) p--;
   if (p < 0 || masked[p] === ")") return p;
   let depth = 0;
-  for (let scan = p; scan >= 0 && arrowPos - scan < 256; scan--) {
+  for (let scan = p; scan >= 0; scan--) {
     const ch = masked[scan];
+    if (ch === '"' || ch === "'") {
+      scan = skipQuotedBack(masked, scan);
+      continue;
+    }
     if (ch === ")" || ch === "]" || ch === "}" || ch === ">") depth++;
     else if (ch === "(" || ch === "[" || ch === "{" || ch === "<") {
       if (depth > 0) depth--;
@@ -2192,7 +2266,7 @@ function arrowParamEnd(masked, arrowPos) {
       let beforeColon = scan - 1;
       while (beforeColon >= 0 && /\s/.test(masked[beforeColon])) beforeColon--;
       return masked[beforeColon] === ")" ? beforeColon : p;
-    } else if (depth === 0 && (ch === ";" || ch === "\n" || ch === "=")) {
+    } else if (depth === 0 && (ch === ";" || ch === "=")) {
       return p;
     }
   }
@@ -2233,9 +2307,14 @@ function findFnParamScopes(masked) {
     let paramText = "";
     if (p >= 0 && masked[p] === ")") {
       let depth = 0;
-      for (let q = p; q >= 0 && p - q < 1024; q--) {
-        if (masked[q] === ")") depth++;
-        else if (masked[q] === "(") {
+      for (let q = p; q >= 0; q--) {
+        const ch = masked[q];
+        if (ch === '"' || ch === "'") {
+          q = skipQuotedBack(masked, q);
+          continue;
+        }
+        if (ch === ")") depth++;
+        else if (ch === "(") {
           depth--;
           if (depth === 0) {
             paramText = masked.slice(q + 1, p);
@@ -2266,7 +2345,15 @@ export function hasElementOwnNoShrink(nodeOrInfo, cssLayers, { buttonClasses = n
 
 function makeIconRootInfo(r, defLocalCss) {
   if (!CONCRETE_ICON_ROOT_TAGS.has(r.tagLow)) return null;
-  return { tag: r.tagLow, itemClasses: labelBoxClasses(r, ""), inline: getNodeInlineDecls(r), defLocalCss };
+  return {
+    tag: r.tagLow,
+    itemClasses: labelBoxClasses(r, ""),
+    inline: getNodeInlineDecls(r),
+    defLocalCss,
+    hidden: isVisuallyHiddenAtBase(r),
+    forwardsClass: /\b(?:className|class|class:list)\s*=\s*\{|\{\s*\.\.\./.test(r.tagText),
+    forwardsStyle: /\bstyle\s*=\s*\{|\{\s*\.\.\./.test(r.tagText),
+  };
 }
 
 function collectLocalIconComponents(masked, ext, fileName, roots, fileLocalCss, fileExports) {
@@ -2381,24 +2468,35 @@ function checkFlexIconShrink(node, ancestors, iconSymbols, cssLayers, emit, getR
   const vulnerable = [];
   for (const item of directIconItems) {
     const isKnownIconLib = iconSymbols.has(item.tagName);
+    const isLocalIconComp = !isKnownIconLib && LOCAL_ICON_NAME_RE.test(item.tagName);
     const itemTag =
       item.tagLow === "svg" || isKnownIconLib
         ? "svg"
-        : item.tagLow === "img" || (item.tagName === "Image" && !LOCAL_ICON_NAME_RE.test(item.tagName))
+        : item.tagLow === "img" || (item.tagName === "Image" && !isLocalIconComp)
           ? "img"
           : null;
     const isDirectChild = item.parent === node || item.parent?.tagName === "";
-    const ownRes = hasElementOwnNoShrink(item, cssLayers, { buttonClasses: baseClasses, itemTag, isDirectChild });
-    if (ownRes === true) continue;
+    const callSiteClasses = labelBoxClasses(item, "");
+    const callSiteInline = getNodeInlineDecls(item);
+    const ownRes = hasElementOwnNoShrink({ itemClasses: callSiteClasses, inline: callSiteInline }, cssLayers, {
+      buttonClasses: baseClasses,
+      itemTag,
+      isDirectChild,
+    });
+    if (ownRes === true && !isLocalIconComp) continue;
     if (hasSubtreeVisibleText(node, (n) => n === item || areMutuallyExclusive(n, item) || (n !== node && isVisuallyHiddenAtBase(n)))) {
-      vulnerable.push({ item, ownRes, isDirectChild });
+      vulnerable.push({ item, ownRes, isLocalIconComp, isDirectChild, callSiteClasses, callSiteInline });
     }
   }
   if (vulnerable.length === 0) return;
-  const deferItems = vulnerable.every(
-    ({ item, ownRes }) => ownRes === null && !iconSymbols.has(item.tagName) && LOCAL_ICON_NAME_RE.test(item.tagName),
-  )
-    ? vulnerable.map(({ item, isDirectChild }) => ({ name: item.tagName, isDirectChild }))
+  const deferItems = vulnerable.every(({ isLocalIconComp }) => isLocalIconComp)
+    ? vulnerable.map(({ item, ownRes, isDirectChild, callSiteClasses, callSiteInline }) => ({
+        name: item.tagName,
+        isDirectChild,
+        callSiteClasses,
+        callSiteInline,
+        callSiteProtected: ownRes === true,
+      }))
     : null;
   emit(
     node.openOffset,

@@ -2113,8 +2113,9 @@ test("600 and 2400 media rules on .many-tab stay fast", (t) => {
   }
 });
 
+const findingKeys = (res) => res.findings.map((f) => `${path.basename(f.file)}:${f.line}:${f.rule}`);
+
 test("nested siblings, hierarchical layers, CSS load order, media lists, intervals, tags, scopes, import perf, hidden wrappers, and borderless cards", (t) => {
-  const findingKeys = (res) => res.findings.map((f) => `${path.basename(f.file)}:${f.line}:${f.rule}`);
   // 1. Nested sibling rules keep ownDecls only (color block does not restore white-space: normal)
   const nestedRes = runAudit(t, {
     "nested.css": `.tool-tab {
@@ -2252,6 +2253,166 @@ export function Card() {
 }`,
   }, { rules: ["text-only-feature-grid"] });
   assert.deepEqual(borderRes.findings, []);
+});
+
+test("import qualifiers, doc order, module reachability, conditional resets, flex shorthands, TS params, prop forwarding, anon style tags, and var borders", (t) => {
+  const keys = findingKeys;
+
+  // 1. <link media>, @import media, and @import layer(base)
+  const impQualRes = runAudit(t, {
+    "wide.css": ".wtab svg { flex-shrink: 0; }",
+    "layered.css": ".ltab svg { flex-shrink: 0; }",
+    "main.css": `@import "wide.css" (min-width: 800px);
+@import "layered.css" layer(base);
+@layer base { .ltab svg { flex-shrink: 1; } }`,
+    "page.html": `<head>
+<link rel="stylesheet" href="wide.css" media="(min-width: 800px)">
+<link rel="stylesheet" href="main.css">
+</head><body>
+<button class="flex items-center whitespace-nowrap wtab"><svg /><span>Wide</span></button>
+<button class="flex items-center whitespace-nowrap ltab"><svg /><span>Layer</span></button>
+</body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(keys(impQualRes), ["page.html:5:flex-icon-shrink", "page.html:6:flex-icon-shrink"]);
+
+  // 2. HTML <style> before <link> and leading @layer order before @import
+  const orderRes = runAudit(t, {
+    "after.css": ".stab svg { flex-shrink: 1; }",
+    "imp.css": `@layer high { .ptab svg { flex-shrink: 1; } }
+@layer low { .ptab svg { flex-shrink: 0; } }`,
+    "pre.css": `@layer low, high;
+@import "imp.css";`,
+    "doc.html": `<head>
+<style>.stab svg { flex-shrink: 0; }</style>
+<link rel="stylesheet" href="after.css">
+<link rel="stylesheet" href="pre.css">
+</head><body>
+<button class="flex items-center whitespace-nowrap stab"><svg /><span>Style</span></button>
+<button class="flex items-center whitespace-nowrap ptab"><svg /><span>Pre</span></button>
+</body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(keys(orderRes), ["doc.html:6:flex-icon-shrink", "doc.html:7:flex-icon-shrink"]);
+
+  // 3. Unrelated sibling app CSS cannot suppress TSX importing its own sheet; template literal import ignored
+  const graphRes = runAudit(t, {
+    "apps/a/tab.css": ".tab { display: flex; white-space: nowrap; }",
+    "apps/a/App.tsx": `import "./tab.css";
+const sample = \`import "./sample.css";\`;
+export function App() { return <button className="tab"><svg /><span>Go</span></button>; }`,
+    "apps/b/other.css": ".tab svg { flex-shrink: 0; }",
+    "apps/a/sample.css": ".tab svg { flex-shrink: 0; }",
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(keys(graphRes), ["App.tsx:3:flex-icon-shrink"]);
+
+  // 4. Conditional landscape reset cannot hide portrait tight-label-box or flex-icon-shrink
+  const condResetRes = runAudit(t, {
+    "cond.css": `@media (max-width: 760px) { .ctab { display: flex; white-space: nowrap; } }
+@media (orientation: landscape) { .ctab { white-space: normal; } }`,
+    "cond.html": `<head><link rel="stylesheet" href="cond.css"></head>
+<body><button class="ctab"><svg /><span>Portrait</span></button></body>`,
+  }, { rules: ["tight-label-box", "flex-icon-shrink"] });
+  assert.deepEqual(keys(condResetRes), ["cond.css:1:tight-label-box", "cond.html:2:flex-icon-shrink"]);
+
+  // 5. Unordered named layers refuse filename-order guess, unlayered beats anon layered, 4800 icon rules stay fast
+  const layerOrderRes = runAudit(t, {
+    "a.css": "@layer l1 { .utab svg { flex-shrink: 1; } }",
+    "z.css": "@layer l2 { .utab svg { flex-shrink: 0; } }",
+    "anon.css": "@layer { .ntab svg { flex-shrink: 1; } }",
+    "unlay.css": ".ntab svg { flex-shrink: 0; }",
+    "View.tsx": `export function View() { return (<div>
+  <button className="flex items-center whitespace-nowrap utab"><svg /><span>Unordered</span></button>
+  <button className="flex items-center whitespace-nowrap ntab"><svg /><span>Unlayered</span></button>
+</div>); }`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(keys(layerOrderRes), ["View.tsx:2:flex-icon-shrink"]);
+
+  const manyIcons = Array.from({ length: 4800 }, (_, i) => `.mtab svg { flex-shrink: ${i % 2}; }`).join("\n") + "\n.mtab svg { flex-shrink: 0; }";
+  const iconStart = performance.now();
+  const iconPerfRes = runAudit(t, {
+    "many-icons.css": manyIcons,
+    "many.html": `<head><link rel="stylesheet" href="many-icons.css"></head><body><button class="flex items-center whitespace-nowrap mtab"><svg /><span>Many</span></button></body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  const iconElapsed = performance.now() - iconStart;
+  assert.deepEqual(iconPerfRes.findings, []);
+  assert.ok(iconElapsed < 200, `expected <200ms, got ${iconElapsed.toFixed(1)}ms`);
+
+  // 6. TS tuple/multiline/object return annotations and default+namespace import
+  const tsRes = runAudit(t, {
+    "Icon.tsx": `export default function () { return <svg className="shrink-0" />; }`,
+    "Ts.tsx": `import Icon, * as Icons from "./Icon";
+export function Tuple([Icon]: [IconComponent]) {
+  return <button className="flex items-center whitespace-nowrap"><Icon /><span>T</span></button>;
+}
+export const Multi = (Icon: unknown):
+  { a: number } => <button className="flex items-center whitespace-nowrap"><Icon /><span>M</span></button>;
+export function ObjRet(Icon: unknown): { a: number } {
+  return <button className="flex items-center whitespace-nowrap"><Icon /><span>O</span></button>;
+}
+export function Ok() {
+  return <button className="flex items-center whitespace-nowrap"><Icon /><span>Ok</span></button>;
+}`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(keys(tsRes), [
+    "Ts.tsx:3:flex-icon-shrink",
+    "Ts.tsx:6:flex-icon-shrink",
+    "Ts.tsx:8:flex-icon-shrink",
+  ]);
+
+  // 7. Prop forwarding and hidden rendered roots
+  const propRes = runAudit(t, {
+    "NoFwdIcon.tsx": `export function NoFwdIcon() { return <svg />; }`,
+    "FwdIcon.tsx": `export function FwdIcon({ className }) { return <svg className={className} />; }`,
+    "HidIcon.tsx": `export function HidIcon() { return <svg hidden />; }`,
+    "Use.tsx": `import { NoFwdIcon } from "./NoFwdIcon";
+import { FwdIcon } from "./FwdIcon";
+import { HidIcon } from "./HidIcon";
+export function Use() {
+  return (<div>
+    <button className="flex items-center whitespace-nowrap"><NoFwdIcon className="shrink-0" /><span>NoFwd</span></button>
+    <button className="flex items-center whitespace-nowrap"><FwdIcon className="shrink-0" /><span>Fwd</span></button>
+    <button className="flex items-center whitespace-nowrap"><HidIcon /><span>Hid</span></button>
+  </div>);
+}`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(keys(propRes), ["Use.tsx:6:flex-icon-shrink"]);
+
+  // 8. flex: auto restores shrink=1 after flex-shrink: 0
+  const flexRes = runAudit(t, {
+    "flex.css": ".ftab svg { flex-shrink: 0; flex: auto; }",
+    "flex.html": `<head><link rel="stylesheet" href="flex.css"></head><body><button class="flex items-center whitespace-nowrap ftab"><svg /><span>Auto</span></button></body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(keys(flexRes), ["flex.html:1:flex-icon-shrink"]);
+
+  // 9. Anonymous layers in two <style> tags stay distinct and never collide with @layer __anon_1
+  const anonRes = runAudit(t, {
+    "anon.html": `<head>
+<style>@layer { .atab svg { flex-shrink: 0 !important; } }</style>
+<style>@layer { .atab svg { flex-shrink: 1 !important; } }</style>
+<style>@layer __anon_1 { .btab svg { flex-shrink: 1; } }</style>
+<style>@layer { .btab svg { flex-shrink: 0; } }</style>
+</head><body>
+<button class="flex items-center whitespace-nowrap atab"><svg /><span>Anon</span></button>
+<button class="flex items-center whitespace-nowrap btab"><svg /><span>Named</span></button>
+</body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(keys(anonRes), []);
+
+  // 10. border: 0 solid var(--border) and inline border: 0 with borderColor: red
+  const varBorderRes = runAudit(t, {
+    "vb.css": `.g { display: grid; grid-template-columns: 1fr 1fr; }
+.c { border-radius: 12px; border: 0 solid var(--border); }`,
+    "Vb.tsx": `import "./vb.css";
+export function Vb() {
+  return (<div>
+    <div className="g"><div className="c"><h2>One</h2><p>Var.</p></div><div className="c"><h2>Two</h2><p>Var.</p></div></div>
+    <div className="grid grid-cols-2">
+      <div className="rounded-xl" style={{ border: 0, borderColor: "red" }}><h2>One</h2><p>Inline.</p></div>
+      <div className="rounded-xl" style={{ border: 0, borderColor: "red" }}><h2>Two</h2><p>Inline.</p></div>
+    </div>
+  </div>);
+}`,
+  }, { rules: ["text-only-feature-grid"] });
+  assert.deepEqual(varBorderRes.findings, []);
 });
 
 test("--rule pulsing-kicker-badge runs plain eyebrow checks in isolation", (t) => {

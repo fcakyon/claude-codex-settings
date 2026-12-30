@@ -245,10 +245,10 @@ function appendLayerOrder(target, names) {
   }
 }
 
-const isAnonymousLayer = (layerName) => /(?:^|\.)(?:f\d+_)?__anon_\d+(?:\.|$)/.test(layerName);
+const ANON_LAYER_PREFIX = "\0anon:";
 
 const qualifyAnonLayers = (layerName, fileId) =>
-  fileId > 0 && layerName.includes("__anon_") ? layerName.replace(/(?:^|\.)(__anon_\d+)/g, (m, seg) => m.replace(seg, `f${fileId}_${seg}`)) : layerName;
+  fileId > 0 && layerName.includes(ANON_LAYER_PREFIX) ? layerName.replaceAll(ANON_LAYER_PREFIX, `${ANON_LAYER_PREFIX}f${fileId}:`) : layerName;
 
 function buildLayerRankMap(layerOrder) {
   if (!layerOrder?.length) return null;
@@ -279,27 +279,63 @@ function buildLayerRankMap(layerOrder) {
 
 const EXTERNAL_CSS_URL_RE = /^(?:https?:|data:|\/\/)/i;
 
-function parseCssImportStmt(stmt) {
+function readBalancedParens(text, openIdx) {
+  let depth = 0;
+  for (let i = openIdx; i < text.length; i++) {
+    if (text[i] === "(") depth++;
+    else if (text[i] === ")") {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function stripFnArg(rest, re) {
+  if (!re.test(rest)) return null;
+  const open = rest.indexOf("(");
+  const close = readBalancedParens(rest, open);
+  if (close === -1) return null;
+  return [rest.slice(open + 1, close).trim().replace(/\s+/g, " "), rest.slice(close + 1).trim()];
+}
+
+function parseCssImportStmt(stmt, anonCounter) {
   const m = /^@import\s+([\s\S]+)$/i.exec(stmt);
   if (!m) return null;
   const specMatch = /^(?:url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]+))\s*\)|"([^"]*)"|'([^']*)')([\s\S]*)$/i.exec(m[1].trim());
   if (!specMatch) return null;
   const spec = (specMatch[1] ?? specMatch[2] ?? specMatch[3] ?? specMatch[4] ?? specMatch[5] ?? "").trim();
   if (!spec || EXTERNAL_CSS_URL_RE.test(spec)) return null;
-  const rest = specMatch[6].trim().toLowerCase();
-  if (rest && !isScreenMedia(rest)) return null;
-  return spec;
+  let rest = specMatch[6].trim();
+  let layer = "";
+  let hasSupports = false;
+  const layerArg = stripFnArg(rest, /^layer\s*\(/i);
+  if (layerArg) {
+    [layer, rest] = layerArg;
+  } else if (/^layer(?:\s|$)/i.test(rest)) {
+    layer = `${ANON_LAYER_PREFIX}${++anonCounter.value}`;
+    rest = rest.slice(5).trim();
+  }
+  const supportsArg = stripFnArg(rest, /^supports\s*\(/i);
+  if (supportsArg) {
+    hasSupports = true;
+    rest = supportsArg[1];
+  }
+  const media = rest.trim().toLowerCase();
+  if (media && !isScreenMedia(media)) return null;
+  return { spec, layer, hasSupports, media };
 }
 
 /** Extract leaf/direct CSS rule blocks `{ selector, decls, ownDecls, media, layer, uncertainAt }` using balanced braces. */
-export function parseCssBlocks(cssText, baseOffset, { includeTopLevel = false } = {}) {
+export function parseCssBlocks(cssText, baseOffset, { includeTopLevel = false, anonCounter = { value: 0 } } = {}) {
   const blocks = [];
   const stack = [];
   const topDecls = [];
   const topMediaBlocks = [];
   const layerOrder = [];
+  const preImportLayers = [];
   const imports = [];
-  let anonLayerSeq = 0;
+  let sawRule = false;
   let topLastPos = 0;
   let headerStart = 0;
 
@@ -325,20 +361,20 @@ export function parseCssBlocks(cssText, baseOffset, { includeTopLevel = false } 
         const lm = /^@layer\s+([^;{]+)$/i.exec(stmt);
         if (lm) {
           const parentLayer = stack[stack.length - 1]?.layer ?? "";
-          appendLayerOrder(
-            layerOrder,
-            lm[1].split(",").map((part) => {
-              const seg = part.trim().replace(/\s+/g, " ");
-              return seg ? (parentLayer ? `${parentLayer}.${seg}` : seg) : "";
-            }),
-          );
+          const names = lm[1].split(",").map((part) => {
+            const seg = part.trim().replace(/\s+/g, " ");
+            return seg ? (parentLayer ? `${parentLayer}.${seg}` : seg) : "";
+          });
+          appendLayerOrder(layerOrder, names);
+          if (stack.length === 0 && !sawRule && !imports.length) appendLayerOrder(preImportLayers, names);
         } else if (stack.length === 0) {
-          const imp = parseCssImportStmt(stmt);
+          const imp = parseCssImportStmt(stmt, anonCounter);
           if (imp) imports.push(imp);
         }
       }
       headerStart = i + 1;
     } else if (c === "{") {
+      sawRule = true;
       const parent = stack[stack.length - 1];
       if (parent) flushSpan(parent.directDecls, parent.lastPos, i);
       else if (includeTopLevel) flushSpan(topDecls, topLastPos, i);
@@ -355,7 +391,7 @@ export function parseCssBlocks(cssText, baseOffset, { includeTopLevel = false } 
           const mediaQuery = rawSelector.slice(6).trim().replace(/\s+/g, " ").toLowerCase();
           if (mediaQuery) media = [...media, mediaQuery];
         } else if (/^@layer\b/i.test(rawSelector)) {
-          const seg = rawSelector.slice(6).trim().replace(/\s+/g, " ") || `__anon_${++anonLayerSeq}`;
+          const seg = rawSelector.slice(6).trim().replace(/\s+/g, " ") || `${ANON_LAYER_PREFIX}${++anonCounter.value}`;
           layer = layer ? `${layer}.${seg}` : seg;
           appendLayerOrder(layerOrder, [layer]);
         } else {
@@ -413,6 +449,7 @@ export function parseCssBlocks(cssText, baseOffset, { includeTopLevel = false } 
   }
 
   blocks.layerOrder = layerOrder;
+  blocks.preImportLayers = preImportLayers;
   blocks.imports = imports;
   return blocks;
 }
@@ -771,7 +808,7 @@ const flipOp = (op) => op.replace(/[<>]/, (c) => (c === "<" ? ">" : "<"));
 
 const isEmptyBranch = (b) => b.lo > b.hi || (b.lo === b.hi && (b.loOpen || b.hiOpen));
 
-function intersectBranch(a, b) {
+export function intersectBranch(a, b) {
   const useBLo = b.lo > a.lo || (b.lo === a.lo && b.loOpen && !a.loOpen);
   const useBHi = b.hi < a.hi || (b.hi === a.hi && b.hiOpen && !a.hiOpen);
   const merged = {
@@ -1215,7 +1252,6 @@ export function parseInlineStyleObject(text, baseOffset) {
 export const DESKTOP_CSS_WIDTH = 1024;
 export const MOBILE_CSS_WIDTH = 320;
 export const CARD_SURFACE_PROPS = ["border", "border-color", "border-width", "border-style", "background", "background-color", "box-shadow"];
-const CARD_SURFACE_PROP_SET = new Set(CARD_SURFACE_PROPS);
 const RADIUS_PROPS = [
   "border-radius",
   "border-top-left-radius",
@@ -1243,7 +1279,6 @@ const RESPONSIVE_RISK_PROPS = new Set([
 ]);
 
 export const isSurfaceDeclValue = (val) => Boolean(val && !/^(?:none|0|0px|transparent)$/i.test(val.trim()));
-export const isCardSurfaceDecl = (decl) => CARD_SURFACE_PROP_SET.has(decl.prop) && isSurfaceDeclValue(decl.value);
 
 export function createCssContext(fileId = 0) {
   return {
@@ -1257,6 +1292,8 @@ export function createCssContext(fileId = 0) {
 
 const NUMBER_RE = /^\d+(?:\.\d+)?$/;
 
+export { qualifyAnonLayers };
+
 function declNoShrinkValue(decl) {
   if (!decl) return null;
   if (decl.prop === "flex-shrink") {
@@ -1266,8 +1303,11 @@ function declNoShrinkValue(decl) {
   if (decl.prop === "flex") {
     const v = decl.value.trim().toLowerCase();
     if (v === "none") return true;
+    if (/^(?:inherit|unset|revert(?:-layer)?)$/.test(v) || /\bvar\(/i.test(v)) return null;
     const parts = splitTopLevel(v, /\s/);
-    return parts.length >= 2 && NUMBER_RE.test(parts[0]) && NUMBER_RE.test(parts[1]) ? parseFloat(parts[1]) === 0 : null;
+    if (parts.length === 1) return false;
+    if (parts.length >= 2 && NUMBER_RE.test(parts[0])) return NUMBER_RE.test(parts[1]) ? parseFloat(parts[1]) === 0 : false;
+    return null;
   }
   return null;
 }
@@ -1400,13 +1440,35 @@ export function collectCssContext(blocks, ctx = createCssContext(), ruleFilter =
   return ctx;
 }
 
-function combinedLayerOrder(cssLayers) {
+export const applyEdgeLayer = (layerName, edgeLayer) =>
+  edgeLayer ? (layerName ? `${edgeLayer}.${layerName}` : edgeLayer) : layerName;
+
+// Returns 0 = miss, 1 = unconditional match, 2 = conditional match.
+function matchEntryAtWidth(entry, edgeBranches, edgeConditional, widthPx) {
+  if (!branchContainsWidth(entry, widthPx)) return 0;
+  if (!edgeBranches) return entry.conditional || edgeConditional ? 2 : 1;
+  let matched = false;
+  for (let i = 0; i < edgeBranches.length; i++) {
+    const eb = edgeBranches[i];
+    if (!branchContainsWidth(eb, widthPx)) continue;
+    if (!entry.conditional && !eb.conditional && !edgeConditional) return 1;
+    matched = true;
+  }
+  return matched ? 2 : 0;
+}
+
+function combinedLayerOrder(cssLayers, orderedOnly = false) {
   let seen = null;
-  for (const { ctx } of cssLayers) {
+  for (const { ctx, sourceGroup, edgeLayer = "" } of cssLayers) {
+    if (orderedOnly && sourceGroup === 0) continue;
+    if (edgeLayer) {
+      seen ??= new Set();
+      seen.add(edgeLayer);
+    }
     if (!ctx?.layerOrder?.length) continue;
     seen ??= new Set();
     for (const name of ctx.layerOrder) {
-      if (name) seen.add(name);
+      if (name) seen.add(applyEdgeLayer(name, edgeLayer));
     }
   }
   return seen ? [...seen] : null;
@@ -1414,37 +1476,47 @@ function combinedLayerOrder(cssLayers) {
 
 function resolveActiveDecls(active, cssLayers) {
   if (!active.length) return null;
-  const rankMap = active.some((a) => a.entry.layer) ? buildLayerRankMap(combinedLayerOrder(cssLayers)) : null;
+  const rankMap = active.some((a) => a.layerName) ? buildLayerRankMap(combinedLayerOrder(cssLayers, true)) : null;
   active.sort((a, b) => a.sourceGroup - b.sourceGroup || a.entry.seq - b.entry.seq);
   const byProp = new Map();
   const seqRef = { value: 0 };
-  for (const { entry, specificity, sourceGroup } of active) {
-    applyWinningDecls(byProp, entry.decls, seqRef, { layerRank: layerRankOf(entry.layer, rankMap), specificity, sourceGroup }, true);
+  for (const { entry, layerName, specificity, sourceGroup } of active) {
+    applyWinningDecls(byProp, entry.decls, seqRef, { layerRank: layerRankOf(layerName, rankMap), specificity, sourceGroup }, true);
   }
   return byProp;
 }
 
-function collectActiveClassEntries(classes, cssLayers, widthPx, { specificity = 0 } = {}) {
-  const active = [];
-  for (const { ctx, sourceGroup } of cssLayers) {
-    const map = ctx?.classes;
+function pushMatchedEntries(out, classes, cssLayers, widthPx, bucket, specificity, { skipConditional = false, filter = null } = {}) {
+  if (!classes?.size) return;
+  for (const { ctx, sourceGroup, edgeBranches = null, edgeLayer = "", edgeConditional = false } of cssLayers) {
+    const map = ctx?.[bucket];
     if (!map?.size) continue;
     for (const cls of classes) {
       const entries = map.get(cls);
       if (!entries) continue;
       for (const entry of entries) {
-        if (!branchContainsWidth(entry, widthPx)) continue;
-        active.push({ sourceGroup, fileId: ctx.fileId ?? 0, specificity, entry });
+        if (filter && !filter(entry)) continue;
+        const hit = matchEntryAtWidth(entry, edgeBranches, edgeConditional, widthPx);
+        if (!hit || (skipConditional && hit === 2)) continue;
+        out.push({
+          sourceGroup,
+          fileId: ctx.fileId ?? 0,
+          specificity,
+          entry,
+          conditional: hit === 2,
+          layerName: applyEdgeLayer(entry.layer ?? "", edgeLayer),
+        });
       }
     }
   }
-  return active;
 }
 
-/** Resolve active CSS declarations for `classes` at `widthPx` across `{ ctx, sourceGroup }` layers. */
+/** Resolve active CSS declarations for `classes` at `widthPx` across `{ ctx, sourceGroup, edgeBranches, edgeLayer, edgeConditional }` layers. */
 export function resolveCssClassDecls(classes, cssLayers, widthPx) {
   if (!cssLayers?.length) return null;
-  return resolveActiveDecls(collectActiveClassEntries(classes, cssLayers, widthPx), cssLayers);
+  const active = [];
+  pushMatchedEntries(active, classes, cssLayers, widthPx, "classes", 0, { skipConditional: true });
+  return resolveActiveDecls(active, cssLayers);
 }
 
 const makeShrinkCandidate = (noShrink, overrides) => ({
@@ -1473,11 +1545,16 @@ function pushTwIconShrinkCandidates(out, itemClasses) {
   }
 }
 
-function areIconCandidatesIncomparable(a, b) {
+const isSubLayer = (sub, parent) => sub.length > parent.length && sub.startsWith(parent) && sub[parent.length] === ".";
+
+function areIconCandidatesIncomparable(a, b, orderedRanks) {
+  if ((a.layerName === "") !== (b.layerName === "")) return false;
   if (a.sourceGroup !== 0 || b.sourceGroup !== 0 || a.fileId === b.fileId) return false;
   if (a.important !== b.important || a.inline !== b.inline) return false;
-  if (isAnonymousLayer(a.layerName) || isAnonymousLayer(b.layerName)) return true;
-  return a.layerRank === b.layerRank && a.specificity === b.specificity;
+  if (a.layerName === b.layerName) return a.specificity === b.specificity;
+  if (isSubLayer(a.layerName, b.layerName) || isSubLayer(b.layerName, a.layerName)) return false;
+  if (orderedRanks?.has(a.layerName) && orderedRanks?.has(b.layerName)) return false;
+  return true;
 }
 
 /** Resolve effective icon `flex-shrink` / `flex` across inline style, Tailwind utilities, item classes, and parent icon selectors. */
@@ -1492,45 +1569,81 @@ export function resolveIconNoShrink({ itemClasses, itemInline = [], buttonClasse
   }
   pushTwIconShrinkCandidates(candidates, itemClasses);
 
+  let orderedRanks = null;
   if (cssLayers?.length) {
-    const entries = collectActiveClassEntries(itemClasses ?? [], cssLayers, widthPx, { specificity: 1 });
+    const entries = [];
+    pushMatchedEntries(entries, itemClasses, cssLayers, widthPx, "classes", 1);
     if (itemTag && buttonClasses?.size) {
-      for (const { ctx, sourceGroup } of cssLayers) {
-        const icons = ctx?.icons;
-        if (!icons?.size) continue;
-        for (const cls of buttonClasses) {
-          const list = icons.get(cls);
-          if (!list) continue;
-          for (const entry of list) {
-            if (!branchContainsWidth(entry, widthPx)) continue;
-            if (entry.tag !== itemTag || (entry.direct && !isDirectChild)) continue;
-            entries.push({ sourceGroup, fileId: ctx.fileId ?? 0, specificity: 2, entry });
-          }
-        }
-      }
+      pushMatchedEntries(entries, buttonClasses, cssLayers, widthPx, "icons", 2, {
+        filter: (entry) => entry.tag === itemTag && (!entry.direct || isDirectChild),
+      });
     }
-    const rankMap = entries.some((e) => e.entry.layer) ? buildLayerRankMap(combinedLayerOrder(cssLayers)) : null;
-    for (const { sourceGroup, fileId, specificity, entry } of entries) {
-      const layerName = entry.layer ?? "";
-      const layerRank = layerRankOf(layerName, rankMap);
+    const hasLayers = entries.some((e) => e.layerName);
+    orderedRanks = hasLayers ? buildLayerRankMap(combinedLayerOrder(cssLayers, true)) : null;
+    let fullRanks = null;
+    let hasUnordered = false;
+    const getLayerRank = (layerName) => {
+      if (!layerName) return Infinity;
+      if (orderedRanks?.has(layerName)) return orderedRanks.get(layerName);
+      if (fullRanks === null) {
+        hasUnordered = cssLayers.some((l) => l.sourceGroup === 0);
+        fullRanks = hasUnordered ? buildLayerRankMap(combinedLayerOrder(cssLayers, false)) : orderedRanks;
+      }
+      return layerRankOf(layerName, fullRanks);
+    };
+    for (const { sourceGroup, fileId, specificity, entry, conditional, layerName } of entries) {
+      const layerRank = getLayerRank(layerName);
       for (const d of entry.decls) {
         if (d.prop !== "flex-shrink" && d.prop !== "flex") continue;
         const noShrink = declNoShrinkValue(d);
-        if (noShrink === null || (entry.conditional && noShrink === true)) continue;
+        if (noShrink === null || (conditional && noShrink === true)) continue;
         candidates.push(makeShrinkCandidate(noShrink, { important: Boolean(d.important), layerRank, layerName, specificity, sourceGroup, fileId, order: d.offset ?? 0 }));
       }
     }
   }
 
   if (!candidates.length) return null;
+  return resolveIconCandidates(candidates, orderedRanks);
+}
+
+function resolveIconCandidates(candidates, orderedRanks) {
+  let maxTier = -1;
+  let orderedWinner = null;
+  const unorderedByFile = new Map();
   for (let i = 0; i < candidates.length; i++) {
-    const a = candidates[i];
+    const c = candidates[i];
+    const tier = (c.important ? 2 : 0) + (c.inline ? 1 : 0);
+    if (tier < maxTier) continue;
+    if (tier > maxTier) {
+      maxTier = tier;
+      orderedWinner = null;
+      unorderedByFile.clear();
+    }
+    if (c.sourceGroup !== 0) {
+      if (!orderedWinner || compareDeclBeats(orderedWinner, c)) orderedWinner = c;
+    } else {
+      let byLayer = unorderedByFile.get(c.fileId);
+      if (!byLayer) {
+        byLayer = new Map();
+        unorderedByFile.set(c.fileId, byLayer);
+      }
+      const prev = byLayer.get(c.layerName);
+      if (!prev || compareDeclBeats(prev, c)) byLayer.set(c.layerName, c);
+    }
+  }
+  const survivors = [];
+  if (orderedWinner) survivors.push(orderedWinner);
+  for (const byLayer of unorderedByFile.values()) {
+    for (const w of byLayer.values()) survivors.push(w);
+  }
+  for (let i = 0; i < survivors.length; i++) {
+    const a = survivors[i];
     if (a.noShrink === true) continue;
     let dominated = false;
-    for (let j = 0; j < candidates.length; j++) {
+    for (let j = 0; j < survivors.length; j++) {
       if (i === j) continue;
-      const b = candidates[j];
-      if (areIconCandidatesIncomparable(a, b)) continue;
+      const b = survivors[j];
+      if (areIconCandidatesIncomparable(a, b, orderedRanks)) continue;
       if (compareDeclBeats(a, b)) {
         if (compareDeclBeats(b, a) && j < i) continue;
         dominated = true;
@@ -1555,10 +1668,7 @@ function hasVisibleBorder(byProp) {
   const styleDecl = pickWinningProp(byProp, "border-style", "border");
   const widthDecl = pickWinningProp(byProp, "border-width", "border");
   const colorDecl = pickWinningProp(byProp, "border-color", "border");
-  if (bDecl && /\bvar\(/i.test(bDecl.value) && styleDecl === bDecl && widthDecl === bDecl && colorDecl === bDecl) return true;
   if (!styleDecl) return false;
-  const styleVal = styleDecl === bDecl ? parsedBorder.style : styleDecl.value.trim().toLowerCase();
-  if (!styleVal || styleVal === "none" || styleVal === "hidden") return false;
   if (widthDecl) {
     const widthPx =
       widthDecl === bDecl
@@ -1570,16 +1680,29 @@ function hasVisibleBorder(byProp) {
     const colorVal = colorDecl === bDecl ? parsedBorder.color : colorDecl.value.trim();
     if (/^transparent$/i.test(colorVal)) return false;
   }
+  const styleVal = styleDecl === bDecl ? parsedBorder.style : styleDecl.value.trim().toLowerCase();
+  if (styleVal === "none" || styleVal === "hidden") return false;
+  if (!styleVal) return Boolean(styleDecl === bDecl && /\bvar\(/i.test(bDecl.value));
   return true;
 }
 
-export function isCssSurfaceCard(byProp) {
-  if (!byProp) return false;
-  const hasSurface =
+const hasCardSurface = (byProp) =>
+  Boolean(
     isSurfaceDeclValue(pickWinningProp(byProp, "background-color", "background")?.value) ||
-    hasVisibleBorder(byProp) ||
-    isSurfaceDeclValue(byProp.get("box-shadow")?.value);
-  if (!hasSurface) return false;
+      hasVisibleBorder(byProp) ||
+      isSurfaceDeclValue(byProp.get("box-shadow")?.value),
+  );
+
+const SURFACE_PROP_RE = /^(?:background(?:-color)?|border(?:-(?:style|width|color))?|box-shadow)$/;
+
+/** Check whether a declaration array creates a visible card surface after cascade merging. */
+export function hasCardSurfaceDecls(decls) {
+  if (!decls?.some((d) => SURFACE_PROP_RE.test(d.prop))) return false;
+  return hasCardSurface(winningDecls(decls));
+}
+
+export function isCssSurfaceCard(byProp) {
+  if (!byProp || !hasCardSurface(byProp)) return false;
   const radiusDecls = RADIUS_PROPS.map((prop) => byProp.get(prop)).filter(Boolean).sort((a, b) => a.order - b.order);
   if (!hasNonZeroRadius(radiusDecls, false)) return false;
   const r = byProp.get("border-radius")?.value;
@@ -1635,6 +1758,89 @@ class DeclMaxHeap {
 
 const cmpSweepPoint = (ax, aSide, bx, bSide) => ax - bx || aSide - bSide;
 
+function sweepSelector(sel, entries, checkNowrap, state) {
+  const { emittedGridOffsets, gridMetricsCache, offendingByWsOffset, emit } = state;
+  const events = [];
+  for (const e of entries) {
+    events.push({ x: e.lo, side: e.loSide, kind: 1, entry: e });
+    events.push({ x: e.hi, side: e.hiSide, kind: -1, entry: e });
+  }
+  events.sort((a, b) => cmpSweepPoint(a.x, a.side, b.x, b.side) || a.kind - b.kind);
+
+  const activeIds = new Set();
+  const heaps = new Map();
+  const byProp = new Map();
+  let ei = 0;
+  while (ei < events.length) {
+    const { x: curX, side: curSide } = events[ei];
+    while (ei < events.length && events[ei].x === curX && events[ei].side === curSide) {
+      const ev = events[ei++];
+      if (ev.kind === 1) {
+        activeIds.add(ev.entry.id);
+        for (const d of ev.entry.decls) {
+          let heap = heaps.get(d.prop);
+          if (!heap) {
+            heap = new DeclMaxHeap();
+            heaps.set(d.prop, heap);
+          }
+          heap.push({
+            ...d,
+            order: d.offset ?? 0,
+            hi: ev.entry.hi,
+            layerRank: ev.entry.layerRank,
+            entryId: ev.entry.id,
+          });
+        }
+      } else {
+        activeIds.delete(ev.entry.id);
+      }
+    }
+    if (ei >= events.length || !activeIds.size) continue;
+    const { x: nextX, side: nextSide } = events[ei];
+    if (cmpSweepPoint(curX, curSide, nextX, nextSide) >= 0) continue;
+    if (!(nextX > MOBILE_CSS_WIDTH || (nextX === MOBILE_CSS_WIDTH && nextSide === 1))) continue;
+
+    byProp.clear();
+    for (const [prop, heap] of heaps) {
+      const top = heap.peekValid(activeIds);
+      if (top) byProp.set(prop, top);
+    }
+
+    const wMin = curX < MOBILE_CSS_WIDTH ? MOBILE_CSS_WIDTH : curX;
+    const shapedByMedia = curX > 0 || nextX < Infinity;
+    const cols = byProp.get("grid-template-columns");
+    if (cols && !emittedGridOffsets.has(cols.offset) && isGridDisplay(byProp.get("display")?.value?.trim().toLowerCase()) && !isScrollableDecl(byProp)) {
+      let metrics = gridMetricsCache.get(cols.offset);
+      if (!metrics) {
+        metrics = gridTemplateMinWidthPx(cols.value);
+        gridMetricsCache.set(cols.offset, metrics);
+      }
+      const totalMinPx = metrics.minPx + Math.max(0, metrics.tracks - 1) * effectiveColumnGapPx(byProp);
+      const overflows = (cols.hi === Infinity && metrics.tracks >= 4 && totalMinPx > 700) || (shapedByMedia && metrics.tracks >= 2 && totalMinPx > wMin);
+      if (overflows) {
+        emittedGridOffsets.add(cols.offset);
+        emit(
+          cols.offset,
+          "tight-label-box",
+          "review",
+          `CSS grid has ${metrics.tracks} tracks summing to ${Math.round(totalMinPx)}px minimum without horizontal scroll.`,
+          RULE_REMEDIES["tight-label-box"].cssGrid,
+        );
+      }
+    }
+
+    if (!checkNowrap || !(curX < 760 || (curX === 760 && curSide === -1))) continue;
+    const ws = byProp.get("white-space");
+    if (!ws || ws.hi > 760 || !isNowrapDecl(ws) || hasWorkingEllipsisDecl(byProp) || isScrollableDecl(byProp)) continue;
+    let set = offendingByWsOffset.get(ws.offset);
+    if (!set) {
+      set = new Set();
+      offendingByWsOffset.set(ws.offset, set);
+    }
+    set.add(sel);
+  }
+}
+
 /** Check plain-CSS rules for wide fixed grids (desktop and mobile) and mobile nowrap controls. */
 export function checkCssResponsiveRisks(blocks, ruleFilter, emit) {
   if (ruleFilter && !ruleFilter.has("tight-label-box")) return;
@@ -1661,6 +1867,7 @@ export function checkCssResponsiveRisks(blocks, ruleFilter, emit) {
           loSide: branch.loOpen ? 1 : -1,
           hi: branch.hi,
           hiSide: branch.hiOpen ? -1 : 1,
+          conditional: branch.conditional,
           layerRank,
           decls,
         });
@@ -1668,95 +1875,34 @@ export function checkCssResponsiveRisks(blocks, ruleFilter, emit) {
     }
   }
 
-  const emittedGridOffsets = new Set();
-  const gridMetricsCache = new Map();
-  const offendingByWsOffset = new Map();
+  const state = {
+    emittedGridOffsets: new Set(),
+    gridMetricsCache: new Map(),
+    offendingByWsOffset: new Map(),
+    emit,
+  };
 
   for (const [sel, entries] of bySelector) {
-    if (!entries.some((e) => e.decls.some(isRiskDecl))) continue;
-    const checkNowrap = CONTROL_SELECTOR_RE.test(sel) && !NOT_CONTROL_CONTAINER_RE.test(sel);
-    const events = [];
+    let hasUncondRisk = false;
+    let hasCondRisk = false;
+    let hasAnyCond = false;
     for (const e of entries) {
-      events.push({ x: e.lo, side: e.loSide, kind: 1, entry: e });
-      events.push({ x: e.hi, side: e.hiSide, kind: -1, entry: e });
+      if (e.conditional) hasAnyCond = true;
+      if (!e.decls.some(isRiskDecl)) continue;
+      if (e.conditional) hasCondRisk = true;
+      else hasUncondRisk = true;
     }
-    events.sort((a, b) => cmpSweepPoint(a.x, a.side, b.x, b.side) || a.kind - b.kind);
-
-    const activeIds = new Set();
-    const heaps = new Map();
-    const byProp = new Map();
-    let ei = 0;
-    while (ei < events.length) {
-      const { x: curX, side: curSide } = events[ei];
-      while (ei < events.length && events[ei].x === curX && events[ei].side === curSide) {
-        const ev = events[ei++];
-        if (ev.kind === 1) {
-          activeIds.add(ev.entry.id);
-          for (const d of ev.entry.decls) {
-            let heap = heaps.get(d.prop);
-            if (!heap) {
-              heap = new DeclMaxHeap();
-              heaps.set(d.prop, heap);
-            }
-            heap.push({
-              ...d,
-              order: d.offset ?? 0,
-              hi: ev.entry.hi,
-              layerRank: ev.entry.layerRank,
-              entryId: ev.entry.id,
-            });
-          }
-        } else {
-          activeIds.delete(ev.entry.id);
-        }
-      }
-      if (ei >= events.length || !activeIds.size) continue;
-      const { x: nextX, side: nextSide } = events[ei];
-      if (cmpSweepPoint(curX, curSide, nextX, nextSide) >= 0) continue;
-      if (!(nextX > MOBILE_CSS_WIDTH || (nextX === MOBILE_CSS_WIDTH && nextSide === 1))) continue;
-
-      byProp.clear();
-      for (const [prop, heap] of heaps) {
-        const top = heap.peekValid(activeIds);
-        if (top) byProp.set(prop, top);
-      }
-
-      const wMin = curX < MOBILE_CSS_WIDTH ? MOBILE_CSS_WIDTH : curX;
-      const shapedByMedia = curX > 0 || nextX < Infinity;
-      const cols = byProp.get("grid-template-columns");
-      if (cols && !emittedGridOffsets.has(cols.offset) && isGridDisplay(byProp.get("display")?.value?.trim().toLowerCase()) && !isScrollableDecl(byProp)) {
-        let metrics = gridMetricsCache.get(cols.offset);
-        if (!metrics) {
-          metrics = gridTemplateMinWidthPx(cols.value);
-          gridMetricsCache.set(cols.offset, metrics);
-        }
-        const totalMinPx = metrics.minPx + Math.max(0, metrics.tracks - 1) * effectiveColumnGapPx(byProp);
-        const overflows = (cols.hi === Infinity && metrics.tracks >= 4 && totalMinPx > 700) || (shapedByMedia && metrics.tracks >= 2 && totalMinPx > wMin);
-        if (overflows) {
-          emittedGridOffsets.add(cols.offset);
-          emit(
-            cols.offset,
-            "tight-label-box",
-            "review",
-            `CSS grid has ${metrics.tracks} tracks summing to ${Math.round(totalMinPx)}px minimum without horizontal scroll.`,
-            RULE_REMEDIES["tight-label-box"].cssGrid,
-          );
-        }
-      }
-
-      if (!checkNowrap || !(curX < 760 || (curX === 760 && curSide === -1))) continue;
-      const ws = byProp.get("white-space");
-      if (!ws || ws.hi > 760 || !isNowrapDecl(ws) || hasWorkingEllipsisDecl(byProp) || isScrollableDecl(byProp)) continue;
-      let set = offendingByWsOffset.get(ws.offset);
-      if (!set) {
-        set = new Set();
-        offendingByWsOffset.set(ws.offset, set);
-      }
-      set.add(sel);
+    if (!hasUncondRisk && !hasCondRisk) continue;
+    const checkNowrap = CONTROL_SELECTOR_RE.test(sel) && !NOT_CONTROL_CONTAINER_RE.test(sel);
+    if (hasUncondRisk) {
+      sweepSelector(sel, hasAnyCond ? entries.filter((e) => !e.conditional) : entries, checkNowrap, state);
+    }
+    if (hasCondRisk) {
+      sweepSelector(sel, entries, checkNowrap, state);
     }
   }
 
-  for (const [offset, sels] of offendingByWsOffset) {
+  for (const [offset, sels] of state.offendingByWsOffset) {
     emit(
       offset,
       "tight-label-box",
