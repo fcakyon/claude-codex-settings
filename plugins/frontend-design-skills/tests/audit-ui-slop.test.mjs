@@ -1983,6 +1983,7 @@ export function Popup() {
 }
 `,
     "apps/web/src/Controls.tsx": `
+import { Icon } from "./ui";
 function BareIcon() {
   return <svg viewBox="0 0 24 24" />;
 }
@@ -2017,21 +2018,97 @@ export function Controls({ loading }) {
     findings.map((f) => `${path.basename(f.file)}:${f.line}:${f.rule}`),
     [
       "popup.tsx:6:flex-icon-shrink",
-      "Controls.tsx:8:flex-icon-shrink",
       "Controls.tsx:9:flex-icon-shrink",
       "Controls.tsx:10:flex-icon-shrink",
       "Controls.tsx:11:flex-icon-shrink",
-      "Controls.tsx:16:flex-icon-shrink",
-      "Controls.tsx:18:flex-icon-shrink",
-      "Controls.tsx:23:text-only-feature-grid",
+      "Controls.tsx:12:flex-icon-shrink",
+      "Controls.tsx:17:flex-icon-shrink",
+      "Controls.tsx:19:flex-icon-shrink",
+      "Controls.tsx:24:text-only-feature-grid",
       "styles.css:26:tight-label-box",
       "styles.css:32:tight-label-box",
       "styles.css:33:tight-label-box",
       "styles.css:37:tight-label-box",
     ],
   );
-  const modFinding = findings.find((f) => f.file.endsWith("Controls.tsx") && f.line === 8);
+  const modFinding = findings.find((f) => f.file.endsWith("Controls.tsx") && f.line === 9);
   assert.match(modFinding.example, /flex: 0 0 auto/);
+});
+
+test("cascade intervals, layers, nesting, target specificity, import binding, dedup, and visibility", (t) => {
+  const { findings } = runAudit(t, {
+    "styles.css": `
+@layer base, utility;
+.mid-grid { display: grid; grid-template-columns: repeat(4, 200px); }
+@media (max-width: 399px) { .mid-grid { overflow-x: auto; } }
+@media (min-width: 400px) and (max-width: 700px) { .mid-grid { overflow: hidden; } }
+.img-tab { display: flex; white-space: nowrap; }
+.img-tab > img { flex-shrink: 0; }
+.spec-tab { display: flex; white-space: nowrap; }
+.spec-tab > svg { flex-shrink: 1; }
+.ic { flex-shrink: 0; }
+.print-tab { display: flex; white-space: nowrap; }
+@media print { .print-tab svg { flex-shrink: 0; } }
+.layer-tab { display: flex; white-space: nowrap; }
+@layer utility { .layer-tab svg { flex-shrink: 1; } }
+@layer base { .layer-tab svg { flex-shrink: 0; } }
+.nested-tab {
+  @media (max-width: 760px) { white-space: nowrap; }
+  white-space: normal;
+}
+.bg-grid { display: grid; grid-template-columns: 1fr 1fr; }
+.bg-card { border-radius: 12px; background-color: red; }
+.bg-reset { background: none; }
+`,
+    "apps/web/src/ui.tsx": `export function Icon() { return <svg className="ic" />; }`,
+    "apps/web/src/AnonIcon.tsx": `export default function () { return <svg className="ic" />; }`,
+    "apps/ext/src/bare.tsx": `export function Icon() { return <svg />; }`,
+    "apps/web/src/App.tsx": `
+import { Icon } from "../../ext/src/bare";
+import AnonIcon from "./AnonIcon";
+export function App() {
+  return (
+    <div>
+      <button className="img-tab"><svg /><span>ImgOnly</span></button>
+      <button className="spec-tab"><svg className="ic" /><span>SpecLost</span></button>
+      <button className="print-tab"><svg /><span>Print</span></button>
+      <button className="layer-tab"><svg /><span>Layer</span></button>
+      <button className="inline-flex items-center whitespace-nowrap"><Icon /><span>WrongApp</span></button>
+      <button className="inline-flex items-center whitespace-nowrap"><AnonIcon /><span>AnonProtected</span></button>
+      <button className="inline-flex items-center whitespace-nowrap"><AnonIcon /><span>Ok</span></button><button className="inline-flex items-center whitespace-nowrap"><svg /><span>Bare</span></button>
+      <button className="inline-flex items-center whitespace-nowrap"><svg hidden /><span>HiddenIcon</span></button>
+      <button className="inline-flex items-center whitespace-nowrap"><svg /><span hidden>HiddenLabel</span></button>
+      <div className="bg-grid">
+        <div className="bg-card bg-reset"><h2>One</h2><p>Reset.</p></div>
+        <div className="bg-card bg-reset"><h2>Two</h2><p>Reset.</p></div>
+      </div>
+    </div>
+  );
+}
+`,
+  });
+  assert.deepEqual(
+    findings.map((f) => `${path.basename(f.file)}:${f.line}:${f.rule}`),
+    [
+      "App.tsx:7:flex-icon-shrink",
+      "App.tsx:8:flex-icon-shrink",
+      "App.tsx:9:flex-icon-shrink",
+      "App.tsx:10:flex-icon-shrink",
+      "App.tsx:11:flex-icon-shrink",
+      "App.tsx:13:flex-icon-shrink",
+      "styles.css:3:tight-label-box",
+    ],
+  );
+});
+
+test("600 media rules on one selector stay fast", (t) => {
+  const rules = Array.from({ length: 600 }, (_, i) => `@media (max-width: ${400 + i}px) { .many { white-space: nowrap; } }`);
+  rules.push("@media (max-width: 1200px) { .many { white-space: normal; } }");
+  const start = performance.now();
+  const { findings } = runAudit(t, { "many.css": rules.join("\n") }, { rules: ["tight-label-box"] });
+  const elapsedMs = performance.now() - start;
+  assert.deepEqual(findings, []);
+  assert.ok(elapsedMs < 500, `expected <500ms, got ${elapsedMs.toFixed(1)}ms`);
 });
 
 test("--rule pulsing-kicker-badge runs plain eyebrow checks in isolation", (t) => {

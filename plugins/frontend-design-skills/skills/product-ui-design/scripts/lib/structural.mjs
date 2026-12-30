@@ -44,7 +44,6 @@ import {
   TW_TOKEN_RE,
 } from "./constants.mjs";
 import {
-  appendContextEntry,
   countGridTemplateTracks,
   DESKTOP_CSS_WIDTH,
   isCardSurfaceDecl,
@@ -55,6 +54,7 @@ import {
   parseLengthPx,
   pickWinningProp,
   resolveCssClassDecls,
+  resolveIconNoShrink,
   resolveNoShrinkDecls,
   splitTopLevel,
   stripVariantPrefix,
@@ -1107,13 +1107,12 @@ function isHiddenAttr(tagText) {
   return /\shidden(?:\s*=\s*(?:["'][^"']*["']|\{\s*true\s*\}|hidden\b)|(?=\s+(?:[A-Za-z_:@]|$)|\s*\/?>))/i.test(tagText);
 }
 
-function isHiddenAtBase(node, { skipConditional = true, classes = null, inline = null } = {}) {
+function isVisuallyHiddenAtBase(node, { skipConditional = true, classes = null, inline = null } = {}) {
   const cacheable = skipConditional && classes === null && inline === null;
-  if (cacheable && node._hiddenAtBase !== undefined) return node._hiddenAtBase;
+  if (cacheable && node._visuallyHiddenAtBase !== undefined) return node._visuallyHiddenAtBase;
   inline ??= getNodeInlineDecls(node);
-  let result = false;
+  let result;
   if (
-    isAriaHiddenAttr(node.tagText) ||
     isHiddenAttr(node.tagText) ||
     inline.some(
       (d) =>
@@ -1147,6 +1146,14 @@ function isHiddenAtBase(node, { skipConditional = true, classes = null, inline =
       })();
     result = ["hidden", "invisible", "opacity-0", "sr-only", "visually-hidden"].some((cls) => active.has(cls));
   }
+  if (cacheable) node._visuallyHiddenAtBase = result;
+  return result;
+}
+
+function isHiddenAtBase(node, { skipConditional = true, classes = null, inline = null } = {}) {
+  const cacheable = skipConditional && classes === null && inline === null;
+  if (cacheable && node._hiddenAtBase !== undefined) return node._hiddenAtBase;
+  const result = isAriaHiddenAttr(node.tagText) || isVisuallyHiddenAtBase(node, { skipConditional, classes, inline });
   if (cacheable) node._hiddenAtBase = result;
   return result;
 }
@@ -1885,46 +1892,89 @@ const CONCRETE_ICON_ROOT_TAGS = new Set(["svg", "img", "span", "div"]);
 const LOCAL_ICON_NAME_SRC = "Icon|[A-Z][A-Za-z0-9]*(?:Icon|Logo|Mark)";
 const LOCAL_ICON_NAME_RE = new RegExp(`^(?:${LOCAL_ICON_NAME_SRC})$`);
 const LOCAL_ICON_DEF_RE = new RegExp(
-  `(?:^|[;\\n])\\s*(export\\s+(?:default\\s+)?)?(?:function\\s+(${LOCAL_ICON_NAME_SRC})\\s*\\(|const\\s+(${LOCAL_ICON_NAME_SRC})\\s*(?::[^=]+)?=\\s*(?:\\([^)]*\\)|[A-Za-z_$][\\w$]*)\\s*=>)`,
+  `(?:^|[;\\n])\\s*(export\\s+(?:default\\s+)?)?(?:function\\s+(${LOCAL_ICON_NAME_SRC})?\\s*\\(|const\\s+(${LOCAL_ICON_NAME_SRC})\\s*(?::[^=]+)?=\\s*(?:\\([^)]*\\)|[A-Za-z_$][\\w$]*)\\s*=>)`,
   "g",
 );
+const ANON_DEFAULT_ARROW_RE = /(?:^|[;\n])\s*export\s+default\s*(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/g;
+const RELATIVE_IMPORT_RE = /(?:^|[;\n])\s*import\s+(?!type\s)([^{;\n]*(?:\{[^}]*\})?[^{;\n]*?)\s+from\s+["'](\.[^"']+)["']/g;
+const NAMED_EXPORT_RE = /(?:^|[;\n])\s*export\s*\{([^}]+)\}(?!\s*from\b)/g;
+const DEFAULT_EXPORT_IDENT_RE = /(?:^|[;\n])\s*export\s+default\s+([A-Za-z_$][\w$]*)\s*(?:;|$|\n)/g;
 
-function hasElementOwnNoShrink(node, cssLayers) {
+function parseNamedSpecifiers(body) {
+  const pairs = [];
+  for (const raw of body.split(",")) {
+    const item = raw.trim();
+    if (!item || /^type\s+/.test(item)) continue;
+    const parts = item.split(/\s+as\s+/);
+    const source = parts[0].trim();
+    const alias = (parts[1] ?? parts[0]).trim();
+    if (source && alias) pairs.push([source, alias]);
+  }
+  return pairs;
+}
+
+function extractRelativeImports(masked) {
+  const imports = new Map();
+  for (const m of masked.matchAll(RELATIVE_IMPORT_RE)) {
+    const clause = m[1].trim();
+    const spec = m[2];
+    const braceStart = clause.indexOf("{");
+    const defaultPart = (braceStart === -1 ? clause : clause.slice(0, braceStart)).replace(/,/g, "").trim();
+    if (/^[A-Za-z_$][\w$]*$/.test(defaultPart)) imports.set(defaultPart, { spec, importedName: "default" });
+    if (braceStart !== -1) {
+      const braceEnd = clause.indexOf("}", braceStart);
+      if (braceEnd !== -1) {
+        for (const [importedName, localName] of parseNamedSpecifiers(clause.slice(braceStart + 1, braceEnd))) {
+          imports.set(localName, { spec, importedName });
+        }
+      }
+    }
+  }
+  return imports;
+}
+
+function hasElementOwnNoShrink(node, cssLayers, { buttonClasses = null, itemTag = null, isDirectChild = false } = {}) {
   const inlineRes = resolveNoShrinkDecls(getNodeInlineDecls(node));
   if (inlineRes !== null) return inlineRes;
   const itemClasses = labelBoxClasses(node, "");
   if (itemClasses.has("shrink-0") || itemClasses.has("flex-none")) return true;
-  return resolveNoShrinkDecls(resolveCssClassDecls(itemClasses, cssLayers, MOBILE_CSS_WIDTH, "classes"));
+  return resolveIconNoShrink(itemClasses, buttonClasses, itemTag, isDirectChild, cssLayers, MOBILE_CSS_WIDTH);
 }
 
-function collectLocalIconComponents(masked, ext, fileName, roots, cssLayers, iconCompProtection) {
+function collectLocalIconComponents(masked, ext, fileName, roots, cssLayers, fileExports) {
   const isProtectedRoot = (r) => CONCRETE_ICON_ROOT_TAGS.has(r.tagLow) && hasElementOwnNoShrink(r, cssLayers) === true;
+  const rec = { default: null, named: new Map(), locals: new Map() };
+  fileExports.set(fileName, rec);
   if (!JS_EXTS.has(ext)) {
-    const baseName = fileName.replace(/^.*[/\\]/, "").replace(/\.[^.]+$/, "");
-    if (!LOCAL_ICON_NAME_RE.test(baseName)) return;
     const visibleRoots = roots.filter((r) => r.tagLow !== "style" && r.tagLow !== "script");
-    if (visibleRoots.length > 0) {
-      appendContextEntry(iconCompProtection, baseName, { file: fileName, exported: true, isProtected: visibleRoots.every(isProtectedRoot) });
-    }
+    if (visibleRoots.length > 0) rec.default = visibleRoots.every(isProtectedRoot);
     return;
   }
-  let rootIdx = 0;
+  const defs = [];
   for (const m of masked.matchAll(LOCAL_ICON_DEF_RE)) {
-    const exported = Boolean(m[1]);
-    const name = m[2] ?? m[3];
-    const isFn = Boolean(m[2]);
+    const exportPrefix = m[1] ?? "";
+    const isDefault = /\bdefault\b/.test(exportPrefix);
+    const name = m[2] ?? m[3] ?? "";
+    if (!name && !isDefault) continue;
+    defs.push({ index: m.index, end: m.index + m[0].length, isFn: m[3] === undefined, exported: Boolean(exportPrefix), isDefault, name });
+  }
+  for (const m of masked.matchAll(ANON_DEFAULT_ARROW_RE)) {
+    defs.push({ index: m.index, end: m.index + m[0].length, isFn: false, exported: true, isDefault: true, name: "" });
+  }
+  defs.sort((a, b) => a.index - b.index);
+  let rootIdx = 0;
+  for (const def of defs) {
     let bodyStart = -1;
     let bodyEnd = -1;
-    if (isFn) {
-      const openParen = m.index + m[0].length - 1;
-      const parenEnd = findBalancedEnd(masked, openParen, "(", ")");
+    if (def.isFn) {
+      const parenEnd = findBalancedEnd(masked, def.end - 1, "(", ")");
       if (parenEnd === -1) continue;
       const braceIdx = masked.indexOf("{", parenEnd + 1);
       if (braceIdx === -1 || masked.slice(parenEnd + 1, braceIdx).includes(";")) continue;
       bodyStart = braceIdx + 1;
       bodyEnd = findBalancedEnd(masked, braceIdx, "{", "}");
     } else {
-      let pos = m.index + m[0].length;
+      let pos = def.end;
       while (pos < masked.length && /\s/.test(masked[pos])) pos++;
       const ch = masked[pos];
       if (ch === "{" || ch === "(") {
@@ -1944,11 +1994,26 @@ function collectLocalIconComponents(masked, ext, fileName, roots, cssLayers, ico
       hasRoot = true;
       if (!isProtectedRoot(roots[k])) allProtected = false;
     }
-    if (hasRoot) appendContextEntry(iconCompProtection, name, { file: fileName, exported, isProtected: allProtected });
+    if (!hasRoot) continue;
+    if (def.name) {
+      rec.locals.set(def.name, allProtected);
+      if (def.exported && !def.isDefault) rec.named.set(def.name, allProtected);
+    }
+    if (def.isDefault) rec.default = allProtected;
+  }
+  for (const m of masked.matchAll(DEFAULT_EXPORT_IDENT_RE)) {
+    const val = rec.locals.get(m[1]);
+    if (val !== undefined) rec.default = val;
+  }
+  for (const m of masked.matchAll(NAMED_EXPORT_RE)) {
+    for (const [localName, exportedName] of parseNamedSpecifiers(m[1])) {
+      const val = rec.locals.get(localName);
+      if (val !== undefined) rec.named.set(exportedName, val);
+    }
   }
 }
 
-function checkFlexIconShrink(node, ancestors, iconSymbols, cssLayers, emit) {
+function checkFlexIconShrink(node, ancestors, iconSymbols, cssLayers, emit, getRelativeImports) {
   const isInlineControl =
     INLINE_CONTROL_TAGS.has(node.tagLow) ||
     INLINE_CONTROL_COMPONENTS.has(node.tagName) ||
@@ -1959,7 +2024,7 @@ function checkFlexIconShrink(node, ancestors, iconSymbols, cssLayers, emit) {
   const inline = getNodeInlineDecls(node);
   const flexSrc = baseFlexSource(baseClasses, inline);
   if (flexSrc === "blocked" || baseClasses.has("flex-col") || baseClasses.has("flex-col-reverse") || isInlineFlexColumn(inline)) return;
-  const cssByProp = resolveCssClassDecls(baseClasses, cssLayers, MOBILE_CSS_WIDTH, "classes");
+  const cssByProp = resolveCssClassDecls(baseClasses, cssLayers, MOBILE_CSS_WIDTH);
   if (!isHorizontalFlexAtBase(baseClasses, inline, cssByProp, flexSrc)) return;
   const inlineWs = inline.findLast((d) => d.prop === "white-space")?.value?.trim().toLowerCase();
   const hasNowrap =
@@ -1970,24 +2035,22 @@ function checkFlexIconShrink(node, ancestors, iconSymbols, cssLayers, emit) {
   const parentInGrid =
     Boolean(parent) &&
     (baseGridColumnCount(parent) >= 2 ||
-      isCssMultiColGrid(resolveCssClassDecls(labelBoxClasses(parent, ""), cssLayers, MOBILE_CSS_WIDTH, "classes")));
+      isCssMultiColGrid(resolveCssClassDecls(labelBoxClasses(parent, ""), cssLayers, MOBILE_CSS_WIDTH)));
   if (!hasNowrap && !parentInGrid) return;
   const directIconItems = [];
   for (const ch of unwrapFragments(node.children)) {
+    if (isVisuallyHiddenAtBase(ch)) continue;
     if (isInlineIconName(ch.tagName, iconSymbols)) directIconItems.push(ch);
     else if (isTransparentIconWrapper(ch) && hasDirectInlineIcon(ch, iconSymbols)) directIconItems.push(ch);
   }
   if (!directIconItems.length) return;
-  let buttonIconNoShrink;
   const vulnerable = [];
   for (const item of directIconItems) {
-    const ownRes = hasElementOwnNoShrink(item, cssLayers);
+    const itemTag = item.tagLow === "img" || item.tagName === "Image" ? "img" : isInlineIconName(item.tagName, iconSymbols) ? "svg" : null;
+    const isDirectChild = item.parent === node || item.parent?.tagName === "";
+    const ownRes = hasElementOwnNoShrink(item, cssLayers, { buttonClasses: baseClasses, itemTag, isDirectChild });
     if (ownRes === true) continue;
-    if (ownRes === null && isInlineIconName(item.tagName, iconSymbols)) {
-      buttonIconNoShrink ??= resolveNoShrinkDecls(resolveCssClassDecls(baseClasses, cssLayers, MOBILE_CSS_WIDTH, "icons")) === true;
-      if (buttonIconNoShrink) continue;
-    }
-    if (hasSubtreeVisibleText(node, (n) => n === item || areMutuallyExclusive(n, item))) {
+    if (hasSubtreeVisibleText(node, (n) => n === item || areMutuallyExclusive(n, item) || (n !== node && isVisuallyHiddenAtBase(n)))) {
       vulnerable.push({ item, ownRes });
     }
   }
@@ -2003,7 +2066,7 @@ function checkFlexIconShrink(node, ancestors, iconSymbols, cssLayers, emit) {
     "review",
     `Horizontal flex <${node.tagName}> icon can shrink at narrow widths without \`shrink-0\`.`,
     RULE_REMEDIES["flex-icon-shrink"][flexSrc ? "tw" : "css"],
-    deferIconNames ? { deferIconNames } : null,
+    deferIconNames ? { deferIconNames, imports: getRelativeImports() } : null,
   );
 }
 
@@ -2012,8 +2075,10 @@ export function scanMarkupStructure(masked, ext, ruleFilter, emit, cssLayers = n
   const on = (rule) => !ruleFilter || ruleFilter.has(rule);
   const { roots, allNodes } = parseMarkupElements(masked, ext);
   if (allNodes.length === 0) return;
+  let cachedRelativeImports;
+  const getRelativeImports = () => (cachedRelativeImports ??= extractRelativeImports(masked));
   if (iconTracker && on("flex-icon-shrink")) {
-    collectLocalIconComponents(masked, ext, fileName, roots, cssLayers, iconTracker.protectedComps);
+    collectLocalIconComponents(masked, ext, fileName, roots, cssLayers, iconTracker.fileExports);
   }
   const iconSymbols = extractIconSymbols(masked);
   const ancestors = [];
@@ -2032,7 +2097,7 @@ export function scanMarkupStructure(masked, ext, ruleFilter, emit, cssLayers = n
       checkRowActions(node, iconSymbols, emit);
     }
     if (on("unaligned-inline-icon")) checkUnalignedFlexControl(node, iconSymbols, emit);
-    if (on("flex-icon-shrink")) checkFlexIconShrink(node, ancestors, iconSymbols, cssLayers, emit);
+    if (on("flex-icon-shrink")) checkFlexIconShrink(node, ancestors, iconSymbols, cssLayers, emit, getRelativeImports);
     if (on("dead-end-notice")) checkDeadEndNotice(node, ancestors, emit);
     if (on("wordy-helper-text")) checkWordyHelperText(node, ancestors, emit);
     if (on("tight-label-box")) checkTightLabelBox(node, ancestors, emit, hiddenBaseAbove);

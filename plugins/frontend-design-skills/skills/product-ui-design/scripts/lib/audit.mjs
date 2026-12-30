@@ -278,9 +278,12 @@ function checkFile(file, src, ruleFilter, findings, cssCtx, iconTracker = null) 
     lineStarts ??= buildLineStarts(src);
     const line = lineFromStarts(lineStarts, offset);
     if (isIgnoredByComment(src, lineStarts, line, rule)) return;
-    const key = `${line}:${rule}`;
-    if (seen.has(key)) return;
-    seen.add(key);
+    const defer = Boolean(meta?.deferIconNames && iconTracker);
+    const key = defer ? "" : `${line}:${rule}`;
+    if (!defer) {
+      if (seen.has(key)) return;
+      seen.add(key);
+    }
     const finding = {
       file,
       line,
@@ -291,10 +294,8 @@ function checkFile(file, src, ruleFilter, findings, cssCtx, iconTracker = null) 
       suggestion: remedy.suggestion,
       example: remedy.example,
     };
-    findings.push(finding);
-    if (meta?.deferIconNames && iconTracker) {
-      iconTracker.pending.push({ finding, iconNames: meta.deferIconNames });
-    }
+    if (defer) iconTracker.pending.push({ finding, iconNames: meta.deferIconNames, imports: meta.imports });
+    else findings.push(finding);
   };
 
   const segmentBlocks = getCssSegments(masked, ext).map((segment) =>
@@ -362,35 +363,34 @@ function collectFiles(root, includeTests) {
   return files;
 }
 
-function isIconCompProtected(iconDefs, name, callerFile) {
-  const defs = iconDefs.get(name);
-  if (!defs?.length) return false;
-  let sameProtected = true;
-  let hasSame = false;
-  const callerDir = path.dirname(callerFile).split(path.sep);
-  let bestLen = -1;
-  let bestProtected = true;
-  let hasExported = false;
-  for (const d of defs) {
-    if (d.file === callerFile) {
-      hasSame = true;
-      sameProtected = sameProtected && d.isProtected;
-      continue;
-    }
-    if (!d.exported) continue;
-    hasExported = true;
-    d.dirParts ??= path.dirname(d.file).split(path.sep);
-    let shared = 0;
-    while (shared < callerDir.length && shared < d.dirParts.length && callerDir[shared] === d.dirParts[shared]) shared++;
-    if (shared > bestLen) {
-      bestLen = shared;
-      bestProtected = d.isProtected;
-    } else if (shared === bestLen) {
-      bestProtected = bestProtected && d.isProtected;
-    }
+const MODULE_EXTS = [".tsx", ".ts", ".jsx", ".js", ".mjs", ".astro", ".vue", ".svelte"];
+
+function resolveRelativeModule(callerFile, spec, fileSet) {
+  const base = path.resolve(path.dirname(callerFile), spec);
+  const candidates = [base];
+  const jsExt = /\.(?:js|mjs|jsx)$/.exec(base);
+  if (jsExt) {
+    const stem = base.slice(0, -jsExt[0].length);
+    candidates.push(`${stem}.tsx`, `${stem}.ts`, `${stem}.jsx`);
   }
-  if (hasSame) return sameProtected;
-  return hasExported && bestProtected;
+  for (const ext of MODULE_EXTS) candidates.push(`${base}${ext}`);
+  for (const ext of [".tsx", ".ts", ".jsx", ".js"]) candidates.push(path.join(base, `index${ext}`));
+  for (const cand of candidates) {
+    if (fileSet.has(cand)) return cand;
+  }
+  return null;
+}
+
+function isBoundIconProtected(name, callerFile, imports, fileExports, fileSet) {
+  const localVal = fileExports.get(callerFile)?.locals.get(name);
+  if (localVal !== undefined) return localVal;
+  const binding = imports?.get(name);
+  if (!binding) return false;
+  const target = resolveRelativeModule(callerFile, binding.spec, fileSet);
+  if (!target) return false;
+  const exp = fileExports.get(target);
+  if (!exp) return false;
+  return binding.importedName === "default" ? exp.default === true : exp.named.get(binding.importedName) === true;
 }
 
 /** Audit UI sources under `paths` for AI-slop patterns and return structured findings. */
@@ -399,24 +399,29 @@ export function audit({ paths = ["."], rules = null, includeTests = false } = {}
   const files = [...new Set(paths.flatMap((p) => collectFiles(p, includeTests)))].sort();
   const needCssCtx = !ruleFilter || ruleFilter.has("text-only-feature-grid") || ruleFilter.has("flex-icon-shrink");
   const cssCtx = needCssCtx ? createCssContext() : null;
-  const iconTracker = !ruleFilter || ruleFilter.has("flex-icon-shrink") ? { protectedComps: new Map(), pending: [] } : null;
+  const iconTracker = !ruleFilter || ruleFilter.has("flex-icon-shrink") ? { fileExports: new Map(), pending: [] } : null;
   const cssFiles = [];
   const otherFiles = [];
   for (const file of files) {
     (CSS_EXTS.has(path.extname(file).toLowerCase()) ? cssFiles : otherFiles).push(file);
   }
-  let findings = [];
+  const findings = [];
   for (const file of [...cssFiles, ...otherFiles]) {
     checkFile(file, fs.readFileSync(file, "utf8"), ruleFilter, findings, cssCtx, iconTracker);
   }
   if (iconTracker?.pending.length) {
-    const suppressed = new Set();
-    for (const { finding, iconNames } of iconTracker.pending) {
-      if (iconNames.every((name) => isIconCompProtected(iconTracker.protectedComps, name, finding.file))) {
-        suppressed.add(finding);
+    const fileSet = new Set(files);
+    const existingKeys = new Set(findings.map((f) => `${f.file}:${f.line}:${f.rule}`));
+    for (const { finding, iconNames, imports } of iconTracker.pending) {
+      if (iconNames.every((name) => isBoundIconProtected(name, finding.file, imports, iconTracker.fileExports, fileSet))) {
+        continue;
+      }
+      const key = `${finding.file}:${finding.line}:${finding.rule}`;
+      if (!existingKeys.has(key)) {
+        existingKeys.add(key);
+        findings.push(finding);
       }
     }
-    if (suppressed.size) findings = findings.filter((f) => !suppressed.has(f));
   }
   findings.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule));
   return { files: files.length, findings };
