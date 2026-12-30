@@ -565,7 +565,7 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
       else if (!canonicals.length && !page.noindex) add('canonical.missing', 'review', requested, 'No canonical in HTML or HTTP Link headers. Google can still choose one.', 'canonical')
       for (const canonical of page.canonical) {
         if (canonical.raw) flagLocalhostForPage('canonical', canonical.raw)
-        if (!/^https?:\/\//i.test(canonical.raw ?? '')) add('canonical.relative', 'review', requested, canonical.raw ?? 'Empty canonical.', 'canonical')
+        if (!ABSOLUTE_URL.test(canonical.raw ?? '')) add('canonical.relative', 'review', requested, canonical.raw ?? 'Empty canonical.', 'canonical')
         const resolvedCanonical = toLocalUrl(canonical.url)
         enqueue(resolvedCanonical, 'canonical', true)
         if (page.noindex && canonical.url) add('canonical.noindex-conflict', 'review', requested, `Noindex page declares canonical ${canonical.url}, sending conflicting signals.`, 'canonical')
@@ -581,18 +581,20 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
         if (page.titles.length !== 1 || !page.titles[0]) add('page.title', 'review', requested, { titles: page.titles })
         if (!page.descriptions.length || !page.descriptions[0]) add('page.description', 'review', requested, 'No description in server HTML.')
         if (!page.h1.length) add('page.h1', 'review', requested, 'No H1 in server HTML. Check the rendered page before concluding it is missing.')
+        const parsedTwitterImage = page.twitterImage ? urlOf(page.twitterImage, res.url) : null
         if (requested !== root.url) {
           if (!page.maxImagePreviewLarge) add('page.max-image-preview', 'review', requested, 'No robots rule sets max-image-preview:large, which Google recommends for Discover.', 'indexing')
           if (page.ogImage && !ABSOLUTE_URL.test(page.ogImage)) add('page.og-image', 'review', requested, `og:image is not an absolute URL: "${page.ogImage}".`)
-          if (page.twitterImage && !ABSOLUTE_URL.test(page.twitterImage)) add('page.twitter-image', 'review', requested, `twitter:image is not an absolute URL: "${page.twitterImage}".`)
+          if (page.twitterImage && (!ABSOLUTE_URL.test(page.twitterImage) || !parsedTwitterImage)) add('page.twitter-image', 'review', requested, `twitter:image is not a valid absolute URL: "${page.twitterImage}".`)
           const cardWarning = twitterCardWarning(page.twitterCard)
           if (cardWarning) add('page.twitter-card', 'review', requested, cardWarning)
           for (const mismatch of page.metaAttrMismatches) add('page.meta-attribute', 'review', requested, mismatch)
           const snippets = { title: page.titles[0], description: page.descriptions[0], 'og:description': page.ogDescription, 'twitter:description': page.twitterDescription }
           for (const message of snippetLengthWarnings(snippets)) add('page.snippet-length', 'review', requested, message)
         }
-        const xImage = page.twitterImage || page.ogImage
-        const shareValues = page.twitterImage && page.twitterImage !== page.ogImage ? [page.ogImage, page.twitterImage].filter(Boolean) : [xImage].filter(Boolean)
+        const validTwitterImage = parsedTwitterImage ? page.twitterImage : null
+        const xImage = validTwitterImage || page.ogImage
+        const shareValues = validTwitterImage && validTwitterImage !== page.ogImage ? [page.ogImage, validTwitterImage].filter(Boolean) : [xImage].filter(Boolean)
         for (const imgVal of shareValues) {
           const parsedImg = URL.parse(imgVal, res.url)
           if (!parsedImg) continue

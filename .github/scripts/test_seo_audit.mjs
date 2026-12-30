@@ -1450,9 +1450,34 @@ test('checkHead probes Twitterbot/1.0 on HTML and share images and validates X c
       if (isTwitter && req.method === 'HEAD') return { status: 405, body: '' }
       return { type: 'image/webp', body: fakeWebp(1200, 630) }
     }
+    if (u.pathname === '/redir-get-only') {
+      return { status: 302, headers: { location: '/s3-get-only.png' } }
+    }
+    if (u.pathname === '/s3-get-only.png') {
+      if (isTwitter && req.method === 'HEAD') return { status: 403, type: 'application/xml', body: '' }
+      return { type: 'image/png', body: fakePng(1200, 630) }
+    }
     if (u.pathname === '/gone.png') {
       if (isTwitter) return { status: 404, type: 'text/plain', body: 'Not found' }
       return { type: 'image/png', body: fakePng(1200, 630) }
+    }
+    if (u.pathname === '/blocked-og') {
+      return {
+        body: html(
+          u.origin,
+          '/blocked-og',
+          `<meta name="twitter:card" content="SUMMARY_LARGE_IMAGE"><meta property="og:image" content="${u.origin}/og.png">`,
+        ),
+      }
+    }
+    if (u.pathname === '/redir-get') {
+      return {
+        body: html(
+          u.origin,
+          '/redir-get',
+          `<meta name="twitter:card" content="summary_large_image"><meta property="og:image" content="${u.origin}/redir-get-only">`,
+        ),
+      }
     }
     if (u.pathname === '/gone') {
       return {
@@ -1499,15 +1524,24 @@ test('checkHead probes Twitterbot/1.0 on HTML and share images and validates X c
   assert(browserAgent.warnings.some((w) => /twitter:card "bogus_card" is not a valid X card type/.test(w)))
   assert(browserAgent.warnings.some((w) => /twitter:title is 71 characters/.test(w)))
   assert(browserAgent.warnings.some((w) => /twitter:image:alt is 421 characters/.test(w)))
-  assert(report.site.warnings.some((w) => /returned 403 to Twitterbot\/1\.0 \(possible bot filter or rate limit\)/.test(w)))
+  assert(!report.site.warnings.some((w) => /returned 403 to Twitterbot\/1\.0/.test(w)))
   assert(!report.site.errors.some((e) => /returned 403 to Twitterbot\/1\.0/.test(e)))
   assert(report.site.warnings.some((w) => /og:image:type says "image\/jpeg", but the server returned "image\/png"/.test(w)))
   assert(!report.site.warnings.some((w) => w.includes('twitter:image is image/webp')))
   const ogShare = report.site.shareImages.find((img) => img.label === 'og:image')
   const twShare = report.site.shareImages.find((img) => img.label === 'twitter:image')
-  assert.equal(ogShare.twitterbot.status, 403)
+  assert.equal(ogShare.twitterbot, null)
   assert.equal(twShare.twitterbot.status, 200)
   assert.equal(twShare.twitterbot.type, 'image/webp')
+
+  const blockedOgReport = await checkHead(`${blocked.origin}/blocked-og`)
+  assert(blockedOgReport.agents[0].warnings.some((w) => /twitter:card "SUMMARY_LARGE_IMAGE" is not a valid X card type/.test(w)))
+  assert(blockedOgReport.site.warnings.some((w) => /returned 403 to Twitterbot\/1\.0 \(possible bot filter or rate limit\)/.test(w)))
+
+  const redirGetReport = await checkHead(`${blocked.origin}/redir-get`)
+  assert.equal(redirGetReport.site.shareImages[0].twitterbot.status, 200)
+  assert.equal(redirGetReport.site.shareImages[0].twitterbot.type, 'image/png')
+  assert.equal(redirGetReport.site.shareImages[0].twitterbot.url, `${blocked.origin}/s3-get-only.png`)
 
   const goneReport = await checkHead(`${blocked.origin}/gone`)
   assert(goneReport.site.errors.some((e) => /returned 404 to Twitterbot\/1\.0/.test(e)))
@@ -1533,6 +1567,15 @@ test('checkHead probes Twitterbot/1.0 on HTML and share images and validates X c
         ),
       }
     }
+    if (u.pathname === '/hash-dup') {
+      return {
+        body: html(
+          u.origin,
+          '/hash-dup',
+          `<meta name="twitter:card" content="summary_large_image"><meta property="og:image" content="${u.origin}/small.png#a"><meta name="twitter:image" content="${u.origin}/small.png#b">`,
+        ),
+      }
+    }
     if (u.pathname === '/') {
       return {
         body: html(
@@ -1547,6 +1590,8 @@ test('checkHead probes Twitterbot/1.0 on HTML and share images and validates X c
   const boundsHead = await checkHead(bounds.origin)
   assert(boundsHead.site.errors.some((e) => /4200x2100, over X's 4096x4096 maximum/.test(e)))
   assert(!boundsHead.site.errors.some((e) => /280x150, under X's 300x157 minimum/.test(e)))
+  const hashDupHead = await checkHead(`${bounds.origin}/hash-dup`)
+  assert.equal(hashDupHead.site.shareImages.length, 1)
   const smallHead = await checkHead(`${bounds.origin}/small`)
   assert(smallHead.site.errors.some((e) => /280x150, under X's 300x157 minimum for summary_large_image/.test(e)))
   const missingCardHead = await checkHead(`${bounds.origin}/missing-card`)
@@ -1571,7 +1616,16 @@ test('auditSite checks Twitterbot robots policy on HTML and share images plus su
           u.origin,
           '/',
           `<meta name="twitter:card" content="summary_large_image"><meta property="og:image" content="${u.origin}/cards/blocked.png">`,
-          '<a href="/sub">Sub</a>',
+          '<a href="/sub">Sub</a><a href="/bad-tw">Bad</a>',
+        ),
+      }
+    }
+    if (u.pathname === '/bad-tw') {
+      return {
+        body: html(
+          u.origin,
+          '/bad-tw',
+          `<meta name="twitter:card" content="summary_large_image"><meta property="og:image" content="${u.origin}/cards/blocked.png"><meta name="twitter:image" content="http://[::1">`,
         ),
       }
     }
@@ -1594,4 +1648,5 @@ test('auditSite checks Twitterbot robots policy on HTML and share images plus su
   assert(!result.findings.some((f) => f.rule === 'robots.twitter-image' && f.url === `${origin}/cards/ok.png`))
   assert(result.findings.some((f) => f.rule === 'page.twitter-card' && f.status === 'review' && f.url === `${origin}/sub`))
   assert(result.findings.some((f) => f.rule === 'page.twitter-image' && f.status === 'review' && f.url === `${origin}/sub`))
+  assert(result.findings.some((f) => f.rule === 'page.twitter-image' && f.status === 'review' && f.url === `${origin}/bad-tw`))
 })

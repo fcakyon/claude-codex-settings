@@ -25,9 +25,9 @@ const AGENTS = {
     "Mozilla/5.0 (compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)",
   twitterbot: "Twitterbot/1.0",
 };
-export const TWITTER_CARDS = new Set(["summary", "summary_large_image", "app", "player"]);
+const TWITTER_CARDS = new Set(["summary", "summary_large_image", "app", "player"]);
 export const twitterCardWarning = (card) =>
-  card && !TWITTER_CARDS.has(card.toLowerCase())
+  card && !TWITTER_CARDS.has(card)
     ? `twitter:card "${card}" is not a valid X card type. Use summary, summary_large_image, app, or player.`
     : null;
 const contentTypeOf = (headers) => headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";
@@ -862,18 +862,27 @@ const inspect = async ([agent, userAgent], target, options = {}) => {
       warnings.push(`twitter:image should be an absolute URL: "${twitter.image}".`);
     }
   }
+  const normalizeShareKey = (parsed) => {
+    if (!parsed) return null;
+    parsed.hash = "";
+    return toPreviewUrl(parsed, url.origin, previewOrigin)?.href ?? parsed.href;
+  };
+  const ogImageUrl = openGraph.image ? URL.parse(openGraph.image, url) : null;
+  const twImageUrl = twitter.image ? URL.parse(twitter.image, url) : null;
+  const ogKey = normalizeShareKey(ogImageUrl);
+  const twKey = normalizeShareKey(twImageUrl);
   const isSameShareImage =
-    openGraph.image &&
-    twitter.image &&
-    (twitter.image === openGraph.image ||
-      (URL.parse(twitter.image, url)?.href &&
-        URL.parse(twitter.image, url)?.href === URL.parse(openGraph.image, url)?.href));
+    Boolean(openGraph.image && twitter.image) &&
+    (twitter.image === openGraph.image || Boolean(twKey && twKey === ogKey));
   const shareImages = [
     ["og:image", openGraph.image],
     ["twitter:image", !isSameShareImage && twitter.image],
   ].filter(([, value]) => value);
   for (const [label, value] of shareImages) {
-    const imageUrl = URL.parse(value, url);
+    const imageUrl = label === "og:image" ? ogImageUrl : twImageUrl;
+    if (url.protocol === "https:" && imageUrl?.protocol === "http:") {
+      warnings.push(`${label} uses http:// on an HTTPS page: "${value}". Use HTTPS for reliable link previews.`);
+    }
     if (
       isSiteOrigin(imageUrl, url.origin, previewOrigin) &&
       /\/(?:opengraph|twitter)-image$/.test(imageUrl.pathname) &&
@@ -1160,7 +1169,7 @@ const inspectTextAsset = async (url) => {
       { headers: { "user-agent": AGENTS.browser } },
       {
         consume: async (response) => {
-          const type = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";
+          const type = contentTypeOf(response.headers);
           const encoding = (response.headers.get("content-encoding") ?? "").trim();
           const cacheControl = (response.headers.get("cache-control") ?? "").trim();
           const headerLen = Number(response.headers.get("content-length"));
@@ -1200,7 +1209,7 @@ const inspectManifest = async (href, pageUrl, fetchAsset, resolvePreviewUrl) => 
       },
       {
         consume: async (response) => {
-          const type = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";
+          const type = contentTypeOf(response.headers);
           const headerLen = Number(response.headers.get("content-length"));
           if (!response.ok) {
             await response.body?.cancel();
@@ -1367,24 +1376,37 @@ const checkRedirectChain = (label, chain, expectedPage, warnings) => {
   }
 };
 
-// Probe share images as Twitterbot/1.0 so asset-only WAF or CDN blocks surface without re-downloading bytes.
-const probeTwitterImage = async (url) => {
-  const send = (method) =>
+// Probe share images as Twitterbot/1.0 following redirects manually so GET fallback hits the final hop without downloading bytes.
+const probeTwitterImage = async (startUrl) => {
+  const send = (targetUrl, method) =>
     fetchWithRetry(
-      url,
-      { method, headers: { "user-agent": AGENTS.twitterbot } },
+      targetUrl,
+      { method, redirect: "manual", headers: { "user-agent": AGENTS.twitterbot } },
       {
         consume: async (response) => {
           const type = contentTypeOf(response.headers);
+          const location = response.headers.get("location");
           await response.body?.cancel();
-          return { status: response.status, type };
+          return { location, status: response.status, type };
         },
       }
     );
   try {
-    const head = await send("HEAD");
-    if (head.status === 405 || head.status === 501) return await send("GET");
-    return head;
+    let current = startUrl;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      let res = await send(current, "HEAD");
+      if (res.status >= 300 && res.status < 400 && res.location) {
+        const next = URL.parse(res.location, current);
+        if (!next || !/^https?:$/i.test(next.protocol)) {
+          return { status: res.status, type: res.type, url: current.href, unchecked: `invalid redirect "${res.location}"` };
+        }
+        current = next;
+        continue;
+      }
+      if ([400, 403, 404, 405, 501].includes(res.status)) res = await send(current, "GET");
+      return { status: res.status, type: res.type, ...(current.href !== startUrl.href ? { url: current.href } : {}) };
+    }
+    return { unchecked: "redirect limit reached", url: current.href };
   } catch (error) {
     return { unchecked: errorMessageOf(error) };
   }
@@ -1396,11 +1418,12 @@ const checkSite = async ({ site, twitter, url }, { expectNoindex = false } = {})
   const previewOrigin = site.previewOrigin ?? null;
   const resolvePreviewUrl = (href, base) => {
     const declaredUrl = href ? URL.parse(href, base) : null;
-    return declaredUrl ? { declaredUrl, fetchUrl: toPreviewUrl(declaredUrl, page.origin, previewOrigin) } : null;
+    if (!declaredUrl) return null;
+    declaredUrl.hash = "";
+    return { declaredUrl, fetchUrl: toPreviewUrl(declaredUrl, page.origin, previewOrigin) };
   };
   // Each asset URL is downloaded once per run, however many tags point at it.
   const assets = new Map();
-  const twitterImageProbes = new Map();
   const memoAsset = (pair) => {
     const { declaredUrl, fetchUrl } = pair;
     if (!assets.has(fetchUrl.href)) assets.set(fetchUrl.href, downloadAsset(fetchUrl));
@@ -1431,17 +1454,17 @@ const checkSite = async ({ site, twitter, url }, { expectNoindex = false } = {})
     return probes.get(key);
   };
   const touchLinked = site.icons.some((icon) => icon.rel.includes("apple-touch-icon"));
+  const resolvedShares = site.shareImages.map(([label, href]) => ({ label, href, pair: resolvePreviewUrl(href, page) }));
+  const xCardLabel = resolvedShares.some((entry) => entry.label === "twitter:image" && entry.pair) ? "twitter:image" : "og:image";
   const [shares, logo, icons, rootTouchIcon, unknown, twinHop, httpHop, manifest, staticAssets] = await Promise.all([
     Promise.all(
-      site.shareImages.map(async ([label, href]) => {
-        const pair = resolvePreviewUrl(href, page);
+      resolvedShares.map(async ({ label, href, pair }) => {
         if (!pair) return { url: href ?? null, problem: href ? "is not a valid URL" : "has no href", label, twitterbot: null };
-        const asset = await memoAsset(pair);
-        if (asset.problem || asset.unchecked) return { ...asset, label, twitterbot: null };
-        if (!twitterImageProbes.has(pair.fetchUrl.href)) {
-          twitterImageProbes.set(pair.fetchUrl.href, probeTwitterImage(pair.fetchUrl));
-        }
-        return { ...asset, label, twitterbot: await twitterImageProbes.get(pair.fetchUrl.href) };
+        const [asset, twitterbot] = await Promise.all([
+          memoAsset(pair),
+          label === xCardLabel ? probeTwitterImage(pair.fetchUrl) : null,
+        ]);
+        return { ...asset, label, twitterbot: asset.problem || asset.unchecked ? null : twitterbot };
       })
     ),
     site.organization?.logo ? fetchAsset(site.organization.logo, page) : null,
@@ -1467,23 +1490,23 @@ const checkSite = async ({ site, twitter, url }, { expectNoindex = false } = {})
     return asset.problem || asset.unchecked;
   };
 
-  const xCardLabel = shares.some((image) => image.label === "twitter:image") ? "twitter:image" : "og:image";
-  const twitterCardType = twitter?.card?.toLowerCase() ?? null;
+  const twitterCardType = twitter?.card ?? null;
   for (const image of shares) {
     const { label, twitterbot } = image;
     if (broken(label, image)) continue;
+    const targetDesc = twitterbot?.url ? `${image.url} (-> ${twitterbot.url})` : image.url;
     if (twitterbot?.unchecked) {
-      warnings.push(`${label} ${image.url} could not be checked as Twitterbot/1.0 (${twitterbot.unchecked}).`);
+      warnings.push(`${label} ${targetDesc} could not be checked as Twitterbot/1.0 (${twitterbot.unchecked}).`);
     } else if ([401, 403, 429].includes(twitterbot?.status)) {
-      warnings.push(`${label} ${image.url} returned ${twitterbot.status} to Twitterbot/1.0 (possible bot filter or rate limit).`);
+      warnings.push(`${label} ${targetDesc} returned ${twitterbot.status} to Twitterbot/1.0 (possible bot filter or rate limit).`);
     } else if (twitterbot?.status >= 400) {
-      errors.push(`${label} ${image.url} returned ${twitterbot.status} to Twitterbot/1.0, so X cannot fetch the card image.`);
+      errors.push(`${label} ${targetDesc} returned ${twitterbot.status} to Twitterbot/1.0, so X cannot fetch the card image.`);
     } else if (
       twitterbot?.type &&
       !twitterbot.type.startsWith("image/") &&
       twitterbot.type !== "application/octet-stream"
     ) {
-      warnings.push(`${label} ${image.url} returned ${twitterbot.type} to Twitterbot/1.0 instead of an image.`);
+      warnings.push(`${label} ${targetDesc} returned ${twitterbot.type} to Twitterbot/1.0 instead of an image.`);
     }
     const imageUrl = URL.parse(image.url);
     if (
