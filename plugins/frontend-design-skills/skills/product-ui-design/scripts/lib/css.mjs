@@ -110,7 +110,7 @@ export function splitTopLevel(val, sepRe) {
 
 function parseBorderDecl(val) {
   const s = val.trim();
-  if (/^(?:none|hidden|0(?:px|rem|em)?)$/i.test(s)) return { widthPx: 0, style: "none", color: "" };
+  if (/^0(?:px|rem|em)?$/i.test(s)) return { widthPx: 0, style: "none", color: "" };
   let widthPx = null;
   let style = "";
   const colorParts = [];
@@ -127,9 +127,7 @@ function parseBorderDecl(val) {
     }
     colorParts.push(part);
   }
-  if (style === "none" || style === "hidden") return { widthPx: 0, style, color: "" };
   const color = colorParts.join(" ").trim();
-  if (color.toLowerCase() === "transparent") return { widthPx: 0, style, color: "transparent" };
   return { widthPx: widthPx ?? 1, style, color };
 }
 
@@ -149,11 +147,13 @@ function extractEdgeBorder(last, phys, logical) {
   let color = parsed?.color || "";
   if (cDecl && (!decl || cDecl.order >= decl.order)) {
     color = cDecl.value;
-    if (color.trim().toLowerCase() === "transparent") widthPx = 0;
   }
   if (wDecl && (!decl || wDecl.order >= decl.order)) {
     const px = parseLengthPx(wDecl.value);
     if (px !== null) widthPx = px;
+  }
+  if ((parsed && (parsed.style === "none" || parsed.style === "hidden")) || color.trim().toLowerCase() === "transparent") {
+    widthPx = 0;
   }
   let offset = decl?.offset ?? 0;
   let maxOrder = decl ? decl.order : -1;
@@ -236,10 +236,25 @@ export function parseDeclarations(text, baseOffset) {
   return decls;
 }
 
+const selectorList = (selector) => splitTopLevel(selector, /,/).map((sel) => sel.replace(/\s+/g, " "));
+
 function resolveCssSelector(parentSel, childSel) {
   if (!parentSel) return childSel;
-  if (childSel.includes("&")) return childSel.replace(/&/g, parentSel);
-  return `${parentSel} ${childSel}`;
+  if (!parentSel.includes(",") && !childSel.includes(",")) {
+    return childSel.includes("&") ? childSel.replace(/&/g, parentSel) : `${parentSel} ${childSel}`;
+  }
+  const parents = selectorList(parentSel);
+  const children = selectorList(childSel);
+  if (!parents.length || !children.length) return childSel;
+  const out = [];
+  for (const c of children) {
+    const hasAmp = c.includes("&");
+    for (const p of parents) {
+      out.push(hasAmp ? c.replace(/&/g, p) : `${p} ${c}`);
+      if (out.length >= 128) return out.join(", ");
+    }
+  }
+  return out.join(", ");
 }
 
 const ANON_LAYER_PREFIX = "\0anon:";
@@ -359,9 +374,10 @@ export function parseCssBlocks(cssText, baseOffset, { includeTopLevel = false, a
             names.push(full);
           }
           if (stack.length === 0 && !sawRule && names.length) prelude.push({ kind: "layer", names: new Set(names) });
-        } else if (stack.length === 0) {
+        } else if (stack.length === 0 && !sawRule) {
           const imp = parseCssImportStmt(stmt, anonCounter);
           if (imp) prelude.push({ kind: "import", imp });
+          else if (!/^@charset\b/i.test(stmt)) sawRule = true;
         }
       }
       headerStart = i + 1;
@@ -797,7 +813,6 @@ export function checkDeclarations(decls, { selector = "", tagName = "", syntax =
   }
 }
 
-const selectorList = (selector) => splitTopLevel(selector, /,/).map((sel) => sel.replace(/\s+/g, " "));
 const CONTAINING_BLOCK_PROPS = ["backdrop-filter", "-webkit-backdrop-filter", "transform", "filter"];
 
 const MEDIA_LENGTH = String.raw`(\d*\.?\d+(?:px|r?em))`;

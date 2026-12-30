@@ -2185,7 +2185,7 @@ test("nested siblings, hierarchical layers, CSS load order, media lists, interva
     "gap.css:4:tight-label-box",
   ]);
 
-  // 6. Local LogoIcon rendering <span> is not credited for svg selector; inline style loses to !important
+  // 6. Local LogoIcon rendering <span> is not credited for svg selector. Inline style loses to !important
   const tagRes = runAudit(t, {
     "tag.css": `.tool-tab > svg { flex-shrink: 0; }
 .imp-tab > svg { flex-shrink: 1 !important; }`,
@@ -2293,7 +2293,7 @@ test("import qualifiers, doc order, module reachability, conditional resets, fle
   }, { rules: ["flex-icon-shrink"] });
   assert.deepEqual(keys(orderRes), ["doc.html:6:flex-icon-shrink", "doc.html:7:flex-icon-shrink"]);
 
-  // 3. Unrelated sibling app CSS cannot suppress TSX importing its own sheet; template literal import ignored
+  // 3. Unrelated sibling app CSS cannot suppress TSX importing its own sheet. Template literal import ignored
   const graphRes = runAudit(t, {
     "apps/a/tab.css": ".tab { display: flex; white-space: nowrap; }",
     "apps/a/App.tsx": `import "./tab.css";
@@ -2416,7 +2416,7 @@ export function Vb() {
 });
 
 test("cyclic layered imports, style media/import, entry reachability, conditional portrait risks, prop order, TS return parens, flex unset, inline card reset, and 4800 layers", (t) => {
-  // 1. Cyclic layered @import terminates without RangeError; unlayered a.css beats layer(first) b.css
+  // 1. Cyclic layered @import terminates without RangeError. Unlayered a.css beats layer(first) b.css
   const cycleRes = runAudit(t, {
     "a.css": `@import "b.css" layer(first);\n.cyc svg { flex-shrink: 1; }`,
     "b.css": `@import "a.css" layer(second);\n.cyc svg { flex-shrink: 0; }`,
@@ -2475,7 +2475,7 @@ test("cyclic layered imports, style media/import, entry reachability, conditiona
     "TypeApp.tsx:2:flex-icon-shrink",
   ]);
 
-  // 5. Conditional portrait risk is not cleared by landscape reset; same-condition ellipsis clears it
+  // 5. Conditional portrait risk is not cleared by landscape reset. Same-condition ellipsis clears it
   const portraitRes = runAudit(t, {
     "p.css": `@media (max-width: 760px) and (orientation: portrait) { .ptab { white-space: nowrap; } }
 @media (orientation: landscape) { .ptab { white-space: normal; } }
@@ -2578,7 +2578,7 @@ test("deep chains, nested media dedup, import order, inline !important, forwarde
   const cssDeepRes = runAudit(t, cssChain, { rules: ["flex-icon-shrink"] });
   assert.deepEqual(findingKeys(cssDeepRes), []);
 
-  // 2. 18-level nested orientation media list stays deduplicated and fast; contradictions drop out
+  // 2. 18-level nested orientation media list stays deduplicated and fast. Contradictions drop out
   const nestedMedia = `${Array.from({ length: 18 }, () => "@media (orientation: portrait), (orientation: landscape) {").join("\n")}
 .nm svg { flex-shrink: 0; }
 ${"}".repeat(18)}
@@ -2642,7 +2642,7 @@ export function Vis() { return (<div>
     "Vis.tsx:6:flex-icon-shrink",
   ]);
 
-  // 6. Compatible media conditions combine for grid overflow; contradictory ones do not
+  // 6. Compatible media conditions combine for grid overflow. Contradictory ones do not
   const comboRes = runAudit(t, {
     "combo.css": `.grid { display: block; }
 @media (orientation: portrait) { .grid { display: grid; } }
@@ -2736,7 +2736,7 @@ test("layered chains, multi-prop media combos, distinct preludes, inline style i
   }, { rules: ["flex-icon-shrink"] });
   assert.deepEqual(findingKeys(esmOrderRes), ["App.tsx:3:flex-icon-shrink"]);
 
-  // 6. Local icon ignoring props stays flagged when caller passes hidden; forwarding and unresolved skip
+  // 6. Local icon ignoring props stays flagged when caller passes hidden. Forwarding and unresolved skip
   const hiddenLocalRes = runAudit(t, {
     "Icon.tsx": `export function Icon() { return <svg className="size-4" />; }`,
     "FwdIcon.tsx": `export function FwdIcon(props) { return <svg {...props} />; }`,
@@ -2799,6 +2799,117 @@ export function App() { return (<div>
     "uq.html": `<head><link rel=stylesheet href=assets/ui.css></head><body><button class="flex items-center whitespace-nowrap uq"><svg /><span>U</span></button></body>`,
   }, { rules: ["flex-icon-shrink"] });
   assert.deepEqual(findingKeys(unquotedRes), []);
+});
+
+test("mutual cycles, HTML page scripts, active link tags, nested selector lists, layered diamond perf, hidden prop forwarding, border shorthand, repeated inline imports, and late imports", (t) => {
+  // 1. Mutual cycle preserves last traversal through c.css reaching b.css after d.css
+  const cycleOrderRes = runAudit(t, {
+    "a.css": `@import "b.css";\n@import "d.css";\n@import "c.css";`,
+    "b.css": `@import "c.css";\n.cy svg { flex-shrink: 0; }`,
+    "c.css": `@import "b.css";`,
+    "d.css": `.cy svg { flex-shrink: 1; }`,
+    "cy.html": `<head><link rel="stylesheet" href="a.css"></head><body><button class="flex items-center whitespace-nowrap cy"><svg /><span>C</span></button></body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(cycleOrderRes), []);
+
+  // 2. HTML page-level CSS keeps empty-CSS page flagged and combines sibling module scripts
+  const multiPageRes = runAudit(t, {
+    "App.tsx": `export function App() { return <button className="flex items-center whitespace-nowrap pg"><svg /><span>A</span></button>; }`,
+    "a.html": `<head><style>.pg svg { flex-shrink: 0; }</style></head><body><script type="module" src="./App.tsx"></script></body>`,
+    "b.html": `<head></head><body><script type="module" src="./App.tsx"></script></body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(multiPageRes), ["App.tsx:1:flex-icon-shrink"]);
+
+  const multiScriptRes = runAudit(t, {
+    "protect.css": `.ms svg { flex-shrink: 0; }`,
+    "styles.ts": `import "./protect.css";\nexport const loaded = true;`,
+    "App.tsx": `export function App() { return <button className="flex items-center whitespace-nowrap ms"><svg /><span>M</span></button>; }`,
+    "index.html": `<head></head><body><script type="module" src="./styles.ts"></script><script type="module" src="./App.tsx"></script></body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(multiScriptRes), []);
+
+  // 3. Inert <template>, JS string, and quoted attr do not load stylesheet links
+  const fakeLinkRes = runAudit(t, {
+    "protect.css": `.fk svg { flex-shrink: 0; }`,
+    "fake.html": `<head><script>const s = '<link rel="stylesheet" href="protect.css">';</script></head><body>
+<div data-example='<link rel="stylesheet" href="protect.css">'></div>
+<template><link rel="stylesheet" href="protect.css"></template>
+<button class="flex items-center whitespace-nowrap fk"><svg /><span>F</span></button>
+</body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(fakeLinkRes), ["fake.html:4:flex-icon-shrink"]);
+
+  // 4. Nested selector lists expand every parent selector branch
+  const nestListRes = runAudit(t, {
+    "nl.css": `.m, .n { & > svg { flex-shrink: 0; } }`,
+    "nl.html": `<head><link rel="stylesheet" href="nl.css"></head><body>
+<button class="flex items-center whitespace-nowrap m"><svg /><span>M</span></button>
+<button class="flex items-center whitespace-nowrap n"><svg /><span>N</span></button>
+</body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(nestListRes), []);
+
+  // 5. 18-file binary layered diamond finishes in O(V+E) time
+  const diamond = {};
+  for (let i = 0; i < 18; i++) {
+    diamond[`f${i}.css`] = i < 17 ? `@import "f${i + 1}.css" layer(a);\n@import "f${i + 1}.css" layer(b);` : `.dm svg { flex-shrink: 0; }`;
+  }
+  diamond["dm.html"] = `<head><link rel="stylesheet" href="f0.css"></head><body><button class="flex items-center whitespace-nowrap dm"><svg /><span>D</span></button></body>`;
+  const dmStart = performance.now();
+  const dmRes = runAudit(t, diamond, { rules: ["flex-icon-shrink"] });
+  const dmElapsed = performance.now() - dmStart;
+  assert.deepEqual(findingKeys(dmRes), []);
+  assert.ok(dmElapsed < 100, `expected <100ms for 18-file layered diamond, got ${dmElapsed.toFixed(1)}ms`);
+
+  // 6. Explicit hidden prop forwarding honors caller hidden while literal override blocks it
+  const hiddenFwdRes = runAudit(t, {
+    "HidIcon.tsx": `export function HidIcon({ hidden }) { return <svg hidden={hidden} />; }`,
+    "NoHidIcon.tsx": `export function NoHidIcon(props) { return <svg {...props} hidden={false} />; }`,
+    "Use.tsx": `import { HidIcon } from "./HidIcon";
+import { NoHidIcon } from "./NoHidIcon";
+export function Use() { return (<div>
+  <button className="flex items-center whitespace-nowrap"><HidIcon hidden /><span>1</span></button>
+  <button className="flex items-center whitespace-nowrap"><HidIcon /><span>2</span></button>
+  <button className="flex items-center whitespace-nowrap"><NoHidIcon hidden /><span>3</span></button>
+</div>); }`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(hiddenFwdRes), [
+    "Use.tsx:5:flex-icon-shrink",
+    "Use.tsx:6:flex-icon-shrink",
+  ]);
+
+  // 7. Border shorthand keeps width independent when border-color overrides transparent
+  const borderRes = runAudit(t, {
+    "b.css": `.g { display: grid; grid-template-columns: 1fr 1fr; }
+.c { border: 1px solid transparent; border-color: red; border-radius: 8px; }
+.t { border: 1px solid transparent; border-radius: 8px; }`,
+    "b.html": `<head><link rel="stylesheet" href="b.css"></head><body>
+<div class="g"><div class="c"><h2>One</h2><p>Card.</p></div><div class="c"><h2>Two</h2><p>Card.</p></div></div>
+<div class="g"><div class="t"><h2>Three</h2><p>Clear.</p></div><div class="t"><h2>Four</h2><p>Clear.</p></div></div>
+</body>`,
+  }, { rules: ["text-only-feature-grid"] });
+  assert.deepEqual(findingKeys(borderRes), ["b.html:2:text-only-feature-grid"]);
+
+  // 8. 1600 repeated identical inline @imports over a 1600-file chain stay fast
+  const repChain = {};
+  for (let i = 0; i < 1600; i++) {
+    repChain[`r${i}.css`] = i < 1599 ? `@import "r${i + 1}.css";\n.r${i} { color: red; }` : `.rep svg { flex-shrink: 0; }`;
+  }
+  const repImports = Array.from({ length: 1600 }, () => `@import "r0.css";`).join("\n");
+  repChain["rep.html"] = `<head><style>${repImports}</style></head><body><button class="flex items-center whitespace-nowrap rep"><svg /><span>R</span></button></body>`;
+  const repStart = performance.now();
+  const repRes = runAudit(t, repChain, { rules: ["flex-icon-shrink"] });
+  const repElapsed = performance.now() - repStart;
+  assert.deepEqual(findingKeys(repRes), []);
+  assert.ok(repElapsed < 500, `expected <500ms for 1600 repeated inline imports, got ${repElapsed.toFixed(1)}ms`);
+
+  // 9. Late @import after a style rule is ignored by CSS and cannot suppress findings
+  const lateImportRes = runAudit(t, {
+    "protect.css": `.lt svg { flex-shrink: 0; }`,
+    "index.css": `.x { color: red; }\n@import "./protect.css";`,
+    "lt.html": `<head><link rel="stylesheet" href="index.css"></head><body><button class="flex items-center whitespace-nowrap lt"><svg /><span>L</span></button></body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(lateImportRes), ["lt.html:1:flex-icon-shrink"]);
 });
 
 test("--rule pulsing-kicker-badge runs plain eyebrow checks in isolation", (t) => {

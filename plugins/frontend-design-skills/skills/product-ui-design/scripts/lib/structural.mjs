@@ -2379,6 +2379,7 @@ export function hasElementOwnNoShrink(nodeOrInfo, cssLayers, { buttonClasses = n
 
 const CLASS_PROP_NAMES = new Set(["className", "class", "class:list"]);
 const STYLE_PROP_NAMES = new Set(["style"]);
+const HIDDEN_PROP_NAMES = new Set(["hidden"]);
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const CLASS_ATTR_RE = new RegExp(`\\b(?:${[...CLASS_PROP_NAMES].map(escapeRe).join("|")})\\s*=`);
 const STYLE_ATTR_RE = new RegExp(`\\b(?:${[...STYLE_PROP_NAMES].map(escapeRe).join("|")})\\s*=`);
@@ -2430,6 +2431,7 @@ function parseDestructuredProps(body, out) {
     const alias = m[4] ?? key;
     if (CLASS_PROP_NAMES.has(key)) out.classProps.add(alias);
     else if (STYLE_PROP_NAMES.has(key)) out.styleProps.add(alias);
+    else if (HIDDEN_PROP_NAMES.has(key)) out.hiddenProps.add(alias);
   }
 }
 
@@ -2471,12 +2473,13 @@ function buildPropMatcher(names, wholeProps, memberNames) {
 }
 
 function getPropMatchers(propInfo) {
-  const sig = `${[...propInfo.wholeProps].join("\0")}|${[...propInfo.classProps].join("\0")}|${[...propInfo.styleProps].join("\0")}`;
+  const sig = `${[...propInfo.wholeProps].join("\0")}|${[...propInfo.classProps].join("\0")}|${[...propInfo.styleProps].join("\0")}|${[...propInfo.hiddenProps].join("\0")}`;
   if (propInfo._sig === sig) return propInfo._matchers;
   propInfo._sig = sig;
   propInfo._matchers = {
     cls: buildPropMatcher(propInfo.classProps, propInfo.wholeProps, CLASS_PROP_NAMES),
     style: buildPropMatcher(propInfo.styleProps, propInfo.wholeProps, STYLE_PROP_NAMES),
+    hidden: buildPropMatcher(propInfo.hiddenProps, propInfo.wholeProps, HIDDEN_PROP_NAMES),
   };
   return propInfo._matchers;
 }
@@ -2485,7 +2488,7 @@ const exprIsBarePropRef = (expr, matcher) => Boolean(matcher.bare?.test(stripOut
 const exprRefsProp = (expr, matcher) => Boolean(matcher.ref?.test(stripStringLiterals(expr)));
 
 function extractComponentProps(paramText, bodyPrelude, ext) {
-  const out = { wholeProps: new Set(), classProps: new Set(), styleProps: new Set(), _sig: "", _matchers: null };
+  const out = { wholeProps: new Set(), classProps: new Set(), styleProps: new Set(), hiddenProps: new Set(), _sig: "", _matchers: null };
   if (JS_EXTS.has(ext) && paramText) {
     const firstRaw = splitBalancedTopLevel(paramText, ",")[0] ?? "";
     const first = stripTopLevelSuffix(stripTopLevelSuffix(firstRaw, "="), ":");
@@ -2501,12 +2504,13 @@ function extractComponentProps(paramText, bodyPrelude, ext) {
   } else if (ext === ".svelte") {
     out.wholeProps.add("$$props");
     out.wholeProps.add("$$restProps");
-    for (const m of bodyPrelude.matchAll(/\bexport\s+let\s+(className|class|style)\b/g)) {
+    for (const m of bodyPrelude.matchAll(/\bexport\s+let\s+(className|class|style|hidden)\b/g)) {
       if (m[1] === "style") out.styleProps.add(m[1]);
+      else if (m[1] === "hidden") out.hiddenProps.add(m[1]);
       else out.classProps.add(m[1]);
     }
   }
-  if (!bodyPrelude || (!out.wholeProps.size && !out.classProps.size && !out.styleProps.size)) return out;
+  if (!bodyPrelude || (!out.wholeProps.size && !out.classProps.size && !out.styleProps.size && !out.hiddenProps.size)) return out;
   for (const m of bodyPrelude.matchAll(/\b(?:const|let|var)\s*\{/g)) {
     const openIdx = m.index + m[0].length - 1;
     const closeIdx = findBalancedEnd(bodyPrelude, openIdx, "{", "}");
@@ -2523,10 +2527,11 @@ function extractComponentProps(paramText, bodyPrelude, ext) {
   }
   for (const m of bodyPrelude.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([^;\n]+)/g)) {
     const id = m[1];
-    const init = m[2];
+    const cleanInit = stripStringLiterals(m[2]);
     const matchers = getPropMatchers(out);
-    if (!out.classProps.has(id) && exprRefsProp(init, matchers.cls)) out.classProps.add(id);
-    if (!out.styleProps.has(id) && exprRefsProp(init, matchers.style)) out.styleProps.add(id);
+    if (!out.classProps.has(id) && matchers.cls.ref?.test(cleanInit)) out.classProps.add(id);
+    if (!out.styleProps.has(id) && matchers.style.ref?.test(cleanInit)) out.styleProps.add(id);
+    if (!out.hiddenProps.has(id) && matchers.hidden.ref?.test(cleanInit)) out.hiddenProps.add(id);
   }
   return out;
 }
@@ -2562,9 +2567,10 @@ function scanTagForwarding(tagText, propInfo) {
   let classForward = "none";
   let styleForward = "none";
   let hiddenOverridable = false;
-  if (!propInfo || (!propInfo.wholeProps.size && !propInfo.classProps.size && !propInfo.styleProps.size)) {
-    return { classForward, styleForward, hiddenOverridable };
+  if (!propInfo || (!propInfo.wholeProps.size && !propInfo.classProps.size && !propInfo.styleProps.size && !propInfo.hiddenProps.size)) {
+    return { classForward, styleForward, hiddenOverridable, hiddenAttr: null };
   }
+  let hiddenAttr = false;
   const matchers = getPropMatchers(propInfo);
   scanTagAttrs(tagText, (entry) => {
     if (entry.kind === "spread") {
@@ -2577,7 +2583,13 @@ function scanTagForwarding(tagText, propInfo) {
     }
     const { name: attrName, valKind, value: expr } = entry;
     if (attrName.toLowerCase() === "hidden") {
-      hiddenOverridable = false;
+      if (valKind === "expr" && exprIsBarePropRef(expr, matchers.hidden)) {
+        hiddenOverridable = true;
+        hiddenAttr = false;
+      } else {
+        hiddenOverridable = false;
+        hiddenAttr = valKind === "bool" || valKind === "quoted" || (valKind === "expr" && /^\s*true\s*$/i.test(expr));
+      }
     } else if (CLASS_PROP_NAMES.has(attrName)) {
       if (valKind !== "expr") classForward = "none";
       else if (exprIsBarePropRef(expr, matchers.cls)) classForward = "replace";
@@ -2591,7 +2603,7 @@ function scanTagForwarding(tagText, propInfo) {
       else styleForward = "none";
     }
   });
-  return { classForward, styleForward, hiddenOverridable };
+  return { classForward, styleForward, hiddenOverridable, hiddenAttr };
 }
 
 /** Merge root and call-site icon classes so caller display, visibility, and opacity override root tokens. */
@@ -2618,13 +2630,13 @@ export function isIconRootVisuallyHidden(rootInfo, itemClasses, inline, hasCallS
 
 function makeIconRootInfo(r, defLocalCss, propInfo) {
   if (!CONCRETE_ICON_ROOT_TAGS.has(r.tagLow)) return null;
-  const { classForward, styleForward, hiddenOverridable } = scanTagForwarding(r.tagText, propInfo);
+  const { classForward, styleForward, hiddenOverridable, hiddenAttr } = scanTagForwarding(r.tagText, propInfo);
   return {
     tag: r.tagLow,
     itemClasses: labelBoxClasses(r, ""),
     inline: getNodeInlineDecls(r),
     defLocalCss,
-    hiddenAttr: isHiddenAttr(r.tagText),
+    hiddenAttr: hiddenAttr ?? isHiddenAttr(r.tagText),
     hiddenOverridable,
     classForward,
     styleForward,

@@ -284,19 +284,67 @@ const SCRIPT_WANTED_ATTRS = new Set(["src"]);
 
 const hasCssEntries = (ctx) => Boolean(ctx && (ctx.classes.size || ctx.icons.size || ctx.layerOrder.size));
 
-function readHtmlTags(masked, tagRe, wanted) {
-  const tags = [];
-  for (const m of masked.matchAll(tagRe)) {
-    const end = findTagEnd(masked, m.index + m[0].length);
-    if (end === -1) continue;
-    tags.push({ offset: m.index, attrs: readHtmlTagAttrs(masked.slice(m.index, end + 1), wanted) });
-  }
-  return tags;
+const RAW_CLOSE_RES = new Map([
+  ["script", /<\/script\s*>/gi],
+  ["style", /<\/style\s*>/gi],
+  ["textarea", /<\/textarea\s*>/gi],
+  ["title", /<\/title\s*>/gi],
+]);
+
+function isSelfClosingBefore(text, endIdx) {
+  let k = endIdx - 1;
+  while (k >= 0 && /\s/.test(text[k])) k--;
+  return text[k] === "/";
 }
 
-function extractHtmlStylesheetLinks(masked) {
+function scanActiveHtmlTags(masked) {
   const links = [];
-  for (const { offset, attrs } of readHtmlTags(masked, /<link\b/gi, LINK_WANTED_ATTRS)) {
+  const scripts = [];
+  let templateDepth = 0;
+  let i = 0;
+  while (i < masked.length) {
+    const lt = masked.indexOf("<", i);
+    if (lt === -1) break;
+    STICKY_TAG_RE.lastIndex = lt;
+    const m = STICKY_TAG_RE.exec(masked);
+    if (!m) {
+      i = lt + 1;
+      continue;
+    }
+    const end = findTagEnd(masked, lt + m[0].length);
+    if (end === -1) break;
+    const tagLow = m[2].toLowerCase();
+    if (m[1] === "/") {
+      if (tagLow === "template" && templateDepth > 0) templateDepth--;
+      i = end + 1;
+      continue;
+    }
+    if (tagLow === "template") {
+      if (!isSelfClosingBefore(masked, end)) templateDepth++;
+      i = end + 1;
+      continue;
+    }
+    const closeRe = RAW_CLOSE_RES.get(tagLow);
+    if (closeRe) {
+      if (tagLow === "script" && templateDepth === 0) {
+        scripts.push({ offset: lt, attrs: readHtmlTagAttrs(masked.slice(lt, end + 1), SCRIPT_WANTED_ATTRS) });
+      }
+      closeRe.lastIndex = end + 1;
+      const closeMatch = closeRe.exec(masked);
+      i = closeMatch ? closeMatch.index + closeMatch[0].length : masked.length;
+      continue;
+    }
+    if (tagLow === "link" && templateDepth === 0) {
+      links.push({ offset: lt, attrs: readHtmlTagAttrs(masked.slice(lt, end + 1), LINK_WANTED_ATTRS) });
+    }
+    i = end + 1;
+  }
+  return { links, scripts };
+}
+
+function extractHtmlStylesheetLinks(rawLinks) {
+  const links = [];
+  for (const { offset, attrs } of rawLinks) {
     const rel = (attrs.get("rel") ?? "").trim().toLowerCase();
     const href = (attrs.get("href") ?? "").trim();
     const media = (attrs.get("media") ?? "").trim().toLowerCase();
@@ -306,9 +354,9 @@ function extractHtmlStylesheetLinks(masked) {
   return links;
 }
 
-function extractHtmlModuleScripts(masked) {
+function extractHtmlModuleScripts(rawScripts) {
   const srcs = [];
-  for (const { attrs } of readHtmlTags(masked, /<script(?=[\s>])/gi, SCRIPT_WANTED_ATTRS)) {
+  for (const { attrs } of rawScripts) {
     const src = (attrs.get("src") ?? "").trim();
     if (!src || EXTERNAL_URL_RE.test(src)) continue;
     srcs.push(src);
@@ -358,6 +406,7 @@ function intersectEdgeBranches(parentBranches, query) {
 }
 
 const isRealCssFile = (file) => !file.startsWith("\0");
+const isLayerEntry = (entry) => entry.file.startsWith("\0layers:");
 const makeLayerEntry = (key, layerOrder) => ({
   file: `\0layers:${key}`,
   edgeBranches: null,
@@ -365,7 +414,9 @@ const makeLayerEntry = (key, layerOrder) => ({
   edgeConditional: false,
   ctx: { fileId: 0, classes: EMPTY_MAP, icons: EMPTY_MAP, layerOrder },
 });
+const MAX_EXTRA_LAYERED_NODES = 64;
 const edgeBranchKey = (branches) => (branches ? branches.map(branchKey).join(",") : "");
+const edgeBaseKey = (edge) => `${edge.file}\0${edge.edgeConditional}\0${edgeBranchKey(edge.edgeBranches)}`;
 const edgeCacheKey = (edge) => `${edge.file}\0${edge.edgeLayer}\0${edge.edgeConditional}\0${edgeBranchKey(edge.edgeBranches)}`;
 
 function nextImportEdge(edge, fileId, imp, cssState) {
@@ -382,6 +433,62 @@ function nextImportEdge(edge, fileId, imp, cssState) {
   };
 }
 
+function expandCssGraphBounded(rootEdge, cssState) {
+  const cacheKey = edgeCacheKey(rootEdge);
+  const layerOrder = new Set();
+  const sweep = (reverse) => {
+    const rules = [];
+    const seen = new Set();
+    const visiting = new Set();
+    const stack = [];
+    const push = (edge) => {
+      const key = `${edgeBaseKey(edge)}\0${edge.edgeLayer ? "L" : "U"}`;
+      if (visiting.has(edge.file) || seen.has(key)) return;
+      const info = cssState.byFile.get(edge.file);
+      if (!info) return;
+      seen.add(key);
+      visiting.add(edge.file);
+      if (edge.edgeLayer) layerOrder.add(edge.edgeLayer);
+      if (reverse && hasCssEntries(info.ctx)) rules.push({ ...edge, ctx: info.ctx });
+      stack.push({ edge, info, idx: reverse ? info.prelude.length - 1 : 0 });
+    };
+    push(rootEdge);
+    while (stack.length) {
+      const frame = stack[stack.length - 1];
+      const { edge, info } = frame;
+      const inBounds = reverse ? frame.idx >= 0 : frame.idx < info.prelude.length;
+      if (inBounds) {
+        const item = info.prelude[reverse ? frame.idx-- : frame.idx++];
+        if (item.kind === "layer") {
+          if (!reverse) {
+            for (const name of item.names) {
+              if (name) layerOrder.add(applyEdgeLayer(qualifyAnonLayers(name, info.ctx.fileId), edge.edgeLayer));
+            }
+          }
+          continue;
+        }
+        const next = nextImportEdge(edge, info.ctx.fileId, item.imp, cssState);
+        if (next) push(next);
+        continue;
+      }
+      stack.pop();
+      visiting.delete(edge.file);
+      for (const name of info.ctx.layerOrder ?? []) {
+        if (name) layerOrder.add(applyEdgeLayer(name, edge.edgeLayer));
+      }
+      if (!reverse && hasCssEntries(info.ctx)) rules.push({ ...edge, ctx: info.ctx });
+    }
+    if (reverse) rules.reverse();
+    return rules;
+  };
+  const fwdRules = sweep(false);
+  const revRules = sweep(true);
+  const deduped = dedupRuleEntries([...fwdRules, ...revRules]);
+  const result = layerOrder.size ? [makeLayerEntry(cacheKey, layerOrder), ...deduped] : deduped;
+  cssState.expandCache.set(cacheKey, result);
+  return result;
+}
+
 function expandCssGraph(rootEdge, cssState) {
   const cacheKey = edgeCacheKey(rootEdge);
   const cached = cssState.expandCache.get(cacheKey);
@@ -391,22 +498,36 @@ function expandCssGraph(rootEdge, cssState) {
   const layerOrder = new Set();
   const visiting = new Set();
   const nodes = new Map();
+  const layeredByBase = new Map();
+  let extraLayered = 0;
+  let overflowed = false;
   const stack = [];
   const push = (edge) => {
-    const key = edgeCacheKey(edge);
-    if (visiting.has(edge.file)) return null;
-    if (nodes.has(key)) return key;
+    const branchStr = edgeBranchKey(edge.edgeBranches);
+    const key = `${edge.file}\0${edge.edgeLayer}\0${edge.edgeConditional}\0${branchStr}`;
+    if (visiting.has(edge.file)) return nodes.get(key) ?? null;
+    const existing = nodes.get(key);
+    if (existing) return existing;
+    if (edge.edgeLayer) {
+      const bKey = `${edge.file}\0${edge.edgeConditional}\0${branchStr}`;
+      const count = (layeredByBase.get(bKey) ?? 0) + 1;
+      layeredByBase.set(bKey, count);
+      if (count > 1 && ++extraLayered > MAX_EXTRA_LAYERED_NODES) {
+        overflowed = true;
+        return null;
+      }
+    }
     const info = cssState.byFile.get(edge.file);
     if (!info) return null;
-    const node = { edge, info, children: [] };
+    const node = { key, edge, info, children: [] };
     nodes.set(key, node);
     visiting.add(edge.file);
     if (edge.edgeLayer) layerOrder.add(edge.edgeLayer);
     stack.push({ node, idx: 0 });
-    return key;
+    return node;
   };
-  const rootKey = push(rootEdge);
-  if (!rootKey) {
+  const rootNode = push(rootEdge);
+  if (!rootNode) {
     cssState.expandCache.set(cacheKey, EMPTY_ARR);
     return EMPTY_ARR;
   }
@@ -422,8 +543,9 @@ function expandCssGraph(rootEdge, cssState) {
         continue;
       }
       const next = nextImportEdge(node.edge, node.info.ctx.fileId, item.imp, cssState);
-      const childKey = next ? push(next) : null;
-      if (childKey) node.children.push(childKey);
+      const child = next ? push(next) : null;
+      if (overflowed) return expandCssGraphBounded(rootEdge, cssState);
+      if (child) node.children.push(child);
       continue;
     }
     stack.pop();
@@ -433,17 +555,36 @@ function expandCssGraph(rootEdge, cssState) {
     }
   }
 
-  // Pass 2: reverse-child preorder DFS over cached child keys emits rules by last appearance once reversed.
+  // Pass 2: reverse-child preorder DFS with active-path cycle guard emits rules by last appearance once reversed.
   const revRules = [];
   const seen = new Set();
-  const revStack = [rootKey];
+  const revVisiting = new Set();
+  const revStack = [{ node: rootNode, idx: null }];
   while (revStack.length) {
-    const key = revStack.pop();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const node = nodes.get(key);
-    if (hasCssEntries(node.info.ctx)) revRules.push({ ...node.edge, ctx: node.info.ctx });
-    for (let i = 0; i < node.children.length; i++) revStack.push(node.children[i]);
+    const frame = revStack[revStack.length - 1];
+    const { node } = frame;
+    if (frame.idx === null) {
+      if (revVisiting.has(node.edge.file) || seen.has(node.key)) {
+        revStack.pop();
+        continue;
+      }
+      seen.add(node.key);
+      revVisiting.add(node.edge.file);
+      if (hasCssEntries(node.info.ctx)) revRules.push({ ...node.edge, ctx: node.info.ctx });
+      frame.idx = node.children.length - 1;
+      continue;
+    }
+    while (frame.idx >= 0) {
+      const child = node.children[frame.idx--];
+      if (!seen.has(child.key) && !revVisiting.has(child.edge.file)) {
+        revStack.push({ node: child, idx: null });
+        break;
+      }
+    }
+    if (frame.idx < 0 && revStack[revStack.length - 1] === frame) {
+      revStack.pop();
+      revVisiting.delete(node.edge.file);
+    }
   }
   revRules.reverse();
   const result = layerOrder.size ? [makeLayerEntry(cacheKey, layerOrder), ...revRules] : revRules;
@@ -453,7 +594,7 @@ function expandCssGraph(rootEdge, cssState) {
 
 function dedupRuleEntries(entries) {
   if (entries.length <= 1) return entries;
-  const keys = entries.map((e) => (e.file.startsWith("\0layers:") ? "" : edgeCacheKey(e)));
+  const keys = entries.map((e) => (isLayerEntry(e) ? "" : edgeCacheKey(e)));
   const lastIdx = new Map();
   for (let i = 0; i < keys.length; i++) {
     if (keys[i]) lastIdx.set(keys[i], i);
@@ -478,7 +619,7 @@ function expandStyleSegment(segment, blocks, file, cssState, ruleFilter) {
     return { styleCtx: hasEntries ? styleCtx : null, entries };
   }
   const layerOrder = new Set();
-  const rules = [];
+  const lastExpByKey = new Map();
   const baseEdge = { file, edgeBranches, edgeLayer: "", edgeConditional: false };
   for (const item of prelude) {
     if (item.kind === "layer") {
@@ -489,13 +630,22 @@ function expandStyleSegment(segment, blocks, file, cssState, ruleFilter) {
     }
     const next = nextImportEdge(baseEdge, styleCtx.fileId, item.imp, cssState);
     if (!next) continue;
-    for (const entry of expandCssGraph(next, cssState)) {
-      if (entry.file.startsWith("\0layers:")) {
-        for (const name of entry.ctx.layerOrder) layerOrder.add(name);
-      } else {
-        rules.push(entry);
-      }
+    const impKey = edgeCacheKey(next);
+    if (lastExpByKey.has(impKey)) {
+      const exp = lastExpByKey.get(impKey);
+      lastExpByKey.delete(impKey);
+      lastExpByKey.set(impKey, exp);
+      continue;
     }
+    const exp = expandCssGraph(next, cssState);
+    if (exp[0] && isLayerEntry(exp[0])) {
+      for (const name of exp[0].ctx.layerOrder) layerOrder.add(name);
+    }
+    lastExpByKey.set(impKey, exp);
+  }
+  const rules = [];
+  for (const exp of lastExpByKey.values()) {
+    for (let j = exp[0] && isLayerEntry(exp[0]) ? 1 : 0; j < exp.length; j++) rules.push(exp[j]);
   }
   for (const name of styleCtx.layerOrder) layerOrder.add(name);
   if (hasEntries) rules.push({ file: styleFile, edgeBranches, edgeLayer: "", edgeConditional: false, ctx: styleCtx });
@@ -626,11 +776,12 @@ function buildModuleGraph(cssState, fileSet, importsByFile, htmlOwnedCssFiles, h
 
   const importedCssFiles = new Set();
   const layersBySig = new Map();
-  const collectEntryCss = (entryFile, prefixLayers = []) => {
+  const collectEntryCss = (entryFiles, prefixLayers = []) => {
     const visited = new Set();
     const seenCssDeps = new Set();
     const entries = prefixLayers.length ? [...prefixLayers] : [];
-    const modStack = [{ mod: entryFile, i: 0, items: null }];
+    const modStack = [];
+    for (let i = entryFiles.length - 1; i >= 0; i--) modStack.push({ mod: entryFiles[i], i: 0, items: null });
     let hasExplicitCss = prefixLayers.length > 0;
     while (modStack.length) {
       const frame = modStack[modStack.length - 1];
@@ -674,15 +825,16 @@ function buildModuleGraph(cssState, fileSet, importsByFile, htmlOwnedCssFiles, h
   const sccSigs = Array.from({ length: sccCount }, () => new Set());
   const htmlDrivenSccs = new Set();
   for (const { scriptMods, htmlLayers } of htmlEntries ?? []) {
+    const sig = collectEntryCss(scriptMods, htmlLayers);
     for (const mod of scriptMods) {
       const sid = sccIdOf.get(mod);
       if (sid === undefined) continue;
       htmlDrivenSccs.add(sid);
-      sccSigs[sid].add(collectEntryCss(mod, htmlLayers));
+      sccSigs[sid].add(sig);
     }
   }
   for (let id = sccCount - 1; id >= 0; id--) {
-    if (sccInDeg[id] === 0 && !htmlDrivenSccs.has(id)) sccSigs[id].add(collectEntryCss(sccNodes[id][0]));
+    if (sccInDeg[id] === 0 && !htmlDrivenSccs.has(id)) sccSigs[id].add(collectEntryCss([sccNodes[id][0]]));
     for (const next of sccEdges[id]) {
       for (const sig of sccSigs[id]) sccSigs[next].add(sig);
     }
@@ -713,9 +865,9 @@ function buildModuleGraph(cssState, fileSet, importsByFile, htmlOwnedCssFiles, h
   return { sigsByFile, layersBySig, unimportedByPkg };
 }
 
-function buildHtmlCssLayers(masked, file, cssState, styleItems) {
+function buildHtmlCssLayers(rawLinks, file, cssState, styleItems) {
   const items = [];
-  for (const link of extractHtmlStylesheetLinks(masked)) {
+  for (const link of extractHtmlStylesheetLinks(rawLinks)) {
     const resolved = resolveStylesheetPath(file, link.href, cssState);
     if (!resolved) continue;
     const edgeBranches = intersectEdgeBranches(null, link.media);
@@ -846,7 +998,7 @@ function checkFile(file, src, ruleFilter, findings, cssState, iconTracker = null
       }
     } else if (MARKUP_EXTS.has(ext) && masked.includes("<")) {
       if (isHtml) {
-        cssLayerSets = [pre?.htmlLayers ?? collectHtmlLayers(masked, file, segments, segmentBlocks, cssState, ruleFilter)];
+        cssLayerSets = [pre?.htmlLayers ?? collectHtmlLayers(scanActiveHtmlTags(masked).links, file, segments, segmentBlocks, cssState, ruleFilter)];
       } else {
         const localStyleEntries = [];
         for (let i = 0; i < segmentBlocks.length; i++) {
@@ -940,13 +1092,13 @@ function parseSegmentBlocks(segments) {
   );
 }
 
-function collectHtmlLayers(masked, file, segments, segmentBlocks, cssState, ruleFilter) {
+function collectHtmlLayers(rawLinks, file, segments, segmentBlocks, cssState, ruleFilter) {
   const styleItems = [];
   for (let i = 0; i < segmentBlocks.length; i++) {
     const { entries } = expandStyleSegment(segments[i], segmentBlocks[i], file, cssState, ruleFilter);
     if (entries.length) styleItems.push({ offset: segments[i].tagOffset ?? segments[i].offset, entries });
   }
-  return buildHtmlCssLayers(masked, file, cssState, styleItems);
+  return buildHtmlCssLayers(rawLinks, file, cssState, styleItems);
 }
 
 function resolveHtmlScriptPath(htmlFile, src, fileSet, searchRoots, cache = null) {
@@ -1056,8 +1208,9 @@ export function audit({ paths = ["."], rules = null, includeTests = false } = {}
       return { src, navLinks, masked: maskSource(src, ext, navLinks) };
     };
     const htmlOwnedCssFiles = new Set();
-    const htmlEntries = [];
+    const htmlPages = [];
     const nonHtmlMarkup = [];
+    let hasHtmlLayers = false;
     for (const file of otherFiles) {
       const ext = path.extname(file).toLowerCase();
       if (!MARKUP_EXTS.has(ext)) continue;
@@ -1068,23 +1221,27 @@ export function audit({ paths = ["."], rules = null, includeTests = false } = {}
       const read = readMasked(file, ext);
       if (!read) continue;
       const { src, navLinks, masked } = read;
+      const htmlTags = scanActiveHtmlTags(masked);
       const segments = getCssSegments(masked, ext);
       const segmentBlocks = parseSegmentBlocks(segments);
-      const htmlLayers = collectHtmlLayers(masked, file, segments, segmentBlocks, cssState, ruleFilter);
+      const htmlLayers = collectHtmlLayers(htmlTags.links, file, segments, segmentBlocks, cssState, ruleFilter);
+      if (htmlLayers.length) hasHtmlLayers = true;
       for (const entry of htmlLayers) {
         if (isRealCssFile(entry.file)) htmlOwnedCssFiles.add(entry.file);
       }
-      if (cssState.byFile.size || htmlLayers.length) {
+      if (htmlTags.scripts.length) htmlPages.push({ file, htmlLayers, scripts: htmlTags.scripts });
+      preByFile.set(file, { src, masked, navLinks, imports: null, htmlLayers, segments, segmentBlocks });
+    }
+    if (cssState.byFile.size || hasHtmlLayers) {
+      const htmlEntries = [];
+      for (const { file, htmlLayers, scripts } of htmlPages) {
         const scriptMods = [];
-        for (const s of extractHtmlModuleScripts(masked)) {
+        for (const s of extractHtmlModuleScripts(scripts)) {
           const mod = resolveHtmlScriptPath(file, s, fileSet, cssState.searchRoots, cssState.scriptCache);
           if (mod) scriptMods.push(mod);
         }
         if (scriptMods.length) htmlEntries.push({ scriptMods, htmlLayers });
       }
-      preByFile.set(file, { src, masked, navLinks, imports: null, htmlLayers, segments, segmentBlocks });
-    }
-    if (cssState.byFile.size || htmlEntries.some((e) => e.htmlLayers.length > 0)) {
       for (const [file, ext] of nonHtmlMarkup) {
         const read = readMasked(file, ext);
         if (!read) continue;
