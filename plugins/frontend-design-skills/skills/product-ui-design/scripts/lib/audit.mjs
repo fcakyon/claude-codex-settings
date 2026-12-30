@@ -19,6 +19,7 @@ import {
   STICKY_TAG_RE,
   STRUCTURAL_RULES,
   TACTICAL_KICKER_RE,
+  TAG_SCAN_LIMIT,
   TEST_DIRS,
   TEST_FILE_RE,
   VERSION_COPY_RE,
@@ -281,7 +282,7 @@ const HTML_EXTS = new Set([".html", ".htm"]);
 const EMPTY_MAP = new Map();
 const EMPTY_ARR = [];
 const LINK_WANTED_ATTRS = new Set(["rel", "href", "media"]);
-const SCRIPT_WANTED_ATTRS = new Set(["src"]);
+const SCRIPT_WANTED_ATTRS = new Set(["src", "type"]);
 
 const hasCssEntries = (ctx) => Boolean(ctx && (ctx.classes.size || ctx.icons.size || ctx.layerOrder.size));
 
@@ -296,6 +297,22 @@ function isSelfClosingBefore(text, endIdx) {
   let k = endIdx - 1;
   while (k >= 0 && /\s/.test(text[k])) k--;
   return text[k] === "/";
+}
+
+function findHtmlTagEnd(src, start) {
+  const limit = Math.min(src.length, start + TAG_SCAN_LIMIT);
+  let i = start;
+  while (i < limit) {
+    const c = src[i];
+    if (c === '"' || c === "'") {
+      const close = src.indexOf(c, i + 1);
+      i = close === -1 || close >= limit ? limit : close + 1;
+      continue;
+    }
+    if (c === ">") return i;
+    i++;
+  }
+  return -1;
 }
 
 function scanActiveHtmlTags(masked, { stylesOnly = false } = {}) {
@@ -313,7 +330,7 @@ function scanActiveHtmlTags(masked, { stylesOnly = false } = {}) {
       i = lt + 1;
       continue;
     }
-    const end = findTagEnd(masked, lt + m[0].length);
+    const end = findHtmlTagEnd(masked, lt + m[0].length);
     if (end === -1) break;
     const tagLow = m[2].toLowerCase();
     if (m[1] === "/") {
@@ -363,6 +380,7 @@ function extractHtmlStylesheetLinks(rawLinks) {
 function extractHtmlModuleScripts(rawScripts) {
   const srcs = [];
   for (const { attrs } of rawScripts) {
+    if ((attrs.get("type") ?? "").trim().toLowerCase() !== "module") continue;
     const src = (attrs.get("src") ?? "").trim();
     if (!src || EXTERNAL_URL_RE.test(src)) continue;
     srcs.push(src);
@@ -420,7 +438,7 @@ const makeLayerEntry = (key, layerOrder) => ({
   edgeConditional: false,
   ctx: { fileId: 0, classes: EMPTY_MAP, icons: EMPTY_MAP, layerOrder },
 });
-const MAX_EXTRA_LAYERED_NODES = 64;
+const MAX_EXPAND_NODES = 512;
 const edgeBranchKey = (branches) => (branches ? branches.map(branchKey).join(",") : "");
 const edgeCacheKey = (edge) => `${edge.file}\0${edge.edgeLayer}\0${edge.edgeConditional}\0${edgeBranchKey(edge.edgeBranches)}`;
 
@@ -451,7 +469,7 @@ function expandCssGraphBounded(rootEdge, cssState) {
     const visiting = new Set();
     const stack = [];
     const push = (edge) => {
-      const key = `${edge.file}\0${edge.edgeLayer ? "L" : "U"}`;
+      const key = `${edge.file}\0${edge.edgeLayer ? "L" : "U"}\0${edge.edgeBranches ? (edge.edgeConditional ? "C" : "W") : "A"}`;
       if (visiting.has(edge.file) || seen.has(key)) return;
       const info = cssState.byFile.get(edge.file);
       if (!info) return;
@@ -508,7 +526,6 @@ function expandCssGraph(rootEdge, cssState) {
   const visiting = new Set();
   const nodes = new Map();
   const visitsByFile = new Set();
-  let extraFileNodes = 0;
   let overflowed = false;
   const stack = [];
   const push = (edge) => {
@@ -516,7 +533,7 @@ function expandCssGraph(rootEdge, cssState) {
     if (visiting.has(edge.file)) return nodes.get(key) ?? null;
     const existing = nodes.get(key);
     if (existing) return existing;
-    if (visitsByFile.has(edge.file) && ++extraFileNodes > MAX_EXTRA_LAYERED_NODES) {
+    if (visitsByFile.has(edge.file) && nodes.size >= MAX_EXPAND_NODES) {
       overflowed = true;
       return null;
     }

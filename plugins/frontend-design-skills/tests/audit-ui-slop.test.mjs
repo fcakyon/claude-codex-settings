@@ -2982,6 +2982,60 @@ export function Use() { return (<div>
   assert.ok(mdElapsed < 100, `expected <100ms for 16-level media diamond, got ${mdElapsed.toFixed(1)}ms`);
 });
 
+test("66 media variants, HTML attr tag scan, classic scripts, and per-attribute class exclusions", (t) => {
+  // 1. 66 distinct media-qualified imports of one file keep middle reset and protection rules
+  const resetImports = Array.from({ length: 66 }, (_, i) => (i === 33 ? `@import "leaf.css" (width: 320px);` : `@import "leaf.css" (min-width: ${1000 + i}px);`)).join("\n");
+  const reset66Res = runAudit(t, {
+    "base.css": `.w66 svg { flex-shrink: 0; }`,
+    "leaf.css": `.w66 svg { flex-shrink: 1; }`,
+    "entry.css": `@import "base.css";\n${resetImports}`,
+    "r66.html": `<head><link rel="stylesheet" href="entry.css"></head><body><button class="flex items-center whitespace-nowrap w66"><svg /><span>W</span></button></body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(reset66Res), ["r66.html:1:flex-icon-shrink"]);
+
+  const protectImports = Array.from({ length: 66 }, (_, i) => (i === 33 ? `@import "p.css";` : `@import "p.css" (min-width: ${1000 + i}px);`)).join("\n");
+  const protect66Res = runAudit(t, {
+    "p.css": `.p66 svg { flex-shrink: 0; }`,
+    "entry.css": protectImports,
+    "p66.html": `<head><link rel="stylesheet" href="entry.css"></head><body><button class="flex items-center whitespace-nowrap p66"><svg /><span>P</span></button></body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(protect66Res), []);
+
+  // 2. Unquoted semicolon and multiline quoted angle bracket do not hide later <style> tags
+  const attrScanRes = runAudit(t, {
+    "attrs.html": `<head>
+<meta http-equiv="refresh" content=0;url=https://example.com>
+<div title="line 1
+<b>
+line 2"></div>
+<style>.ok svg { flex-shrink: 0; } .bad { transition: all 0.2s; }</style>
+</head><body><button class="flex items-center whitespace-nowrap ok"><svg /><span>Ok</span></button></body>`,
+  }, { rules: ["flex-icon-shrink", "transition-all"] });
+  assert.deepEqual(findingKeys(attrScanRes), ["attrs.html:6:transition-all"]);
+
+  // 3. Classic scripts do not supply ESM CSS to HTML markup
+  const classicScriptRes = runAudit(t, {
+    "protect.css": `.cs svg { flex-shrink: 0; }`,
+    "main.ts": `import "./protect.css";\nexport const ok = true;`,
+    "mod.html": `<head></head><body><button class="flex items-center whitespace-nowrap cs"><svg /><span>M</span></button><script type="module" src="./main.ts"></script></body>`,
+    "classic.html": `<head></head><body><button class="flex items-center whitespace-nowrap cs"><svg /><span>C</span></button><script src="./main.ts"></script></body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(classicScriptRes), ["classic.html:1:flex-icon-shrink"]);
+
+  // 4. Stripping class in TSX does not disable forwarding className through rest props
+  const classExclRes = runAudit(t, {
+    "KeepClassIcon.tsx": `export function KeepClassIcon({ class: removedClass, ...rest }) { void removedClass; return <svg {...rest} />; }`,
+    "DropClassIcon.tsx": `export function DropClassIcon({ className, ...rest }) { void className; return <svg {...rest} />; }`,
+    "Use.tsx": `import { KeepClassIcon } from "./KeepClassIcon";
+import { DropClassIcon } from "./DropClassIcon";
+export function Use() { return (<div>
+  <button className="flex items-center whitespace-nowrap"><KeepClassIcon className="shrink-0" /><span>1</span></button>
+  <button className="flex items-center whitespace-nowrap"><DropClassIcon className="shrink-0" /><span>2</span></button>
+</div>); }`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(classExclRes), ["Use.tsx:5:flex-icon-shrink"]);
+});
+
 test("--rule pulsing-kicker-badge runs plain eyebrow checks in isolation", (t) => {
   const { findings } = runAudit(t, {
     "Hero.tsx": '<section><p className="text-sm text-muted">Battle-tested skills and plugins</p><h1>Ship faster</h1></section>',
