@@ -267,6 +267,7 @@ export function Landing() {
     "text-only-feature-grid",
     "crowded-row-actions",
     "unaligned-inline-icon",
+    "flex-icon-shrink",
     "detached-account-logout",
     "dead-end-notice",
     "wordy-helper-text",
@@ -1803,6 +1804,171 @@ test("version-in-copy flags update messages that name a version", (t) => {
     "Update.swift": 'LabeledContent("Version \\(version) is ready")\nText("Alim \\(version)")\n',
   }, { rules: ["version-in-copy"] });
   assert.deepEqual(findings.map((f) => `${path.basename(f.file)}:${f.line}`).sort(), ["Bad.tsx:2", "Bad.tsx:3", "Bad.tsx:4", "Update.swift:1"]);
+});
+
+const findingKeys = ({ findings }) => findings.map((f) => `${path.basename(f.file)}:${f.line}:${f.rule}`);
+
+test("pulsing-kicker-badge flags a plain muted eyebrow above h1, alone or with every rule", (t) => {
+  const files = {
+    "Hero.tsx": `
+export const A = () => <section><p className="text-sm text-muted">Battle-tested skills &amp; plugins</p><h1>Ship</h1></section>;
+export const B = () => <section><p style={{ color: "#8a8a8a" }}>Built for small teams</p><h1>Ship</h1></section>;
+export const C = () => <section><p className="eyebrow">Skills and plugins</p><h1>Ship</h1></section>;
+export const Heading2 = () => <section><p className="text-sm text-muted">Built for small teams</p><h2>Ship</h2></section>;
+export const Dated = () => <section><p className="text-sm text-muted">Published 12 May 2026</p><h1>Ship</h1></section>;
+export const Crumb = () => <nav><p className="breadcrumb text-sm">Docs home page</p><h1>Ship</h1></nav>;
+export const Live = ({ n }) => <section><p className="text-sm text-muted">{n} teams online</p><h1>Ship</h1></section>;
+export const Hidden = () => <section><p hidden className="text-sm text-muted">Hidden eyebrow copy</p><h1>Ship</h1></section>;
+export const Branch = ({ x }) => <section>{x ? <p className="text-sm text-muted">Other branch copy</p> : <h1>Ship</h1>}</section>;
+export const Body = () => <section><p>Regular body copy</p><h1>Ship</h1></section>;
+`,
+  };
+  const expected = ["Hero.tsx:2", "Hero.tsx:3", "Hero.tsx:4"].map((at) => `${at}:pulsing-kicker-badge`);
+  assert.deepEqual(findingKeys(runAudit(t, files)), expected);
+  assert.deepEqual(findingKeys(runAudit(t, files, { rules: ["pulsing-kicker-badge"] })), expected);
+});
+
+test("decorative-brand-pill flags rows of three static text pills and spares live, status, logo and list pills", (t) => {
+  const row = (...labels) => `<div className="flex gap-2">${labels.map((l) => `<span className="rounded-full border px-3">${l}</span>`).join("")}</div>`;
+  const result = runAudit(t, {
+    "Pills.tsx": `
+export const Roster = () => ${row("Claude Code", "Codex", "Antigravity")};
+export const Two = () => ${row("Claude Code", "Codex")};
+export const Status = () => ${row("Active", "Pending", "Paused")};
+export const Logos = () => ${row("<Logo />Claude", "<Logo />Codex", "<Logo />Antigravity")};
+export const Live = ({ a, b, c }) => ${row("{a}", "{b}", "{c}")};
+export const Listed = () => <ul><li>${row("Alpha tools", "Beta tools", "Gamma tools")}</li></ul>;
+export const Either = ({ x }) => <div className="flex">{x ? <i className="rounded-full border">Codex</i> : <span className="rounded-full border">Claude</span>}<span className="rounded-full border">Cursor</span><b /></div>;
+`,
+  });
+  assert.deepEqual(findingKeys(result), ["Pills.tsx:2:decorative-brand-pill"]);
+  assert.match(result.findings[0].suggestion, /brand logos.*plain text/);
+});
+
+test("flex-icon-shrink checks Tailwind icon controls that cannot wrap or sit in a multi-column grid", (t) => {
+  const button = (icon, cls = "inline-flex items-center whitespace-nowrap") => `<button className="${cls}">${icon}<span>Codex</span></button>`;
+  const result = runAudit(t, {
+    "Controls.tsx": `
+import { Search } from "lucide-react";
+export const Nowrap = () => ${button("<Search />")};
+export const InGrid = () => <div className="grid grid-cols-2"><>${button("<svg />", "flex items-center")}</></div>;
+export const DesktopOnly = () => ${button('<Search className="md:shrink-0" />')};
+export const Box = () => ${button('<span className="size-5"><Search /></span>')};
+export const Overridden = () => ${button('<svg style={{ flexShrink: 0, flex: "1 1 auto" }} />')};
+export const Wraps = () => ${button("<Search />", "inline-flex items-center")};
+export const Column = () => ${button("<Search />", "flex flex-col whitespace-nowrap")};
+export const Shrink0 = () => ${button('<Search className="shrink-0" />')};
+export const FlexNone = () => ${button('<Search className="flex-none" />')};
+export const Inline = () => ${button("<svg style={{ flexShrink: 0 }} />")};
+export const Shorthand = () => ${button('<svg style={{ flex: "0 0 auto" }} />')};
+export const HiddenIcon = () => ${button("<svg hidden />")};
+export const IconOnly = () => <button className="flex whitespace-nowrap"><Search /></button>;
+export const Swap = ({ busy }) => <button className="flex items-center whitespace-nowrap">{busy ? <svg /> : <span>Save</span>}</button>;
+`,
+  });
+  assert.deepEqual(findingKeys(result), [3, 4, 5, 6, 7].map((line) => `Controls.tsx:${line}:flex-icon-shrink`));
+  assert.match(result.findings[0].example, /shrink-0/);
+});
+
+test("flex-icon-shrink reads plain CSS and local icon components from the same project only", (t) => {
+  const result = runAudit(t, {
+    "web/package.json": "{}",
+    "web/styles.css": `
+.tab { display: flex; white-space: nowrap; }
+.safe-tab { display: flex; white-space: nowrap; }
+.safe-tab > svg { flex: 0 0 auto; }
+.print-tab { display: flex; white-space: nowrap; }
+@media print { .print-tab svg { flex-shrink: 0; } }
+.hover-tab { display: flex; white-space: nowrap; }
+.hover-tab:hover svg { flex-shrink: 0; }
+.column-tab { display: flex; flex-direction: column; white-space: nowrap; }
+.row-tab { display: flex; flex-direction: column; }
+@media (max-width: 760px) { .row-tab { flex-direction: row; white-space: nowrap; } }
+.reset-tab { display: flex; white-space: nowrap; }
+@media (max-width: 760px) { .reset-tab { white-space: normal; } }
+.tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tool { display: flex; }
+.ic { flex: none; }
+`,
+    "web/Tab.module.css": ".tab svg { flex-shrink: 0; }",
+    "web/icons.tsx": `export function Icon() {
+  return <svg className="ic" />;
+}
+export function BareIcon() {
+  return <svg />;
+}
+`,
+    "web/Tabs.tsx": `import { BareIcon, Icon } from "./icons";
+export const Bare = () => <button className="tab"><svg /><span>Codex</span></button>;
+export const Print = () => <button className="print-tab"><svg /><span>Codex</span></button>;
+export const Hover = () => <button className="hover-tab"><svg /><span>Codex</span></button>;
+export const Row = () => <button className="row-tab"><svg /><span>Codex</span></button>;
+export const Tool = () => <div className="tools"><a className="tool" href="/x"><svg /><span>Codex</span></a></div>;
+export const Local = () => <button className="tab"><BareIcon /><span>Codex</span></button>;
+export const Safe = () => <button className="safe-tab"><svg /><span>Codex</span></button>;
+export const Column = () => <button className="column-tab"><svg /><span>Codex</span></button>;
+export const Reset = () => <button className="reset-tab"><svg /><span>Codex</span></button>;
+export const SafeLocal = () => <button className="tab"><Icon /><span>Codex</span></button>;
+`,
+    "ext/package.json": "{}",
+    "ext/Popup.tsx": `export const Popup = () => <button className="tab"><svg /><span>Codex</span></button>;`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(result), [2, 3, 4, 5, 6, 7].map((line) => `Tabs.tsx:${line}:flex-icon-shrink`));
+  assert.match(result.findings[0].example, /flex: 0 0 auto/);
+});
+
+test("text-only-feature-grid reads card grids written in plain CSS", (t) => {
+  const grid = (grid, card, extra = "") =>
+    `<div class="${grid}"><div class="${card}">${extra}<h2>One</h2><p>Plain copy.</p></div><div class="${card}">${extra}<h2>Two</h2><p>Plain copy.</p></div></div>`;
+  const result = runAudit(t, {
+    "styles.css": `
+.features { display: grid; grid-template-columns: 1fr; }
+@media (min-width: 760px) { .features { grid-template-columns: repeat(3, 1fr); } }
+.card { border: 1px solid #ddd; border-radius: var(--radius); }
+.bare { padding: 8px; }
+.stack { display: grid; grid-template-columns: 1fr 1fr; }
+.stack { grid-template-columns: 1fr; }
+`,
+    "Page.astro": [grid("features", "card"), grid("features", "bare"), grid("stack", "card"), grid("features", "card", "<svg />")].join("\n"),
+    "Scoped.astro": `<style>.own { display: grid; grid-template-columns: 1fr 1fr; }</style>\n${grid("own", "card")}`,
+    "Other.astro": grid("own", "card"),
+  });
+  assert.deepEqual(findingKeys(result), ["Page.astro:1:text-only-feature-grid", "Scoped.astro:2:text-only-feature-grid"]);
+});
+
+test("tight-label-box flags wide fixed CSS grids and mobile nowrap controls without a way to fit", (t) => {
+  const result = runAudit(t, {
+    "grid.css": `.wide { display: grid; grid-template-columns: 46px 170px minmax(240px, 1.5fr) minmax(150px, 0.75fr) 112px; gap: 14px; }
+@media (max-width: 1100px) { .wide { grid-template-columns: 42px 160px minmax(240px, 1fr) 120px; } }
+@media (max-width: 760px) { .wide { grid-template-columns: 34px 1fr auto; } }
+@media (max-width: 760px) { .mobile { display: grid; grid-template-columns: 250px 250px; } }
+.fits { display: grid; grid-template-columns: 36px minmax(120px, 160px) minmax(180px, 1.5fr) 112px; }
+.scrolls { display: grid; grid-template-columns: repeat(4, 200px); overflow-x: auto; }
+.block { display: block; grid-template-columns: repeat(4, 200px); }
+.replaced { display: grid; grid-template-columns: repeat(4, 200px); }
+.replaced { grid-template-columns: 1fr 1fr; }
+@media (min-width: 1200px) { .desktop { display: grid; grid-template-columns: repeat(4, 200px); } }
+@container (max-width: 400px) { .contained { display: grid; grid-template-columns: 250px 250px; } }
+`,
+    "nowrap.css": `.ellipsis-tab { overflow: hidden; text-overflow: ellipsis; }
+.base-tab { white-space: nowrap; }
+@media (max-width: 760px) {
+  .tool-tab { white-space: nowrap; }
+  .cut-tab { white-space: nowrap; text-overflow: ellipsis; }
+  .ellipsis-tab { white-space: nowrap; }
+  .scroll-tab { white-space: nowrap; overflow-x: auto; }
+  .reset-tab { white-space: nowrap; }
+  .tab-list { white-space: nowrap; }
+  .caption { white-space: nowrap; }
+}
+@media (max-width: 760px) { .reset-tab { white-space: normal; } }
+@media (min-width: 761px) { .desktop-tab { white-space: nowrap; } }
+.nested-tab { white-space: nowrap; @media (max-width: 760px) { padding: 0; } }
+`,
+  });
+  assert.deepEqual(findingKeys(result), ["grid.css:1", "grid.css:4", "nowrap.css:4", "nowrap.css:5"].map((at) => `${at}:tight-label-box`));
+  assert.match(result.findings[0].example, /minmax\(/);
+  assert.match(result.findings[2].example, /white-space: normal;/);
 });
 
 test("narrowed exemptions still flag real stripes and card zooms", (t) => {

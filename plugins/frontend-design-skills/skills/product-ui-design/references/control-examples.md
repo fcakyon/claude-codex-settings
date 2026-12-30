@@ -1785,3 +1785,42 @@ const autoPlay = inView && !paused && !held && !reducedMotion;
   .stage-loop { animation: none; }
 }
 ```
+
+## Bad vs good: tool switchers and docs subpages
+
+Docs and catalog pages feel dull when flat pills sit over bare `<pre>` blocks. Set elevated cards on a lightly tinted canvas, switch tools with logo tiles whose active state matches the terminal ink, and put commands under a named dark bar whose **Copy** turns to **Copied**. Keep menu paths bold per `writing-guidelines/references/product-pages.md`.
+
+```css
+/* Bad: flat pills whose nowrap labels squeeze the icons at 320px */
+.tab-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.tab { border-radius: 999px; border: 1px solid var(--border); padding: 0 12px; white-space: nowrap; }
+
+/* Good: logo tiles keep icon width and wrap their labels */
+.subpage { background: var(--canvas); }
+.install-card { border: 1px solid var(--border); border-radius: 20px; background: var(--surface); box-shadow: var(--lift); }
+.tool-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 6px; padding: 6px; background: var(--surface-hover); }
+.tool-tab svg { flex: 0 0 auto; }
+.tool-tab.is-active { background: var(--terminal); color: var(--terminal-text); }
+@media (max-width: 760px) {
+  .tool-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tool-tab { padding: 8px 10px; line-height: 1.2; }
+}
+```
+
+```html
+<!-- Bad: bare command block -->
+<pre><code>claude plugin marketplace add org/repo</code></pre>
+
+<!-- Good: named terminal bar and bold menu path -->
+<div class="command">
+  <div class="command-bar">
+    <span>Terminal</span>
+    <button class="copy-button" type="button">Copy</button>
+  </div>
+  <pre><code>claude plugin marketplace add org/repo</code></pre>
+</div>
+<aside class="desktop-callout">
+  <h3>Desktop app</h3>
+  <p>Select <strong>+</strong> beside the prompt, then <strong>Plugins</strong> and <strong>Add plugin</strong>.</p>
+</aside>
+```

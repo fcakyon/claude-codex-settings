@@ -272,7 +272,8 @@ export function parseCssBlocks(cssText, baseOffset, { includeTopLevel = false } 
       const isTransparentAt = isAt && /^@(?:media|supports|layer|container|scope|starting-style)\b/i.test(rawSelector);
       const effectiveSelector = isAt ? (isTransparentAt ? parentSel : "") : resolveCssSelector(parent?.effectiveSelector ?? "", rawSelector);
       const media = parent?.media ?? [];
-      const mediaQuery = /^@media\b/i.test(rawSelector) ? rawSelector.slice(6).trim().replace(/\s+/g, " ").toLowerCase() : "";
+      // Container queries keep their `@container` prefix, so width checks do not read them as viewport bounds.
+      const mediaQuery = /^@(?:media|container)\b/i.test(rawSelector) ? rawSelector.replace(/^@media/i, "").trim().replace(/\s+/g, " ").toLowerCase() : "";
       stack.push({
         isTransparentAt,
         effectiveSelector,
@@ -419,7 +420,7 @@ function classifyContainValue(value) {
 }
 
 /** Map each property to its winning declaration, where a later one wins unless an earlier one is `!important`. */
-function winningDecls(decls) {
+export function winningDecls(decls) {
   const byProp = new Map();
   for (let idx = 0; idx < decls.length; idx++) {
     const decl = decls[idx];
@@ -644,7 +645,7 @@ function mediaWidthRange(media) {
     else hi = Math.min(hi, op === "<" ? px - MEDIA_STEP : px);
   };
   for (const query of media) {
-    if (/,|\b(?:not|or)\b/.test(query)) continue;
+    if (/^@|,|\b(?:not|or)\b/.test(query)) continue;
     const ranged = query.replace(/\((min|max)-width\s*:\s*([^)]+)\)/g, (_, kind, length) => `(width ${kind === "min" ? ">=" : "<="} ${length.trim()})`);
     for (const [, op, length] of ranged.matchAll(MEDIA_WIDTH_FIRST)) bound(op, length);
     for (const [, length, op] of ranged.matchAll(MEDIA_LENGTH_FIRST)) bound(flipOp(op), length);
@@ -671,6 +672,102 @@ export function checkFixedDescendantTraps(blocks, emit) {
     );
     if (nested) {
       emit(trap.offset, "layout-containment-trap", "review", `\`${trap.prop}\` on \`${block.selector}\` makes it the containing block for the fixed \`${nested.selector}\`, so it scrolls and clips with that ancestor.`, RULE_REMEDIES["layout-containment-trap"].ancestor);
+    }
+  }
+}
+
+const CONDITIONAL_MEDIA_RE = /^@|,|\b(?:print|not|or|orientation|hover|pointer|prefers-[\w-]+)\b/;
+
+/** Index blocks by exact selector, skipping rules behind a condition other than viewport width. */
+export function indexCssRules(blocks) {
+  const rules = new Map();
+  for (const { selector, decls, media } of blocks) {
+    if (media.some((query) => CONDITIONAL_MEDIA_RE.test(query))) continue;
+    const [lo, hi] = mediaWidthRange(media);
+    for (const raw of selectorList(selector)) {
+      const sel = raw.replace(/\s*>\s*/g, " ");
+      if (!rules.has(sel)) rules.set(sel, []);
+      rules.get(sel).push({ decls, lo, hi });
+    }
+  }
+  return rules;
+}
+
+/** Return the declarations that apply to any of `selectors` at a viewport width, in cascade order. */
+export function cssDeclsAt(sheets, selectors, width) {
+  const out = [];
+  for (const sheet of sheets) {
+    const matched = [];
+    for (const sel of selectors) {
+      const list = sheet.get(sel);
+      if (!list) continue;
+      for (const entry of list) {
+        if (entry.lo <= width && width <= entry.hi) matched.push(...entry.decls);
+      }
+    }
+    if (matched.length > 1) matched.sort((a, b) => a.offset - b.offset);
+    for (const decl of matched) out.push(decl);
+  }
+  return out;
+}
+
+/** Expand a `grid-template-columns` value into its tracks, or none when the track count depends on the width. */
+export function gridTracks(value) {
+  const cleaned = value.trim();
+  if (!cleaned || /^(?:none|subgrid)$/i.test(cleaned)) return [];
+  const tracks = splitTopLevel(cleaned.replace(/\[[^\]]*\]/g, " "), /\s/);
+  if (tracks.length === 1 && /^repeat\(\s*auto-(?:fit|fill)\s*,/i.test(tracks[0])) return [];
+  return tracks.flatMap((track) => {
+    const rep = /^repeat\(\s*(\d+)\s*,([\s\S]+)\)$/i.exec(track);
+    return rep ? Array(Math.min(Number(rep[1]), 64)).fill(gridTracks(rep[2])).flat() : [track];
+  });
+}
+
+export const DESKTOP_WIDTH = 1024;
+export const MOBILE_WIDTH = 320;
+const CONTROL_SELECTOR_RE = /(?:^|[\s.])(?:(?![\w-]*icon-)[\w-]*?(?:tab|btn|button|chip|pill)|(?<!nav )a)(?=$|[.:[#])/i;
+
+/** Flag fixed grid tracks and mobile `nowrap` controls that cannot fit, at the narrowest width where each one wins. */
+export function checkCssWidthRisks(rules, emit) {
+  for (const [sel, entries] of rules) {
+    const isControl = CONTROL_SELECTOR_RE.test(sel);
+    const cache = new Map();
+    const at = (width) => {
+      if (!cache.has(width)) cache.set(width, winningDecls(cssDeclsAt([rules], [sel], width)));
+      return cache.get(width);
+    };
+    let edges = null;
+    let unconditional = null;
+    for (const { decls, lo, hi } of entries) {
+      for (const { prop, value, offset } of decls) {
+        const isGrid = prop === "grid-template-columns";
+        const isNowrap = prop === "white-space" && value === "nowrap" && hi <= 760 && isControl;
+        if (!isGrid && !isNowrap) continue;
+        if (isNowrap) {
+          unconditional ??= new Set(entries.filter((e) => e.hi === Infinity).flatMap((e) => e.decls.map((d) => d.offset)));
+          if (unconditional.has(offset)) continue;
+        }
+        edges ??= [...new Set([MOBILE_WIDTH, ...entries.flatMap((e) => (e.hi < Infinity ? [e.lo, Math.floor(e.hi) + 1] : [e.lo]))])].sort((a, b) => a - b);
+        const width = edges.find((w) => w >= Math.max(lo, MOBILE_WIDTH) && w <= hi && at(w).get(prop)?.offset === offset);
+        if (width === undefined) continue;
+        const style = at(width);
+        const overflow = (style.get("overflow-x") ?? style.get("overflow"))?.value ?? "";
+        if (/^(?:auto|scroll)\b/.test(overflow)) continue;
+        if (isNowrap) {
+          if (/^(?:hidden|clip)\b/.test(overflow) && style.get("text-overflow")?.value === "ellipsis") continue;
+          emit(offset, "tight-label-box", "review", `Mobile rule sets \`white-space: nowrap\` on \`${sel}\` without ellipsis or scroll.`, RULE_REMEDIES["tight-label-box"].mobileNowrap);
+          continue;
+        }
+        if (!/^(?:inline-)?grid$/.test(style.get("display")?.value ?? "grid")) continue;
+        const tracks = gridTracks(value);
+        const gap = parseLengthPx((style.get("column-gap") ?? style.get("gap"))?.value.split(/\s+/).at(-1)) ?? 0;
+        const minPx = tracks.reduce((sum, track) => sum + (parseLengthPx(/^minmax\(([^,]+),/i.exec(track)?.[1] ?? track) ?? 0), gap * (tracks.length - 1));
+        // A desktop base grid also sits in panels narrower than the viewport, so 4 wide tracks count on their own.
+        const isWideBase = lo === 0 && hi === Infinity && tracks.length >= 4 && minPx > 700;
+        if (isWideBase || (hi < Infinity && tracks.length >= 2 && minPx > width)) {
+          emit(offset, "tight-label-box", "review", `CSS grid has ${tracks.length} tracks summing to ${Math.round(minPx)}px minimum without horizontal scroll.`, RULE_REMEDIES["tight-label-box"].cssGrid);
+        }
+      }
     }
   }
 }

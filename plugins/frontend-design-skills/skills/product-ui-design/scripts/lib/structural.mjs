@@ -42,7 +42,7 @@ import {
   RULE_REMEDIES,
   TW_TOKEN_RE,
 } from "./constants.mjs";
-import { parseLengthPx, splitTopLevel, stripVariantPrefix } from "./css.mjs";
+import { cssDeclsAt, DESKTOP_WIDTH, gridTracks, isNeutralCssColor, MOBILE_WIDTH, parseLengthPx, stripVariantPrefix, winningDecls } from "./css.mjs";
 import {
   areMutuallyExclusive,
   extractAttrValues,
@@ -274,6 +274,15 @@ function isBesideBrandLockup(pillNode, ancestors, iconSymbols) {
   return Boolean(hasPrevMark && prevIsWordmark);
 }
 
+const PILL_COMPONENTS = new Set(["Badge", "Chip", "Pill"]);
+const TINTED_BG_RE = /^bg-(?!(?:transparent|none|white|black|background|surface|inherit|current)$)/;
+
+function isPillShape(node) {
+  const baseSet = getNodeBaseSet(node);
+  if (baseSet.has("rounded-full") || getNodeInlineDecls(node).some((d) => d.prop === "border-radius" && (parseLengthPx(d.value) ?? 0) >= 999)) return true;
+  return PILL_COMPONENTS.has(node.tagName) && ![...baseSet].some((b) => /^rounded-(?:none|xs|sm|md|lg|xl|2xl|3xl)$/.test(b));
+}
+
 function checkDecorativeBrandPill(node, ancestors, allNodes, iconSymbols, emit) {
   if (!PILL_TAGS.has(node.tagLow)) return;
   if (isInteractiveElement(node)) return;
@@ -281,15 +290,9 @@ function checkDecorativeBrandPill(node, ancestors, allNodes, iconSymbols, emit) 
     return;
   }
 
+  if (!isPillShape(node)) return;
   const baseSet = getNodeBaseSet(node);
   const inline = getNodeInlineDecls(node);
-  const hasExplicitNonPillRadius = [...baseSet].some((b) => /^rounded-(?:none|xs|sm|md|lg|xl|2xl|3xl)$/.test(b));
-  const hasRoundedFull =
-    baseSet.has("rounded-full") ||
-    inline.some((d) => d.prop === "border-radius" && (parseLengthPx(d.value) ?? 0) >= 999);
-  const isPillComponent = node.tagName === "Badge" || node.tagName === "Chip" || node.tagName === "Pill";
-  if (!hasRoundedFull && !(isPillComponent && !hasExplicitNonPillRadius)) return;
-
   const text = getSubtreeText(node);
   const exprs = getSubtreeExprs(node);
   const labelOnly = text.replace(/[•\u2022]|&bull;|&#8226;/g, "").trim();
@@ -316,9 +319,9 @@ function checkDecorativeBrandPill(node, ancestors, allNodes, iconSymbols, emit) 
   if (!inHeader || blockedHeaderAncestor) return;
 
   const hasTintedBg =
-    [...baseSet].some((b) => b.startsWith("bg-") && !/^bg-(?:transparent|none|white|black|background|surface|inherit|current)$/.test(b)) ||
+    [...baseSet].some((b) => TINTED_BG_RE.test(b)) ||
     inline.some((d) => (d.prop === "background" || d.prop === "background-color") && !/^(?:transparent|none)$/i.test(d.value.trim())) ||
-    (isPillComponent && /\b(?:color|variant)\s*=/.test(node.tagText));
+    (PILL_COMPONENTS.has(node.tagName) && /\b(?:color|variant)\s*=/.test(node.tagText));
   if (!hasTintedBg) return;
 
   if (/^(?:\d+\+?|(?:⌘|Ctrl|Alt|Shift|Meta|\^|\+|K|\/)+)$/i.test(labelOnly) && exprs.length === 0) return;
@@ -327,15 +330,21 @@ function checkDecorativeBrandPill(node, ancestors, allNodes, iconSymbols, emit) 
   }
 }
 
-function isSurfaceCard(node) {
+/** List the winning declarations of a node from its CSS classes and inline style at a viewport width. */
+function nodeDecls(node, css, width) {
+  const decls = cssDeclsAt(css, [...labelBoxClasses(node, "")].map((cls) => `.${cls}`), width);
+  return [...winningDecls([...decls, ...getNodeInlineDecls(node)]).values()];
+}
+
+function isSurfaceCard(node, inline = getNodeInlineDecls(node)) {
   if (isInteractiveElement(node) || node.tagLow === "dl" || node.tagLow === "table") return false;
   if (node.tagName === "Card" || node.tagName === "CardRoot") return true;
   const baseSet = getNodeBaseSet(node);
-  const inline = getNodeInlineDecls(node);
   const hasCardRadius =
     [...baseSet].some((b) => /^rounded(?:-(?:xs|sm|md|lg|xl|2xl|3xl|\[[^\]]+\]))?$/.test(b)) ||
     inline.some((d) => {
       if (d.prop !== "border-radius") return false;
+      if (d.value.startsWith("var(")) return true;
       const px = parseLengthPx(d.value);
       return px !== null && px > 0 && px < 999;
     });
@@ -441,22 +450,24 @@ function isTextOnlyFeatureCard(card, iconSymbols) {
   return state.blocks >= 2 && state.hasHeadingOrBodyRole;
 }
 
-function checkTextOnlyFeatureGrid(gridNode, iconSymbols, emit) {
+function isCssMultiColGrid(decls) {
+  const value = (prop) => decls.find((d) => d.prop === prop)?.value ?? "";
+  return /^(?:(?:inline-)?grid)?$/.test(value("display")) && gridTracks(value("grid-template-columns")).length >= 2;
+}
+
+function checkTextOnlyFeatureGrid(gridNode, iconSymbols, css, emit) {
   if (gridNode.tagLow === "dl" || gridNode.tagLow === "table" || gridNode.tagLow === "thead" || gridNode.tagLow === "tbody") return;
   const baseSet = getNodeBaseSet(gridNode);
-  const inline = getNodeInlineDecls(gridNode);
   const isMultiColTw = [...baseSet].some((b) => {
     const cols = parseTwGridColsCount(b);
     return cols >= 2 && cols <= 6;
   });
-  const gridColsDecl = !isMultiColTw ? (inline.find((d) => d.prop === "grid-template-columns")?.value ?? "") : "";
-  const isMultiColInline = Boolean(gridColsDecl && countGridTemplateTracks(gridColsDecl) >= 2);
-  if (!isMultiColTw && !isMultiColInline) return;
+  if (!isMultiColTw && !isCssMultiColGrid(nodeDecls(gridNode, css, DESKTOP_WIDTH))) return;
 
   let textOnlyCount = 0;
   let hasMapTemplate = false;
   for (const child of unwrapFragments(gridNode.children)) {
-    if (!isSurfaceCard(child)) continue;
+    if (!isSurfaceCard(child, nodeDecls(child, css, DESKTOP_WIDTH))) continue;
     if (isTextOnlyFeatureCard(child, iconSymbols)) {
       textOnlyCount++;
       if (child.inMap) hasMapTemplate = true;
@@ -667,14 +678,12 @@ function checkRowActions(row, iconSymbols, emit) {
   }
 }
 
+function isInlineControl(node) {
+  return INLINE_CONTROL_TAGS.has(node.tagLow) || INLINE_CONTROL_COMPONENTS.has(node.tagName) || INLINE_CONTROL_TRIGGER_RE.test(node.tagName);
+}
+
 function checkUnalignedFlexControl(node, iconSymbols, emit) {
-  if (
-    !INLINE_CONTROL_TAGS.has(node.tagLow) &&
-    !INLINE_CONTROL_COMPONENTS.has(node.tagName) &&
-    !INLINE_CONTROL_TRIGGER_RE.test(node.tagName)
-  ) {
-    return;
-  }
+  if (!isInlineControl(node)) return;
   const baseSet = getNodeBaseSet(node);
   if (!baseSet.has("flex") && !baseSet.has("inline-flex")) return;
   if (
@@ -1081,13 +1090,13 @@ function isHiddenAttr(tagText) {
   return /\shidden(?:\s*=\s*(?:["'][^"']*["']|\{\s*true\s*\}|hidden\b)|(?=\s+(?:[A-Za-z_:@]|$)|\s*\/?>))/i.test(tagText);
 }
 
-function isHiddenAtBase(node, { skipConditional = true, classes = null, inline = null } = {}) {
-  const cacheable = skipConditional && classes === null && inline === null;
+function isHiddenAtBase(node, { skipConditional = true, classes = null, inline = null, ariaHidden = true } = {}) {
+  const cacheable = ariaHidden && skipConditional && classes === null && inline === null;
   if (cacheable && node._hiddenAtBase !== undefined) return node._hiddenAtBase;
   inline ??= getNodeInlineDecls(node);
   let result = false;
   if (
-    isAriaHiddenAttr(node.tagText) ||
+    (ariaHidden && isAriaHiddenAttr(node.tagText)) ||
     isHiddenAttr(node.tagText) ||
     inline.some(
       (d) =>
@@ -1291,19 +1300,6 @@ function actionRowButtons(container) {
 
 const DATE_INPUT_TYPES = new Set(["date", "month", "time", "datetime-local", "week"]);
 
-function countGridTemplateTracks(value) {
-  const cleaned = value.trim();
-  if (!cleaned || /^(?:none|subgrid)$/i.test(cleaned)) return 0;
-  const tracks = splitTopLevel(cleaned.replace(/\[[^\]]*\]/g, " "), /\s/);
-  if (tracks.length === 1 && /^repeat\(\s*auto-(?:fit|fill)\s*,/i.test(tracks[0])) return 0;
-  let count = 0;
-  for (const track of tracks) {
-    const rep = /^repeat\(\s*(\d+)\s*,([\s\S]+)\)$/i.exec(track);
-    count += rep ? parseInt(rep[1], 10) * Math.max(1, countGridTemplateTracks(rep[2])) : 1;
-  }
-  return count;
-}
-
 function isBaseGridDisplay(classes, inline) {
   const inlineDisplay = inline.findLast((d) => d.prop === "display")?.value?.toLowerCase();
   const hasInlineGrid = inlineDisplay === "grid" || inlineDisplay === "inline-grid";
@@ -1317,7 +1313,7 @@ function parseTwGridColsCount(token) {
   const fixed = /^grid-cols-(\d+)$/.exec(token);
   if (fixed) return parseInt(fixed[1], 10);
   const arb = /^grid-cols-\[(.+)\]$/.exec(token);
-  return arb ? countGridTemplateTracks(arb[1].replace(/_/g, " ")) : 0;
+  return arb ? gridTracks(arb[1].replace(/_/g, " ")).length : 0;
 }
 
 function baseGridColumnCount(node, baseClasses = labelBoxClasses(node, ""), inline = getNodeInlineDecls(node)) {
@@ -1326,7 +1322,7 @@ function baseGridColumnCount(node, baseClasses = labelBoxClasses(node, ""), inli
   if (isBaseGridDisplay(baseClasses, inline)) {
     const inlineCols = inline.findLast((d) => d.prop === "grid-template-columns")?.value;
     if (inlineCols !== undefined) {
-      const count = countGridTemplateTracks(inlineCols);
+      const count = gridTracks(inlineCols).length;
       cols = count >= 2 ? count : 0;
     } else {
       let lastArb = null;
@@ -1743,7 +1739,93 @@ function checkWordyHelperText(node, ancestors, emit) {
   emit(node.openOffset, "wordy-helper-text", "review", `${words} words of helper text beside a control.`, RULE_REMEDIES["wordy-helper-text"]);
 }
 
-export function scanMarkupStructure(masked, ext, ruleFilter, emit) {
+const PILL_ROSTER_SKIP_TAGS = new Set(["ul", "ol", "li", "table", "nav", "dialog"]);
+const PILL_STATUS_WORDS_RE =
+  /^(?:pro|max|free|plus|team|enterprise|beta|alpha|new|live|draft|active|inactive|pending|connected|disconnected|failed|error|done|ready|synced|paused|archived|open|closed|merged|online|offline|verified|trial|default|optional|required|read only|admin|owner|member|viewer|guest|all|ok)$/i;
+
+function isPlainTextPill(node, iconSymbols) {
+  if (!PILL_TAGS.has(node.tagLow) || !isPillShape(node) || isHiddenAtBase(node)) return false;
+  const hasSurface =
+    [...getNodeBaseSet(node)].some((b) => b === "border" || TINTED_BG_RE.test(b)) ||
+    getNodeInlineDecls(node).some((d) => /^(?:border|background)(?:-color)?$/.test(d.prop) && !/^(?:none|0|transparent)$/i.test(d.value));
+  const isLive = (n) => n.ownExprs.length > 0 || isInteractiveElement(n) || isVisualOrIconNode(n, iconSymbols);
+  if (!hasSurface || isLive(node) || hasSubtreeTag(node, isLive)) return false;
+  const text = getSubtreeText(node);
+  return /^[A-Z]\D{0,23}$/.test(text) && countWords(text) <= 3 && !PILL_STATUS_WORDS_RE.test(text);
+}
+
+function checkTextPillRoster(node, ancestors, iconSymbols, emit) {
+  if (node.children.length === 0 || PILL_ROSTER_SKIP_TAGS.has(node.tagLow) || ancestors.some((n) => PILL_ROSTER_SKIP_TAGS.has(n.tagLow))) return;
+  const children = unwrapFragments(node.children);
+  if (children.length < 3 || !isHorizontalFlexAtBase(labelBoxClasses(node, ""), getNodeInlineDecls(node))) return;
+  const pills = children.filter((child) => isPlainTextPill(child, iconSymbols));
+  if (pills.length >= 3 && actionRowSimultaneousGroups(pills).some((group) => group.length >= 3)) {
+    emit(node.openOffset, "decorative-brand-pill", "review", "Row of 3 or more text-only rounded pills without icons or logos.", RULE_REMEDIES["decorative-brand-pill"].pillRoster);
+  }
+}
+
+const EYEBROW_SKIP_ATTR_RE = /\b(?:breadcrumb|date|time|meta|count|version|author|byline|step|nav|status|badge|pill)\b/i;
+const EYEBROW_NAME_RE = /\b(?:eyebrow|kicker|tagline|overline|lead-label|subtitle)\b/i;
+const EYEBROW_MUTED_CLASS_RE = /^(?:text-(?:muted|secondary|subtle|zinc|slate|gray|neutral|stone|xs|sm)(?:-[\w/]+)?|opacity-\d+)$/;
+
+/** Flag a short static muted line right above the page `<h1>`. */
+function checkPlainEyebrow(heading, emit) {
+  if (heading.tagLow !== "h1" || !heading.parent) return;
+  const siblings = unwrapFragments(heading.parent.children);
+  const prev = siblings.slice(0, siblings.indexOf(heading)).findLast((n) => !isHiddenAtBase(n) && !areMutuallyExclusive(n, heading));
+  if (!prev || !/^(?:p|span)$/.test(prev.tagLow) || EYEBROW_SKIP_ATTR_RE.test(prev.tagText)) return;
+  const isLive = (n) => n.ownExprs.length > 0 || isInteractiveElement(n) || n.tagLow === "svg" || MEDIA_TAGS.has(n.tagLow) || isTinyDotElement(n);
+  if (isLive(prev) || hasSubtreeTag(prev, isLive)) return;
+  const text = getSubtreeText(prev);
+  const words = countWords(text);
+  if (words < 2 || words > 8 || text.length > 60 || /\d{4}|^\d+\s|[·•/›]/.test(text)) return;
+  const isMutedColor = (d) => d.prop === "color" && (/^var\(--(?:muted|secondary|subtle)/i.test(d.value) || (/^#[5-9a-f]/i.test(d.value) && isNeutralCssColor(d.value)));
+  if (!EYEBROW_NAME_RE.test(prev.tagText) && ![...getNodeBaseSet(prev)].some((b) => EYEBROW_MUTED_CLASS_RE.test(b)) && !getNodeInlineDecls(prev).some(isMutedColor)) return;
+  emit(prev.openOffset, "pulsing-kicker-badge", "review", "Plain muted eyebrow sits directly above `<h1>`.", RULE_REMEDIES["pulsing-kicker-badge"].plainEyebrow);
+}
+
+function keepsIconWidth(icon, control, css) {
+  const classes = [...labelBoxClasses(icon, "")];
+  if (classes.some((cls) => /^(?:(?:flex-)?shrink-(?:0|\[0\])|flex-none|flex-\[(?:none|\d+_0(?:_.+)?)\])$/.test(cls))) return true;
+  const own = [icon.tagLow === "img" ? "img" : "svg", ...classes.map((cls) => `.${cls}`)];
+  const owners = [control.tagLow, ...[...labelBoxClasses(control, "")].map((cls) => `.${cls}`)];
+  const scoped = owners.flatMap((owner) => own.map((sel) => `${owner} ${sel}`));
+  const decls = [...cssDeclsAt(css, own, MOBILE_WIDTH), ...cssDeclsAt(css, scoped, MOBILE_WIDTH), ...getNodeInlineDecls(icon)];
+  const shrink = decls
+    .filter((d) => d.prop === "flex" || d.prop === "flex-shrink")
+    .map((d) => ({ ...d, prop: "flex-shrink", value: d.prop === "flex" ? (/^none$|^[\d.]+\s+0(?:\s|$)/.test(d.value) ? "0" : "1") : d.value }));
+  return parseFloat(winningDecls(shrink).get("flex-shrink")?.value) === 0;
+}
+
+const TAB_ROLES = new Set(["tab"]);
+
+/** Flag a horizontal icon and label control that cannot wrap or sits in a multi-column grid while its icon may shrink. */
+function checkFlexIconShrink(node, ancestors, iconSymbols, css, localIcons, emit) {
+  if (node.children.length === 0 || (!isInlineControl(node) && !hasNodeRole(node, TAB_ROLES))) return;
+  const children = unwrapFragments(node.children).filter((ch) => !isHiddenAtBase(ch, { ariaHidden: false }));
+  const icons = children.filter((ch) => isInlineIconName(ch.tagName, iconSymbols) || (!hasSubtreeVisibleText(ch) && hasDirectInlineIcon(ch, iconSymbols)));
+  if (icons.length === 0) return;
+  const classes = labelBoxClasses(node, "");
+  const decls = nodeDecls(node, css, MOBILE_WIDTH);
+  const isTw = classes.has("flex") || classes.has("inline-flex");
+  if (!isHorizontalFlexAtBase(classes, decls)) return;
+  const parent = ancestors.findLast((a) => a.tagName);
+  const isNowrap = classes.has("whitespace-nowrap") || decls.some((d) => d.prop === "white-space" && d.value === "nowrap");
+  if (!isNowrap && !(parent && (baseGridColumnCount(parent) >= 2 || isCssMultiColGrid(nodeDecls(parent, css, MOBILE_WIDTH))))) return;
+  const hasLabelBeside = (icon) => hasOwnVisibleText(node) || children.some((ch) => ch !== icon && !areMutuallyExclusive(ch, icon) && hasSubtreeVisibleText(ch));
+  // A local icon component also counts as protected when its own root element is.
+  const isProtected = (icon) => keepsIconWidth(icon, node, css) || (localIcons.get(icon.tagName)?.some((el) => keepsIconWidth(el, node, css)) ?? false);
+  if (!icons.some((icon) => hasLabelBeside(icon) && !isProtected(icon))) return;
+  emit(
+    node.openOffset,
+    "flex-icon-shrink",
+    "review",
+    `Horizontal flex <${node.tagName}> icon can shrink at narrow widths without \`shrink-0\`.`,
+    RULE_REMEDIES["flex-icon-shrink"][isTw ? "tw" : "css"],
+  );
+}
+
+export function scanMarkupStructure(masked, ext, ruleFilter, css, localIcons, emit) {
   if (!masked.includes("<")) return;
   const on = (rule) => !ruleFilter || ruleFilter.has(rule);
   const { roots, allNodes } = parseMarkupElements(masked, ext);
@@ -1754,8 +1836,13 @@ export function scanMarkupStructure(masked, ext, ruleFilter, emit) {
     const hidden = hiddenAbove || (on("crowded-row-actions") && hidesRowActions(node));
     const hiddenBase = hiddenBaseAbove || isHiddenAtBase(node);
     if (on("header-legal-link")) checkHeaderLegalLink(node, ancestors, emit);
-    if (on("decorative-brand-pill")) checkDecorativeBrandPill(node, ancestors, allNodes, iconSymbols, emit);
-    if (on("text-only-feature-grid")) checkTextOnlyFeatureGrid(node, iconSymbols, emit);
+    if (on("decorative-brand-pill")) {
+      checkDecorativeBrandPill(node, ancestors, allNodes, iconSymbols, emit);
+      checkTextPillRoster(node, ancestors, iconSymbols, emit);
+    }
+    if (on("pulsing-kicker-badge")) checkPlainEyebrow(node, emit);
+    if (on("text-only-feature-grid")) checkTextOnlyFeatureGrid(node, iconSymbols, css, emit);
+    if (on("flex-icon-shrink") && !hiddenBase) checkFlexIconShrink(node, ancestors, iconSymbols, css, localIcons, emit);
     if (on("crowded-row-actions") && isListRow(node) && !hidden && !isInsideMenuBodyPath(node, ancestors)) {
       checkRowActions(node, iconSymbols, emit);
     }

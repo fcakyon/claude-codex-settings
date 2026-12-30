@@ -6,6 +6,7 @@ import path from "node:path";
 import {
   BARE_UTILITY_RE,
   CODE_EXTS,
+  CSS_EXTS,
   EMOJI_RE,
   JS_EXTS,
   MARKUP_EXTS,
@@ -24,9 +25,11 @@ import {
 } from "./constants.mjs";
 import {
   analyzeClassTokens,
+  checkCssWidthRisks,
   checkDeclarations,
   checkFixedDescendantTraps,
   getCssSegments,
+  indexCssRules,
   isNeutralCssColor,
   parseCssBlocks,
   parseDeclarations,
@@ -258,7 +261,48 @@ function checkSvgFile(masked, emit) {
   }
 }
 
-function checkFile(file, src, ruleFilter, findings) {
+function projectRoot(dir, cache) {
+  if (cache.has(dir)) return cache.get(dir);
+  const root = fs.existsSync(path.join(dir, "package.json")) || path.dirname(dir) === dir ? dir : projectRoot(path.dirname(dir), cache);
+  cache.set(dir, root);
+  return root;
+}
+
+const ICON_DEF_RE = /\b(?:function|const)\s+(Icon|[A-Z]\w*(?:Icon|Logo|Mark))\b[\s\S]{0,600}?<(svg|img|span)(?=[\s>])/g;
+const HAS_ICON_ROOT_RE = /<(?:svg|img|span)(?=[\s>])/;
+
+/** Index plain stylesheets and local icon component roots per project folder, returning a map from each markup file to its project. */
+function indexProjects(sources) {
+  const rootCache = new Map();
+  const projects = new Map();
+  const byFile = new Map();
+  for (const [file, src] of sources) {
+    const ext = path.extname(file).toLowerCase();
+    if ((!CSS_EXTS.has(ext) && !MARKUP_EXTS.has(ext)) || isMinifiedSource(src)) continue;
+    const root = projectRoot(path.dirname(file), rootCache);
+    if (!projects.has(root)) projects.set(root, { sheets: [], icons: new Map() });
+    const project = projects.get(root);
+    if (CSS_EXTS.has(ext)) {
+      if (!/\.module\./i.test(file)) project.sheets.push(indexCssRules(parseCssBlocks(maskSource(src, ext), 0)));
+      continue;
+    }
+    byFile.set(file, project);
+    if (!HAS_ICON_ROOT_RE.test(src)) continue;
+    // Astro, Vue and Svelte components take their name from the file.
+    const text = JS_EXTS.has(ext) ? src : `const ${path.basename(file, ext)} = ${src.replace(/^---[\s\S]*?\n---/, "")}`;
+    for (const m of text.matchAll(ICON_DEF_RE)) {
+      const start = m.index + m[0].length;
+      const end = findTagEnd(text, start);
+      if (end === -1) continue;
+      const tagText = `<${m[2]}${text.slice(start, end + 1)}`;
+      if (!project.icons.has(m[1])) project.icons.set(m[1], []);
+      project.icons.get(m[1]).push({ tagLow: m[2], tagText, openOffset: 0 });
+    }
+  }
+  return byFile;
+}
+
+function checkFile(file, src, ruleFilter, project, findings) {
   if (isMinifiedSource(src)) return findings;
   const ext = path.extname(file).toLowerCase();
   const navLinks = MARKUP_EXTS.has(ext) && /<nav[\s>]/i.test(src) ? new Set() : null;
@@ -286,16 +330,25 @@ function checkFile(file, src, ruleFilter, findings) {
     });
   };
 
+  const needStructural = MARKUP_EXTS.has(ext) && (!ruleFilter || [...STRUCTURAL_RULES].some((r) => ruleFilter.has(r)));
+  const checkWidths = !ruleFilter || ruleFilter.has("tight-label-box");
+  const ownCss = [];
   for (const segment of getCssSegments(masked, ext)) {
     const blocks = parseCssBlocks(segment.text, segment.offset, { includeTopLevel: segment.includeTopLevel });
     for (const block of blocks) checkDeclarations(block.decls, { selector: block.selector }, emit);
     if (!ruleFilter || ruleFilter.has("layout-containment-trap")) checkFixedDescendantTraps(blocks, emit);
+    if (needStructural || checkWidths) {
+      const indexed = indexCssRules(blocks);
+      if (checkWidths) checkCssWidthRisks(indexed, emit);
+      if (needStructural) ownCss.push(indexed);
+    }
   }
 
   if (MARKUP_EXTS.has(ext)) {
     scanMarkupTags(masked, ext, navLinks, emit);
-    if (!ruleFilter || [...STRUCTURAL_RULES].some((r) => ruleFilter.has(r))) {
-      scanMarkupStructure(masked, ext, ruleFilter, emit);
+    if (needStructural) {
+      const css = ownCss.length ? [...project.sheets, ...ownCss] : project.sheets;
+      scanMarkupStructure(masked, ext, ruleFilter, css, project.icons, emit);
     }
   }
   if (MARKUP_EXTS.has(ext) || ext === ".swift") {
@@ -341,9 +394,9 @@ export function audit({ paths = ["."], rules = null, includeTests = false } = {}
   const ruleFilter = rules ? new Set(rules) : null;
   const files = [...new Set(paths.flatMap((p) => collectFiles(p, includeTests)))].sort();
   const findings = [];
-  for (const file of files) {
-    checkFile(file, fs.readFileSync(file, "utf8"), ruleFilter, findings);
-  }
+  const sources = files.map((file) => [file, fs.readFileSync(file, "utf8")]);
+  const projectsByFile = indexProjects(sources);
+  for (const [file, src] of sources) checkFile(file, src, ruleFilter, projectsByFile.get(file), findings);
   findings.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule));
   return { files: files.length, findings };
 }
