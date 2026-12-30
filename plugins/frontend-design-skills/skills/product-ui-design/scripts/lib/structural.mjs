@@ -57,6 +57,7 @@ import {
   resolveIconNoShrink,
   splitTopLevel,
   stripVariantPrefix,
+  winningDecls,
 } from "./css.mjs";
 import {
   areMutuallyExclusive,
@@ -76,7 +77,7 @@ import {
   readAttrValue,
   unwrapFragments,
 } from "./dom.mjs";
-import { findBalancedEnd, isRegexStart, scanTemplateLiteral, skipQuoted, skipRegexLiteral, skipTemplateLiteral } from "./mask.mjs";
+import { findBalancedEnd, isRegexStart, scanTagAttrs, scanTemplateLiteral, skipQuoted, skipRegexLiteral, skipTemplateLiteral } from "./mask.mjs";
 
 function isHeaderContainer(ancestors) {
   for (const anc of ancestors) {
@@ -920,6 +921,12 @@ function labelBoxVisibilityVariants(node) {
   return node.labelBoxVisibilityVariants = variants;
 }
 
+function setGroupedClass(map, cls) {
+  const key = LABEL_BOX_CLASS_GROUPS.find((group) => group.test(cls)) ?? cls;
+  if (map.has(key)) map.delete(key);
+  map.set(key, cls);
+}
+
 function labelBoxClasses(node, variant) {
   const cache = node.labelBoxClasses ??= new Map();
   if (cache.has(variant)) return cache.get(variant);
@@ -928,11 +935,7 @@ function labelBoxClasses(node, variant) {
   for (const layer of cascadeLabelBoxVariants(variant)) {
     const layerTokens = tokens.filter(({ variant: prefix }) => prefix === layer)
       .sort((a, b) => labelBoxUtilityRank(a.base) - labelBoxUtilityRank(b.base));
-    for (const { base } of layerTokens) {
-      const key = LABEL_BOX_CLASS_GROUPS.find((group) => group.test(base)) ?? base;
-      active.delete(key);
-      active.set(key, base);
-    }
+    for (const { base } of layerTokens) setGroupedClass(active, base);
   }
   const classes = new Set(active.values());
   cache.set(variant, classes);
@@ -1105,20 +1108,19 @@ function isHiddenAttr(tagText) {
   return /\shidden(?:\s*=\s*(?:["'][^"']*["']|\{\s*true\s*\}|hidden\b)|(?=\s+(?:[A-Za-z_:@]|$)|\s*\/?>))/i.test(tagText);
 }
 
+const HIDDEN_CLASSES = ["hidden", "invisible", "opacity-0", "sr-only", "visually-hidden"];
+const isHiddenDecl = (d) =>
+  (d.prop === "display" && /^none$/i.test(d.value.trim())) ||
+  (d.prop === "visibility" && /^hidden$/i.test(d.value.trim())) ||
+  (d.prop === "opacity" && /^0(?:\.0+)?$/i.test(d.value.trim()));
+const isOverrideDecl = (d) => Boolean(d && (d.inline || d.important));
+
 function isVisuallyHiddenAtBase(node, { skipConditional = true, classes = null, inline = null } = {}) {
   const cacheable = skipConditional && classes === null && inline === null;
   if (cacheable && node._visuallyHiddenAtBase !== undefined) return node._visuallyHiddenAtBase;
   inline ??= getNodeInlineDecls(node);
   let result;
-  if (
-    isHiddenAttr(node.tagText) ||
-    inline.some(
-      (d) =>
-        (d.prop === "display" && /^none$/i.test(d.value)) ||
-        (d.prop === "visibility" && /^hidden$/i.test(d.value)) ||
-        (d.prop === "opacity" && /^0(?:\.0+)?$/i.test(d.value)),
-    )
-  ) {
+  if (isHiddenAttr(node.tagText) || inline.some(isHiddenDecl)) {
     result = true;
   } else {
     const active =
@@ -1134,15 +1136,11 @@ function isVisuallyHiddenAtBase(node, { skipConditional = true, classes = null, 
         }
         const map = new Map();
         for (const layer of [baseTokens, ...maxBuckets.values()]) {
-          for (const base of layer) {
-            const key = LABEL_BOX_CLASS_GROUPS.find((group) => group.test(base)) ?? base;
-            map.delete(key);
-            map.set(key, base);
-          }
+          for (const base of layer) setGroupedClass(map, base);
         }
         return new Set(map.values());
       })();
-    result = ["hidden", "invisible", "opacity-0", "sr-only", "visually-hidden"].some((cls) => active.has(cls));
+    result = HIDDEN_CLASSES.some((cls) => active.has(cls));
   }
   if (cacheable) node._visuallyHiddenAtBase = result;
   return result;
@@ -1171,26 +1169,35 @@ function baseFlexSource(baseClasses, inline) {
   return null;
 }
 
-function isHorizontalFlexAtBase(baseClasses, inline, cssByProp = null, flexSrc = baseFlexSource(baseClasses, inline)) {
-  if (flexSrc === "blocked") return false;
-  if (!flexSrc) {
-    if (!cssByProp) return false;
-    if ([...baseClasses].some((c) => LABEL_BOX_DISPLAY_RE.test(c))) return false;
-    const cssDisplay = cssByProp.get("display")?.value?.trim().toLowerCase();
-    if (cssDisplay !== "flex" && cssDisplay !== "inline-flex") return false;
+const hasDisplayToken = (classes) => {
+  for (const c of classes) if (LABEL_BOX_DISPLAY_RE.test(c)) return true;
+  return false;
+};
+
+function isHorizontalFlexAtBase(baseClasses, inline, cssByProp = null) {
+  if (cssByProp) {
+    const displayDecl = cssByProp.get("display");
+    if (isOverrideDecl(displayDecl)) {
+      if (!/^(?:inline-)?flex$/i.test(displayDecl.value.trim())) return false;
+    } else if (
+      !baseClasses.has("flex") &&
+      !baseClasses.has("inline-flex") &&
+      (hasDisplayToken(baseClasses) || !/^(?:inline-)?flex$/i.test(displayDecl?.value?.trim() ?? ""))
+    ) {
+      return false;
+    }
+    const dirDecl = pickWinningProp(cssByProp, "flex-direction", "flex-flow");
+    if (isOverrideDecl(dirDecl)) return !/\bcolumn(?:-reverse)?\b/i.test(dirDecl.value);
+    if (baseClasses.has("flex-col") || baseClasses.has("flex-col-reverse")) return false;
+    if (!baseClasses.has("flex-row") && !baseClasses.has("flex-row-reverse") && dirDecl && /\bcolumn(?:-reverse)?\b/i.test(dirDecl.value)) {
+      return false;
+    }
+    return true;
   }
+  const flexSrc = baseFlexSource(baseClasses, inline);
+  if (flexSrc === "blocked" || !flexSrc) return false;
   if (baseClasses.has("flex-col") || baseClasses.has("flex-col-reverse")) return false;
-  if (isInlineFlexColumn(inline)) return false;
-  if (
-    cssByProp &&
-    !inline.some((d) => d.prop === "flex-direction" || d.prop === "flex-flow") &&
-    !baseClasses.has("flex-row") &&
-    !baseClasses.has("flex-row-reverse")
-  ) {
-    const dirWinner = pickWinningProp(cssByProp, "flex-direction", "flex-flow");
-    if (dirWinner && /\bcolumn(?:-reverse)?\b/i.test(dirWinner.value)) return false;
-  }
-  return true;
+  return !isInlineFlexColumn(inline);
 }
 
 function wrapsOrScrollsAtBase(baseClasses, inline) {
@@ -2375,7 +2382,6 @@ const STYLE_PROP_NAMES = new Set(["style"]);
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const CLASS_ATTR_RE = new RegExp(`\\b(?:${[...CLASS_PROP_NAMES].map(escapeRe).join("|")})\\s*=`);
 const STYLE_ATTR_RE = new RegExp(`\\b(?:${[...STYLE_PROP_NAMES].map(escapeRe).join("|")})\\s*=`);
-const TAG_ATTR_NAME_RE = /[A-Za-z_:][\w:.-]*/y;
 
 function splitBalancedTopLevel(text, sepChar, firstOnly = false) {
   const parts = [];
@@ -2555,51 +2561,24 @@ function analyzeStyleObjectExpr(expr, styleMatcher) {
 function scanTagForwarding(tagText, propInfo) {
   let classForward = "none";
   let styleForward = "none";
+  let hiddenOverridable = false;
   if (!propInfo || (!propInfo.wholeProps.size && !propInfo.classProps.size && !propInfo.styleProps.size)) {
-    return { classForward, styleForward };
+    return { classForward, styleForward, hiddenOverridable };
   }
   const matchers = getPropMatchers(propInfo);
-  let i = 1;
-  while (i < tagText.length && /[A-Za-z0-9_:.-]/.test(tagText[i])) i++;
-  while (i < tagText.length) {
-    i = skipWs(tagText, i);
-    if (i >= tagText.length || tagText[i] === ">" || (tagText[i] === "/" && tagText[i + 1] === ">")) break;
-    if (tagText[i] === "{") {
-      const end = findBalancedEnd(tagText, i, "{", "}");
-      if (end === -1) break;
-      const expr = tagText.slice(i + 1, end).trim();
-      if (expr.startsWith("...") && propInfo.wholeProps.has(stripOuterParens(expr.slice(3)))) {
+  scanTagAttrs(tagText, (entry) => {
+    if (entry.kind === "spread") {
+      if (entry.expr.startsWith("...") && propInfo.wholeProps.has(stripOuterParens(entry.expr.slice(3)))) {
         classForward = "replace";
         styleForward = "replace";
+        hiddenOverridable = true;
       }
-      i = end + 1;
-      continue;
+      return;
     }
-    TAG_ATTR_NAME_RE.lastIndex = i;
-    const nameMatch = TAG_ATTR_NAME_RE.exec(tagText);
-    if (!nameMatch) {
-      i++;
-      continue;
-    }
-    const attrName = nameMatch[0];
-    i = skipWs(tagText, TAG_ATTR_NAME_RE.lastIndex);
-    let valKind = "bool";
-    let expr = "";
-    if (tagText[i] === "=") {
-      i = skipWs(tagText, i + 1);
-      const val = readAttrValue(tagText, i);
-      if (val) {
-        valKind = val.kind;
-        expr = val.kind === "expr" ? val.body.trim() : "";
-        i = val.contentStart + val.body.length + (tagText[val.contentStart + val.body.length] === (val.kind === "expr" ? "}" : tagText[i]) ? 1 : 0);
-      } else if (tagText[i] === "{") {
-        break;
-      } else {
-        valKind = "quoted";
-        while (i < tagText.length && !/[\s>/]/.test(tagText[i])) i++;
-      }
-    }
-    if (CLASS_PROP_NAMES.has(attrName)) {
+    const { name: attrName, valKind, value: expr } = entry;
+    if (attrName.toLowerCase() === "hidden") {
+      hiddenOverridable = false;
+    } else if (CLASS_PROP_NAMES.has(attrName)) {
       if (valKind !== "expr") classForward = "none";
       else if (exprIsBarePropRef(expr, matchers.cls)) classForward = "replace";
       else if (exprRefsProp(expr, matchers.cls)) classForward = "merge";
@@ -2611,19 +2590,42 @@ function scanTagForwarding(tagText, propInfo) {
       else if (exprRefsProp(expr, matchers.style)) styleForward = "after";
       else styleForward = "none";
     }
+  });
+  return { classForward, styleForward, hiddenOverridable };
+}
+
+/** Merge root and call-site icon classes so caller display, visibility, and opacity override root tokens. */
+export function mergeIconClasses(rootClasses, callSiteClasses) {
+  if (!callSiteClasses?.size) return rootClasses;
+  if (!rootClasses?.size) return callSiteClasses;
+  const map = new Map();
+  for (const cls of rootClasses) setGroupedClass(map, cls);
+  for (const cls of callSiteClasses) setGroupedClass(map, cls);
+  return new Set(map.values());
+}
+
+/** Check whether a resolved icon root remains visually hidden after applying forwarded props. */
+export function isIconRootVisuallyHidden(rootInfo, itemClasses, inline, hasCallSiteHiddenFalse = false) {
+  if (rootInfo.hiddenAttr && !(rootInfo.hiddenOverridable && hasCallSiteHiddenFalse)) return true;
+  if (inline?.length && inline.some((d) => d.prop === "display" || d.prop === "visibility" || d.prop === "opacity")) {
+    const eff = winningDecls(inline);
+    for (const d of eff.values()) {
+      if (isHiddenDecl(d)) return true;
+    }
   }
-  return { classForward, styleForward };
+  return HIDDEN_CLASSES.some((cls) => itemClasses.has(cls));
 }
 
 function makeIconRootInfo(r, defLocalCss, propInfo) {
   if (!CONCRETE_ICON_ROOT_TAGS.has(r.tagLow)) return null;
-  const { classForward, styleForward } = scanTagForwarding(r.tagText, propInfo);
+  const { classForward, styleForward, hiddenOverridable } = scanTagForwarding(r.tagText, propInfo);
   return {
     tag: r.tagLow,
     itemClasses: labelBoxClasses(r, ""),
     inline: getNodeInlineDecls(r),
     defLocalCss,
-    hidden: isVisuallyHiddenAtBase(r),
+    hiddenAttr: isHiddenAttr(r.tagText),
+    hiddenOverridable,
     classForward,
     styleForward,
   };
@@ -2734,21 +2736,18 @@ function checkFlexIconShrink(node, ancestors, iconSymbols, cssLayers, emit, getR
   if (!isInlineControl) return;
   const baseClasses = labelBoxClasses(node, "");
   const inline = getNodeInlineDecls(node);
-  const flexSrc = baseFlexSource(baseClasses, inline);
-  if (flexSrc === "blocked" || baseClasses.has("flex-col") || baseClasses.has("flex-col-reverse") || isInlineFlexColumn(inline)) return;
-  const cssByProp = resolveCssClassDecls(baseClasses, cssLayers, MOBILE_CSS_WIDTH);
-  if (!isHorizontalFlexAtBase(baseClasses, inline, cssByProp, flexSrc)) return;
-  const inlineWs = inline.findLast((d) => d.prop === "white-space")?.value?.trim().toLowerCase();
-  const hasNowrap =
-    inlineWs !== undefined
-      ? inlineWs === "nowrap"
-      : baseClasses.has("whitespace-nowrap") || cssByProp?.get("white-space")?.value?.trim().toLowerCase() === "nowrap";
+  const cssByProp = resolveCssClassDecls(baseClasses, cssLayers, MOBILE_CSS_WIDTH, inline);
+  if (!isHorizontalFlexAtBase(baseClasses, inline, cssByProp)) return;
+  const wsDecl = cssByProp?.get("white-space");
+  const wsVal = wsDecl?.value?.trim().toLowerCase();
+  const hasNowrap = isOverrideDecl(wsDecl) ? wsVal === "nowrap" : baseClasses.has("whitespace-nowrap") || wsVal === "nowrap";
   const parent = ancestors.findLast((a) => a.tagName);
   const parentInGrid =
     Boolean(parent) &&
     (baseGridColumnCount(parent) >= 2 ||
-      isCssMultiColGrid(resolveCssClassDecls(labelBoxClasses(parent, ""), cssLayers, MOBILE_CSS_WIDTH)));
+      isCssMultiColGrid(resolveCssClassDecls(labelBoxClasses(parent, ""), cssLayers, MOBILE_CSS_WIDTH, getNodeInlineDecls(parent))));
   if (!hasNowrap && !parentInGrid) return;
+  const useTwRemedy = baseClasses.has("flex") || baseClasses.has("inline-flex") || Boolean(cssByProp?.get("display")?.inline);
   const directIconItems = [];
   for (const ch of unwrapFragments(node.children)) {
     if (isVisuallyHiddenAtBase(ch)) continue;
@@ -2788,6 +2787,7 @@ function checkFlexIconShrink(node, ancestors, iconSymbols, cssLayers, emit, getR
         callSiteInline,
         hasCallSiteClass: CLASS_ATTR_RE.test(item.tagText),
         hasCallSiteStyle: STYLE_ATTR_RE.test(item.tagText),
+        hasCallSiteHiddenFalse: /\bhidden\s*=\s*\{\s*false\s*\}/i.test(item.tagText),
         callSiteProtected: ownRes === true,
       }))
     : null;
@@ -2796,7 +2796,7 @@ function checkFlexIconShrink(node, ancestors, iconSymbols, cssLayers, emit, getR
     "flex-icon-shrink",
     "review",
     `Horizontal flex <${node.tagName}> icon can shrink at narrow widths without \`shrink-0\`.`,
-    RULE_REMEDIES["flex-icon-shrink"][flexSrc ? "tw" : "css"],
+    RULE_REMEDIES["flex-icon-shrink"][useTwRemedy ? "tw" : "css"],
     deferItems
       ? {
           deferItems,

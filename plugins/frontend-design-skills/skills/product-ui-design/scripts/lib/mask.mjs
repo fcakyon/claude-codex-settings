@@ -313,3 +313,83 @@ export function maskSource(src, ext = ".tsx", navLinks = null) {
   if (cursor < src.length) chunks.push(src.slice(cursor));
   return chunks.join("");
 }
+
+const isTagSpace = (c) => c === 32 || c === 9 || c === 10 || c === 13 || c === 12;
+const isTagNameChar = (c) =>
+  (c >= 65 && c <= 90) ||
+  (c >= 97 && c <= 122) ||
+  (c >= 48 && c <= 57) ||
+  c === 95 ||
+  c === 58 ||
+  c === 46 ||
+  c === 45;
+
+/** Iterate attributes and JSX spreads in an HTML/JSX opening tag via `onEntry(entry)`. */
+export function scanTagAttrs(tagText, onEntry) {
+  let i = 1;
+  while (i < tagText.length && isTagNameChar(tagText.charCodeAt(i))) i++;
+  while (i < tagText.length) {
+    while (i < tagText.length && isTagSpace(tagText.charCodeAt(i))) i++;
+    if (i >= tagText.length) break;
+    const ch = tagText[i];
+    if (ch === ">" || (ch === "/" && tagText[i + 1] === ">")) break;
+    if (ch === "{") {
+      const end = findBalancedEnd(tagText, i, "{", "}");
+      if (end === -1) break;
+      onEntry({ kind: "spread", expr: tagText.slice(i + 1, end).trim() });
+      i = end + 1;
+      continue;
+    }
+    const start = i;
+    const first = tagText.charCodeAt(i);
+    if (!((first >= 65 && first <= 90) || (first >= 97 && first <= 122) || first === 95 || first === 58)) {
+      i++;
+      continue;
+    }
+    i++;
+    while (i < tagText.length && isTagNameChar(tagText.charCodeAt(i))) i++;
+    const name = tagText.slice(start, i);
+    while (i < tagText.length && isTagSpace(tagText.charCodeAt(i))) i++;
+    let valKind = "bool";
+    let value = "";
+    if (tagText[i] === "=") {
+      i++;
+      while (i < tagText.length && isTagSpace(tagText.charCodeAt(i))) i++;
+      const vch = tagText[i];
+      if (vch === '"' || vch === "'") {
+        const end = skipQuoted(tagText, i, { stopOnNewline: true });
+        valKind = "quoted";
+        value = tagText.slice(i + 1, tagText[end - 1] === vch ? end - 1 : end);
+        i = end;
+      } else if (vch === "{") {
+        const end = findBalancedEnd(tagText, i, "{", "}");
+        if (end === -1) break;
+        valKind = "expr";
+        value = tagText.slice(i + 1, end).trim();
+        i = end + 1;
+      } else {
+        const vStart = i;
+        while (i < tagText.length) {
+          const code = tagText.charCodeAt(i);
+          if (isTagSpace(code) || code === 62 || code === 47) break;
+          i++;
+        }
+        valKind = "quoted";
+        value = tagText.slice(vStart, i);
+      }
+    }
+    onEntry({ kind: "attr", name, valKind, value });
+  }
+}
+
+/** Parse literal attributes from an HTML/JSX opening tag, keeping the first occurrence and optionally filtering keys. */
+export function readHtmlTagAttrs(tagText, wanted = null) {
+  const attrs = new Map();
+  scanTagAttrs(tagText, (entry) => {
+    if (entry.kind !== "attr" || entry.valKind === "expr") return;
+    const key = entry.name.toLowerCase();
+    if ((wanted && !wanted.has(key)) || attrs.has(key)) return;
+    attrs.set(key, entry.value);
+  });
+  return attrs;
+}

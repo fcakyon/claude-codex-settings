@@ -2561,6 +2561,135 @@ export const Tern = (flag: boolean) => flag
   assert.ok(elapsed < 200, `expected <200ms for 4800 layers, got ${elapsed.toFixed(1)}ms`);
 });
 
+test("deep chains, nested media dedup, import order, inline !important, forwarded visibility, combo media, HTML CSS ownership, style media attr, and 9600 layers", (t) => {
+  // 1. Deep 5000-file acyclic TS import chain and 5000-file CSS @import chain avoid RangeError
+  const tsChain = { "unrelated.css": ".u { color: red; }" };
+  for (let i = 0; i < 5000; i++) {
+    tsChain[`m${i}.ts`] = i < 4999 ? `import "./m${i + 1}";\nexport const v${i} = ${i};` : `export const end = 1;`;
+  }
+  const tsDeepRes = runAudit(t, tsChain, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(tsDeepRes.findings, []);
+
+  const cssChain = {};
+  for (let i = 0; i < 5000; i++) {
+    cssChain[`c${i}.css`] = i < 4999 ? `@import "c${i + 1}.css";` : `.leaf svg { flex-shrink: 0; }`;
+  }
+  cssChain["deep.html"] = `<head><link rel="stylesheet" href="c0.css"></head><body><button class="flex items-center whitespace-nowrap leaf"><svg /><span>Ok</span></button></body>`;
+  const cssDeepRes = runAudit(t, cssChain, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(cssDeepRes), []);
+
+  // 2. 18-level nested orientation media list stays deduplicated and fast; contradictions drop out
+  const nestedMedia = `${Array.from({ length: 18 }, () => "@media (orientation: portrait), (orientation: landscape) {").join("\n")}
+.nm svg { flex-shrink: 0; }
+${"}".repeat(18)}
+@media (orientation: portrait) and (orientation: landscape) { .bad svg { flex-shrink: 0; } }`;
+  const mediaStart = performance.now();
+  const nestedRes = runAudit(t, {
+    "nm.css": nestedMedia,
+    "nm.html": `<head><link rel="stylesheet" href="nm.css"></head><body>
+<button class="flex items-center whitespace-nowrap bad"><svg /><span>B</span></button>
+</body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  const mediaElapsed = performance.now() - mediaStart;
+  assert.deepEqual(findingKeys(nestedRes), ["nm.html:2:flex-icon-shrink"]);
+  assert.ok(mediaElapsed < 100, `expected <100ms for 18-level nested media, got ${mediaElapsed.toFixed(1)}ms`);
+
+  // 3. Re-imported CSS keeps last occurrence and mid-prelude @layer applies before later @import
+  const orderRes = runAudit(t, {
+    "a.css": ".rep svg { flex-shrink: 1; }",
+    "b.css": ".rep svg { flex-shrink: 0; }",
+    "entry.css": `@import "a.css";\n@import "b.css";\n@import "a.css";`,
+    "l1.css": ".other { color: red; }",
+    "l2.css": "@layer high { .mid svg { flex-shrink: 0; } }\n@layer low { .mid svg { flex-shrink: 1; } }",
+    "mid.css": `@import "l1.css";\n@layer low, high;\n@import "l2.css";`,
+    "order.html": `<head><link rel="stylesheet" href="entry.css"><link rel="stylesheet" href="mid.css"></head><body>
+<button class="flex items-center whitespace-nowrap rep"><svg /><span>R</span></button>
+<button class="flex items-center whitespace-nowrap mid"><svg /><span>M</span></button>
+</body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(orderRes), ["order.html:2:flex-icon-shrink"]);
+
+  // 4. Inline white-space/display compete with stylesheet !important rules
+  const impCssRes = runAudit(t, {
+    "imp.css": `.nw { white-space: nowrap !important; }
+.nr { white-space: normal !important; }
+.fx { display: flex !important; white-space: nowrap; }`,
+    "imp.html": `<head><link rel="stylesheet" href="imp.css"></head><body>
+<button class="flex items-center nw" style="white-space: normal"><svg /><span>1</span></button>
+<button class="flex items-center nr" style="white-space: nowrap"><svg /><span>2</span></button>
+<button class="fx" style="display: block"><svg /><span>3</span></button>
+</body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(impCssRes), [
+    "imp.html:2:flex-icon-shrink",
+    "imp.html:4:flex-icon-shrink",
+  ]);
+
+  // 5. Icon root visibility is checked after applying forwarded caller props
+  const visRes = runAudit(t, {
+    "HidClsIcon.tsx": `export function HidClsIcon(props) { return <svg className="hidden" {...props} />; }`,
+    "HidStyIcon.tsx": `export function HidStyIcon(props) { return <svg style={{ display: "none" }} {...props} />; }`,
+    "Vis.tsx": `import { HidClsIcon } from "./HidClsIcon";
+import { HidStyIcon } from "./HidStyIcon";
+export function Vis() { return (<div>
+  <button className="flex items-center whitespace-nowrap"><HidClsIcon className="size-4" /><span>1</span></button>
+  <button className="flex items-center whitespace-nowrap"><HidClsIcon /><span>2</span></button>
+  <button className="flex items-center whitespace-nowrap"><HidStyIcon style={{ display: "block" }} /><span>3</span></button>
+</div>); }`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(visRes), [
+    "Vis.tsx:4:flex-icon-shrink",
+    "Vis.tsx:6:flex-icon-shrink",
+  ]);
+
+  // 6. Compatible media conditions combine for grid overflow; contradictory ones do not
+  const comboRes = runAudit(t, {
+    "combo.css": `.grid { display: block; }
+@media (orientation: portrait) { .grid { display: grid; } }
+@media (max-width: 760px) and (prefers-color-scheme: dark) { .grid { grid-template-columns: 400px 400px; } }
+.clash { display: block; }
+@media (orientation: portrait) { .clash { display: grid; } }
+@media (max-width: 760px) and (orientation: landscape) { .clash { grid-template-columns: 400px 400px; } }`,
+  }, { rules: ["tight-label-box"] });
+  assert.deepEqual(findingKeys(comboRes), ["combo.css:3:tight-label-box"]);
+
+  // 7. HTML-linked CSS does not leak into unrelated module entry loaded by another HTML page
+  const htmlOwnRes = runAudit(t, {
+    "page2.css": ".x svg { flex-shrink: 0; }",
+    "App.tsx": `export function App() { return <button className="flex items-center whitespace-nowrap x"><svg /><span>A</span></button>; }`,
+    "page1.html": `<head></head><body><script type="module" src="./App.tsx"></script></body>`,
+    "page2.html": `<head><link rel="stylesheet" href="page2.css"></head><body></body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(htmlOwnRes), ["App.tsx:1:flex-icon-shrink"]);
+
+  const htmlLinkedRes = runAudit(t, {
+    "page1.css": ".x svg { flex-shrink: 0; }",
+    "App.tsx": `export function App() { return <button className="flex items-center whitespace-nowrap x"><svg /><span>A</span></button>; }`,
+    "page1.html": `<head><link rel="stylesheet" href="page1.css"></head><body><script type="module" src="./App.tsx"></script></body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(htmlLinkedRes), []);
+
+  // 8. <style> media parser ignores data-media and quoted media text inside other attrs
+  const attrRes = runAudit(t, {
+    "attr.html": `<head>
+<style data-media="print">.dm svg { flex-shrink: 0; }</style>
+<style data-note='media="print"'>.dn svg { flex-shrink: 0; }</style>
+</head><body>
+<button class="flex items-center whitespace-nowrap dm"><svg /><span>1</span></button>
+<button class="flex items-center whitespace-nowrap dn"><svg /><span>2</span></button>
+</body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(attrRes), []);
+
+  // 9. 9600 named layers stay fast with Set-backed layerOrder
+  const layers9600 = Array.from({ length: 9600 }, (_, i) => `@layer l${i} { .k${i} { color: red; } }`).join("\n");
+  const layerStart = performance.now();
+  const layerRes = runAudit(t, { "big.css": layers9600 }, { rules: ["flex-icon-shrink"] });
+  const layerElapsed = performance.now() - layerStart;
+  assert.deepEqual(layerRes.findings, []);
+  assert.ok(layerElapsed < 200, `expected <200ms for 9600 layers, got ${layerElapsed.toFixed(1)}ms`);
+});
+
 test("--rule pulsing-kicker-badge runs plain eyebrow checks in isolation", (t) => {
   const { findings } = runAudit(t, {
     "Hero.tsx": '<section><p className="text-sm text-muted">Battle-tested skills and plugins</p><h1>Ship faster</h1></section>',
