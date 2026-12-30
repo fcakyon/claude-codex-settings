@@ -94,7 +94,7 @@ Read the design document and shipping screens first, or for a new product start 
 - Mark decorative SVGs `aria-hidden`, size `<img>` elements and format with `Intl`.
 - Keep one DOM node per control through its states so visible focus stays put, and drop inactive controls from the tab order.
 - Guard Enter during IME composition per `modern-web-guidance`, ignore `Alt`, `Ctrl` and `Meta` in arrow-key tab handlers, and keep `aria-label` off `<code>` elements. See [keyboard handlers](references/control-examples.md#bad-vs-good-keyboard-handlers-and-client-search).
-- Give touch targets at least 44 px and keep phone input text at 16 px so browsers do not zoom.
+- Give touch targets at least 44 px under `any-pointer: coarse` and keep phone input text at 16 px so browsers do not zoom. See [touch sizes](references/control-examples.md#bad-vs-good-touch-sizes-and-phone-sheets).
 
 ## Verify the journey
 

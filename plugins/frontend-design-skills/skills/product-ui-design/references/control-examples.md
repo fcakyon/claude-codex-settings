@@ -1338,7 +1338,7 @@ if (!reduced) row.animate([{ transform: `translateY(${dy}px)` }, { transform: "n
 
 ## Bad vs good: keyboard handlers and client search
 
-For Enter on text fields during IME composition, see `modern-web-guidance` (`ime-safe-enter-submit`). Global shortcuts skip events that are already handled, repeated or composing, yield while a modal dialog is open, and leave Ctrl+letter alone on macOS, where it edits text. Arrow-key tab handlers ignore `Alt`, `Ctrl` and `Meta` so browser Back and word-jump shortcuts keep working.
+For Enter on text fields during IME composition, see `modern-web-guidance` (`ime-safe-enter-submit`). Global shortcuts skip events that are already handled, repeated or composing, yield while a modal dialog is open, and leave Ctrl+letter alone on macOS, where it edits text. Horizontal arrow-key tab handlers ignore `defaultPrevented`, composing, `Alt`, `Ctrl` and `Meta` so browser Back and word-jump shortcuts keep working, and call `preventDefault()` on handled arrows so the page or tablist does not scroll.
 
 ```tsx
 // Bad: the shortcut fires over dialogs and during composition
@@ -1355,10 +1355,12 @@ const onKey = (e: KeyboardEvent) => {
   togglePanel();
 };
 
-const onTabKeyDown = (e: KeyboardEvent, move: (dir: 1 | -1) => void) => {
-  if (e.altKey || e.ctrlKey || e.metaKey) return;
-  if (e.key === "ArrowRight" || e.key === "ArrowDown") move(1);
-  if (e.key === "ArrowLeft" || e.key === "ArrowUp") move(-1);
+const onTabKeyDown = (e: React.KeyboardEvent<HTMLElement>, move: (dir: 1 | -1) => void) => {
+  if (e.defaultPrevented || e.nativeEvent.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
+  const dir = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+  if (!dir) return;
+  e.preventDefault();
+  move(dir);
 };
 ```
 
@@ -1379,7 +1381,7 @@ const hits = items
 
 ## Bad vs good: touch sizes and phone sheets
 
-Size controls through one token that grows under a coarse pointer, and raise input text to `16px` there so phones do not zoom on focus.
+Size controls through one token that grows under `any-pointer: coarse` (phones, tablets and touch laptops with a trackpad), and raise input text to `16px` there so phones do not zoom on focus.
 
 ```css
 /* Bad: 36 px targets and 14 px input text on touch too */
@@ -1393,7 +1395,7 @@ Size controls through one token that grows under a coarse pointer, and raise inp
   --control: 32px;
   --input-text: 14px;
 }
-@media (pointer: coarse) {
+@media (any-pointer: coarse) {
   :root {
     --control: 44px;
     --input-text: 16px;
@@ -1681,12 +1683,24 @@ Pairs with [tabbed hero stage](#bad-vs-good-tabbed-hero-stage-and-dark-mode-them
   </div>
 </section>
 
-// Good: single derived data-play flag, contrast-inverted stage, hairline rail, nested em pointer
-<section className="stage-shell" data-play={(playing && !held) || undefined}>
+// Good: CSS-synced stage contrast, roving tablist/tabpanel, aria-current, stable Pause label, inert mini scene
+const autoPlay = inView && !paused && !held && !reducedMotion;
+
+<section className="stage-shell" data-play={autoPlay || undefined}>
   <div className="client-bar">
     <div role="tablist" aria-label="Client" onKeyDown={(e) => onTabKeyDown(e, moveClient)}>
       {clients.map((c) => (
-        <button key={c.id} role="tab" aria-selected={client === c.id}>{c.label}</button>
+        <button
+          key={c.id}
+          type="button"
+          role="tab"
+          id={`tab-${c.id}`}
+          aria-controls={`panel-${c.id}`}
+          aria-selected={client === c.id}
+          tabIndex={client === c.id ? 0 : -1}
+        >
+          {c.label}
+        </button>
       ))}
     </div>
     <div className="endpoint-bar">
@@ -1695,11 +1709,15 @@ Pairs with [tabbed hero stage](#bad-vs-good-tabbed-hero-stage-and-dark-mode-them
     </div>
   </div>
 
-  <div className="stage-grid">
+  <div className="stage-grid" role="tabpanel" id={`panel-${client}`} aria-labelledby={`tab-${client}`}>
     <ol className="hairline-rail">
       {steps.map((s, i) => (
-        <li key={s.id} data-active={i === active || undefined}>
-          <button type="button" onClick={() => select(i)}>
+        <li key={s.id}>
+          <button
+            type="button"
+            aria-current={i === active ? "step" : undefined}
+            onClick={() => select(i)}
+          >
             <span>{i + 1}</span> {s.title}
           </button>
           <span className="rail-progress" aria-hidden="true" />
@@ -1707,24 +1725,24 @@ Pairs with [tabbed hero stage](#bad-vs-good-tabbed-hero-stage-and-dark-mode-them
       ))}
     </ol>
 
-    <div className={windowTheme === "dark" ? "stage-backdrop stage-backdrop--light" : "stage-backdrop stage-backdrop--dark"}>
+    <div className="stage-backdrop">
       <button
         type="button"
         className="stage-pause"
         aria-pressed={paused}
         onClick={() => setPaused((p) => !p)}
       >
-        {paused ? "Play" : "Pause"}
+        Pause
       </button>
 
-      <div className="mini-frame">
+      <div className="mini-frame" aria-hidden="true">
         <div className="mini-scene">
-          <span className="stage-loop" aria-hidden="true" />
-          <button type="button" className="mini-target">
+          <span className="stage-loop" />
+          <div className="mini-target">
             <BrandMark className="mini-mark" />
             <span>Integrations</span>
-            <Pointer className="mini-pointer" aria-hidden="true" />
-          </button>
+            <Pointer className="mini-pointer" />
+          </div>
         </div>
       </div>
     </div>
@@ -1733,6 +1751,9 @@ Pairs with [tabbed hero stage](#bad-vs-good-tabbed-hero-stage-and-dark-mode-them
 ```
 
 ```css
+/* Invert stage tokens under the same CSS theme selector as the preview window */
+.stage-backdrop { background: var(--stage-bg); }
+
 /* Resting styles match the finished frame for SSR, no-JS and reduced motion */
 /* Wrap .mini-scene so cqw resolves against .mini-frame, not itself */
 .mini-frame { container-type: inline-size; }
@@ -1741,18 +1762,19 @@ Pairs with [tabbed hero stage](#bad-vs-good-tabbed-hero-stage-and-dark-mode-them
 .mini-target { position: relative; }
 .mini-pointer { position: absolute; inset-inline-end: 0.9em; inset-block-start: 0.8em; }
 
-/* Compositor-only progress fill. One data-play flag pauses clock and inner loops offscreen or held */
+/* Attach keyframe animations only once JS enables playback. autoPlay drives data-play */
 .rail-progress { transform-origin: left; }
+.rail-progress:dir(rtl) { transform-origin: right; }
 .stage-shell:not([data-play]) .rail-progress,
 .stage-shell:not([data-play]) .stage-loop {
   animation-play-state: paused;
 }
 
-/* Reveal staggered rail items immediately when keyboard focus enters the rail */
+/* Reveal staggered rail items immediately on focus. Latch keyframe reveals on focusin so blur does not replay them */
 .hairline-rail:has(:focus-visible) > li {
   opacity: 1;
   transform: none;
-  transition-delay: 0ms;
+  transition: none;
 }
 
 .stage-pause { min-width: var(--control); min-height: var(--control); }
