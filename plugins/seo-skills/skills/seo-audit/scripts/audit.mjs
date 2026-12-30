@@ -8,6 +8,7 @@ import { parse } from 'parse5'
 import { XMLParser, XMLValidator } from 'fast-xml-parser'
 import robotsParser from 'robots-parser'
 import {
+  ABSOLUTE_URL,
   SLOW_TTFB_MS,
   allowsLargeImagePreview,
   canonicalJsonKey,
@@ -29,6 +30,7 @@ import {
   renderDomWithChrome,
   snippetLengthWarnings,
   toPreviewUrl,
+  twitterCardWarning,
 } from './check_head.mjs'
 
 setDefaultResultOrder('ipv4first')
@@ -73,7 +75,7 @@ function pageOf(html, url, headers) {
   const metaNodes = []
   const robotsMetas = []
   const descriptions = []
-  let ogUrl = null, ogImage = null, twitterImage = null, ogDescription = null, twitterDescription = null
+  let ogUrl = null, ogImage = null, twitterImage = null, twitterCard = null, ogDescription = null, twitterDescription = null
   for (const n of nodes) {
     if (n.tag !== 'meta') continue
     metaNodes.push({ name: n.tag, attributes: n.attrs })
@@ -85,6 +87,7 @@ function pageOf(html, url, headers) {
     if (key === 'og:url' && !ogUrl) ogUrl = content.trim() || null
     else if ((key === 'og:image' || key === 'og:image:url') && !ogImage) ogImage = content.trim() || null
     else if ((key === 'twitter:image' || key === 'twitter:image:src') && !twitterImage) twitterImage = content.trim() || null
+    else if (key === 'twitter:card' && !twitterCard) twitterCard = content.trim() || null
     else if (key === 'og:description' && !ogDescription) ogDescription = content.trim() || null
     else if (key === 'twitter:description' && !twitterDescription) twitterDescription = content.trim() || null
   }
@@ -100,6 +103,7 @@ function pageOf(html, url, headers) {
     ogUrl,
     ogImage,
     twitterImage,
+    twitterCard,
     ogDescription,
     twitterDescription,
     metaAttrMismatches: findMetaAttributeMismatches(metaNodes),
@@ -390,7 +394,7 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
     if (robots.isAllowed(llmsUrl, 'Googlebot') !== false) {
       llmsTask = probeHeaders(llmsUrl, origin, (next) => robots.isAllowed(next, 'Googlebot') !== false)
     }
-    for (const [agent, role] of [['Googlebot', 'Google Search'], ['OAI-SearchBot', 'AI search'], ['PerplexityBot', 'AI search'], ['GPTBot', 'model training']]) {
+    for (const [agent, role] of [['Googlebot', 'Google Search'], ['Twitterbot', 'X link previews'], ['OAI-SearchBot', 'AI search'], ['PerplexityBot', 'AI search'], ['GPTBot', 'model training']]) {
       add('robots.agent', 'pass', root.url, { agent, role, allowed: robots.isAllowed(root.url, agent) !== false }, 'robots')
     }
   }
@@ -501,6 +505,7 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
   const pages = new Map()
   const visited = new Set()
   const checkedGeneratedImages = new Set()
+  const checkedTwitterImages = new Set()
   const generatedImageProbes = []
   const nextBatch = (limit) => {
     const preferred = []
@@ -578,18 +583,33 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
         if (!page.h1.length) add('page.h1', 'review', requested, 'No H1 in server HTML. Check the rendered page before concluding it is missing.')
         if (requested !== root.url) {
           if (!page.maxImagePreviewLarge) add('page.max-image-preview', 'review', requested, 'No robots rule sets max-image-preview:large, which Google recommends for Discover.', 'indexing')
-          if (page.ogImage && !/^https?:\/\//i.test(page.ogImage)) add('page.og-image', 'review', requested, `og:image is not an absolute URL: "${page.ogImage}".`)
+          if (page.ogImage && !ABSOLUTE_URL.test(page.ogImage)) add('page.og-image', 'review', requested, `og:image is not an absolute URL: "${page.ogImage}".`)
+          if (page.twitterImage && !ABSOLUTE_URL.test(page.twitterImage)) add('page.twitter-image', 'review', requested, `twitter:image is not an absolute URL: "${page.twitterImage}".`)
+          const cardWarning = twitterCardWarning(page.twitterCard)
+          if (cardWarning) add('page.twitter-card', 'review', requested, cardWarning)
           for (const mismatch of page.metaAttrMismatches) add('page.meta-attribute', 'review', requested, mismatch)
           const snippets = { title: page.titles[0], description: page.descriptions[0], 'og:description': page.ogDescription, 'twitter:description': page.twitterDescription }
           for (const message of snippetLengthWarnings(snippets)) add('page.snippet-length', 'review', requested, message)
         }
-        for (const imgVal of [page.ogImage, page.twitterImage].filter(Boolean)) {
+        const xImage = page.twitterImage || page.ogImage
+        const shareValues = page.twitterImage && page.twitterImage !== page.ogImage ? [page.ogImage, page.twitterImage].filter(Boolean) : [xImage].filter(Boolean)
+        for (const imgVal of shareValues) {
           const parsedImg = URL.parse(imgVal, res.url)
-          if (!parsedImg || !isGeneratedImageRoute(parsedImg)) continue
+          if (!parsedImg) continue
           parsedImg.hash = ''
-          const probeHref = toLocalUrl(parsedImg.href)
-          const probeUrl = URL.parse(probeHref)
-          if (!probeUrl || probeUrl.origin !== origin || checkedGeneratedImages.has(probeHref)) continue
+          const checkRobots = Boolean(robots && imgVal === xImage)
+          const isGenerated = isGeneratedImageRoute(parsedImg)
+          if (!checkRobots && !isGenerated) continue
+          const probeUrl = previewOrigin ? toPreviewUrl(parsedImg, origin, previewOrigin) : parsedImg
+          if (probeUrl.origin !== origin) continue
+          const probeHref = probeUrl.href
+          if (checkRobots && !checkedTwitterImages.has(probeHref)) {
+            checkedTwitterImages.add(probeHref)
+            if (robots.isAllowed(probeHref, 'Twitterbot') === false) {
+              add('robots.twitter-image', 'fail', parsedImg.href, 'robots.txt disallows Twitterbot from fetching this share image, which prevents X link previews.', 'robots')
+            }
+          }
+          if (!isGenerated || checkedGeneratedImages.has(probeHref)) continue
           if (robots && robots.isAllowed(probeHref, 'Googlebot') === false) continue
           checkedGeneratedImages.add(probeHref)
           generatedImageProbes.push(probeHeaders(probeHref, origin, (next) => !robots || robots.isAllowed(next, 'Googlebot') !== false))
