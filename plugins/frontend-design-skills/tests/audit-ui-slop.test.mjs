@@ -1883,7 +1883,7 @@ export function Controls() {
       <button className="inline-flex items-center gap-2 whitespace-nowrap"><Icon style={{ flex: "1 0 auto" }} /><span>Shorthand zero</span></button>
       <button className="inline-flex items-center gap-2 whitespace-nowrap"><Icon style={{ flexShrink: 0, flex: "1 1 auto" }} /><span>Overridden</span></button>
       <button className="bad-tab"><Icon /><span>Separate block</span></button>
-      <button className="fixed-tab"><Icon /><span>Protected tab</span></button>
+      <button className="fixed-tab"><svg /><span>Protected tab</span></button>
       <button className="text-only-tab"><span>Text only</span></button>
       <button className="desktop-safe-tab"><img src="a.png" alt="" /><span>Desktop only rule</span></button>
     </div>
@@ -2101,14 +2101,157 @@ export function App() {
   );
 });
 
-test("600 media rules on one selector stay fast", (t) => {
-  const rules = Array.from({ length: 600 }, (_, i) => `@media (max-width: ${400 + i}px) { .many { white-space: nowrap; } }`);
-  rules.push("@media (max-width: 1200px) { .many { white-space: normal; } }");
-  const start = performance.now();
-  const { findings } = runAudit(t, { "many.css": rules.join("\n") }, { rules: ["tight-label-box"] });
-  const elapsedMs = performance.now() - start;
-  assert.deepEqual(findings, []);
-  assert.ok(elapsedMs < 500, `expected <500ms, got ${elapsedMs.toFixed(1)}ms`);
+test("600 and 2400 media rules on .many-tab stay fast", (t) => {
+  for (const count of [600, 2400]) {
+    const rules = Array.from({ length: count }, (_, i) => `@media (max-width: ${400 + i}px) { .many-tab { white-space: nowrap; } }`);
+    rules.push(`@media (max-width: ${400 + count + 100}px) { .many-tab { white-space: normal; } }`);
+    const start = performance.now();
+    const { findings } = runAudit(t, { [`many-${count}.css`]: rules.join("\n") }, { rules: ["tight-label-box"] });
+    const elapsedMs = performance.now() - start;
+    assert.deepEqual(findings, []);
+    assert.ok(elapsedMs < 200, `expected ${count}-rule run <200ms, got ${elapsedMs.toFixed(1)}ms`);
+  }
+});
+
+test("nested siblings, hierarchical layers, CSS load order, media lists, intervals, tags, scopes, import perf, hidden wrappers, and borderless cards", (t) => {
+  const findingKeys = (res) => res.findings.map((f) => `${path.basename(f.file)}:${f.line}:${f.rule}`);
+  // 1. Nested sibling rules keep ownDecls only (color block does not restore white-space: normal)
+  const nestedRes = runAudit(t, {
+    "nested.css": `.tool-tab {
+  display: flex;
+  white-space: normal;
+  @media (max-width: 760px) { white-space: nowrap; }
+  @media (max-width: 600px) { color: red; }
+}`,
+  }, { rules: ["tight-label-box"] });
+  assert.deepEqual(findingKeys(nestedRes), ["nested.css:4:tight-label-box"]);
+
+  // 2. Hierarchical layers (low.parts < low < high) and unique anonymous layers across linked files
+  const layerRes = runAudit(t, {
+    "layers.css": `@layer low, high;
+@layer high { .htab svg { flex-shrink: 1; } }
+@layer low.parts { .htab svg { flex-shrink: 0; } }`,
+    "first.css": "@layer { .atab svg { flex-shrink: 0 !important; } }",
+    "second.css": "@layer { .atab svg { flex-shrink: 1 !important; } }",
+    "index.html": `<!doctype html><html><head>
+<link rel="stylesheet" href="layers.css">
+<link rel="stylesheet" href="first.css">
+<link rel="stylesheet" href="second.css">
+</head><body>
+<button class="flex items-center whitespace-nowrap htab"><svg /><span>Hi</span></button>
+<button class="flex items-center whitespace-nowrap atab"><svg /><span>An</span></button>
+</body></html>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(layerRes), ["index.html:6:flex-icon-shrink"]);
+
+  // 3. Explicit HTML link order, unlinked CSS ignored, and conflicting unordered CSS on TSX
+  const linkedRes = runAudit(t, {
+    "z.css": ".ltab svg { flex-shrink: 0; }",
+    "a.css": ".ltab svg { flex-shrink: 1; }",
+    "linked.html": `<head><link rel="stylesheet" href="z.css"><link rel="stylesheet" href="a.css"></head>
+<body><button class="flex items-center whitespace-nowrap ltab"><svg /><span>Link</span></button></body>`,
+    "unlinked.html": `<head><link rel="stylesheet" href="a.css"></head>
+<body><button class="flex items-center whitespace-nowrap ltab"><svg /><span>NoZ</span></button></body>`,
+    "App.tsx": `export function App() { return <button className="flex items-center whitespace-nowrap ltab"><svg /><span>Unordered</span></button>; }`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(linkedRes), [
+    "App.tsx:1:flex-icon-shrink",
+    "linked.html:2:flex-icon-shrink",
+    "unlinked.html:2:flex-icon-shrink",
+  ]);
+
+  // 4. Non-width media conditions do not grant protection, print+screen list preserves screen branch
+  const mediaRes = runAudit(t, {
+    "media.css": `@media (max-width: 760px) and (orientation: landscape) { .land svg { flex-shrink: 0; } }
+@media print, (max-width: 760px) { .mix svg { flex-shrink: 0; } }`,
+    "page.html": `<head><link rel="stylesheet" href="media.css"></head><body>
+<button class="flex items-center whitespace-nowrap land"><svg /><span>Land</span></button>
+<button class="flex items-center whitespace-nowrap mix"><svg /><span>Mix</span></button>
+</body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(mediaRes), ["page.html:2:flex-icon-shrink"]);
+
+  // 5. Fractional interval gap and base 2-col grid whose mobile rule flips overflow to hidden
+  const intervalRes = runAudit(t, {
+    "gap.css": `@media (max-width: 760px) { .ftab { white-space: nowrap; } }
+@media (max-width: 400.2px) { .ftab { overflow-x: auto; } }
+@media (min-width: 400.8px) { .ftab { overflow-x: auto; } }
+.ov-grid { display: grid; grid-template-columns: 300px 300px; overflow-x: auto; }
+@media (max-width: 760px) { .ov-grid { overflow-x: hidden; } }`,
+  }, { rules: ["tight-label-box"] });
+  assert.deepEqual(findingKeys(intervalRes), [
+    "gap.css:1:tight-label-box",
+    "gap.css:4:tight-label-box",
+  ]);
+
+  // 6. Local LogoIcon rendering <span> is not credited for svg selector; inline style loses to !important
+  const tagRes = runAudit(t, {
+    "tag.css": `.tool-tab > svg { flex-shrink: 0; }
+.imp-tab > svg { flex-shrink: 1 !important; }`,
+    "LogoIcon.tsx": `export function LogoIcon() { return <span />; }`,
+    "View.tsx": `import "./tag.css";
+import { LogoIcon } from "./LogoIcon";
+export function View() {
+  return (<div>
+    <button className="flex items-center whitespace-nowrap tool-tab"><LogoIcon /><span>Span</span></button>
+    <button className="flex items-center whitespace-nowrap imp-tab"><svg style={{ flexShrink: 0 }} /><span>Imp</span></button>
+  </div>);
+}`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(tagRes), [
+    "View.tsx:5:flex-icon-shrink",
+    "View.tsx:6:flex-icon-shrink",
+  ]);
+
+  // 7. Nested Icon declaration inside Other does not shadow imported Icon in sibling App
+  const scopeRes = runAudit(t, {
+    "bare.tsx": `export function Icon() { return <svg />; }`,
+    "App.tsx": `import { Icon } from "./bare";
+export function Other() {
+  const Icon = () => <svg className="shrink-0" />;
+  return <button className="flex items-center whitespace-nowrap"><Icon /><span>Local</span></button>;
+}
+export function App() {
+  return <button className="flex items-center whitespace-nowrap"><Icon /><span>Imported</span></button>;
+}`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(scopeRes), ["App.tsx:7:flex-icon-shrink"]);
+
+  // 8. Large masked block comment before `from` stays linear (wrapped so file is not treated as minified)
+  const bigComment = `/*${Array.from({ length: 21 }, () => "a".repeat(100)).join("\n")}*/`;
+  const impStart = performance.now();
+  const impRes = runAudit(t, {
+    "Icon.tsx": `export function Icon() { return <svg />; }`,
+    "Big.tsx": `import React ${bigComment} from "react";
+import { Icon } from "./Icon";
+export function Big() { return <button className="flex items-center whitespace-nowrap"><Icon /><span>Go</span></button>; }`,
+  }, { rules: ["flex-icon-shrink"] });
+  const impElapsed = performance.now() - impStart;
+  assert.deepEqual(findingKeys(impRes), [`Big.tsx:${21 + 2}:flex-icon-shrink`]);
+  assert.ok(impElapsed < 50, `expected <50ms, got ${impElapsed.toFixed(1)}ms`);
+
+  // 9. Hidden wrappers and ancestors skip icons, while visible aria-hidden svg still warns
+  const hiddenRes = runAudit(t, {
+    "Hidden.tsx": `export function Hidden() {
+  return (<div>
+    <button className="flex items-center whitespace-nowrap"><span><svg hidden /></span><span>WrapHidden</span></button>
+    <div hidden><button className="flex items-center whitespace-nowrap"><svg /><span>AncHidden</span></button></div>
+    <button className="flex items-center whitespace-nowrap"><span><svg aria-hidden="true" /></span><span>AriaVis</span></button>
+  </div>);
+}`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(hiddenRes), ["Hidden.tsx:5:flex-icon-shrink"]);
+
+  // 10. border: 0 with border-color: red is not a visible card surface
+  const borderRes = runAudit(t, {
+    "card.css": `.g { display: grid; grid-template-columns: 1fr 1fr; }
+.c { border-radius: 12px; border: 0; border-color: red; }`,
+    "Card.tsx": `import "./card.css";
+export function Card() {
+  return <div className="g"><div className="c"><h2>One</h2><p>Text.</p></div><div className="c"><h2>Two</h2><p>Text.</p></div></div>;
+}`,
+  }, { rules: ["text-only-feature-grid"] });
+  assert.deepEqual(borderRes.findings, []);
 });
 
 test("--rule pulsing-kicker-badge runs plain eyebrow checks in isolation", (t) => {
