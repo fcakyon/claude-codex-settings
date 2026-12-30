@@ -2,7 +2,7 @@
   "plugins": {
     "capture": {
       "title": "Capture walkthroughs and screenshots for GitHub",
-      "description": "Plan product walkthroughs, record and edit demos, and annotate screenshots. Set up Cirro once, then capture and edit offline."
+      "description": "Plan walkthroughs, record and edit demos, and annotate screenshots offline after a one-time Cirro setup."
     },
     "heroui-skills": {
       "title": "HeroUI skills for React and React Native",
@@ -10,225 +10,225 @@
     },
     "swift-skills": {
       "title": "SwiftUI, concurrency, testing and macOS app skills",
-      "description": "Review SwiftUI, Swift Concurrency and Swift Testing, follow macOS AppKit patterns, audit SwiftUI source, and verify notarized Mac releases."
+      "description": "Review SwiftUI, Swift Concurrency and Swift Testing, follow AppKit patterns, and verify notarized Mac releases."
     },
     "apple-app-skills": {
       "title": "Build, test, sign and ship iOS and Mac apps",
-      "description": "Build and test Apple apps from the terminal, set up signing, roll out TestFlight betas, submit App Store releases and notarize Mac apps with asc."
+      "description": "Build and test Apple apps, set up signing, ship TestFlight betas, submit releases and notarize Mac apps with asc."
     },
     "typescript-skills": {
       "title": "TypeScript type safety and coding practices",
-      "description": "Write and review TypeScript with guidance on type safety, discriminated unions and boundary validation. Explore practical patterns and examples."
+      "description": "Write and review TypeScript with guidance on type safety, discriminated unions and boundary validation."
     },
     "code-review": {
       "claudeCode": false,
       "title": "Code review for diffs, branches and pull requests",
-      "description": "Review code changes across coding assistants with adjustable depth. Get findings in the session, apply fixes, or post to GitHub and GitLab."
+      "description": "Review diffs, branches and pull requests across coding agents. Apply fixes locally or post to GitHub and GitLab."
     },
     "simplify": {
       "claudeCode": false,
       "title": "Simplify code changes before committing",
-      "description": "Review code changes for reuse, unnecessary complexity, wasted work and misplaced logic. Apply focused cleanup findings before committing the diff."
+      "description": "Review changed code for reuse, extra complexity, wasted work and misplaced logic before committing your diff."
     },
     "humanize": {
       "title": "Write naturally and remove generic AI phrasing",
-      "description": "Write clearer documents, interface copy and messages with natural language guidance. Catch generic AI phrasing in edited files and commit messages."
+      "description": "Revise docs, UI copy and messages into clear, natural prose and remove generic AI phrasing from edited text."
     },
     "fable-advisor": {
       "claudeCode": false,
       "title": "Get a Fable second opinion on code and plans",
-      "description": "Ask Claude Fable for an independent view of a plan, implementation or difficult failure. Check its findings before making decisions in the primary session."
+      "description": "Get an independent Claude Fable review of a plan, diff or hard bug and check findings before changing course."
     },
     "codex-advisor": {
       "title": "Get a Codex second opinion on code and plans",
-      "description": "Ask Codex for an independent review through its CLI. Compare another model's findings with source and tests before applying a change."
+      "description": "Ask Codex for an independent review through its CLI and verify findings against source and tests before editing."
     },
     "adhd-output-style": {
       "title": "ADHD friendly formatting for coding agent replies",
-      "description": "Reduce reading effort with short steps, visible progress and clear next actions. Format coding agent replies for readers with limited working memory."
+      "description": "Format coding agent replies with short numbered steps, visible progress and clear next actions for faster reading."
     },
     "intelligent-compact": {
       "title": "Preserve coding context through session summaries",
-      "description": "Keep important paths, root causes and open questions available when a coding session is summarized. Use context guidance to retain the work that still matters."
+      "description": "Keep key file paths, root causes and open questions intact when coding sessions are summarized or compacted."
     },
     "claude-telemetry-hooks": {
       "title": "Track Claude Code usage and session telemetry",
-      "description": "Track Claude Code usage, rejected actions and session statistics in one dashboard. Use telemetry hooks to inspect how your coding sessions run."
+      "description": "Track Claude Code usage, rejected actions and session stats in one dashboard using lightweight telemetry hooks."
     },
     "anthropic-office-skills": {
       "title": "Anthropic skills for Word, PDF, Excel and PowerPoint",
-      "description": "Create and edit Word documents, PDFs, Excel workbooks and PowerPoint decks with official Anthropic skills. Choose a document workflow and download its source."
+      "description": "Create and edit Word, PDF, Excel and PowerPoint files with official Anthropic document workflow skills."
     },
     "openai-office-skills": {
       "title": "OpenAI skills for documents, PDFs, slides and sheets",
-      "description": "Work with Word documents, PDFs, PowerPoint slides and spreadsheets using official OpenAI skills. Render and review deliverables when visual accuracy matters."
+      "description": "Build Word, PDF, slide and spreadsheet files with official OpenAI skills and visual layout verification."
     },
     "python-skills": {
       "title": "Python coding style and refactoring guidelines",
-      "description": "Write and review Python code using guidance from PEP 8, Google style and Effective Python. Keep naming, docstrings and refactoring choices consistent."
+      "description": "Write and review Python code with PEP 8, Google style and Effective Python guidance for clean naming and docstrings."
     },
     "react-skills": {
       "title": "React, Next.js and React Native development skills",
-      "description": "Build and review React, Next.js and React Native apps. Apply guidance for component composition, rendering performance and view transitions."
+      "description": "Build and review React, Next.js and React Native apps using composition, rendering speed and view transition guides."
     },
     "agent-browser": {
       "title": "Browser automation, exploratory testing and API clients",
-      "description": "Drive websites and Electron apps with agent-browser. Dogfood web apps for UX bugs and derive standalone API clients from recorded browser traffic."
+      "description": "Automate websites and Electron apps with agent-browser, test UX flows and derive API clients from traffic."
     },
     "frontend-design-skills": {
       "title": "Frontend design, UI testing and writing skills",
-      "description": "Design web interfaces, debug rendered changes and review product copy. Use frontend skills for visual direction, responsive layouts and browser verification."
+      "description": "Design web interfaces, debug rendered UI changes, check responsive layouts and review product interface copy."
     },
     "mongodb-skills": {
       "title": "MongoDB schema, queries, indexing and search skills",
-      "description": "Design MongoDB schemas, write queries and investigate slow workloads. Use official guidance for connections, indexing, Atlas Search and streaming pipelines."
+      "description": "Design MongoDB schemas, tune queries and indexes, and build Atlas Search and streaming data pipelines."
     },
     "supabase-skills": {
       "title": "Supabase database, auth and application skills",
-      "description": "Build Supabase apps with Postgres, authentication, storage and Edge Functions. Use database, JavaScript SDK and CLI skills for development and troubleshooting."
+      "description": "Build Supabase apps with Postgres, auth, storage and Edge Functions using official database, SDK and CLI guides."
     },
     "stripe-skills": {
       "title": "Stripe payments, billing, Connect and Apps skills",
-      "description": "Build Stripe payment and billing integrations with official skills. Plan Connect platforms, Dashboard apps, usage billing and API upgrades."
+      "description": "Build Stripe payments, billing and Connect integrations with official guides for Dashboard apps and API upgrades."
     },
     "polar-skills": {
       "title": "Polar billing and local development skills",
-      "description": "Work on Polar subscriptions, checkout and benefit delivery with official skills. Set up a Docker development environment and follow the billing lifecycle."
+      "description": "Build Polar checkout, subscriptions and benefit delivery with a local Docker development stack and lifecycle guide."
     },
     "livekit-skills": {
       "title": "Build, test and operate LiveKit voice AI agents",
-      "description": "Build LiveKit voice and chat agents, write tests and run conversation simulations. Debug behavior and use deployment guidance for production operations."
+      "description": "Build, simulate, test and operate LiveKit voice and chat AI agents across local checks and production deploys."
     },
     "cloudflare-skills": {
       "title": "Cloudflare Workers, storage and deployment skills",
-      "description": "Choose Cloudflare products and build with Workers, Durable Objects and storage. Use official skills for deployment, networking, email and performance work."
+      "description": "Build on Cloudflare Workers, Durable Objects, storage, email and Zero Trust using official deployment guides."
     },
     "modern-web-guidance": {
       "title": "Browser platform and Chrome extension skills",
-      "description": "Find browser compatibility and accessibility guidance or build Manifest V3 extensions with the GoogleChrome guides and pinned lookup CLI."
+      "description": "Check browser compatibility and accessibility guidance or build Manifest V3 Chrome extensions with official docs."
     },
     "openobserve-skills": {
       "title": "OpenObserve log search and dashboard API skills",
-      "description": "Search logs, metrics and traces through the OpenObserve API. Build dashboards, edit panels and investigate streams with documented curl workflows."
+      "description": "Search logs, metrics and traces via the OpenObserve API, build dashboards and investigate streams with curl."
     },
     "hetzner-skills": {
       "title": "Hetzner Cloud servers and infrastructure skills",
-      "description": "Manage Hetzner Cloud with the hcloud CLI. Create servers and work with networks, firewalls, load balancers, DNS zones and storage volumes."
+      "description": "Manage Hetzner Cloud servers, networks, firewalls, load balancers, DNS zones and volumes with the hcloud CLI."
     },
     "dokploy-skills": {
       "title": "Deploy apps and Docker Compose with Dokploy",
-      "description": "Deploy apps, Docker Compose stacks and databases to Dokploy Cloud or a self hosted instance. Manage domains and investigate deployment problems."
+      "description": "Deploy apps, Docker Compose stacks and databases on Dokploy Cloud or self-hosted servers and debug failures."
     },
     "anthropic-essentials": {
       "title": "Anthropic feature development and agent tooling",
-      "description": "Use Anthropic tools for feature development, CLAUDE.md review and Agent Skills creation. Inspect the bundled agents and commands before installing."
+      "description": "Use Anthropic agents and commands for feature development, CLAUDE.md review and creating Agent Skills."
     },
     "anthropic-plugin-dev": {
       "title": "Build coding agent plugins, hooks and MCP tools",
-      "description": "Build agent plugins with guidance for skills, commands, hooks and MCP servers. Inspect the included development toolkit and supported agent tools."
+      "description": "Build coding agent plugins with guidance for skills, commands, hooks and MCP servers across supported tools."
     },
     "labrat": {
       "title": "Lab Rat: reproduce papers and check ML experiments",
-      "description": "Reproduce arxiv papers, launch and compare ML runs at the same epoch, and check paper claims against code and citations before you submit."
+      "description": "Reproduce arXiv papers, compare ML runs at matched epochs, and audit code and citations before submitting."
     },
     "github-dev": {
       "title": "GitHub issues, commits and pull request skills",
-      "description": "Write issues, commits and PRs with agents. Review diffs, babysit CI, triage contributions and resolve threads across coding clients."
+      "description": "Write issues, commits and pull requests, review diffs, watch CI, triage PRs and resolve threads across agents."
     },
     "ultralytics-dev": {
       "title": "YOLO training and Ultralytics Platform skills",
-      "description": "Diagnose YOLO training runs and manage models or datasets on Ultralytics Platform. Use coding hooks and source guidance for the relevant workflow."
+      "description": "Diagnose YOLO training runs and manage models and datasets on Ultralytics Platform with source-backed guides."
     },
     "ultralytics-branding": {
       "title": "Ultralytics brand guidance for content and design",
-      "description": "Apply official Ultralytics colors, typography, logo rules and tone to documents, slides and websites. Keep branded content consistent across deliverables."
+      "description": "Apply Ultralytics colors, typography, logo rules and voice across docs, slides, websites and launch content."
     },
     "azure-tools": {
       "title": "Query Azure resources through MCP tools",
-      "description": "Connect coding agents to Azure resources with the Azure MCP server. Query storage, Key Vault, Cosmos DB and AKS after configuring Azure CLI authentication."
+      "description": "Connect coding agents to Azure storage, Key Vault, Cosmos DB and AKS through the Azure MCP server."
     },
     "claude-tools": {
       "title": "Maintain CLAUDE.md and coding agent settings",
-      "description": "Keep CLAUDE.md, permission settings and repository documentation in sync. Use the included commands to maintain guidance and refresh session context."
+      "description": "Keep CLAUDE.md, permission settings and repository docs aligned with commands that refresh session context."
     },
     "gcloud-tools": {
       "title": "Google Cloud logs, metrics and observability tools",
-      "description": "Investigate Google Cloud production issues through Cloud Observability MCP. Query logs, metrics and traces after configuring project access and credentials."
+      "description": "Debug Google Cloud production issues with Cloud Observability MCP by querying logs, metrics and traces."
     },
     "paper-search-tools": {
       "title": "Search academic papers and look up research DOIs",
-      "description": "Search research papers, look up DOIs and download PDFs with Paper Search CLI. Use supported academic sources and configure credentials when required."
+      "description": "Search academic papers across arXiv, PubMed and IEEE, look up DOIs and download PDFs with Paper Search CLI."
     },
     "tavily-tools": {
       "title": "Web search and page extraction with Tavily",
-      "description": "Search the web and extract content from known URLs with Tavily. Route research tasks to the relevant tool and diagnose integration setup problems."
+      "description": "Search the web and extract content from known URLs with Tavily, plus diagnose API key and connection setup."
     },
     "overleaf-skills": {
       "title": "Review Overleaf comments in a LaTeX repository",
-      "description": "Bring Overleaf review comments into a Git tracked LaTeX project. Apply source edits, address feedback and configure the authenticated review workflow."
+      "description": "Pull Overleaf review comments into a Git LaTeX repo, apply source edits and verify authenticated access."
     },
     "seo-skills": {
       "title": "SEO, AI search (AEO), schema and site planning skills",
-      "description": "Audit search metadata and crawl signals, improve AI search visibility, plan useful pages, validate JSON-LD and structure site links cleanly."
+      "description": "Audit crawl and metadata signals, improve AI search visibility, validate JSON-LD and plan useful site links."
     },
     "redalert": {
       "title": "Redalert logging audits and on-call webhooks",
-      "description": "Find application errors that stay hidden behind healthy services. Route structured OpenShip notifications to a signed T3 Code webhook for triage."
+      "description": "Catch silent app errors behind healthy services and route OpenShip alerts to a signed T3 Code webhook."
     },
     "openship-skills": {
       "title": "OpenShip deployment and app configuration skills",
-      "description": "Deploy apps through OpenShip MCP and configure repositories through openship.json. Investigate builds and manage domains, storage, backups and upgrades."
+      "description": "Deploy apps via OpenShip MCP, configure openship.json and manage domains, storage, backups and upgrades."
     },
     "catch-up": {
       "title": "Pick up a coding task after a break",
-      "description": "Check whether an old task still matters. Refresh active branches or close obsolete pull requests, clean up worktrees and settle finished threads in T3 Code."
+      "description": "Check if old work still matters, refresh active branches, close stale PRs and clean up worktrees and threads."
     },
     "test-audit": {
       "title": "Review test quality and remove duplicate coverage",
-      "description": "Keep tests that protect real behavior and independent contracts. Audit weak or duplicate coverage and remove tests that only restate implementation details."
+      "description": "Audit test suites for real behavior and independent contracts while removing weak or duplicate test coverage."
     },
     "google-telemetry": {
-      "title": "Track release adoption with Google Analytics and Search Console",
-      "description": "Read Google Analytics and Search Console from the terminal. Compare version adoption, product events and search traffic before and after a release."
+      "title": "Track release adoption with GA4 and Search Console",
+      "description": "Read GA4 and Search Console from the terminal to compare version adoption, events and traffic after releases."
     },
     "qa": {
       "title": "Run real app journeys with reusable QA tooling",
-      "description": "Set up and run UI regressions and QA journeys for websites, extensions, Android apps and backends. Verify workflows with saved sessions and clear evidence."
+      "description": "Set up and run tracked QA journeys and UI regressions across websites, extensions, Android apps and backends."
     },
     "remote-mcp-skills": {
       "title": "Build and audit MCP-native remote servers and apps",
-      "description": "Design MCP-native web apps with stateless HTTP, OAuth 2.1, Skills over MCP, async tasks, elicitation, and interactive views. Run static build checks."
+      "description": "Build and audit MCP-native web apps with stateless HTTP, OAuth 2.1, async tasks, views and agent playbooks."
     },
     "compliance": {
       "title": "Security, privacy, Google CASA AL1 and Zoom review audits",
-      "description": "Audit web and OAuth apps for Google CASA AL1, Zoom App Marketplace review, security headers, secret leaks, vulnerabilities, containers, and legal pages."
+      "description": "Audit web and OAuth apps for Google CASA AL1, Zoom Marketplace review, security headers, leaks and legal pages."
     },
     "reusable-app-components": {
       "title": "Reusable app authentication, emails and support chat",
-      "description": "Reuse app login, signup, transactional emails and OpenDesk support chat. Share tested components and account contracts while keeping each product's theme."
+      "description": "Reuse login, signup, transactional emails and OpenDesk support chat while keeping each product's own theme."
     },
     "designmd-skills": {
       "title": "Create, extract and audit DESIGN.md design systems",
-      "description": "Author and validate Google-spec DESIGN.md files, extract design tokens from existing apps or live URLs, and enforce contrast and cross-surface UI rules."
+      "description": "Author and audit Google-spec DESIGN.md files, extract tokens from code or URLs, and check contrast rules."
     },
     "onepassword-skills": {
       "title": "Manage logins, 2FA, and API keys across coding machines",
-      "description": "Configure 1Password CLI and Service Accounts across Linux and macOS. Manage browser logins, TOTP codes, SSO links, and op run secrets across agent hosts."
+      "description": "Set up 1Password CLI and service accounts for logins, TOTP codes, SSO links and op run secrets across hosts."
     },
     "zendriver": {
       "title": "Unattended stealth Chrome testing and browser login",
-      "description": "Automate Chrome with zendriver and uv for unattended tests, anti-bot pages, and op TOTP logins. Keep agent-browser as interactive fallback."
+      "description": "Automate Chrome with zendriver and uv for unattended tests, anti-bot pages and 1Password TOTP sign-in flows."
     }
   },
   "skills": {
     "swift-skills/macos-release": {
       "title": "Sign, notarize and verify macOS releases",
-      "description": "Verify Developer ID and stapled notarization, match a downloaded DMG to its Sparkle feed, and publish a Mac release with the right filename.",
+      "description": "Verify Developer ID signing and notarization, match DMGs to Sparkle feeds, and publish Mac releases cleanly.",
       "related": ["swift-skills/swiftui-audit", "swift-skills/swiftui-best-practices", "apple-app-skills/asc"]
     },
     "swift-skills/swiftui-audit": {
       "title": "Find specific SwiftUI problems in source code",
-      "description": "Scan SwiftUI source for reviewable issues, see the affected files and lines, and get a practical fix direction for each finding.",
+      "description": "Scan SwiftUI source for concrete bugs and anti-patterns with file locations and direct fix guidance.",
       "related": ["swift-skills/swiftui-best-practices", "swift-skills/macos-release"]
     },
     "heroui-skills/heroui-react": {
@@ -252,12 +252,12 @@
     },
     "swift-skills/swiftui-best-practices": {
       "title": "SwiftUI code review and development practices",
-      "description": "Review SwiftUI views, state, navigation and accessibility for iOS and macOS. Find guidance for modern APIs and performance.",
+      "description": "Review SwiftUI views, state, navigation and accessibility on iOS and macOS with current API guidance.",
       "related": ["swift-skills/swiftui-audit", "swift-skills/macos-release", "apple-app-skills/mobilebuildmcp-cli"]
     },
     "swift-skills/swift-concurrency": {
       "title": "Swift Concurrency, actors and Swift 6 migration",
-      "description": "Diagnose Swift Concurrency data races, refactor callbacks to async/await and actors, and guide Swift 6 isolation and Sendable migration.",
+      "description": "Fix Swift data races, refactor callbacks to async/await and actors, and guide Swift 6 Sendable migrations.",
       "related": [
         "swift-skills/swift-testing",
         "swift-skills/macos-app-patterns",
@@ -266,7 +266,7 @@
     },
     "swift-skills/swift-testing": {
       "title": "Swift Testing macros, traits and XCTest migration",
-      "description": "Write parallel-safe Swift tests with #expect, #require, parameterized suites, traits and tags, and migrate legacy XCTest suites cleanly.",
+      "description": "Write parallel-safe Swift tests with #expect, #require, traits and tags, and migrate legacy XCTest suites.",
       "related": [
         "swift-skills/swift-concurrency",
         "swift-skills/macos-app-patterns",
@@ -275,22 +275,22 @@
     },
     "swift-skills/macos-app-patterns": {
       "title": "macOS AppKit and SwiftUI window and lifecycle patterns",
-      "description": "Build reliable macOS apps with MainActor coordinators, multi-display overlays, menu bar items, memory teardown and sandboxed Swift tests.",
+      "description": "Build macOS apps with MainActor coordinators, multi-display overlays, menu bar items and isolated Swift tests.",
       "related": ["swift-skills/swiftui-best-practices", "swift-skills/swift-concurrency", "swift-skills/macos-release"]
     },
     "apple-app-skills/mobilebuildmcp-cli": {
       "title": "Build, test and debug Apple apps from the terminal",
-      "description": "Build, run and test iOS, macOS, watchOS, tvOS and visionOS apps, read logs and automate simulator UI with the MobileBuildMCP command line tool.",
+      "description": "Build, run and test Apple apps, read logs and drive simulator UI with the MobileBuildMCP CLI tool.",
       "related": ["apple-app-skills/asc", "swift-skills/swiftui-best-practices"]
     },
     "apple-app-skills/asc": {
       "title": "Ship App Store, TestFlight and notarized builds with asc",
-      "description": "Manage certificates, Xcode exports, TestFlight betas, Mac notarization, readiness repairs and App Store submissions from the terminal with asc.",
+      "description": "Manage certificates, Xcode exports, TestFlight betas, Mac notarization and App Store submissions with asc.",
       "related": ["apple-app-skills/mobilebuildmcp-cli", "swift-skills/macos-release"]
     },
     "typescript-skills/typescript-best-practices": {
       "title": "TypeScript best practices and type safety",
-      "description": "Apply TypeScript patterns for discriminated unions, branded types and boundary validation. Review practical examples for safer application code.",
+      "description": "Apply TypeScript patterns for discriminated unions, branded types and runtime validation in safer app code.",
       "related": [
         "react-skills/react-best-practices",
         "react-skills/composition-patterns",
@@ -299,12 +299,12 @@
     },
     "adhd-output-style/adhd-output-style": {
       "title": "ADHD friendly response formatting skill",
-      "description": "Format agent replies with short steps, visible progress and low friction starts. Use this skill to reduce reading effort and support limited working memory.",
+      "description": "Format agent replies with short steps, visible progress and clear next actions to cut reading effort.",
       "related": ["humanize/humanize", "frontend-design-skills/writing-guidelines"]
     },
     "agent-browser/agent-browser": {
       "title": "Agent browser automation skill for websites",
-      "description": "Navigate websites, fill forms, inspect pages and capture screenshots with agent-browser. Follow a snapshot based workflow with named browser sessions.",
+      "description": "Navigate sites, fill forms, inspect DOM state and capture screenshots with named agent-browser sessions.",
       "related": [
         "zendriver/zendriver",
         "agent-browser/derive-client",
@@ -314,177 +314,177 @@
     },
     "agent-browser/derive-client": {
       "title": "Derive an API client from browser traffic",
-      "description": "Record a website workflow as browser traffic, then build a standalone API client. Use the derived CLI for repeated tasks without driving the browser again.",
+      "description": "Record a web workflow as browser traffic and generate a standalone API client for repeatable CLI runs.",
       "related": ["agent-browser/agent-browser", "agent-browser/webmcp-gen"]
     },
     "agent-browser/dogfood": {
       "title": "Website dogfooding and bug discovery skill",
-      "description": "Explore a web app for bugs and usability problems. Capture reproduction steps, screenshots and videos so each finding can be checked and fixed.",
+      "description": "Explore a web app for UX bugs and record repro steps, screenshots and video so every issue can be fixed.",
       "related": ["agent-browser/agent-browser", "agent-browser/derive-client", "agent-browser/electron"]
     },
     "agent-browser/electron": {
       "title": "Electron desktop app automation skill",
-      "description": "Control Electron apps through Chrome DevTools Protocol with agent-browser. Inspect screens, interact with controls and verify desktop app workflows.",
+      "description": "Automate Electron desktop apps over Chrome DevTools Protocol with agent-browser to test screens and flows.",
       "related": ["agent-browser/agent-browser", "qa/ui-regression"]
     },
     "agent-browser/webmcp-gen": {
       "title": "Build and validate WebMCP page tools",
-      "description": "Expose website workflows as experimental WebMCP tools. Generate page tooling and validate that tool actions behave like the existing user interface.",
+      "description": "Expose web workflows as experimental WebMCP tools and verify actions match the existing user interface.",
       "related": ["agent-browser/derive-client", "qa/ui-regression"]
     },
     "anthropic-office-skills/docx": {
       "title": "Anthropic Word document creation and editing skill",
-      "description": "Create and edit Word documents and templates with Anthropic office guidance. Handle formatting, tables, tracked changes and document structure.",
+      "description": "Create and edit Word docs and templates with Anthropic guidance for formatting, tables and tracked changes.",
       "related": ["openai-office-skills/doc", "frontend-design-skills/writing-guidelines"]
     },
     "anthropic-office-skills/pdf": {
       "title": "Anthropic PDF processing and form filling skill",
-      "description": "Read, merge, split and create PDFs with Anthropic office guidance. Extract tables, fill forms and apply OCR when document pages contain scanned text.",
+      "description": "Read, merge, split and build PDFs with Anthropic guidance for tables, form filling and OCR on scans.",
       "related": ["openai-office-skills/pdf", "frontend-design-skills/writing-guidelines"]
     },
     "anthropic-office-skills/pptx": {
       "title": "Anthropic PowerPoint presentation editing skill",
-      "description": "Create and edit PowerPoint decks with Anthropic office guidance. Work with slide layouts, templates, speaker notes and content from existing presentations.",
+      "description": "Create and edit PowerPoint decks with Anthropic guidance for slide layouts, templates and speaker notes.",
       "related": ["openai-office-skills/slides", "frontend-design-skills/writing-guidelines"]
     },
     "anthropic-office-skills/xlsx": {
       "title": "Anthropic Excel spreadsheet editing skill",
-      "description": "Create and repair Excel workbooks and tabular files with Anthropic office guidance. Clean data, add formulas and format spreadsheet deliverables.",
+      "description": "Create and repair Excel workbooks with Anthropic guidance for data cleanup, formulas and sheet formatting.",
       "related": ["openai-office-skills/spreadsheet", "frontend-design-skills/writing-guidelines"]
     },
     "azure-tools/azure-usage": {
       "title": "Azure resource management with MCP tools",
-      "description": "Query Azure resources through MCP tools, including storage, Key Vault, Cosmos DB and AKS. Read the workflow before choosing a service operation.",
+      "description": "Query Azure storage, Key Vault, Cosmos DB and AKS through MCP tools with operation-scoped workflow guidance.",
       "related": ["azure-tools/setup"]
     },
     "azure-tools/setup": {
       "title": "Azure MCP authentication and setup skill",
-      "description": "Set up Azure MCP integration and diagnose authentication failures. Check Azure CLI availability, sign in state and the configuration needed by the tools.",
+      "description": "Set up Azure MCP and fix auth errors by checking Azure CLI install, sign-in state and tool configuration.",
       "related": ["azure-tools/azure-usage"]
     },
     "compliance/casa-audit": {
       "title": "Audit OAuth web apps for Google CASA AL1",
-      "description": "Run deterministic HTTP header, secret hygiene, dependency vulnerability, container, and Google Limited Use checks before CASA AL1 review.",
+      "description": "Run HTTP header, secret hygiene, vulnerability, container and Google Limited Use checks before CASA AL1.",
       "related": ["compliance/zoom-app-publish", "qa/run-qa", "remote-mcp-skills/remote-mcp"]
     },
     "compliance/google-oauth-verification-demo": {
       "title": "Record a Google OAuth verification demo",
-      "description": "Record Google consent screens and the features that use each scope. Protect personal details and verify the reviewer can play the unlisted video.",
+      "description": "Record Google consent screens and scope usage while redacting personal details for OAuth video review.",
       "related": ["compliance/casa-audit", "agent-browser/agent-browser"]
     },
     "compliance/zoom-app-publish": {
       "title": "Prepare and submit a Zoom App Marketplace listing",
-      "description": "Diagnose external Zoom OAuth failures, verify root legal URLs and data rights disclosures, rotate secrets safely, and complete Technical Design review.",
+      "description": "Fix external Zoom OAuth errors, verify legal URLs and data disclosures, rotate secrets and pass review.",
       "related": ["compliance/casa-audit", "compliance/google-oauth-verification-demo", "qa/run-qa"]
     },
     "cloudflare-skills/agents-sdk": {
       "title": "Cloudflare Agents SDK development skill",
-      "description": "Build and debug applications with Cloudflare Agents SDK and the agents package. Follow the SDK workflow for stateful AI agents on Cloudflare.",
+      "description": "Build and debug stateful AI agents on Cloudflare using the Agents SDK and the official agents package.",
       "related": ["cloudflare-skills/cloudflare-deploy", "cloudflare-skills/workers-best-practices"]
     },
     "cloudflare-skills/basin": {
       "title": "Cloudflare Basin analytics and pipelines skill",
-      "description": "Build analytics workflows with Cloudflare Basin Pipelines, Catalog and SQL. Stream data into R2 Iceberg tables and troubleshoot ingestion and queries.",
+      "description": "Build analytics pipelines with Cloudflare Basin, stream into R2 Iceberg tables and debug SQL ingestion.",
       "related": ["cloudflare-skills/k2", "cloudflare-skills/cf-cli"]
     },
     "cloudflare-skills/cf-cli": {
       "title": "Cloudflare cf CLI commands and deployment skill",
-      "description": "Find and run Cloudflare cf CLI commands for Workers and account resources. Check schemas, manage DNS or storage and choose between cf and Wrangler.",
+      "description": "Run Cloudflare cf CLI commands for Workers, DNS and storage, check schemas and compare cf with Wrangler.",
       "related": ["cloudflare-skills/cloudflare-deploy", "cloudflare-skills/workers-best-practices"]
     },
     "cloudflare-skills/cloudflare-deploy": {
       "title": "Choose Cloudflare products and deployment paths",
-      "description": "Match an app or infrastructure task to Cloudflare products. Compare compute, storage, networking and security options before following deployment guidance.",
+      "description": "Match app needs to Cloudflare compute, storage, networking and security products before deploying.",
       "related": ["cloudflare-skills/cf-cli", "cloudflare-skills/wrangler"]
     },
     "cloudflare-skills/cloudflare-email-service": {
       "title": "Cloudflare Email Sending and Routing setup skill",
-      "description": "Implement Cloudflare Email Sending and Email Routing integrations. Review delivery configuration and troubleshoot the email workflow in your application.",
+      "description": "Set up and debug Cloudflare Email Sending and Email Routing integrations and delivery configuration.",
       "related": ["reusable-app-components/email-design", "cloudflare-skills/cf-cli"]
     },
     "cloudflare-skills/cloudflare-one": {
       "title": "Cloudflare One Zero Trust configuration skill",
-      "description": "Design and review Cloudflare One Zero Trust and SASE deployments. Use task specific guidance for access, network security and configuration changes.",
+      "description": "Design, configure and debug Cloudflare One Zero Trust and SASE policies, access rules and networking.",
       "related": ["cloudflare-skills/cloudflare-one-migrations", "cloudflare-skills/gateway-workers"]
     },
     "cloudflare-skills/cloudflare-one-migrations": {
       "title": "Plan a Cloudflare One migration",
-      "description": "Plan a move from a VPN, secure web gateway or SASE vendor to Cloudflare One. Map policies, identify feature gaps and prepare a staged rollout.",
+      "description": "Plan a move from a VPN, SWG or SASE vendor to Cloudflare One with policy mapping and phased rollout steps.",
       "related": ["cloudflare-skills/cloudflare-one", "cloudflare-skills/gateway-workers"]
     },
     "cloudflare-skills/durable-objects": {
       "title": "Cloudflare Durable Objects development skill",
-      "description": "Build and troubleshoot Cloudflare Durable Objects for persistent state and coordination. Follow the code and storage guidance for your Workers application.",
+      "description": "Build and debug Cloudflare Durable Objects for persistent state, storage and coordination in Workers apps.",
       "related": ["cloudflare-skills/cloudflare-deploy", "cloudflare-skills/workers-best-practices"]
     },
     "cloudflare-skills/gateway-workers": {
       "title": "Cloudflare Gateway Workers middleware skill",
-      "description": "Build Workers called by the Forward action in Cloudflare Gateway HTTP policies. Review GatewayMiddleware types, request context and continuation behavior.",
+      "description": "Build Cloudflare Gateway HTTP Forward middleware Workers with GatewayMiddleware types and continuation.",
       "related": ["cloudflare-skills/cloudflare-deploy", "cloudflare-skills/workers-best-practices"]
     },
     "cloudflare-skills/k2": {
       "title": "Cloudflare K2 durable streams and logs skill",
-      "description": "Build and troubleshoot Cloudflare K2 Streams durable logs. Configure streams, subscriptions and retention, then produce or consume records.",
+      "description": "Set up and debug Cloudflare K2 Streams durable logs, retention settings, HTTP inputs and subscriptions.",
       "related": ["cloudflare-skills/basin", "cloudflare-skills/cf-cli"]
     },
     "cloudflare-skills/nextjs-on-cloudflare": {
       "title": "Deploy Next.js on Cloudflare with vinext",
-      "description": "Build or migrate Next.js apps on Cloudflare Workers with vinext. Choose a deployment path and load the upstream guidance for setup and migration.",
+      "description": "Deploy or migrate Next.js apps to Cloudflare Workers with vinext using upstream setup and routing guides.",
       "related": ["cloudflare-skills/cloudflare-deploy", "cloudflare-skills/workers-best-practices"]
     },
     "cloudflare-skills/sandbox-migrate-to-next": {
       "title": "Migrate Cloudflare Sandbox to the next SDK",
-      "description": "Move a Cloudflare Sandbox app from the stable package to the next SDK preview. Follow the migration guidance for package and application changes.",
+      "description": "Migrate a Cloudflare Sandbox app from the stable package to the SDK 1.0 preview with step-by-step edits.",
       "related": ["cloudflare-skills/sandbox-stable", "cloudflare-skills/sandbox-next"]
     },
     "cloudflare-skills/sandbox-next": {
       "title": "Cloudflare Sandbox next SDK development skill",
-      "description": "Build and maintain apps using the Cloudflare Sandbox next SDK preview. Follow its current API guidance and route stable apps through the migration workflow.",
+      "description": "Build and maintain Cloudflare Sandbox apps on the SDK 1.0 preview using current API and runtime guidance.",
       "related": ["cloudflare-skills/sandbox-migrate-to-next", "cloudflare-skills/sandbox-stable"]
     },
     "cloudflare-skills/sandbox-stable": {
       "title": "Cloudflare Sandbox stable SDK development skill",
-      "description": "Build and maintain apps on the stable Cloudflare Sandbox package. Use the stable SDK workflow and separate guidance when moving to the next preview.",
+      "description": "Build and maintain Cloudflare Sandbox apps on the stable @cloudflare/sandbox package and API workflow.",
       "related": ["cloudflare-skills/sandbox-migrate-to-next", "cloudflare-skills/sandbox-next"]
     },
     "cloudflare-skills/turnstile-spin": {
       "title": "Cloudflare Turnstile bot verification setup skill",
-      "description": "Add or repair Cloudflare Turnstile verification in a frontend and backend. Connect the widget to server side Siteverify and check the complete flow.",
+      "description": "Add or fix Cloudflare Turnstile verification across frontend widgets and server-side Siteverify checks.",
       "related": ["reusable-app-components/app-auth", "cloudflare-skills/workers-best-practices"]
     },
     "cloudflare-skills/web-perf": {
       "title": "Cloudflare website performance audit skill",
-      "description": "Diagnose website loading and interaction performance with Cloudflare guidance. Review Core Web Vitals, Lighthouse findings and the causes of slow pages.",
+      "description": "Audit loading and interaction speed with Cloudflare guidance, Core Web Vitals and Lighthouse diagnostics.",
       "related": ["seo-skills/seo-audit", "cloudflare-skills/workers-profiling"]
     },
     "cloudflare-skills/workers-best-practices": {
       "title": "Cloudflare Workers code review and development skill",
-      "description": "Write and review Cloudflare Workers using production application guidance. Check the relevant patterns before changing request handling and platform code.",
+      "description": "Write and review Cloudflare Workers code with production patterns for request handling and platform APIs.",
       "related": ["cloudflare-skills/workers-profiling", "cloudflare-skills/durable-objects"]
     },
     "cloudflare-skills/workers-profiling": {
       "title": "Profile Cloudflare Workers CPU and memory usage",
-      "description": "Measure CPU usage and memory allocation in deployed Cloudflare Workers and Durable Objects. Use profiling evidence to guide code and performance changes.",
+      "description": "Profile CPU time and memory allocation in deployed Workers and Durable Objects to guide targeted fixes.",
       "related": ["cloudflare-skills/cloudflare-deploy", "cloudflare-skills/workers-best-practices"]
     },
     "cloudflare-skills/wrangler": {
       "title": "Cloudflare Wrangler configuration and deploy skill",
-      "description": "Run and troubleshoot Wrangler in existing Cloudflare projects. Work with configuration files, local development, previews, deployments and resources.",
+      "description": "Run and debug Wrangler CLI for existing Cloudflare projects, configs, local dev, previews and deploys.",
       "related": ["cloudflare-skills/cloudflare-deploy", "cloudflare-skills/workers-best-practices"]
     },
     "codex-advisor/codex-advisor": {
       "title": "Codex second opinion and cross model review skill",
-      "description": "Ask Codex for an independent review of a plan or implementation. Use another model's findings to investigate uncertainty before applying a change.",
+      "description": "Ask Codex for an independent plan or code review and test its findings before changing your approach.",
       "related": ["fable-advisor/fable-advisor", "simplify/simplify"]
     },
     "dokploy-skills/dokploy-deploy": {
       "title": "Dokploy app deployment and server management skill",
-      "description": "Deploy apps and Docker Compose stacks with Dokploy. Manage domains, databases and self hosted instances using the relevant CLI and deployment guidance.",
+      "description": "Deploy apps and Docker Compose stacks on Dokploy and manage domains, databases and self-hosted servers.",
       "related": ["openship-skills/openship-deploy", "hetzner-skills/hetzner-deploy"]
     },
     "fable-advisor/fable-advisor": {
       "title": "Fable second opinion and plan review skill",
-      "description": "Get a Fable second opinion on a plan or difficult implementation. Review its findings against source and tests before changing the primary approach.",
+      "description": "Get a Claude Fable second opinion on a plan or hard bug and check claims against code before acting.",
       "related": ["codex-advisor/codex-advisor", "simplify/simplify"]
     },
     "frontend-design-skills/json-render-core": {
@@ -504,7 +504,7 @@
     },
     "frontend-design-skills/product-ui-design": {
       "title": "Product UI design and UX polish skill",
-      "description": "Design clear product flows and polished controls, create app design rules, and inspect desktop, mobile and theme views with accurate assets.",
+      "description": "Design clear product flows and controls, define UI rules and check desktop, mobile and theme views.",
       "related": [
         "frontend-design-skills/frontend-testing-debugging",
         "heroui-skills/heroui-react",
@@ -513,142 +513,142 @@
     },
     "frontend-design-skills/frontend-testing-debugging": {
       "title": "Frontend UI debugging and responsive testing skill",
-      "description": "Debug rendered frontend changes with browser evidence and reference screenshots. Check responsive layouts and reuse project QA journeys where available.",
+      "description": "Debug rendered UI changes with browser evidence, reference screenshots and responsive layout checks.",
       "related": ["qa/ui-regression", "qa/run-qa"]
     },
     "frontend-design-skills/writing-guidelines": {
       "title": "Apply writing guidelines with an agent skill",
-      "description": "Review documentation and interface copy for voice, banned words, headings, lists and punctuation, and report each issue by file and line.",
+      "description": "Audit docs and UI copy for voice, banned words, headings, lists and punctuation with line-level notes.",
       "related": ["humanize/humanize", "adhd-output-style/adhd-output-style"]
     },
     "gcloud-tools/gcloud-usage": {
       "title": "Google Cloud logs and observability skill",
-      "description": "Investigate Google Cloud production issues with logs, metrics and traces. Use the GCloud tooling workflow to query evidence and diagnose failures.",
+      "description": "Investigate Google Cloud production failures with logs, metrics and traces via Cloud Observability tools.",
       "related": ["gcloud-tools/setup"]
     },
     "gcloud-tools/setup": {
       "title": "Google Cloud authentication and MCP setup skill",
-      "description": "Configure Google Cloud tooling and Application Default Credentials. Diagnose missing project settings, gcloud sign in errors and MCP connection failures.",
+      "description": "Configure gcloud and Application Default Credentials and fix missing project, login or MCP errors.",
       "related": ["gcloud-tools/gcloud-usage"]
     },
     "github-dev/babysit-pr": {
       "title": "Babysit GitHub pull requests through CI and reviews",
-      "description": "Monitor open pull request checks, diagnose CI failures, address review threads and handle merge conflicts without polling loops until green.",
+      "description": "Monitor open pull requests, fix CI failures, resolve review threads and update branches until checks pass.",
       "related": ["github-dev/resolve-pr-comments", "github-dev/review-pr"]
     },
     "capture/capture-demo-video": {
       "title": "Record a product walkthrough for a pull request",
-      "description": "Capture a real browser or app workflow, keep each visible result readable, and collect synchronized pointer events when the recorder supports them.",
+      "description": "Record a real browser or app walkthrough with readable states and synchronized pointer events when supported.",
       "related": ["capture/create-demo-video", "capture/cirro-setup"]
     },
     "capture/capture-screenshot": {
       "title": "Capture and annotate screenshots for GitHub review",
-      "description": "Show a real UI state or match two revisions for a comparison. Add focused highlights, captions, and redactions before sharing.",
+      "description": "Capture a live UI state or compare two revisions with focused highlights, captions and redactions.",
       "related": ["capture/share-demo-video", "github-dev/create-issue"]
     },
     "capture/check-auto-capture": {
       "title": "Set your local pull request demo preference",
-      "description": "Choose whether to offer a demo for visible pull request changes, record a local draft automatically, or skip automatic suggestions.",
+      "description": "Check or update your local preference for offering, drafting or skipping pull request demo captures.",
       "related": ["capture/offer-pr-demo"]
     },
     "capture/cirro-setup": {
       "title": "Install the pinned Cirro recorder for your system",
-      "description": "Verify and cache the matching Cirro archive for Linux, macOS, or Windows. Run recording and editing offline once setup is complete.",
+      "description": "Install and cache the pinned Cirro recorder on Linux, macOS or Windows for offline capture and editing.",
       "related": ["capture/capture-demo-video", "capture/capture-screenshot"]
     },
     "capture/create-demo-video": {
       "title": "Edit a walkthrough with captions and a clear cursor",
-      "description": "Trim pauses, add captions or masks, and render an edited demo. Animate the pointer from synchronized input events when available.",
+      "description": "Trim pauses, add captions or masks and render edited demos with smooth cursor animation from input logs.",
       "related": ["capture/capture-demo-video", "capture/share-demo-video"]
     },
     "capture/offer-pr-demo": {
       "title": "Offer a demo when a pull request changes the UI",
-      "description": "Choose whether a still or recording would help reviewers see the change. Follow the user's local choice before preparing a demo.",
+      "description": "Decide whether a still or video helps review a UI change and follow the user's local demo preference.",
       "related": ["capture/check-auto-capture", "github-dev/create-pr"]
     },
     "capture/plan-demo": {
       "title": "Plan a short walkthrough of a visible change",
-      "description": "Choose the starting view, the actions to record, and the visible result. Give reviewers enough time to understand what changed.",
+      "description": "Outline the starting view, actions and visible result for a crisp pull request walkthrough shot list.",
       "related": ["capture/capture-demo-video", "capture/capture-screenshot"]
     },
     "capture/share-demo-video": {
       "title": "Attach a reviewed recording to a pull request",
-      "description": "Share a checked video or screenshot on the requested GitHub pull request or issue. Verify the uploaded media in its published destination.",
+      "description": "Attach a reviewed video or screenshot to a GitHub pull request or issue and verify the uploaded media.",
       "related": ["github-dev/create-pr", "github-dev/create-issue"]
     },
     "github-dev/clean-gone-branches": {
       "title": "Clean local Git branches removed from remote",
-      "description": "Find local branches whose remote branches were deleted and remove obsolete checkouts. Follow the branch cleanup workflow while preserving unfinished work.",
+      "description": "Find local Git branches deleted on the remote and remove stale checkouts while keeping unfinished work.",
       "related": ["github-dev/commit-staged", "github-dev/create-pr"]
     },
     "github-dev/commit-staged": {
       "title": "Review and commit staged Git changes with an agent",
-      "description": "Inspect staged changes and write a concise Git commit message. Keep the commit focused on the selected diff and follow the repository's commit rules.",
+      "description": "Review staged diffs and craft a focused, rule-compliant commit message before committing your changes.",
       "related": ["simplify/simplify", "github-dev/create-pr"]
     },
     "github-dev/create-issue": {
       "title": "Create clear GitHub issues with an agent skill",
-      "description": "Turn a bug report or feature request into a useful GitHub issue. Describe the problem, reproduction and desired behavior with concise source backed detail.",
+      "description": "Turn a bug report or feature idea into a concise GitHub issue with reproduction steps and source detail.",
       "related": ["github-dev/create-pr", "frontend-design-skills/writing-guidelines"]
     },
     "github-dev/create-pr": {
       "title": "Create GitHub pull requests with an agent skill",
-      "description": "Open a pull request a reviewer can follow without the chat. Check the branch and base, review every commit and publish a clear title and body.",
+      "description": "Open a clear GitHub pull request with checked base, verified commits, redacted proof and attached media.",
       "related": ["github-dev/review-pr", "github-dev/update-pr-summary"]
     },
     "github-dev/guide-pr-review": {
       "title": "Generate a structured walkthrough guide for large PRs",
-      "description": "Build a grounded pull request review map ranking risky behavior changes, grouping touched files by layer and flagging verification gaps.",
+      "description": "Generate a pull request review map ranking risky behavior changes, file layers and verification gaps.",
       "related": ["github-dev/review-pr", "github-dev/update-pr-summary"]
     },
     "github-dev/resolve-pr-comments": {
       "title": "Resolve pull request comments with an agent skill",
-      "description": "Work through unresolved review comments on a pull request, fix valid ones across the codebase and draft replies for the rest before posting.",
+      "description": "Work through unresolved PR comments, apply valid code fixes and draft concise replies before posting.",
       "related": ["github-dev/review-pr", "github-dev/update-pr-summary"]
     },
     "github-dev/review-pr": {
       "title": "Review GitHub pull requests with an agent skill",
-      "description": "Review a pull request diff for bugs, regressions, missing tests and risky changes, then report fixes ranked by severity with file references.",
+      "description": "Review a pull request diff for bugs, regressions and missing tests, ranking findings with file references.",
       "related": ["github-dev/resolve-pr-comments", "test-audit/test-audit"]
     },
     "github-dev/setup": {
       "title": "GitHub CLI authentication and setup skill",
-      "description": "Set up the GitHub CLI and diagnose authentication or connection errors. Check the installed tooling and signed in account before retrying GitHub actions.",
+      "description": "Set up GitHub CLI and diagnose auth or connection failures by checking tooling and signed-in accounts.",
       "related": ["github-dev/create-issue", "github-dev/create-pr"]
     },
     "github-dev/triage-prs": {
       "title": "Triage incoming pull requests against repository rules",
-      "description": "Evaluate open pull requests with deterministic checks and contribution rules to report eligible work, author asks or policy closes safely.",
+      "description": "Screen open pull requests with deterministic checks and repo rules to rank valid work or policy closes.",
       "related": ["github-dev/review-pr", "github-dev/create-issue"]
     },
     "github-dev/update-pr-summary": {
       "title": "Rewrite GitHub pull request titles and descriptions",
-      "description": "Update a pull request summary to match its final diff. Write a clear title and concise description that explain the change to a reviewer without chat history.",
+      "description": "Rewrite a pull request title and description to match its final diff without relying on chat history.",
       "related": ["github-dev/create-pr", "frontend-design-skills/writing-guidelines"]
     },
     "google-telemetry/google-telemetry": {
       "title": "Read Google Analytics and Search Console reports",
-      "description": "Answer product questions with Google Analytics events and Search Console clicks. Separate reporting delays, missing tracking and failed access from zero use.",
+      "description": "Query GA4 events and Search Console clicks while separating lag, missing tracking and access errors.",
       "related": ["google-telemetry/setup", "seo-skills/seo-audit"]
     },
     "google-telemetry/setup": {
       "title": "Set up read access to Google Analytics and Search Console",
-      "description": "Install the Analytics and Search Console command-line tools. Grant read access with a read-only service account or Google sign-in, then confirm each property.",
+      "description": "Install GA4 and Search Console CLIs, grant read access via service account or login and verify properties.",
       "related": ["google-telemetry/google-telemetry", "gcloud-tools/setup"]
     },
     "hetzner-skills/hetzner-deploy": {
       "title": "Hetzner Cloud deployment and hcloud CLI skill",
-      "description": "Create and manage Hetzner Cloud infrastructure with hcloud. Work with servers, networks, firewalls, load balancers, DNS zones and storage volumes.",
+      "description": "Manage Hetzner Cloud servers, networks, firewalls, load balancers, DNS zones and volumes via hcloud.",
       "related": ["openship-skills/openship-config", "dokploy-skills/dokploy-deploy"]
     },
     "humanize/humanize": {
       "title": "Humanize writing and remove generic AI phrasing",
-      "description": "Revise documentation, interface copy and messages into clear natural language. Remove generic AI phrasing while preserving the writer's meaning and tone.",
+      "description": "Revise docs, UI copy and messages into natural prose, removing AI phrasing while keeping meaning and tone.",
       "related": ["frontend-design-skills/writing-guidelines", "adhd-output-style/adhd-output-style"]
     },
     "livekit-skills/building-livekit-agents": {
       "title": "Build LiveKit voice and chat AI agents",
-      "description": "Design LiveKit voice and chat agents with clear tasks, handoffs and tool behavior. Keep context focused and plan for conversational latency.",
+      "description": "Design LiveKit voice and chat agents with clear tasks, handoffs, tool behavior and low-latency flow.",
       "related": [
         "livekit-skills/debugging-livekit-agents",
         "livekit-skills/operating-livekit-agents",
@@ -657,7 +657,7 @@
     },
     "livekit-skills/debugging-livekit-agents": {
       "title": "Debug LiveKit agents through live conversations",
-      "description": "Try a LiveKit agent in a live multi turn conversation with lk agent debugger. Inspect what it says and does after changing its prompts or tools.",
+      "description": "Debug LiveKit agents in live multi-turn chats with lk agent debugger to inspect responses and tool calls.",
       "related": [
         "livekit-skills/building-livekit-agents",
         "livekit-skills/operating-livekit-agents",
@@ -666,7 +666,7 @@
     },
     "livekit-skills/operating-livekit-agents": {
       "title": "Deploy and operate LiveKit agents in production",
-      "description": "Ship and roll back LiveKit agents, manage worker processes and investigate production failures. Review secrets, shutdown behavior, upgrades and observability.",
+      "description": "Deploy, roll back and monitor LiveKit worker processes while auditing secrets, shutdowns and upgrades.",
       "related": [
         "livekit-skills/building-livekit-agents",
         "livekit-skills/debugging-livekit-agents",
@@ -675,7 +675,7 @@
     },
     "livekit-skills/reading-livekit-docs": {
       "title": "Look up LiveKit APIs, models and CLI documentation",
-      "description": "Read current LiveKit documentation before using an API, CLI flag or provider feature. Find SDK signatures, examples and changelog details from source.",
+      "description": "Look up current LiveKit APIs, CLI flags, SDK signatures and changelogs before writing agent code.",
       "related": [
         "livekit-skills/building-livekit-agents",
         "livekit-skills/debugging-livekit-agents",
@@ -684,7 +684,7 @@
     },
     "livekit-skills/running-livekit-simulations": {
       "title": "Run LiveKit agent text and audio simulations",
-      "description": "Run LiveKit conversation simulations locally or against a deployed agent. Compare text and audio results and investigate failures before shipping changes.",
+      "description": "Run LiveKit text and audio conversation simulations locally or remotely to catch failures pre-release.",
       "related": [
         "livekit-skills/building-livekit-agents",
         "livekit-skills/debugging-livekit-agents",
@@ -693,7 +693,7 @@
     },
     "livekit-skills/testing-livekit-agents": {
       "title": "Write LiveKit agent tests with pytest or Vitest",
-      "description": "Test LiveKit agent messages, tool calls and handoffs in pytest or Vitest. Use the SDK session harness and intent checks to cover behavior changes.",
+      "description": "Test LiveKit agent replies, tool calls and handoffs in pytest or Vitest using the SDK session harness.",
       "related": [
         "livekit-skills/building-livekit-agents",
         "livekit-skills/debugging-livekit-agents",
@@ -702,7 +702,7 @@
     },
     "livekit-skills/writing-livekit-scenarios": {
       "title": "Write LiveKit agent simulation scenarios",
-      "description": "Create LiveKit simulation scenarios for realistic conversations and failure cases. Define user behavior and outcomes for repeatable agent evaluation.",
+      "description": "Write repeatable LiveKit simulation scenarios covering realistic user behavior, edge cases and outcomes.",
       "related": [
         "livekit-skills/building-livekit-agents",
         "livekit-skills/debugging-livekit-agents",
@@ -711,7 +711,7 @@
     },
     "mongodb-skills/mongodb-atlas-stream-processing": {
       "title": "MongoDB Atlas Stream Processing workflow skill",
-      "description": "Build and operate MongoDB Atlas Stream Processing pipelines. Configure workspaces and connections, manage processors and diagnose streaming data failures.",
+      "description": "Build and run MongoDB Atlas Stream Processing pipelines, workspaces, connections and processor debugging.",
       "related": [
         "mongodb-skills/mongodb-connection",
         "mongodb-skills/mongodb-mcp-setup",
@@ -720,7 +720,7 @@
     },
     "mongodb-skills/mongodb-connection": {
       "title": "MongoDB connection pools and timeout tuning skill",
-      "description": "Review MongoDB client connections, pool sizing and timeouts for your workload. Diagnose connection failures before choosing driver configuration changes.",
+      "description": "Tune MongoDB connection pools and timeouts and diagnose driver connection failures using workload data.",
       "related": [
         "mongodb-skills/mongodb-atlas-stream-processing",
         "mongodb-skills/mongodb-mcp-setup",
@@ -729,7 +729,7 @@
     },
     "mongodb-skills/mongodb-mcp-setup": {
       "title": "MongoDB MCP Server setup and connection skill",
-      "description": "Configure MongoDB MCP Server and check its connection to your database. Follow the setup workflow before using agent tools for MongoDB operations.",
+      "description": "Configure MongoDB MCP Server and verify database connectivity before running agent database operations.",
       "related": [
         "mongodb-skills/mongodb-atlas-stream-processing",
         "mongodb-skills/mongodb-connection",
@@ -738,7 +738,7 @@
     },
     "mongodb-skills/mongodb-natural-language-querying": {
       "title": "Write MongoDB queries from natural language",
-      "description": "Translate data questions into MongoDB filters and aggregation pipelines. Use this skill for query syntax and document operations rather than Atlas Search.",
+      "description": "Turn plain-language questions into MongoDB filters and aggregation pipelines outside Atlas Search queries.",
       "related": [
         "mongodb-skills/mongodb-atlas-stream-processing",
         "mongodb-skills/mongodb-connection",
@@ -747,7 +747,7 @@
     },
     "mongodb-skills/mongodb-query-optimizer": {
       "title": "MongoDB slow query and index review skill",
-      "description": "Investigate slow MongoDB queries and choose indexes using query evidence. Focus on performance and indexing when a workload needs faster execution.",
+      "description": "Diagnose slow MongoDB queries and select indexes from explain evidence to speed up database workloads.",
       "related": [
         "mongodb-skills/mongodb-atlas-stream-processing",
         "mongodb-skills/mongodb-connection",
@@ -756,7 +756,7 @@
     },
     "mongodb-skills/mongodb-schema-design": {
       "title": "MongoDB schema design and data modeling skill",
-      "description": "Choose MongoDB document models, embedding and references for your access patterns. Review validation, data growth and schema migration tradeoffs.",
+      "description": "Model MongoDB documents, embedding and references with validation, growth and migration tradeoffs.",
       "related": [
         "mongodb-skills/mongodb-atlas-stream-processing",
         "mongodb-skills/mongodb-connection",
@@ -765,7 +765,7 @@
     },
     "mongodb-skills/mongodb-search-and-ai": {
       "title": "MongoDB Atlas, vector and hybrid search skill",
-      "description": "Plan MongoDB full text, vector and hybrid search with task specific guidance. Compare search types and learn how embeddings fit your data and queries.",
+      "description": "Plan MongoDB full-text, vector and hybrid search and map embedding pipelines to your query workload.",
       "related": [
         "mongodb-skills/mongodb-atlas-stream-processing",
         "mongodb-skills/mongodb-connection",
@@ -774,82 +774,82 @@
     },
     "openai-office-skills/doc": {
       "title": "OpenAI Word document rendering and editing skill",
-      "description": "Read and edit Word documents with python-docx and rendered page checks. Use the OpenAI office workflow when layout and formatting accuracy matter.",
+      "description": "Read and edit Word docs with python-docx and rendered page checks under the OpenAI office workflow.",
       "related": ["anthropic-office-skills/docx", "frontend-design-skills/writing-guidelines"]
     },
     "openai-office-skills/pdf": {
       "title": "OpenAI PDF generation and visual review skill",
-      "description": "Create, inspect and extract PDF documents with the OpenAI office workflow. Render pages for visual checks and use PDF libraries for text and tables.",
+      "description": "Create, inspect and extract PDFs with OpenAI office tooling, visual page renders and Python libraries.",
       "related": ["anthropic-office-skills/pdf", "frontend-design-skills/writing-guidelines"]
     },
     "openai-office-skills/slides": {
       "title": "OpenAI PowerPoint slides with PptxGenJS",
-      "description": "Create and edit PowerPoint presentations with PptxGenJS and layout helpers. Render slides, check placement and repair visual issues before delivery.",
+      "description": "Build and edit PowerPoint decks with PptxGenJS, render every slide and fix layout issues pre-delivery.",
       "related": ["anthropic-office-skills/pptx", "frontend-design-skills/writing-guidelines"]
     },
     "openai-office-skills/spreadsheet": {
       "title": "OpenAI spreadsheet formulas and visual review skill",
-      "description": "Create and analyze Excel and tabular files with formula aware checks. Follow the OpenAI office workflow for recalculation, formatting and visual review.",
+      "description": "Create and analyze Excel and CSV files with OpenAI formula recalculation checks and visual review.",
       "related": ["anthropic-office-skills/xlsx", "frontend-design-skills/writing-guidelines"]
     },
     "openobserve-skills/openobserve-api": {
       "title": "OpenObserve logs, SQL and dashboard API skill",
-      "description": "Query OpenObserve logs and manage dashboards through its REST API. Work with streams, SQL searches, panels and ingestion using the documented workflow.",
+      "description": "Query OpenObserve logs, SQL searches, streams and panels via its REST API with documented curl calls.",
       "related": ["gcloud-tools/gcloud-usage", "cloudflare-skills/workers-profiling"]
     },
     "openship-skills/openship-config": {
       "title": "Create and validate OpenShip deployment config",
-      "description": "Write openship.json for a deployable repository and fix configuration errors. Match app build settings, services and domains to the OpenShip contract.",
+      "description": "Author and validate openship.json deployment configs matching build settings, services and domain rules.",
       "related": ["openship-skills/openship-deploy"]
     },
     "redalert/redalert": {
       "title": "Audit logging gaps and trace failed user journeys",
-      "description": "Scan for swallowed errors, report failed operations without customer data and configure project-specific notifications for a T3 Code agent.",
+      "description": "Scan for swallowed errors, redact customer data and send OpenShip alerts to a signed T3 Code webhook.",
       "related": ["openship-skills/openship-deploy", "openship-skills/openship-config"]
     },
     "openship-skills/openship-deploy": {
       "title": "Deploy apps and manage OpenShip infrastructure",
-      "description": "Use OpenShip MCP to deploy apps and investigate deployment failures. Manage domains, storage, backups and instance upgrades through the control plane.",
+      "description": "Deploy apps via OpenShip MCP, debug builds and manage domains, storage, backups and instance upgrades.",
       "related": ["openship-skills/openship-config"]
     },
     "overleaf-skills/review-overleaf": {
       "title": "Review Overleaf comments and update LaTeX sources",
-      "description": "Fetch Overleaf review comments and apply changes in a Git tracked LaTeX project. Match feedback to source edits and verify that each issue is addressed.",
+      "description": "Fetch Overleaf review comments into a Git LaTeX repo, edit sources and verify each requested change.",
       "related": ["overleaf-skills/setup"]
     },
     "overleaf-skills/setup": {
       "title": "Overleaf authentication cookie setup skill",
-      "description": "Set up or refresh the Overleaf session used by the review tools. Diagnose expired cookies, unauthorized responses and connection problems.",
+      "description": "Set up or refresh Overleaf session cookies and diagnose expired auth, 401 errors and connection issues.",
       "related": ["overleaf-skills/review-overleaf"]
     },
     "paper-search-tools/paper-search-usage": {
       "title": "Search research papers with the paper search CLI",
-      "description": "Find research papers through arXiv, PubMed, IEEE and other supported sources. Look up DOIs and retrieve papers with the paper search workflow.",
+      "description": "Search arXiv, PubMed and IEEE papers, resolve DOIs and download PDFs with the Paper Search CLI.",
       "related": ["paper-search-tools/setup"]
     },
     "paper-search-tools/setup": {
       "title": "Paper search CLI setup and credentials skill",
-      "description": "Install and configure paper search tooling or diagnose a missing command. Check the required credentials before searching academic paper sources.",
+      "description": "Install and configure Paper Search CLI, fix missing commands and verify credentials for paper sources.",
       "related": ["paper-search-tools/paper-search-usage"]
     },
     "polar-skills/polar-billing": {
       "title": "Polar billing and subscription integration skill",
-      "description": "Work on Polar checkout, subscriptions and benefit delivery. Follow the billing lifecycle and Stripe integration guidance for your application.",
+      "description": "Integrate Polar checkout, subscriptions and benefit delivery following the Stripe billing lifecycle guide.",
       "related": ["polar-skills/polar-local-environment"]
     },
     "polar-skills/polar-local-environment": {
       "title": "Set up a Polar local development environment",
-      "description": "Run Polar locally with Docker and its development services. Follow the environment setup workflow when preparing or managing a local billing stack.",
+      "description": "Run Polar locally with Docker and its dev services to test checkout, webhooks and billing lifecycles.",
       "related": ["polar-skills/polar-billing"]
     },
     "python-skills/python-guidelines": {
       "title": "Python code style and refactoring guidelines skill",
-      "description": "Write and review Python code with consistent naming, imports and docstrings. Prefer existing utilities and simple data flow when refactoring a codebase.",
+      "description": "Write and review Python code with clean naming, imports, Google docstrings and reuse-first refactoring.",
       "related": ["test-audit/test-audit", "simplify/simplify"]
     },
     "qa/run-qa": {
       "title": "Run tracked web, extension and native app QA",
-      "description": "Verify web, extension, Android and native macOS workflows with tracked QA journeys. Keep real permission grants separate from unattended CI checks.",
+      "description": "Run tracked QA journeys for web, extension, Android and macOS apps while keeping real grants separate.",
       "related": [
         "qa/setup",
         "qa/ui-regression",
@@ -859,22 +859,22 @@
     },
     "qa/setup": {
       "title": "Set up project QA journeys and integration tests",
-      "description": "Create reusable QA journeys for websites, browser extensions, Android apps and backends. Define real user workflows and evidence for integration checks.",
+      "description": "Set up reusable QA journeys and integration checks for websites, extensions, Android apps and backends.",
       "related": ["qa/run-qa", "qa/ui-regression", "test-audit/test-audit"]
     },
     "qa/ui-regression": {
       "title": "Browser UI and extension regression testing skill",
-      "description": "Verify website and extension workflows with real browser evidence. Check actions, recovery, localization and accessibility after a release or UI change.",
+      "description": "Verify web and extension workflows in real browsers across actions, recovery, locales and accessibility.",
       "related": ["qa/run-qa", "agent-browser/dogfood", "frontend-design-skills/frontend-testing-debugging"]
     },
     "remote-mcp-skills/remote-mcp": {
       "title": "Build and audit MCP-native web apps over stateless HTTP",
-      "description": "Add stateless MCP servers, OAuth 2.1, async tasks, interactive views, and reusable agent playbooks to web apps, and audit build artifacts before launch.",
+      "description": "Add stateless MCP servers, OAuth 2.1, async tasks, interactive views and agent playbooks to web apps.",
       "related": ["qa/run-qa", "qa/setup", "compliance/casa-audit"]
     },
     "react-skills/composition-patterns": {
       "title": "React component composition patterns skill",
-      "description": "Refactor React components with composition, compound components and shared state. Replace growing boolean props with APIs that fit the actual component roles.",
+      "description": "Refactor React components with compound patterns and shared state instead of sprawling boolean props.",
       "related": [
         "react-skills/react-best-practices",
         "react-skills/react-native-skills",
@@ -883,7 +883,7 @@
     },
     "react-skills/react-best-practices": {
       "title": "React and Next.js performance review skill",
-      "description": "Review React and Next.js code for rendering, data fetching and bundle performance. Apply Vercel guidance to component and page implementation choices.",
+      "description": "Review React and Next.js rendering, data fetching and bundle size using Vercel performance guidelines.",
       "related": [
         "react-skills/composition-patterns",
         "react-skills/react-native-skills",
@@ -892,7 +892,7 @@
     },
     "react-skills/react-native-skills": {
       "title": "React Native and Expo performance patterns skill",
-      "description": "Build React Native and Expo apps with guidance for lists, animations and native APIs. Review mobile component patterns and performance tradeoffs.",
+      "description": "Build React Native and Expo apps with guidance for lists, animations, native APIs and mobile speed.",
       "related": [
         "react-skills/composition-patterns",
         "react-skills/react-best-practices",
@@ -901,7 +901,7 @@
     },
     "react-skills/react-view-transitions": {
       "title": "React View Transition animations skill",
-      "description": "Add React View Transition page and element animations. Work with transition types, route changes and shared elements while respecting motion preferences.",
+      "description": "Add React View Transition animations for routes and shared elements while respecting reduced motion.",
       "related": [
         "react-skills/composition-patterns",
         "react-skills/react-best-practices",
@@ -910,57 +910,57 @@
     },
     "reusable-app-components/app-auth": {
       "title": "Reusable app login, signup and password reset skill",
-      "description": "Reuse tested email and Google sign in components with shared account contracts. Preserve selected actions through signup, recovery and same tab login.",
+      "description": "Reuse email and Google auth flows with shared account contracts across signup, recovery and tab login.",
       "related": ["reusable-app-components/opendesk-support", "reusable-app-components/email-design"]
     },
     "reusable-app-components/email-design": {
       "title": "Design branded transactional app emails",
-      "description": "Theme account, billing and notification emails to match your app. Reuse the existing delivery pipeline for verification, password reset and other messages.",
+      "description": "Theme transactional account, billing and alert emails to match your app on the shared delivery pipeline.",
       "related": ["reusable-app-components/app-auth", "frontend-design-skills/writing-guidelines"]
     },
     "reusable-app-components/opendesk-support": {
       "title": "OpenDesk support chat, AI bots and knowledge sync",
-      "description": "Add themed OpenDesk chat with signed identity and ticket panels. Inspect chats, reply to tickets, update settings and sync AI knowledge via CLI, API or MCP.",
+      "description": "Add themed OpenDesk chat with signed identity, tickets, replies and AI knowledge sync via CLI or MCP.",
       "related": ["reusable-app-components/app-auth", "reusable-app-components/email-design"]
     },
     "seo-skills/ai-search-seo": {
       "title": "Answer engine and AI search visibility (AEO)",
-      "description": "Help buyers discover your product in AI answers. Plan content from buyer prompts, verify citations, and track unprompted mentions.",
+      "description": "Boost product discovery in AI answers by planning prompt-led content, citations and mention tracking.",
       "related": ["seo-skills/seo-audit", "seo-skills/programmatic-seo"]
     },
     "seo-skills/programmatic-seo": {
       "title": "Plan useful programmatic SEO pages at scale",
-      "description": "Assess whether a data set can support useful search pages. Choose page patterns, unique content, internal links and checks before publishing at scale.",
+      "description": "Decide if a dataset supports useful search pages and design templates, unique copy and internal links.",
       "related": ["seo-skills/site-architecture", "seo-skills/schema", "seo-skills/ai-search-seo"]
     },
     "seo-skills/schema": {
       "title": "JSON-LD schema and structured data review skill",
-      "description": "Add and review structured data for articles, products, FAQs and businesses. Match JSON-LD to visible content and investigate missing rich result eligibility.",
+      "description": "Add and audit JSON-LD for articles, products and businesses matching visible content and rich results.",
       "related": ["seo-skills/seo-audit", "seo-skills/programmatic-seo"]
     },
     "seo-skills/seo-audit": {
       "title": "Audit website SEO, metadata and crawl signals",
-      "description": "Review crawl access, page metadata, content and site structure in priority order. Separate observed SEO evidence from indexing and ranking claims.",
+      "description": "Audit crawl access, metadata, content and site structure while separating evidence from ranking claims.",
       "related": ["seo-skills/site-architecture", "cloudflare-skills/web-perf"]
     },
     "seo-skills/site-architecture": {
       "title": "Plan SEO site architecture and internal links",
-      "description": "Design page hierarchy, navigation and URL structure around useful search journeys. Connect hubs and detail pages so people and crawlers can reach them.",
+      "description": "Design SEO page hierarchy, navigation and URL structure linking hubs and detail pages for discovery.",
       "related": ["seo-skills/programmatic-seo", "seo-skills/seo-audit"]
     },
     "code-review/code-review": {
       "title": "Find and verify bugs in changed code",
-      "description": "Trace changed code through its callers and check what behavior the diff removed. Verify each candidate before ranking the findings by severity.",
+      "description": "Trace changed code through callers and removed behavior, then verify and rank bugs before reporting.",
       "related": ["github-dev/review-pr", "simplify/simplify", "test-audit/test-audit"]
     },
     "simplify/simplify": {
       "title": "Simplify code changes with four review angles",
-      "description": "Review changed code for reuse, unnecessary complexity, wasted work and misplaced logic. Apply focused cleanup findings before committing the staged diff.",
+      "description": "Review staged diffs across reuse, complexity, efficiency and altitude and apply focused cleanups.",
       "related": ["test-audit/test-audit", "github-dev/commit-staged"]
     },
     "stripe-skills/connect-recommend": {
       "title": "Choose a Stripe Connect integration for a platform",
-      "description": "Plan Stripe Connect for a marketplace or platform that pays sellers. Compare account setup, charge patterns and dashboard access for the business model.",
+      "description": "Pick the right Stripe Connect setup for seller platforms by comparing charges, accounts and dashboards.",
       "related": [
         "stripe-skills/connect-required-verification-information",
         "stripe-skills/metronome",
@@ -969,12 +969,12 @@
     },
     "stripe-skills/connect-required-verification-information": {
       "title": "Find Stripe Connect account verification requirements",
-      "description": "Look up Stripe Connect onboarding and verification requirements. Compare fields by country, business type, account configuration and payment capability.",
+      "description": "Look up Stripe Connect verification fields by country, business type, account setup and capabilities.",
       "related": ["stripe-skills/connect-recommend", "stripe-skills/metronome", "stripe-skills/stripe-apps"]
     },
     "stripe-skills/metronome": {
       "title": "Metronome usage based billing integration skill",
-      "description": "Plan Metronome events, billable metrics, contracts and rate cards. Review credits, invoicing and Stripe synchronization for usage based billing.",
+      "description": "Plan Metronome events, billable metrics, contracts, credits and Stripe sync for usage-based billing.",
       "related": [
         "stripe-skills/connect-recommend",
         "stripe-skills/connect-required-verification-information",
@@ -983,7 +983,7 @@
     },
     "stripe-skills/stripe-apps": {
       "title": "Build Stripe Apps and Dashboard extensions",
-      "description": "Build Stripe Apps, custom Dashboard interfaces and extensions. Select the relevant SDK and reference guides for authentication, events and workflow actions.",
+      "description": "Build Stripe Apps and Dashboard extensions using SDK guides for auth, events and workflow actions.",
       "related": [
         "stripe-skills/connect-recommend",
         "stripe-skills/connect-required-verification-information",
@@ -992,7 +992,7 @@
     },
     "stripe-skills/stripe-best-practices": {
       "title": "Stripe payments and billing integration guidelines",
-      "description": "Choose Stripe payment, subscription and Connect integration patterns. Review sandbox setup, API choices, tax handling, webhooks and credential security.",
+      "description": "Choose Stripe payment, billing and Connect patterns covering sandboxes, tax, webhooks and key security.",
       "related": [
         "stripe-skills/connect-recommend",
         "stripe-skills/connect-required-verification-information",
@@ -1001,7 +1001,7 @@
     },
     "stripe-skills/stripe-docs": {
       "title": "Read and search Stripe documentation with the CLI",
-      "description": "Use the Stripe CLI to read current documentation and API references. Follow the docs workflow for authenticated content and integration research.",
+      "description": "Read current Stripe docs and API references through the Stripe CLI for authenticated integration lookup.",
       "related": [
         "stripe-skills/connect-recommend",
         "stripe-skills/connect-required-verification-information",
@@ -1010,7 +1010,7 @@
     },
     "stripe-skills/stripe-projects": {
       "title": "Provision cloud services with Stripe Projects",
-      "description": "Browse and provision databases, hosting and other services through Stripe Projects. Check available providers and manage project resources with the CLI.",
+      "description": "Provision databases, hosting and cloud services through the Stripe Projects CLI and resource catalog.",
       "related": [
         "stripe-skills/connect-recommend",
         "stripe-skills/connect-required-verification-information",
@@ -1019,7 +1019,7 @@
     },
     "stripe-skills/upgrade-stripe": {
       "title": "Upgrade Stripe APIs, webhooks and SDKs",
-      "description": "Plan Stripe API version and SDK upgrades across server, browser and mobile code. Check webhook compatibility and follow the migration guidance.",
+      "description": "Plan Stripe API version and SDK upgrades across server, web and mobile with webhook compatibility.",
       "related": [
         "stripe-skills/connect-recommend",
         "stripe-skills/connect-required-verification-information",
@@ -1028,7 +1028,7 @@
     },
     "supabase-skills/supabase": {
       "title": "Supabase app development and troubleshooting skill",
-      "description": "Build and debug Supabase apps using current product documentation. Work across database, auth, storage, realtime and Edge Functions with scoped guidance.",
+      "description": "Build and debug Supabase apps across database, auth, storage, realtime and Edge Functions with docs.",
       "related": [
         "supabase-skills/supabase-cli",
         "supabase-skills/supabase-js",
@@ -1037,7 +1037,7 @@
     },
     "supabase-skills/supabase-cli": {
       "title": "Supabase CLI local development and migration skill",
-      "description": "Use the Supabase CLI for local services, database migrations and Edge Functions. Follow the project workflow for development and deployment commands.",
+      "description": "Run Supabase CLI for local services, Postgres migrations, Edge Functions and production deployments.",
       "related": [
         "supabase-skills/supabase",
         "supabase-skills/supabase-js",
@@ -1046,7 +1046,7 @@
     },
     "supabase-skills/supabase-js": {
       "title": "Supabase JavaScript SDK integration skill",
-      "description": "Build with supabase-js for database queries, authentication, storage and realtime. Consult the SDK references before changing JavaScript integrations.",
+      "description": "Integrate supabase-js for queries, auth, storage and realtime using current JavaScript SDK references.",
       "related": [
         "supabase-skills/supabase",
         "supabase-skills/supabase-cli",
@@ -1055,42 +1055,42 @@
     },
     "supabase-skills/supabase-postgres-best-practices": {
       "title": "Supabase Postgres schema, SQL and performance skill",
-      "description": "Review Postgres schema, queries, migrations and row level security with Supabase guidance. Diagnose slow queries, indexing issues and database resource usage.",
+      "description": "Review Postgres schemas, SQL, migrations and RLS rules to fix slow queries, indexes and resource use.",
       "related": ["supabase-skills/supabase", "supabase-skills/supabase-cli", "supabase-skills/supabase-js"]
     },
     "tavily-tools/setup": {
       "title": "Tavily MCP setup and authentication skill",
-      "description": "Configure Tavily integration and diagnose API key or connection failures. Check the tooling setup when web search requests stop working.",
+      "description": "Configure Tavily MCP and diagnose API key or connection failures when web search requests stop working.",
       "related": ["tavily-tools/tavily-usage"]
     },
     "tavily-tools/tavily-usage": {
       "title": "Search the web and extract pages with Tavily",
-      "description": "Choose Tavily search for discovery and extraction for known URLs. Retrieve website content with the tool suited to the information you need.",
+      "description": "Choose Tavily search for discovery and extract for known URLs to pull the web content you need cleanly.",
       "related": ["tavily-tools/setup"]
     },
     "catch-up/catch-up": {
       "title": "Check whether to resume a branch or pull request",
-      "description": "Catch Up rebases and pushes active work. For finished tasks, it closes obsolete pull requests, notifies teammates and removes verified branches and checkouts.",
+      "description": "Rebase active work, close stale pull requests, notify teammates and delete verified merged branches.",
       "related": ["github-dev/clean-gone-branches", "github-dev/update-pr-summary"]
     },
     "test-audit/test-audit": {
       "title": "Audit tests and remove low value coverage",
-      "description": "Review tests for meaningful behavior, regression value and duplicate coverage. Keep independent contracts and remove implementation coupled proof.",
+      "description": "Review tests for regression value and duplicate coverage while removing implementation-coupled assertions.",
       "related": ["qa/setup", "simplify/simplify"]
     },
     "ultralytics-branding/ultralytics-branding": {
       "title": "Ultralytics brand colors, typography and content skill",
-      "description": "Apply Ultralytics brand guidance to documents, slides, websites and marketing content. Use the official colors, typography, logo rules and naming conventions.",
+      "description": "Apply Ultralytics brand colors, typography, logo rules and naming across docs, slides and web pages.",
       "related": ["frontend-design-skills/product-ui-design", "openai-office-skills/slides"]
     },
     "ultralytics-dev/ultralytics-platform": {
       "title": "Ultralytics Platform models, data and training skill",
-      "description": "Use Ultralytics Platform for model and dataset management, hosted training and inference. Check the generated SDK and live API contract before operations.",
+      "description": "Manage models, datasets, hosted training and inference on Ultralytics Platform using live API contracts.",
       "related": ["ultralytics-dev/yolo-training"]
     },
     "ultralytics-dev/yolo-training": {
       "title": "YOLO training diagnostics and hyperparameter skill",
-      "description": "Read YOLO training results before changing epochs, learning rates or model settings. Diagnose accuracy, overfitting and data issues from run evidence.",
+      "description": "Analyze YOLO training runs before tuning epochs or learning rates to diagnose overfitting and data gaps.",
       "related": ["ultralytics-dev/ultralytics-platform"]
     },
     "modern-web-guidance/modern-web-guidance": {
@@ -1100,12 +1100,12 @@
     },
     "modern-web-guidance/chrome-extensions": {
       "title": "Manifest V3 Chrome extension development",
-      "description": "Build and publish Manifest V3 extensions with guidance on service workers, startup ordering, tab lifecycle, permissions and Web Store reviews.",
+      "description": "Build and publish Manifest V3 Chrome extensions covering service workers, tabs, permissions and reviews.",
       "related": ["qa/ui-regression"]
     },
     "designmd-skills/design-md": {
       "title": "Author and audit DESIGN.md design systems",
-      "description": "Write Google-spec DESIGN.md files with structured color, type, and component tokens. Audit repos for contrast ratios, orphaned tokens, and layout rules.",
+      "description": "Write Google-spec DESIGN.md token files and audit repos for contrast, orphaned tokens and layout rules.",
       "related": [
         "designmd-skills/extract-design-md",
         "frontend-design-skills/product-ui-design"
@@ -1113,7 +1113,7 @@
     },
     "designmd-skills/extract-design-md": {
       "title": "Extract design tokens and DESIGN.md from code or URLs",
-      "description": "Analyze frontend source files or rendered web pages to extract color, typography, spacing, and component tokens into a structured DESIGN.md file.",
+      "description": "Extract color, type, spacing and component tokens from code or live URLs into a structured DESIGN.md.",
       "related": [
         "designmd-skills/design-md",
         "frontend-design-skills/product-ui-design",
@@ -1122,12 +1122,12 @@
     },
     "onepassword-skills/setup": {
       "title": "Set up 1Password CLI and service accounts across hosts",
-      "description": "Configure 1Password CLI and read-only Service Accounts across Linux, macOS shells, and T3 Code. Verify non-interactive subshell and desktop access cleanly.",
+      "description": "Configure 1Password CLI and service accounts across Linux, macOS and T3 Code for subshell access.",
       "related": ["onepassword-skills/onepassword", "google-telemetry/setup", "openship-skills/openship-deploy"]
     },
     "onepassword-skills/onepassword": {
       "title": "1Password logins, 2FA, and zero-leak secret workflows",
-      "description": "Use 1Password CLI to fill browser logins, read TOTP codes, preserve SSO and passkeys, and replace plaintext .env files via op run and op inject without leaks.",
+      "description": "Fill browser logins, read TOTP codes, keep SSO/passkeys and replace .env files via op run without leaks.",
       "related": [
         "onepassword-skills/setup",
         "zendriver/zendriver",
@@ -1137,7 +1137,7 @@
     },
     "zendriver/zendriver": {
       "title": "Automate Chrome browser tests and Google TOTP logins",
-      "description": "Run unattended zendriver sessions with uv on Linux and macOS, sign in with 1Password TOTP, isolate profiles, and escalate to agent-browser.",
+      "description": "Run unattended Chrome tests with zendriver and uv, sign in with 1Password TOTP and isolate profiles.",
       "related": ["onepassword-skills/onepassword", "agent-browser/agent-browser", "qa/run-qa"]
     }
   }

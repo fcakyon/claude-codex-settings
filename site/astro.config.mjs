@@ -8,7 +8,7 @@ const variant = process.env.SITE_VARIANT || "settings";
 
 export default defineConfig({
   output: "static",
-  site: process.env.PUBLIC_SITE_URL || domains[variant],
+  site: process.env.PUBLIC_SITE_URL?.replace(/\/+$/, "") || domains[variant],
   fonts:
     variant === "settings"
       ? [

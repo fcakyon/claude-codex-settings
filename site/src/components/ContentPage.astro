@@ -10,6 +10,7 @@ import Layout from "../layouts/Layout.astro"
 import {
   claudeGuideFile,
   configurationDocuments,
+  downloadableSkills,
   downloadStats,
   pluginByName,
   plugins,
@@ -31,45 +32,51 @@ const homeCrumb = { label: "Home", href: "/" }
 const settingsCards = [
   {
     title: "Configure Claude Code",
+    icons: ["claude"],
     description: "The settings.json with permissions, hooks, environment variables and enabled plugins.",
     href: "/settings/claude-code/",
   },
   {
     title: "Configure OpenAI Codex",
+    icons: ["codex"],
     description: "The config.toml with model, reasoning, plugin and project settings.",
     href: "/settings/codex/",
   },
   {
     title: "Use Kimi models",
+    icons: ["claude", "codex"],
     description: "Claude Code and Codex files that point both tools at Kimi.",
     href: "/settings/providers/kimi/",
   },
   {
     title: "Use MiniMax models",
+    icons: ["claude", "codex"],
     description: "Claude Code and Codex files that point both tools at MiniMax.",
     href: "/settings/providers/minimax/",
   },
   {
     title: "Use Z.ai models",
+    icons: ["claude", "codex"],
     description: "Claude Code and Codex files for Z.ai GLM models.",
     href: "/settings/providers/zai/",
   },
   {
     title: "Write a CLAUDE.md file",
+    icons: ["file"],
     description: "The rules file this repository uses, as a starting point for yours.",
     href: "/guides/claude-md/",
   },
-]
+] as const
 const configurationCopy = {
   "claude-code": {
     title: "Claude Code settings.json with hooks and permissions",
-    description: "Copy a working Claude Code settings.json with permissions, hooks, environment variables and plugins, plus Kimi, MiniMax and Z.ai variants.",
+    description: "Copy a working Claude Code settings.json with permissions, hooks, env vars and plugins, plus provider variants.",
     intro: "This is the settings.json from the repository. Check each permission and hook before you merge it into ~/.claude/settings.json.",
     tool: "Claude Code",
   },
   codex: {
     title: "Codex config.toml with plugins and model settings",
-    description: "Copy a working OpenAI Codex config.toml with model, reasoning, plugin and project settings, plus Kimi, MiniMax and Z.ai variants.",
+    description: "Copy a working OpenAI Codex config.toml with model, reasoning, plugin and project settings, plus provider variants.",
     intro: "This is the config.toml from the repository. Merge the parts you need into ~/.codex/config.toml.",
     tool: "Codex CLI",
   },
@@ -77,17 +84,17 @@ const configurationCopy = {
 const providerCopy = {
   kimi: {
     title: "Configure Kimi for Claude Code and Codex",
-    description: "Copy the Kimi settings for Claude Code and OpenAI Codex. Claude Code reads the JSON file and Codex reads the TOML file with its proxy setup.",
+    description: "Copy Kimi settings for Claude Code (JSON) and OpenAI Codex (TOML with proxy setup). Pick the file for your tool.",
     intro: "Use these files to run Kimi models in Claude Code and Codex. Each tool expects different keys, so copy the file for your tool.",
   },
   minimax: {
     title: "Configure MiniMax for Claude Code and Codex",
-    description: "Copy the MiniMax settings for Claude Code and OpenAI Codex, with the model names and endpoints each tool needs in its own file format.",
+    description: "Copy MiniMax settings for Claude Code and OpenAI Codex with the model names and endpoints each tool expects.",
     intro: "Use these files to run MiniMax models in Claude Code and Codex. Copy only the file for the tool you use.",
   },
   zai: {
     title: "Configure Z.ai for Claude Code and Codex",
-    description: "Copy the Z.ai GLM settings for Claude Code and OpenAI Codex. The JSON and TOML files use different keys, so take the one for your tool.",
+    description: "Copy Z.ai GLM settings for Claude Code (JSON) and OpenAI Codex (TOML). Pick the format that matches your tool.",
     intro: "Use these files to run Z.ai GLM models in Claude Code or Codex. The JSON and TOML formats are not interchangeable.",
   },
 } as const
@@ -102,18 +109,18 @@ let configuration: (typeof configurationCopy)[keyof typeof configurationCopy] | 
 let provider: (typeof providerCopy)[keyof typeof providerCopy] | undefined
 
 if (page.kind === "pluginHub") {
-  title = "Find plugins for Claude Code, Codex, Cursor, and Antigravity"
-  description = `${plugins.length} plugins for Claude Code, Codex, Cursor and Antigravity CLI. See what each one adds, which tools it supports and how to install it.`
+  title = "Battle-tested plugins for Claude, Codex and Antigravity"
+  description = `${plugins.length} battle-tested plugins for Claude Code, Codex, Antigravity and Grok Build with copy-ready install commands.`
   intro = `${plugins.length} plugins with ${skills.length} skills, plus hooks and agents. Filter by category or search for a task.`
   breadcrumbs = [homeCrumb, { label: "Plugins" }]
 } else if (page.kind === "skillHub") {
   title = "Download agent skills for ChatGPT and Claude"
-  description = `Download any of ${skills.length} agent skills as a ZIP and upload it to ChatGPT or Claude.ai. Each skill page lists its files and when it runs.`
+  description = `Browse ${skills.length} agent skills (${downloadableSkills} as release ZIPs) for ChatGPT and Claude.ai. See files and triggers.`
   intro = "Search by task, download the ZIP, then upload it to ChatGPT or Claude.ai."
   breadcrumbs = [homeCrumb, { label: "Skills" }]
 } else if (page.kind === "settingsHub") {
   title = "Choose settings for Claude Code and Codex"
-  description = "Copy Claude Code and OpenAI Codex settings files, including Kimi, MiniMax and Z.ai provider variants and a CLAUDE.md you can adapt."
+  description = "Copy Claude Code and OpenAI Codex settings, Kimi, MiniMax and Z.ai provider files, and an adaptable CLAUDE.md."
   intro = "Start with the file for your agent. Add a provider variant only if you use Kimi, MiniMax or Z.ai models."
   breadcrumbs = [homeCrumb, { label: "Settings" }]
 } else if (page.kind === "plugin") {
@@ -151,9 +158,9 @@ if (page.kind === "pluginHub") {
   intro = "A CLAUDE.md file gives coding agents the rules of your repository. Keep each rule concrete, testable and specific to the codebase."
   breadcrumbs = [homeCrumb, { label: "CLAUDE.md" }]
 } else {
-  title = "Install agent skills and plugins in Claude, Codex, and Cursor"
-  description = "Add the Claude Settings marketplace to Claude Code, OpenAI Codex, or Cursor, install plugins, and upload skill ZIPs to ChatGPT or Claude.ai."
-  intro = "Pick your app. Coding agents install plugins from this marketplace. ChatGPT and Claude.ai take a skill ZIP."
+  title = "Install skills and plugins for your coding agent"
+  description = "Install plugins in Claude Code, Codex, Grok Build or Antigravity CLI, or upload skill ZIPs to ChatGPT and Claude.ai."
+  intro = "Pick your app to install plugins, or upload a skill ZIP to ChatGPT and Claude.ai."
   breadcrumbs = [homeCrumb, { label: "Install agent skills and plugins" }]
 }
 
@@ -229,12 +236,12 @@ const claudeFile = page.kind === "claudeGuide" ? claudeGuideFile : undefined
     {plugin ? <PluginPage {plugin} /> : skill ? (
       <header class="catalog-hero">
         <div class="catalog-hero-copy">
-          <DownloadCount count={skill.downloads} />
           <h1>{title}</h1>
           <p>{skill.seo.description}</p>
           <div class="hero-links">
             <a class="official-link" href={`/plugins/${skill.plugin}/`}>Part of the {skill.plugin} plugin</a>
             <a class="official-link" href={skill.sourceUrl}>Source on GitHub</a>
+            <DownloadCount count={skill.downloads} />
           </div>
         </div>
         <aside class="catalog-install">
@@ -256,7 +263,13 @@ const claudeFile = page.kind === "claudeGuide" ? claudeGuideFile : undefined
 
     {page.kind === "settingsHub" && (
       <div class="reference-grid">
-        {settingsCards.map((card) => <a class="reference-card" href={card.href}><h2>{card.title}</h2><p>{card.description}</p></a>)}
+        {settingsCards.map((card) => (
+          <a class="reference-card" href={card.href}>
+            <span class="reference-icons">{card.icons.map((icon) => <Icon name={icon} size={24} />)}</span>
+            <h2>{card.title}</h2>
+            <p>{card.description}</p>
+          </a>
+        ))}
       </div>
     )}
 

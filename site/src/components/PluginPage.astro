@@ -24,7 +24,6 @@ const related = (sameCategory.length ? sameCategory : plugins.filter((item) => f
 
 <div class="catalog-hero">
   <div class="catalog-hero-copy">
-    <DownloadCount count={downloads} />
     <h1 style={`view-transition-name: plugin-name-${plugin.name}`}>{plugin.seo.title}</h1>
     <p>{plugin.description}</p>
     <dl class="plugin-facts">
@@ -33,7 +32,10 @@ const related = (sameCategory.length ? sameCategory : plugins.filter((item) => f
       <div><dt>Version</dt><dd>{plugin.version}</dd></div>
       {plugin.license && <div><dt>License</dt><dd>{plugin.license}</dd></div>}
     </dl>
-    <a class="official-link" href={plugin.href}>Source on GitHub</a>
+    <div class="hero-links">
+      <a class="official-link" href={plugin.href}>Source on GitHub</a>
+      <DownloadCount count={downloads} />
+    </div>
   </div>
   <aside class="catalog-install">
     <h2>Install {plugin.name}</h2>

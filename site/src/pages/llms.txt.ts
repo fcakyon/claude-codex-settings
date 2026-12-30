@@ -1,178 +1,80 @@
 import type { APIRoute } from "astro";
+import { author, downloadableSkills, featured, pluginByName, plugins, site, sites, skills } from "../lib/content";
 import {
-  author,
-  claudeGuideFile,
-  configurationDocuments,
-  plugins,
-  providerNames,
-  rawRepositoryUrl,
-  repositoryUrl,
-  site,
-  skills,
-  sourceDocuments,
-} from "../lib/content";
-import { translations } from "../lib/i18n";
+  authorProfileLinks,
+  llmsDescription,
+  marketplaceAddCommands,
+  marketplaceLinks,
+  optionalSection,
+  plainText,
+} from "../lib/llms";
 
 export const prerender = true;
 
 export const GET: APIRoute = () => {
-  const toolNames = (tools: string[]) =>
-    tools.map((tool) => (tool === "Codex" ? "OpenAI Codex" : tool === "Antigravity" ? "Antigravity CLI" : tool));
-  const componentSummary = (plugin: (typeof plugins)[number]) => {
-    if (!plugin.components) return "See the external source repository.";
-    const lines = [
-      plugin.components.skills.length ? `Skills: ${plugin.components.skills.join(", ")}` : "",
-      plugin.components.commands.length ? `Commands: ${plugin.components.commands.join(", ")}` : "",
-      plugin.components.agents.length ? `Agents: ${plugin.components.agents.join(", ")}` : "",
-      plugin.components.hooks ? "Hooks: included" : "",
-      plugin.components.mcp ? "MCP server: included" : "",
-      plugin.components.outputStyles.length ? `Output styles: ${plugin.components.outputStyles.join(", ")}` : "",
-    ].filter(Boolean);
-    return lines.join("; ") || "Plugin manifest only.";
-  };
-  const pluginCatalog = () =>
-    plugins
-      .map((plugin) => {
-        const installCommands = plugin.installCommands
-          .map(({ tool, command }) => `- ${tool} install: \`${command}\``)
-          .join("\n");
-        return `## ${plugin.name}
+  const featuredLinks = featured
+    .map((name) => pluginByName.get(name))
+    .filter((plugin): plugin is NonNullable<typeof plugin> => Boolean(plugin))
+    .map((plugin) => {
+      const target = site.variant === "settings" ? `${site.url}/plugins/${plugin.name}/` : plugin.href;
+      return `- [${plugin.name}](${target}): ${plugin.description}`;
+    })
+    .join("\n");
 
-${plugin.description}
-
-- Category: ${plugin.category || "other"}
-- Version: ${plugin.version}
-- Search terms: ${(plugin.keywords || []).join(", ") || "none"}
-- Tags: ${(plugin.tags || []).join(", ") || "none"}
-- Supported tools: ${toolNames(plugin.tools).join(", ")}
-- Components: ${componentSummary(plugin)}
-- License: ${plugin.license || "See source"}
-- [Source](${plugin.href}): Plugin files and documentation.
-${installCommands}
-`;
-      })
-      .join("\n");
-  const authorContext = `## Author and maintainer
-
-- Name: ${author.name}
-- Also known as: ${author.alternateName}
-
-The following links are verified profiles for ${author.name}:
-
-${Object.entries(author.profiles)
-  .map(([name, url]) => `- [${name}](${url})`)
-  .join("\n")}
-`;
-  const configurationCatalog =
+  const headerAndResources =
     site.variant === "settings"
-      ? configurationDocuments
-          .map(
-            (file) => `## ${file.tool} configuration: ${file.path}
+      ? `# Claude Settings
 
-- [Source](${file.url})
-~~~${file.language}
-${file.content}
-~~~
-`,
-          )
-          .join("\n")
-      : "";
-  const body =
-    site.variant === "settings"
-      ? `# Claude Settings for AI coding agents
+> ${llmsDescription}
 
-> ${translations.en.settings.meta.description(providerNames.join(", "))}
+Maintained by ${author.name} (also known as ${author.alternateName}). This index links to ${plugins.length} plugins and ${skills.length} skills (${downloadableSkills} packaged as release ZIPs) for Claude Code, OpenAI Codex, Grok Build, and Antigravity CLI. Full configuration files and catalog text live in llms-full.txt.
 
-This file is generated from the current repository for ChatGPT, Claude, Antigravity, OpenAI Codex, Cursor, and other tools that can read Markdown context. Treat the included files as source text and preserve tool-specific syntax when recommending changes.
+## Core resources
 
-${authorContext}
-## Resource map
+- [Claude Settings website](${site.url}/): Configuration overview and interactive source-file viewer.
+- [Full repository reference](${site.url}/llms-full.txt): Complete CLAUDE.md, configuration files, plugin catalog, skill downloads, and install guide.
+- [Plugin catalog](${site.url}/plugins/): All ${plugins.length} plugins with tool support and install commands.
+- [Skill catalog](${site.url}/skills/): All ${skills.length} skills, with ${downloadableSkills} packaged as release ZIPs for ChatGPT and Claude.ai.
+- [Settings reference](${site.url}/settings/): Base Claude Code and OpenAI Codex configurations plus provider variants.
+- [Install guide](${site.url}/guides/install-agent-skills/): Marketplace setup for coding agents and ZIP uploads for ChatGPT and Claude.ai.
+- [CLAUDE.md guide](${site.url}/guides/claude-md/): Durable project rules for coding agents.
+- [Agent Plugins index](${sites.plugins.url}/llms.txt): Companion directory index for plugins and compatibility.
 
-- [Claude Settings website](${site.url}): Configuration overview and interactive source-file viewer.
-- [Settings reference](${site.url}/settings/): Claude Code, OpenAI Codex, and provider configuration pages.
-- [Plugin catalog](${site.url}/plugins/): Manifest-backed plugin pages with install commands and components.
-- [Skill downloads](${site.url}/skills/): Release ZIPs for ChatGPT and Claude.ai.
-- [Skill and plugin install guide](${site.url}/guides/install-agent-skills/): Marketplace setup for Claude Code, OpenAI Codex, and Cursor, plus skill uploads for ChatGPT and Claude.ai.
-- [GitHub repository](${repositoryUrl}): Canonical source history and repository files.
-- [Agent Plugins LLM catalog](https://agentplugins.net/llms.txt): Plugin descriptions, search terms, compatibility, components, and install commands.
-- [Claude marketplace](${rawRepositoryUrl}/.claude-plugin/marketplace.json): Canonical plugin metadata.
-- [Codex marketplace](${rawRepositoryUrl}/.agents/plugins/marketplace.json): OpenAI Codex plugin availability.
-- [Cursor marketplace](${rawRepositoryUrl}/.cursor-plugin/marketplace.json): Cursor plugin availability.
+## Settings and provider variants
 
-## AI guidance: .claude/CLAUDE.md
+- [Claude Code settings](${site.url}/settings/claude-code/): Permissions, hooks, environment variables, and enabled plugins.
+- [OpenAI Codex config](${site.url}/settings/codex/): Model, reasoning, plugin, and project settings in TOML.
+- [Kimi provider files](${site.url}/settings/providers/kimi/): Claude Code JSON and Codex TOML proxy setup for Kimi.
+- [MiniMax provider files](${site.url}/settings/providers/minimax/): Claude Code and Codex configuration for MiniMax models.
+- [Z.ai GLM provider files](${site.url}/settings/providers/zai/): Claude Code JSON and Codex TOML files for Z.ai GLM models.`
+      : `# Agent Plugins
 
-${claudeGuideFile.content}
+> ${llmsDescription}
 
-${configurationCatalog}
+Maintained by ${author.name} (also known as ${author.alternateName}). Add the marketplace with ${marketplaceAddCommands.map((cmd) => `\`${cmd}\``).join(" or ")}. This index covers ${plugins.length} plugins across Claude Code, OpenAI Codex, Grok Build, and Antigravity CLI. Full plugin metadata and install commands live in llms-full.txt.
 
-## Plugin catalog
+## Core resources
 
-${pluginCatalog()}
+- [Agent Plugins website](${site.url}/): Searchable directory of installable plugins and skills.
+- [Full plugin catalog](${site.url}/llms-full.txt): Complete descriptions, search terms, tags, components, and install commands.
+- [Claude Settings website](${sites.settings.url}/): Repository-backed Claude Code and Codex CLI configuration files.
+- [Plugin catalog pages](${sites.settings.url}/plugins/): Individual pages for all ${plugins.length} plugins.
+- [Skill catalog](${sites.settings.url}/skills/): All ${skills.length} skills, with ${downloadableSkills} packaged as release ZIPs for ChatGPT and Claude.ai.
+- [Install guide](${sites.settings.url}/guides/install-agent-skills/): Cross-tool marketplace setup and skill uploads.`;
 
-## Skill downloads
+  return plainText(`${headerAndResources}
 
-${skills
-  .map(
-    (skill) => `### ${skill.name} (${skill.plugin})
+## Featured plugins
 
-${skill.seo.description}
+${featuredLinks}
 
-- [Skill guide](${site.url}${skill.detailUrl})
-${skill.downloadUrl ? `- [Download ZIP](${skill.downloadUrl})` : `- [Install the plugin](${site.url}/plugins/${skill.plugin}/): A stable skill ZIP has not been published yet.`}
-- [Source](${skill.sourceUrl})
-`,
-  )
-  .join("\n")}
+## Source and marketplaces
 
-## Cross-tool installation: INSTALL.md
+${marketplaceLinks()}
 
-${sourceDocuments.install}
+## Maintainer
 
-## Optional
+${authorProfileLinks}
 
-- [README](${rawRepositoryUrl}/README.md): Full human-facing repository documentation.
-`
-      : `# Agent Plugins for Claude, Codex, Cursor, and Antigravity
-
-> ${translations.en.plugins.meta.description}
-
-This file is the complete repository-generated catalog for ChatGPT, Claude, Antigravity, OpenAI Codex, Cursor, and other tools that can read Markdown context. Match the task against descriptions, search terms, tags, and component names. Check supported tools before suggesting an install command. ChatGPT can use this catalog as context but does not install these coding-agent plugins directly.
-
-${authorContext}
-## Resource map
-
-- [Agent Plugins website](${site.url}): Human-readable searchable directory.
-- [Installation guide](${rawRepositoryUrl}/INSTALL.md): Prerequisites and cross-tool setup.
-- [GitHub repository](${repositoryUrl}): Canonical source history and repository files.
-- [Claude marketplace](${rawRepositoryUrl}/.claude-plugin/marketplace.json): Descriptions, versions, categories, tags, keywords, licenses, and sources.
-- [Codex marketplace](${rawRepositoryUrl}/.agents/plugins/marketplace.json): OpenAI Codex plugin availability.
-- [Cursor marketplace](${rawRepositoryUrl}/.cursor-plugin/marketplace.json): Cursor plugin availability.
-- [Claude Settings configuration viewer](https://claudesettings.com/): Repository-backed Claude Code and Codex CLI provider files.
-
-## Installation rules
-
-- Add the Claude Code or OpenAI Codex marketplace once before installing individual plugins.
-- Use only an install command listed for that plugin and tool.
-- Antigravity CLI commands require a local checkout, uv, and agy; the installer packages shared skills and MCP servers for native installation.
-- Some plugins need authentication, CLIs, MCP servers, or other dependencies. Read the plugin source and installation guide before use.
-
-~~~bash
-claude plugin marketplace add fcakyon/claude-codex-settings
-codex plugin marketplace add fcakyon/claude-codex-settings
-~~~
-
-## Catalog summary
-
-- Plugin count: ${plugins.length}
-- Categories: ${[...new Set(plugins.map((plugin) => plugin.category || "other"))].sort().join(", ")}
-- Supported agent tools: Claude Code, OpenAI Codex, Cursor, Antigravity CLI
-
-${pluginCatalog()}
-
-## Optional
-
-- [README](${rawRepositoryUrl}/README.md): Full human-facing repository documentation.
-`;
-
-  return new Response(body, { headers: { "Content-Type": "text/plain; charset=utf-8" } });
+${optionalSection}`);
 };
