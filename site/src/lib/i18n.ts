@@ -22,7 +22,9 @@ export const translations = {
       meta: {
         title: "Claude Settings for Claude Code, Codex and Cursor",
         description: (providers: string) =>
-          `Copy working Claude Code and Codex CLI settings with ${providers} variants, and install plugins, skills and hooks from one marketplace.`,
+          `Copy Claude Code and Codex CLI settings with ${providers} variants, plus plugins, skills and hooks.`,
+        imageAlt:
+          "Claude Settings card showing .claude/settings.json, .codex/config.toml and CLAUDE.md with Kimi, MiniMax and Z.ai presets",
       },
       nav: [
         ["Settings", "/settings/"],
@@ -58,6 +60,8 @@ export const translations = {
         title: "Agent Plugins for Claude Code, Codex, Cursor and Antigravity",
         description:
           "Browse installable skills, hooks and agents for Claude Code, OpenAI Codex, Cursor and Antigravity by Fatih C. Akyon.",
+        imageAlt:
+          "Agent Plugins card listing simplify, code-review and humanize plugins with a Claude Code install command",
       },
       nav: [
         ["Browse", "#browse"],
@@ -118,6 +122,8 @@ export const translations = {
         title: "Claude Code 配置与 Codex CLI 插件 | Claude Settings",
         description: (providers: string) =>
           `复制可直接使用的 Claude Code 与 Codex CLI 配置（含 ${providers} 版本），并从同一个插件市场安装插件、技能和钩子。`,
+        imageAlt:
+          "Claude Settings 预览卡，展示 .claude/settings.json、.codex/config.toml 与 CLAUDE.md，以及 Kimi、MiniMax 和 Z.ai 预设",
       },
       nav: [
         ["安装", "#install"],
@@ -149,6 +155,8 @@ export const translations = {
       meta: {
         title: "Claude Code 与 Codex CLI 插件目录 | Agent Plugins",
         description: "浏览适用于 Claude Code、Codex CLI、Cursor 和 Antigravity CLI 的技能、钩子与智能体，并复制安装命令。",
+        imageAlt:
+          "Agent Plugins 预览卡，展示 simplify、code-review 与 humanize 插件以及 Claude Code 安装命令",
       },
       nav: [
         ["浏览", "#browse"],
