@@ -17,6 +17,8 @@ import {
   TW_BORDER_WIDTH_RE,
 } from "./constants.mjs";
 import {
+  findBalancedEnd,
+  findTagEnd,
   isRegexStart,
   maskSource,
   replaceSliceKeepingNewlines,
@@ -279,22 +281,10 @@ function buildLayerRankMap(layerOrder) {
 
 const EXTERNAL_CSS_URL_RE = /^(?:https?:|data:|\/\/)/i;
 
-function readBalancedParens(text, openIdx) {
-  let depth = 0;
-  for (let i = openIdx; i < text.length; i++) {
-    if (text[i] === "(") depth++;
-    else if (text[i] === ")") {
-      depth--;
-      if (depth === 0) return i;
-    }
-  }
-  return -1;
-}
-
 function stripFnArg(rest, re) {
   if (!re.test(rest)) return null;
   const open = rest.indexOf("(");
-  const close = readBalancedParens(rest, open);
+  const close = findBalancedEnd(rest, open, "(", ")");
   if (close === -1) return null;
   return [rest.slice(open + 1, close).trim().replace(/\s+/g, " "), rest.slice(close + 1).trim()];
 }
@@ -326,8 +316,8 @@ function parseCssImportStmt(stmt, anonCounter) {
   return { spec, layer, hasSupports, media };
 }
 
-/** Extract leaf/direct CSS rule blocks `{ selector, decls, ownDecls, media, layer, uncertainAt }` using balanced braces. */
-export function parseCssBlocks(cssText, baseOffset, { includeTopLevel = false, anonCounter = { value: 0 } } = {}) {
+/** Extract leaf/direct CSS rule blocks `{ selector, decls, ownDecls, media, layer, atConds }` using balanced braces. */
+export function parseCssBlocks(cssText, baseOffset, { includeTopLevel = false, anonCounter = { value: 0 }, baseMedia = [] } = {}) {
   const blocks = [];
   const stack = [];
   const topDecls = [];
@@ -383,9 +373,9 @@ export function parseCssBlocks(cssText, baseOffset, { includeTopLevel = false, a
       const isAt = rawSelector.startsWith("@");
       const isTransparentAt = isAt && /^@(?:media|supports|layer|container|scope|starting-style)\b/i.test(rawSelector);
       const effectiveSelector = isAt ? (isTransparentAt ? parentSel : "") : resolveCssSelector(parent?.effectiveSelector ?? "", rawSelector);
-      let media = parent?.media ?? [];
+      let media = parent?.media ?? baseMedia;
       let layer = parent?.layer ?? "";
-      let uncertainAt = Boolean(parent?.uncertainAt);
+      let atConds = parent?.atConds ?? [];
       if (isTransparentAt) {
         if (/^@media\b/i.test(rawSelector)) {
           const mediaQuery = rawSelector.slice(6).trim().replace(/\s+/g, " ").toLowerCase();
@@ -395,7 +385,7 @@ export function parseCssBlocks(cssText, baseOffset, { includeTopLevel = false, a
           layer = layer ? `${layer}.${seg}` : seg;
           appendLayerOrder(layerOrder, [layer]);
         } else {
-          uncertainAt = true;
+          atConds = [...atConds, rawSelector.replace(/\s+/g, " ").toLowerCase()];
         }
       }
       stack.push({
@@ -403,7 +393,7 @@ export function parseCssBlocks(cssText, baseOffset, { includeTopLevel = false, a
         effectiveSelector,
         media,
         layer,
-        uncertainAt,
+        atConds,
         lastPos: i + 1,
         directDecls: [],
         pendingMediaBlocks: [],
@@ -423,7 +413,7 @@ export function parseCssBlocks(cssText, baseOffset, { includeTopLevel = false, a
               ownDecls: frame.directDecls,
               media: frame.media,
               layer: frame.layer,
-              uncertainAt: frame.uncertainAt,
+              atConds: frame.atConds,
             });
           }
           for (const sub of frame.pendingMediaBlocks) {
@@ -441,7 +431,7 @@ export function parseCssBlocks(cssText, baseOffset, { includeTopLevel = false, a
   if (includeTopLevel) {
     flushSpan(topDecls, topLastPos, cssText.length);
     if (topDecls.length > 0) {
-      blocks.unshift({ selector: ":scope", decls: topDecls, ownDecls: topDecls, media: [], layer: "", uncertainAt: false });
+      blocks.unshift({ selector: ":scope", decls: topDecls, ownDecls: topDecls, media: baseMedia, layer: "", atConds: [] });
     }
     for (const child of topMediaBlocks) {
       blocks.push({ ...child, decls: mergeDeclsInOrder(topDecls, child.decls) });
@@ -458,8 +448,18 @@ export function getCssSegments(masked, ext) {
   if (CSS_EXTS.has(ext)) return [{ text: masked, offset: 0, includeTopLevel: false }];
   const segments = [];
   if (STYLE_TAG_EXTS.has(ext)) {
-    for (const m of masked.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
-      segments.push({ text: m[1], offset: m.index + m[0].indexOf(">") + 1, includeTopLevel: false });
+    const closeRe = /<\/style\s*>/gi;
+    for (const m of masked.matchAll(/<style(?=[\s>/])/gi)) {
+      const tagEnd = findTagEnd(masked, m.index + m[0].length);
+      if (tagEnd === -1 || masked[tagEnd - 1] === "/") continue;
+      const bodyStart = tagEnd + 1;
+      closeRe.lastIndex = bodyStart;
+      const closeMatch = closeRe.exec(masked);
+      if (!closeMatch) continue;
+      const openTag = masked.slice(m.index, bodyStart);
+      const mediaMatch = /\bmedia\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/i.exec(openTag);
+      const media = (mediaMatch?.[1] ?? mediaMatch?.[2] ?? mediaMatch?.[3] ?? "").trim().toLowerCase();
+      segments.push({ text: masked.slice(bodyStart, closeMatch.index), offset: bodyStart, tagOffset: m.index, media, includeTopLevel: false });
     }
   }
   if (JS_EXTS.has(ext) && masked.includes("`")) {
@@ -808,15 +808,49 @@ const flipOp = (op) => op.replace(/[<>]/, (c) => (c === "<" ? ">" : "<"));
 
 const isEmptyBranch = (b) => b.lo > b.hi || (b.lo === b.hi && (b.loOpen || b.hiOpen));
 
+const mergeCondParts = (a, b) => {
+  if (!a?.length) return b?.length ? b : [];
+  if (!b?.length) return a;
+  const merged = new Set(a);
+  for (const p of b) merged.add(p);
+  return [...merged].sort();
+};
+
+const makeBranch = (condParts = []) => ({ lo: 0, loOpen: false, hi: Infinity, hiOpen: false, condParts, conditional: condParts.length > 0 });
+
+function normalizeMediaCond(raw) {
+  let s = raw.replace(/\s+/g, " ").trim();
+  let open = 0;
+  let close = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === "(") open++;
+    else if (s[i] === ")") close++;
+  }
+  while (open > close && s.startsWith("(")) {
+    s = s.slice(1).trim();
+    open--;
+  }
+  while (close > open && s.endsWith(")")) {
+    s = s.slice(0, -1).trim();
+    close--;
+  }
+  while (s.startsWith("(") && s.endsWith(")") && findBalancedEnd(s, 0, "(", ")") === s.length - 1) {
+    s = s.slice(1, -1).trim();
+  }
+  return /[^\s()]/.test(s) ? s : "";
+}
+
 export function intersectBranch(a, b) {
   const useBLo = b.lo > a.lo || (b.lo === a.lo && b.loOpen && !a.loOpen);
   const useBHi = b.hi < a.hi || (b.hi === a.hi && b.hiOpen && !a.hiOpen);
+  const condParts = mergeCondParts(a.condParts, b.condParts);
   const merged = {
     lo: useBLo ? b.lo : a.lo,
     loOpen: useBLo ? b.loOpen : a.loOpen,
     hi: useBHi ? b.hi : a.hi,
     hiOpen: useBHi ? b.hiOpen : a.hiOpen,
-    conditional: Boolean(a.conditional || b.conditional),
+    condParts,
+    conditional: condParts.length > 0,
   };
   return isEmptyBranch(merged) ? null : merged;
 }
@@ -841,18 +875,18 @@ function applyMediaBound(branch, op, length) {
 const branchContainsWidth = (b, w) => (b.loOpen ? w > b.lo : w >= b.lo) && (b.hiOpen ? w < b.hi : w <= b.hi);
 
 function parseSingleMediaBranch(raw) {
-  let s = raw.trim().toLowerCase();
-  if (!s) return { lo: 0, loOpen: false, hi: Infinity, hiOpen: false, conditional: false };
+  let s = raw.replace(/\s+/g, " ").trim().toLowerCase();
+  if (!s) return makeBranch();
   if (/^not\s+/.test(s)) {
-    if (/^not\s+(?:print|speech)$/.test(s)) return { lo: 0, loOpen: false, hi: Infinity, hiOpen: false, conditional: false };
+    if (/^not\s+(?:print|speech)$/.test(s)) return makeBranch();
     if (/^not\s+(?:screen|all)$/.test(s)) return null;
-    return { lo: 0, loOpen: false, hi: Infinity, hiOpen: false, conditional: true };
+    return makeBranch([s]);
   }
   s = s.replace(/^only\s+/, "");
   if (/^(?:print|speech)(?:\s|$)/.test(s)) return null;
   s = s.replace(/^(?:screen|all)(?:\s+and\s+|\s*$)/, "");
-  if (/\bor\b/.test(s)) return { lo: 0, loOpen: false, hi: Infinity, hiOpen: false, conditional: true };
-  const branch = { lo: 0, loOpen: false, hi: Infinity, hiOpen: false, conditional: false };
+  if (/\bor\b/.test(s)) return makeBranch([s]);
+  const branch = makeBranch();
   let rest = s;
   rest = rest.replace(DOUBLE_RANGE_RE, (_, l1, op1, op2, l2) => {
     applyMediaBound(branch, flipOp(op1), l1);
@@ -876,13 +910,22 @@ function parseSingleMediaBranch(raw) {
     return " ";
   });
   if (isEmptyBranch(branch)) return null;
-  if (rest.replace(/\band\b/g, " ").replace(/[\s()]+/g, "").length > 0) branch.conditional = true;
+  const parts = new Set();
+  for (const part of rest.split(/\band\b/i)) {
+    const norm = normalizeMediaCond(part);
+    if (norm) parts.add(norm);
+  }
+  if (parts.size) {
+    branch.condParts = [...parts].sort();
+    branch.conditional = true;
+  }
   return branch;
 }
 
-/** Return screen-matching `{ lo, loOpen, hi, hiOpen, conditional }` branches for a nested `@media` stack. */
-export function mediaScreenBranches(media, uncertainAt = false) {
-  let branches = [{ lo: 0, loOpen: false, hi: Infinity, hiOpen: false, conditional: Boolean(uncertainAt) }];
+/** Return screen-matching `{ lo, loOpen, hi, hiOpen, condParts, conditional }` branches for a nested `@media` stack. */
+export function mediaScreenBranches(media, atConds = []) {
+  const initConds = atConds?.length ? [...new Set(atConds)].sort() : [];
+  let branches = [makeBranch(initConds)];
   for (const query of media ?? []) {
     const queryBranches = splitTopLevel(query, /,/).map(parseSingleMediaBranch).filter(Boolean);
     if (!queryBranches.length) return [];
@@ -900,7 +943,7 @@ export function mediaScreenBranches(media, uncertainAt = false) {
 }
 
 /** Return whether a media query list can match screen viewports. */
-export const isScreenMedia = (media) => mediaScreenBranches([media], false).length > 0;
+export const isScreenMedia = (media) => mediaScreenBranches([media]).length > 0;
 
 /** Flag a rule whose blur, transform or filter traps a `position: fixed` rule nested under it in the same stylesheet and an overlapping `@media` width range. */
 export function checkFixedDescendantTraps(blocks, emit) {
@@ -908,7 +951,7 @@ export function checkFixedDescendantTraps(blocks, emit) {
   for (const block of blocks) {
     const byProp = winningDecls(block.decls);
     if (!/^fixed\b/i.test(byProp.get("position")?.value.trim() ?? "")) continue;
-    const branches = mediaScreenBranches(block.media, block.uncertainAt);
+    const branches = mediaScreenBranches(block.media, block.atConds);
     if (!branches.length) continue;
     for (const selector of selectorList(block.selector)) fixedRules.push({ selector, branches });
   }
@@ -917,7 +960,7 @@ export function checkFixedDescendantTraps(blocks, emit) {
     const byProp = winningDecls(block.decls);
     const trap = CONTAINING_BLOCK_PROPS.map((prop) => byProp.get(prop)).find((d) => d && !/^none\b/i.test(d.value.trim()));
     if (!trap) continue;
-    const branches = mediaScreenBranches(block.media, block.uncertainAt);
+    const branches = mediaScreenBranches(block.media, block.atConds);
     if (!branches.length) continue;
     // A pseudo-element such as `header::before` can blur without becoming the containing block.
     const ancestors = selectorList(block.selector).filter((sel) => !sel.includes("::"));
@@ -1297,13 +1340,14 @@ export { qualifyAnonLayers };
 function declNoShrinkValue(decl) {
   if (!decl) return null;
   if (decl.prop === "flex-shrink") {
-    const v = decl.value.trim();
+    const v = decl.value.trim().toLowerCase();
+    if (v === "initial" || v === "unset") return false;
     return NUMBER_RE.test(v) ? parseFloat(v) === 0 : null;
   }
   if (decl.prop === "flex") {
     const v = decl.value.trim().toLowerCase();
     if (v === "none") return true;
-    if (/^(?:inherit|unset|revert(?:-layer)?)$/.test(v) || /\bvar\(/i.test(v)) return null;
+    if (/^(?:inherit|revert(?:-layer)?)$/.test(v) || /\bvar\(/i.test(v)) return null;
     const parts = splitTopLevel(v, /\s/);
     if (parts.length === 1) return false;
     if (parts.length >= 2 && NUMBER_RE.test(parts[0])) return NUMBER_RE.test(parts[1]) ? parseFloat(parts[1]) === 0 : false;
@@ -1352,6 +1396,9 @@ function parseIconSelector(singleSelector) {
 
 const isGridDisplay = (display) => !display || display === "grid" || display === "inline-grid";
 
+const isScrollableValue = (val) => /^(?:auto|scroll)$/i.test(val);
+const isEllipsisValue = (val) => /^ellipsis$/i.test(val);
+
 function effectiveHorizontalOverflow(byProp) {
   const winner = pickWinningProp(byProp, "overflow-x", "overflow");
   if (!winner) return "";
@@ -1359,10 +1406,10 @@ function effectiveHorizontalOverflow(byProp) {
   return winner.prop === "overflow" ? (val.split(/\s+/)[0] ?? "") : val;
 }
 
-const isScrollableDecl = (byProp) => /^(?:auto|scroll)$/.test(effectiveHorizontalOverflow(byProp));
+const isScrollableDecl = (byProp) => isScrollableValue(effectiveHorizontalOverflow(byProp));
 
 const hasWorkingEllipsisDecl = (byProp) =>
-  /^ellipsis$/i.test(byProp.get("text-overflow")?.value?.trim() ?? "") &&
+  isEllipsisValue(byProp.get("text-overflow")?.value?.trim() ?? "") &&
   /^(?:hidden|clip)$/.test(effectiveHorizontalOverflow(byProp));
 
 function effectiveColumnGapPx(byProp) {
@@ -1418,7 +1465,7 @@ export function collectCssContext(blocks, ctx = createCssContext(), ruleFilter =
     }
     if (!simpleNames.length && !iconSelectors.length) continue;
 
-    const branches = mediaScreenBranches(block.media, block.uncertainAt);
+    const branches = mediaScreenBranches(block.media, block.atConds);
     if (!branches.length) continue;
     const layer = qualifyAnonLayers(block.layer ?? "", ctx.fileId);
     const seq = ++ctx.seq;
@@ -1512,11 +1559,13 @@ function pushMatchedEntries(out, classes, cssLayers, widthPx, bucket, specificit
 }
 
 /** Resolve active CSS declarations for `classes` at `widthPx` across `{ ctx, sourceGroup, edgeBranches, edgeLayer, edgeConditional }` layers. */
-export function resolveCssClassDecls(classes, cssLayers, widthPx) {
-  if (!cssLayers?.length) return null;
+export function resolveCssClassDecls(classes, cssLayers, widthPx, inlineDecls = null) {
+  if (!cssLayers?.length && !inlineDecls?.length) return null;
   const active = [];
-  pushMatchedEntries(active, classes, cssLayers, widthPx, "classes", 0, { skipConditional: true });
-  return resolveActiveDecls(active, cssLayers);
+  if (cssLayers?.length) pushMatchedEntries(active, classes, cssLayers, widthPx, "classes", 0, { skipConditional: true });
+  const byProp = resolveActiveDecls(active, cssLayers ?? []) ?? (inlineDecls?.length ? new Map() : null);
+  if (byProp && inlineDecls?.length) applyWinningDecls(byProp, inlineDecls, { value: 0 }, { inline: true });
+  return byProp;
 }
 
 const makeShrinkCandidate = (noShrink, overrides) => ({
@@ -1622,20 +1671,13 @@ function resolveIconCandidates(candidates, orderedRanks) {
     if (c.sourceGroup !== 0) {
       if (!orderedWinner || compareDeclBeats(orderedWinner, c)) orderedWinner = c;
     } else {
-      let byLayer = unorderedByFile.get(c.fileId);
-      if (!byLayer) {
-        byLayer = new Map();
-        unorderedByFile.set(c.fileId, byLayer);
-      }
-      const prev = byLayer.get(c.layerName);
-      if (!prev || compareDeclBeats(prev, c)) byLayer.set(c.layerName, c);
+      const prev = unorderedByFile.get(c.fileId);
+      if (!prev || compareDeclBeats(prev, c)) unorderedByFile.set(c.fileId, c);
     }
   }
   const survivors = [];
   if (orderedWinner) survivors.push(orderedWinner);
-  for (const byLayer of unorderedByFile.values()) {
-    for (const w of byLayer.values()) survivors.push(w);
-  }
+  for (const w of unorderedByFile.values()) survivors.push(w);
   for (let i = 0; i < survivors.length; i++) {
     const a = survivors[i];
     if (a.noShrink === true) continue;
@@ -1703,16 +1745,24 @@ export function hasCardSurfaceDecls(decls) {
 
 export function isCssSurfaceCard(byProp) {
   if (!byProp || !hasCardSurface(byProp)) return false;
-  const radiusDecls = RADIUS_PROPS.map((prop) => byProp.get(prop)).filter(Boolean).sort((a, b) => a.order - b.order);
+  const radiusDecls = RADIUS_PROPS.map((prop) => byProp.get(prop))
+    .filter(Boolean)
+    .sort((a, b) => (a === b ? 0 : compareDeclBeats(a, b) ? -1 : 1));
   if (!hasNonZeroRadius(radiusDecls, false)) return false;
   const r = byProp.get("border-radius")?.value;
   const radiusPx = r ? parseLengthPx(r.split(/\s+/)[0]) : null;
   return radiusPx === null || radiusPx < 999;
 }
 
-const EXEMPTION_PROPS = new Set(["overflow", "overflow-x", "text-overflow"]);
 const isNowrapDecl = (d) => d.prop === "white-space" && /^nowrap$/i.test(d.value.trim());
 const isRiskDecl = (d) => d.prop === "grid-template-columns" || isNowrapDecl(d);
+const isRiskEnablingDecl = (d) =>
+  isRiskDecl(d) ||
+  (d.prop === "display" && isGridDisplay(d.value.trim().toLowerCase())) ||
+  d.prop === "gap" ||
+  d.prop === "column-gap" ||
+  ((d.prop === "overflow" || d.prop === "overflow-x") && !isScrollableValue(d.value.trim().split(/\s+/)[0] ?? "")) ||
+  (d.prop === "text-overflow" && !isEllipsisValue(d.value.trim()));
 
 class DeclMaxHeap {
   constructor() {
@@ -1851,15 +1901,16 @@ export function checkCssResponsiveRisks(blocks, ruleFilter, emit) {
   for (const block of blocks) {
     const ownDecls = block.ownDecls;
     if (!ownDecls.some((d) => RESPONSIVE_RISK_PROPS.has(d.prop))) continue;
-    const branches = mediaScreenBranches(block.media, block.uncertainAt);
+    const branches = mediaScreenBranches(block.media, block.atConds);
     if (!branches.length) continue;
     const fullDecls = ownDecls.filter((d) => RESPONSIVE_RISK_PROPS.has(d.prop));
-    const safeDecls = fullDecls.filter((d) => !EXEMPTION_PROPS.has(d.prop));
+    const hasRisk = fullDecls.some(isRiskDecl);
+    const hasRiskEnabling = hasRisk || fullDecls.some(isRiskEnablingDecl);
     const layerRank = layerRankOf(block.layer ?? "", rankMap);
     const selectors = selectorList(block.selector);
     for (const branch of branches) {
-      const decls = branch.conditional ? safeDecls : fullDecls;
-      if (!decls.length) continue;
+      const condParts = branch.condParts ?? [];
+      const condKey = condParts.join(" && ");
       for (const sel of selectors) {
         appendContextEntry(bySelector, sel, {
           id: nextEntryId++,
@@ -1867,9 +1918,12 @@ export function checkCssResponsiveRisks(blocks, ruleFilter, emit) {
           loSide: branch.loOpen ? 1 : -1,
           hi: branch.hi,
           hiSide: branch.hiOpen ? -1 : 1,
-          conditional: branch.conditional,
+          condParts,
+          condKey,
+          hasRisk,
+          hasRiskEnabling,
           layerRank,
-          decls,
+          decls: fullDecls,
         });
       }
     }
@@ -1883,22 +1937,26 @@ export function checkCssResponsiveRisks(blocks, ruleFilter, emit) {
   };
 
   for (const [sel, entries] of bySelector) {
+    if (!entries.some((e) => e.hasRisk)) continue;
     let hasUncondRisk = false;
-    let hasCondRisk = false;
     let hasAnyCond = false;
+    const condStates = new Map();
     for (const e of entries) {
-      if (e.conditional) hasAnyCond = true;
-      if (!e.decls.some(isRiskDecl)) continue;
-      if (e.conditional) hasCondRisk = true;
-      else hasUncondRisk = true;
+      if (!e.condKey) {
+        if (e.hasRisk) hasUncondRisk = true;
+      } else {
+        hasAnyCond = true;
+        if (e.hasRiskEnabling) condStates.set(e.condKey, e.condParts);
+      }
     }
-    if (!hasUncondRisk && !hasCondRisk) continue;
     const checkNowrap = CONTROL_SELECTOR_RE.test(sel) && !NOT_CONTROL_CONTAINER_RE.test(sel);
     if (hasUncondRisk) {
-      sweepSelector(sel, hasAnyCond ? entries.filter((e) => !e.conditional) : entries, checkNowrap, state);
+      sweepSelector(sel, hasAnyCond ? entries.filter((e) => !e.condKey) : entries, checkNowrap, state);
     }
-    if (hasCondRisk) {
-      sweepSelector(sel, entries, checkNowrap, state);
+    for (const condParts of condStates.values()) {
+      const condSet = new Set(condParts);
+      const applicable = entries.filter((e) => e.condParts.every((p) => condSet.has(p)));
+      if (applicable.some((e) => e.hasRisk)) sweepSelector(sel, applicable, checkNowrap, state);
     }
   }
 

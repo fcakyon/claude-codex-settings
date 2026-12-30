@@ -2415,6 +2415,152 @@ export function Vb() {
   assert.deepEqual(varBorderRes.findings, []);
 });
 
+test("cyclic layered imports, style media/import, entry reachability, conditional portrait risks, prop order, TS return parens, flex unset, inline card reset, and 4800 layers", (t) => {
+  // 1. Cyclic layered @import terminates without RangeError; unlayered a.css beats layer(first) b.css
+  const cycleRes = runAudit(t, {
+    "a.css": `@import "b.css" layer(first);\n.cyc svg { flex-shrink: 1; }`,
+    "b.css": `@import "a.css" layer(second);\n.cyc svg { flex-shrink: 0; }`,
+    "cycle.html": `<head><link rel="stylesheet" href="a.css"></head><body><button class="flex items-center whitespace-nowrap cyc"><svg /><span>C</span></button></body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(cycleRes), ["cycle.html:1:flex-icon-shrink"]);
+
+  // 2. HTML <style media> and <style>@import</style>
+  const styleMediaRes = runAudit(t, {
+    "exempt.css": ".imp svg { flex-shrink: 0; }\n.impw svg { flex-shrink: 0; }",
+    "sm.html": `<head>
+<style media="(min-width: 800px)">.sm1 svg { flex-shrink: 0; }</style>
+<style media="(width > 800px)">.sm2 svg { flex-shrink: 0; }</style>
+<style>@import "exempt.css";</style>
+<style media="(min-width: 800px)">@import "exempt.css";</style>
+</head><body>
+<button class="flex items-center whitespace-nowrap sm1"><svg /><span>One</span></button>
+<button class="flex items-center whitespace-nowrap sm2"><svg /><span>Two</span></button>
+<button class="flex items-center whitespace-nowrap imp"><svg /><span>Imp</span></button>
+</body>`,
+    "smw.html": `<head><style media="(min-width: 800px)">@import "exempt.css";</style></head>
+<body><button class="flex items-center whitespace-nowrap impw"><svg /><span>ImpW</span></button></body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(styleMediaRes), [
+    "sm.html:7:flex-icon-shrink",
+    "sm.html:8:flex-icon-shrink",
+    "smw.html:2:flex-icon-shrink",
+  ]);
+
+  // 3. Pre-import @layer prelude and duplicate file imports with different media ranges both survive
+  const ctxRes = runAudit(t, {
+    "other.css": "@layer base { .ctab svg { flex-shrink: 1; } }",
+    "child.css": `@layer base;\n@import "other.css";\n.ctab svg { flex-shrink: 0; }`,
+    "Child.tsx": `import "./child.css";\nexport function Child() { return <button className="flex items-center whitespace-nowrap ctab"><svg /><span>C</span></button>; }`,
+    "View.tsx": `import { Child } from "./Child";\nexport function View() { return <Child />; }`,
+    "dup.css": ".dtab svg { flex-shrink: 0; }",
+    "dual.css": `@import "dup.css" (min-width: 800px);\n@import "dup.css" (max-width: 760px);`,
+    "Dual.tsx": `import "./dual.css";\nexport function Dual() { return <button className="flex items-center whitespace-nowrap dtab"><svg /><span>D</span></button>; }`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(ctxRes), []);
+
+  // 4. Directed entry reachability, side-effect/namespace imports, and type-only exclusion
+  const reachRes = runAudit(t, {
+    "exempt.css": ".sh svg { flex-shrink: 0; }",
+    "Shared.tsx": `export function Shared() { return <button className="flex items-center whitespace-nowrap sh"><svg /><span>S</span></button>; }`,
+    "EntryA.tsx": `import { Shared } from "./Shared";\nexport function EntryA() { return <Shared />; }`,
+    "EntryB.tsx": `import "./exempt.css";\nimport { Shared } from "./Shared";\nexport function EntryB() { return <Shared />; }`,
+    "setup-exempt.css": ".settab svg { flex-shrink: 0; }",
+    "setup.ts": `import "./setup-exempt.css";\nexport type X = string;\nexport const ok = true;`,
+    "SideApp.tsx": `import "./setup";\nexport function SideApp() { return <button className="flex items-center whitespace-nowrap settab"><svg /><span>Side</span></button>; }`,
+    "NsApp.tsx": `import * as S from "./setup";\nexport function NsApp() { return <button data-ok={S.ok} className="flex items-center whitespace-nowrap settab"><svg /><span>Ns</span></button>; }`,
+    "TypeApp.tsx": `import type { X } from "./setup";\nexport function TypeApp(_x: X) { return <button className="flex items-center whitespace-nowrap settab"><svg /><span>Type</span></button>; }`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(reachRes), [
+    "Shared.tsx:1:flex-icon-shrink",
+    "TypeApp.tsx:2:flex-icon-shrink",
+  ]);
+
+  // 5. Conditional portrait risk is not cleared by landscape reset; same-condition ellipsis clears it
+  const portraitRes = runAudit(t, {
+    "p.css": `@media (max-width: 760px) and (orientation: portrait) { .ptab { white-space: nowrap; } }
+@media (orientation: landscape) { .ptab { white-space: normal; } }
+@media (max-width: 760px) and (orientation: portrait) { .oktab { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } }`,
+  }, { rules: ["tight-label-box"] });
+  assert.deepEqual(findingKeys(portraitRes), ["p.css:1:tight-label-box"]);
+
+  // 6. Local const class and spread-vs-explicit JSX style order
+  const fwdRes = runAudit(t, {
+    "ConstIcon.tsx": `export function ConstIcon() { const iconClass = "w-4"; return <svg className={iconClass} />; }`,
+    "OverrideIcon.tsx": `export function OverrideIcon(props) { return <svg {...props} style={{ flexShrink: 1 }} />; }`,
+    "BeforeIcon.tsx": `export function BeforeIcon(props) { return <svg style={{ ...props.style, flexShrink: 1 }} />; }`,
+    "SpreadLastIcon.tsx": `export function SpreadLastIcon(props) { return <svg style={{ flexShrink: 1 }} {...props} />; }`,
+    "AfterIcon.tsx": `export function AfterIcon(props) { return <svg style={{ flexShrink: 1, ...props.style }} />; }`,
+    "Use.tsx": `import { ConstIcon } from "./ConstIcon";
+import { OverrideIcon } from "./OverrideIcon";
+import { BeforeIcon } from "./BeforeIcon";
+import { SpreadLastIcon } from "./SpreadLastIcon";
+import { AfterIcon } from "./AfterIcon";
+export function Use() { return (<div>
+  <button className="flex items-center whitespace-nowrap"><ConstIcon className="shrink-0" /><span>1</span></button>
+  <button className="flex items-center whitespace-nowrap"><OverrideIcon style={{ flexShrink: 0 }} /><span>2</span></button>
+  <button className="flex items-center whitespace-nowrap"><BeforeIcon style={{ flexShrink: 0 }} /><span>3</span></button>
+  <button className="flex items-center whitespace-nowrap"><SpreadLastIcon style={{ flexShrink: 0 }} /><span>4</span></button>
+  <button className="flex items-center whitespace-nowrap"><AfterIcon style={{ flexShrink: 0 }} /><span>5</span></button>
+</div>); }`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(fwdRes), [
+    "Use.tsx:7:flex-icon-shrink",
+    "Use.tsx:8:flex-icon-shrink",
+    "Use.tsx:9:flex-icon-shrink",
+  ]);
+
+  // 7. Parenthesized arrow return type and ternary branch param shadowing
+  const parenRes = runAudit(t, {
+    "Icon.tsx": `export default function () { return <svg className="shrink-0" />; }`,
+    "Paren.tsx": `import Icon from "./Icon";
+export const ParenRet = (Icon: IconComponent): (JSX.Element) => (
+  <button className="flex items-center whitespace-nowrap"><Icon /><span>P</span></button>
+);
+export const Tern = (flag: boolean) => flag
+  ? (Icon)
+  : (Icon: IconComponent) => <button className="flex items-center whitespace-nowrap"><Icon /><span>T</span></button>;`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(parenRes), [
+    "Paren.tsx:3:flex-icon-shrink",
+    "Paren.tsx:7:flex-icon-shrink",
+  ]);
+
+  // 8. flex: unset and flex-shrink: unset restore initial flex-shrink: 1
+  const unsetRes = runAudit(t, {
+    "unset.css": ".u1 svg { flex-shrink: 0; flex: unset; }\n.u2 svg { flex-shrink: 0; flex-shrink: unset; }",
+    "unset.html": `<head><link rel="stylesheet" href="unset.css"></head><body>
+<button class="flex items-center whitespace-nowrap u1"><svg /><span>1</span></button>
+<button class="flex items-center whitespace-nowrap u2"><svg /><span>2</span></button>
+</body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(unsetRes), [
+    "unset.html:2:flex-icon-shrink",
+    "unset.html:3:flex-icon-shrink",
+  ]);
+
+  // 9. Inline border: 0 or border-radius: 0 removes plain-CSS card surface
+  const inlineResetRes = runAudit(t, {
+    "card.css": ".g { display: grid; grid-template-columns: 1fr 1fr; }\n.c { border: 1px solid #cbd5e1; border-radius: 12px; }",
+    "card.html": `<head><link rel="stylesheet" href="card.css"></head><body>
+<div class="g">
+  <div class="c" style="border: 0"><h2>One</h2><p>Reset.</p></div>
+  <div class="c" style="border-radius: 0"><h2>Two</h2><p>Reset.</p></div>
+</div></body>`,
+  }, { rules: ["text-only-feature-grid"] });
+  assert.deepEqual(inlineResetRes.findings, []);
+
+  // 10. 4800 distinct named layers in one unordered sheet resolve fast
+  const manyLayers = Array.from({ length: 4800 }, (_, i) => `@layer l${i} { .mtab svg { flex-shrink: ${i === 4799 ? 0 : 1}; } }`).join("\n");
+  const start = performance.now();
+  const layerPerfRes = runAudit(t, {
+    "layers.css": manyLayers,
+    "View.tsx": `export function View() { return <button className="flex items-center whitespace-nowrap mtab"><svg /><span>L</span></button>; }`,
+  }, { rules: ["flex-icon-shrink"] });
+  const elapsed = performance.now() - start;
+  assert.deepEqual(layerPerfRes.findings, []);
+  assert.ok(elapsed < 200, `expected <200ms for 4800 layers, got ${elapsed.toFixed(1)}ms`);
+});
+
 test("--rule pulsing-kicker-badge runs plain eyebrow checks in isolation", (t) => {
   const { findings } = runAudit(t, {
     "Hero.tsx": '<section><p className="text-sm text-muted">Battle-tested skills and plugins</p><h1>Ship faster</h1></section>',

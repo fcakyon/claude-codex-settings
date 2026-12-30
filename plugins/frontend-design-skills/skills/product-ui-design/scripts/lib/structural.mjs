@@ -73,6 +73,7 @@ import {
   hasSubtreeTag,
   isInteractiveElement,
   parseMarkupElements,
+  readAttrValue,
   unwrapFragments,
 } from "./dom.mjs";
 import { findBalancedEnd, isRegexStart, scanTemplateLiteral, skipQuoted, skipRegexLiteral, skipTemplateLiteral } from "./mask.mjs";
@@ -351,8 +352,8 @@ function isSurfaceCard(node, cssLayers) {
   if (isInteractiveElement(node) || node.tagLow === "dl" || node.tagLow === "table") return false;
   if (node.tagName === "Card" || node.tagName === "CardRoot") return true;
   const baseSet = getNodeBaseSet(node);
-  if (isCssSurfaceCard(resolveCssClassDecls(baseSet, cssLayers, DESKTOP_CSS_WIDTH))) return true;
   const inline = getNodeInlineDecls(node);
+  if (isCssSurfaceCard(resolveCssClassDecls(baseSet, cssLayers, DESKTOP_CSS_WIDTH, inline))) return true;
   const hasCardRadius =
     [...baseSet].some((b) => /^rounded(?:-(?:xs|sm|md|lg|xl|2xl|3xl|\[[^\]]+\]))?$/.test(b)) ||
     inline.some((d) => {
@@ -467,10 +468,8 @@ function checkTextOnlyFeatureGrid(gridNode, iconSymbols, cssCtx, emit) {
     const cols = parseTwGridColsCount(b);
     return cols >= 2 && cols <= 6;
   });
-  const gridColsDecl = !isMultiColTw ? (inline.find((d) => d.prop === "grid-template-columns")?.value ?? "") : "";
-  const isMultiColInline = Boolean(gridColsDecl && countGridTemplateTracks(gridColsDecl) >= 2);
-  const isMultiColCss = isCssMultiColGrid(resolveCssClassDecls(baseSet, cssCtx, DESKTOP_CSS_WIDTH));
-  if (!isMultiColTw && !isMultiColInline && !isMultiColCss) return;
+  const isMultiColCss = isCssMultiColGrid(resolveCssClassDecls(baseSet, cssCtx, DESKTOP_CSS_WIDTH, inline));
+  if (!isMultiColTw && !isMultiColCss) return;
 
   let textOnlyCount = 0;
   let hasMapTemplate = false;
@@ -1933,10 +1932,55 @@ function readIdent(text, pos) {
   return end > pos ? { value: text.slice(pos, end), next: end } : null;
 }
 
-/** Extract relative JS module bindings and relative stylesheet imports, skipping strings, templates, and regexes. */
+function readClauseSpec(masked, pos, allowDefault) {
+  let defaultName = "";
+  let namedBody = null;
+  let hasNamespace = false;
+  if (allowDefault) {
+    const first = readIdent(masked, pos);
+    if (first?.value === "type") {
+      const afterType = skipWs(masked, first.next);
+      const nextCh = masked[afterType];
+      if (nextCh === "{" || nextCh === "*") return { skip: true, next: first.next };
+      const second = readIdent(masked, afterType);
+      if (second && second.value !== "from") return { skip: true, next: first.next };
+    }
+    if (first && first.value !== "from") {
+      defaultName = first.value;
+      pos = skipWs(masked, first.next);
+      if (masked[pos] === ",") pos = skipWs(masked, pos + 1);
+    }
+  }
+  if (masked[pos] === "{") {
+    const end = masked.indexOf("}", pos + 1);
+    if (end === -1) return null;
+    namedBody = masked.slice(pos + 1, end);
+    pos = skipWs(masked, end + 1);
+  } else if (masked[pos] === "*") {
+    hasNamespace = true;
+    pos = skipWs(masked, pos + 1);
+    const asKw = readIdent(masked, pos);
+    if (asKw?.value === "as") {
+      const ns = readIdent(masked, skipWs(masked, asKw.next));
+      if (!ns) return null;
+      pos = skipWs(masked, ns.next);
+    } else if (allowDefault) {
+      return null;
+    }
+  } else if (!allowDefault) {
+    return null;
+  }
+  const fromKw = readIdent(masked, pos);
+  if (fromKw?.value !== "from") return null;
+  const spec = readQuotedSpec(masked, skipWs(masked, fromKw.next));
+  if (!spec) return { skip: true, next: fromKw.next };
+  return { defaultName, namedBody, hasNamespace, spec };
+}
+
+/** Extract relative JS module bindings and ordered runtime imports/re-exports. */
 export function extractRelativeImports(masked) {
   const bindings = new Map();
-  const cssSpecs = [];
+  const ordered = [];
   let i = 0;
   let atLineStart = true;
   while (i < masked.length) {
@@ -1965,96 +2009,54 @@ export function extractRelativeImports(masked) {
       i++;
       continue;
     }
-    if (!atLineStart || c !== "i" || !masked.startsWith("import", i) || !/[\s"'*{]/.test(masked[i + 6] ?? "")) {
-      atLineStart = false;
+    const isImport = atLineStart && c === "i" && masked.startsWith("import", i) && /[\s"'*{]/.test(masked[i + 6] ?? "");
+    const isExport = atLineStart && c === "e" && masked.startsWith("export", i) && /[\s*{]/.test(masked[i + 6] ?? "");
+    atLineStart = false;
+    if (!isImport && !isExport) {
       i++;
       continue;
     }
-    atLineStart = false;
-    let pos = skipWs(masked, i + 6);
-    if (masked[pos] === '"' || masked[pos] === "'") {
+    const pos = skipWs(masked, i + 6);
+    if (isImport && (masked[pos] === '"' || masked[pos] === "'")) {
       const spec = readQuotedSpec(masked, pos);
       if (spec) {
-        if (spec.value.startsWith(".") && CSS_IMPORT_SPEC_RE.test(spec.value)) cssSpecs.push(spec.value);
+        if (spec.value.startsWith(".")) {
+          ordered.push({ kind: CSS_IMPORT_SPEC_RE.test(spec.value) ? "css" : "module", spec: spec.value });
+        }
         i = spec.next;
         continue;
       }
       i += 6;
       continue;
     }
-
-    let defaultName = "";
-    let namedBody = "";
-    let isTypeOnly = false;
-    const first = readIdent(masked, pos);
-    if (first?.value === "type") {
-      const afterType = skipWs(masked, first.next);
-      const nextCh = masked[afterType];
-      if (nextCh === "{" || nextCh === "*") {
-        isTypeOnly = true;
-      } else {
-        const second = readIdent(masked, afterType);
-        if (second && second.value !== "from") isTypeOnly = true;
-      }
-    }
-    if (isTypeOnly) {
-      i = first.next;
-      continue;
-    }
-
-    if (first && first.value !== "from") {
-      defaultName = first.value;
-      pos = skipWs(masked, first.next);
-      if (masked[pos] === ",") pos = skipWs(masked, pos + 1);
-    }
-    if (masked[pos] === "{") {
-      const end = masked.indexOf("}", pos + 1);
-      if (end === -1) {
-        i += 6;
-        continue;
-      }
-      namedBody = masked.slice(pos + 1, end);
-      pos = skipWs(masked, end + 1);
-    } else if (masked[pos] === "*") {
-      pos = skipWs(masked, pos + 1);
-      const asKw = readIdent(masked, pos);
-      if (asKw?.value !== "as") {
-        i += 6;
-        continue;
-      }
-      const ns = readIdent(masked, skipWs(masked, asKw.next));
-      if (!ns) {
-        i += 6;
-        continue;
-      }
-      pos = skipWs(masked, ns.next);
-    }
-
-    const fromKw = readIdent(masked, pos);
-    if (fromKw?.value !== "from") {
+    const parsed = readClauseSpec(masked, pos, isImport);
+    if (!parsed) {
       i += 6;
       continue;
     }
-    const spec = readQuotedSpec(masked, skipWs(masked, fromKw.next));
-    if (!spec) {
-      i = fromKw.next;
+    if (parsed.skip) {
+      i = parsed.next;
       continue;
     }
-    if (spec.value.startsWith(".")) {
+    const { defaultName, namedBody, hasNamespace, spec } = parsed;
+    const namedPairs = namedBody !== null ? parseNamedSpecifiers(namedBody) : [];
+    const isRuntime = isImport
+      ? Boolean(defaultName || hasNamespace || namedPairs.length > 0 || (namedBody !== null && !namedBody.trim()))
+      : Boolean(hasNamespace || namedPairs.length > 0);
+    if (isRuntime && spec.value.startsWith(".")) {
       if (CSS_IMPORT_SPEC_RE.test(spec.value)) {
-        cssSpecs.push(spec.value);
+        if (isImport) ordered.push({ kind: "css", spec: spec.value });
       } else {
-        if (defaultName) bindings.set(defaultName, { spec: spec.value, importedName: "default" });
-        if (namedBody) {
-          for (const [importedName, localName] of parseNamedSpecifiers(namedBody)) {
-            bindings.set(localName, { spec: spec.value, importedName });
-          }
+        if (isImport) {
+          if (defaultName) bindings.set(defaultName, { spec: spec.value, importedName: "default" });
+          for (const [importedName, localName] of namedPairs) bindings.set(localName, { spec: spec.value, importedName });
         }
+        ordered.push({ kind: "module", spec: spec.value });
       }
     }
     i = spec.next;
   }
-  return { bindings, cssSpecs };
+  return { bindings, ordered };
 }
 
 function collectBraceScopes(masked) {
@@ -2247,12 +2249,51 @@ function skipQuotedBack(masked, idx) {
   return idx;
 }
 
-function arrowParamEnd(masked, arrowPos) {
-  let p = arrowPos - 1;
-  while (p >= 0 && /\s/.test(masked[p])) p--;
-  if (p < 0 || masked[p] === ")") return p;
+function findMatchingOpenParenBack(masked, closeIdx) {
   let depth = 0;
-  for (let scan = p; scan >= 0; scan--) {
+  for (let q = closeIdx; q >= 0; q--) {
+    const ch = masked[q];
+    if (ch === '"' || ch === "'") {
+      q = skipQuotedBack(masked, q);
+      continue;
+    }
+    if (ch === ")") depth++;
+    else if (ch === "(") {
+      depth--;
+      if (depth === 0) return q;
+    }
+  }
+  return -1;
+}
+
+const skipWsBack = (masked, idx) => {
+  while (idx >= 0 && /\s/.test(masked[idx])) idx--;
+  return idx;
+};
+
+function extractArrowParamText(masked, arrowPos) {
+  const p = skipWsBack(masked, arrowPos - 1);
+  if (p < 0) return "";
+  const returnParam = (colonIdx) => {
+    const beforeColon = skipWsBack(masked, colonIdx - 1);
+    if (beforeColon < 0 || masked[beforeColon] !== ")") return null;
+    const openIdx = findMatchingOpenParenBack(masked, beforeColon);
+    if (openIdx === -1) return null;
+    const beforeOpen = skipWsBack(masked, openIdx - 1);
+    if (beforeOpen >= 0 && masked[beforeOpen] === "?") return null;
+    return masked.slice(openIdx + 1, beforeColon);
+  };
+  let scanStart = p;
+  if (masked[p] === ")") {
+    const openIdx = findMatchingOpenParenBack(masked, p);
+    if (openIdx <= 0) return openIdx === 0 ? masked.slice(1, p) : "";
+    const prev = skipWsBack(masked, openIdx - 1);
+    if (prev >= 0 && masked[prev] === ":") return returnParam(prev) ?? masked.slice(openIdx + 1, p);
+    if (prev < 0 || (masked[prev] !== "|" && masked[prev] !== "&")) return masked.slice(openIdx + 1, p);
+    scanStart = prev;
+  }
+  let depth = 0;
+  for (let scan = scanStart; scan >= 0; scan--) {
     const ch = masked[scan];
     if (ch === '"' || ch === "'") {
       scan = skipQuotedBack(masked, scan);
@@ -2261,16 +2302,25 @@ function arrowParamEnd(masked, arrowPos) {
     if (ch === ")" || ch === "]" || ch === "}" || ch === ">") depth++;
     else if (ch === "(" || ch === "[" || ch === "{" || ch === "<") {
       if (depth > 0) depth--;
-      else return p;
+      else break;
     } else if (depth === 0 && ch === ":") {
-      let beforeColon = scan - 1;
-      while (beforeColon >= 0 && /\s/.test(masked[beforeColon])) beforeColon--;
-      return masked[beforeColon] === ")" ? beforeColon : p;
-    } else if (depth === 0 && (ch === ";" || ch === "=")) {
-      return p;
+      const found = returnParam(scan);
+      if (found !== null) return found;
+      break;
+    } else if (depth === 0 && (ch === ";" || ch === "=" || ch === "?" || ch === "{" || ch === ",")) {
+      break;
     }
   }
-  return p;
+  if (masked[p] === ")") {
+    const openIdx = findMatchingOpenParenBack(masked, p);
+    return openIdx !== -1 ? masked.slice(openIdx + 1, p) : "";
+  }
+  if (isWordCh(masked[p])) {
+    let start = p;
+    while (start > 0 && isWordCh(masked[start - 1])) start--;
+    return masked.slice(start, p + 1);
+  }
+  return "";
 }
 
 function findFnParamScopes(masked) {
@@ -2303,32 +2353,9 @@ function findFnParamScopes(masked) {
   }
   pos = 0;
   while ((pos = masked.indexOf("=>", pos)) !== -1) {
-    const p = arrowParamEnd(masked, pos);
-    let paramText = "";
-    if (p >= 0 && masked[p] === ")") {
-      let depth = 0;
-      for (let q = p; q >= 0; q--) {
-        const ch = masked[q];
-        if (ch === '"' || ch === "'") {
-          q = skipQuotedBack(masked, q);
-          continue;
-        }
-        if (ch === ")") depth++;
-        else if (ch === "(") {
-          depth--;
-          if (depth === 0) {
-            paramText = masked.slice(q + 1, p);
-            break;
-          }
-        }
-      }
-    } else if (p >= 0 && isWordCh(masked[p])) {
-      let start = p;
-      while (start > 0 && isWordCh(masked[start - 1])) start--;
-      paramText = masked.slice(start, p + 1);
-    }
+    const paramText = extractArrowParamText(masked, pos);
     if (paramText && HAS_LOCAL_ICON_NAME_RE.test(paramText)) {
-      const body = readArrowBodyRange(masked, pos + 2);
+      const body = readArrowBodyRange(masked, pos + 2, { unwrapParens: true });
       if (body) out.push({ paramText, ...body });
     }
     pos += 2;
@@ -2343,18 +2370,266 @@ export function hasElementOwnNoShrink(nodeOrInfo, cssLayers, { buttonClasses = n
   return resolveIconNoShrink({ itemClasses, itemInline, buttonClasses, itemTag, isDirectChild, cssLayers, widthPx: MOBILE_CSS_WIDTH });
 }
 
-function makeIconRootInfo(r, defLocalCss) {
+const CLASS_PROP_NAMES = new Set(["className", "class", "class:list"]);
+const STYLE_PROP_NAMES = new Set(["style"]);
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const CLASS_ATTR_RE = new RegExp(`\\b(?:${[...CLASS_PROP_NAMES].map(escapeRe).join("|")})\\s*=`);
+const STYLE_ATTR_RE = new RegExp(`\\b(?:${[...STYLE_PROP_NAMES].map(escapeRe).join("|")})\\s*=`);
+const TAG_ATTR_NAME_RE = /[A-Za-z_:][\w:.-]*/y;
+
+function splitBalancedTopLevel(text, sepChar, firstOnly = false) {
+  const parts = [];
+  let start = 0;
+  let depth = 0;
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === '"' || c === "'") {
+      i = skipQuoted(text, i, { stopOnNewline: true });
+      continue;
+    }
+    if (c === "`") {
+      i = skipTemplateLiteral(text, i);
+      continue;
+    }
+    if (c === "{" || c === "[" || c === "(" || c === "<") depth++;
+    else if ((c === "}" || c === "]" || c === ")" || c === ">") && depth > 0) depth--;
+    else if (c === sepChar && depth === 0) {
+      if (firstOnly) return text.slice(0, i).trim();
+      parts.push(text.slice(start, i));
+      start = i + 1;
+    }
+    i++;
+  }
+  if (firstOnly) return text.trim();
+  parts.push(text.slice(start));
+  return parts;
+}
+
+const stripTopLevelSuffix = (text, stopChar) => splitBalancedTopLevel(text, stopChar, true);
+
+function parseDestructuredProps(body, out) {
+  for (const raw of splitBalancedTopLevel(body, ",")) {
+    const item = raw.trim();
+    if (!item) continue;
+    if (item.startsWith("...")) {
+      const rest = readIdent(item, skipWs(item, 3));
+      if (rest) out.wholeProps.add(rest.value);
+      continue;
+    }
+    const noDefault = stripTopLevelSuffix(item, "=");
+    const m = /^(?:"([^"]+)"|'([^']+)'|([A-Za-z_$][\w$]*))(?:\s*:\s*([A-Za-z_$][\w$]*))?/.exec(noDefault);
+    if (!m) continue;
+    const key = m[1] ?? m[2] ?? m[3];
+    const alias = m[4] ?? key;
+    if (CLASS_PROP_NAMES.has(key)) out.classProps.add(alias);
+    else if (STYLE_PROP_NAMES.has(key)) out.styleProps.add(alias);
+  }
+}
+
+function stripStringLiterals(expr) {
+  if (!expr.includes('"') && !expr.includes("'")) return expr;
+  let out = "";
+  let i = 0;
+  while (i < expr.length) {
+    const c = expr[i];
+    if (c === '"' || c === "'") {
+      i = skipQuoted(expr, i, { stopOnNewline: true });
+      out += " ";
+      continue;
+    }
+    out += c;
+    i++;
+  }
+  return out;
+}
+
+function buildPropMatcher(names, wholeProps, memberNames) {
+  const nameAlt = names.size ? [...names].map(escapeRe).join("|") : "";
+  const wpAlt = wholeProps.size ? [...wholeProps].map(escapeRe).join("|") : "";
+  const memAlt = [...memberNames].map(escapeRe).join("|");
+  const bareParts = [];
+  const refParts = [];
+  if (nameAlt) {
+    bareParts.push(`(?:${nameAlt})`);
+    refParts.push(`(?<![A-Za-z0-9_$.])(?:${nameAlt})(?![A-Za-z0-9_$])`);
+  }
+  if (wpAlt) {
+    bareParts.push(`(?:${wpAlt})\\s*\\??\\.\\s*(?:${memAlt})`);
+    refParts.push(`(?<![A-Za-z0-9_$])(?:${wpAlt})\\s*\\??\\.\\s*(?:${memAlt})(?![A-Za-z0-9_$])`);
+  }
+  return {
+    bare: bareParts.length ? new RegExp(`^(?:${bareParts.join("|")})$`) : null,
+    ref: refParts.length ? new RegExp(refParts.join("|")) : null,
+  };
+}
+
+function getPropMatchers(propInfo) {
+  const sig = `${[...propInfo.wholeProps].join("\0")}|${[...propInfo.classProps].join("\0")}|${[...propInfo.styleProps].join("\0")}`;
+  if (propInfo._sig === sig) return propInfo._matchers;
+  propInfo._sig = sig;
+  propInfo._matchers = {
+    cls: buildPropMatcher(propInfo.classProps, propInfo.wholeProps, CLASS_PROP_NAMES),
+    style: buildPropMatcher(propInfo.styleProps, propInfo.wholeProps, STYLE_PROP_NAMES),
+  };
+  return propInfo._matchers;
+}
+
+const exprIsBarePropRef = (expr, matcher) => Boolean(matcher.bare?.test(stripOuterParens(expr)));
+const exprRefsProp = (expr, matcher) => Boolean(matcher.ref?.test(stripStringLiterals(expr)));
+
+function extractComponentProps(paramText, bodyPrelude, ext) {
+  const out = { wholeProps: new Set(), classProps: new Set(), styleProps: new Set(), _sig: "", _matchers: null };
+  if (JS_EXTS.has(ext) && paramText) {
+    const firstRaw = splitBalancedTopLevel(paramText, ",")[0] ?? "";
+    const first = stripTopLevelSuffix(stripTopLevelSuffix(firstRaw, "="), ":");
+    if (first.startsWith("{") && first.endsWith("}")) {
+      parseDestructuredProps(first.slice(1, -1), out);
+    } else if (/^[A-Za-z_$][\w$]*$/.test(first)) {
+      out.wholeProps.add(first);
+    }
+  } else if (ext === ".astro") {
+    out.wholeProps.add("Astro.props");
+  } else if (ext === ".vue") {
+    out.wholeProps.add("$attrs");
+  } else if (ext === ".svelte") {
+    out.wholeProps.add("$$props");
+    out.wholeProps.add("$$restProps");
+    for (const m of bodyPrelude.matchAll(/\bexport\s+let\s+(className|class|style)\b/g)) {
+      if (m[1] === "style") out.styleProps.add(m[1]);
+      else out.classProps.add(m[1]);
+    }
+  }
+  if (!bodyPrelude || (!out.wholeProps.size && !out.classProps.size && !out.styleProps.size)) return out;
+  for (const m of bodyPrelude.matchAll(/\b(?:const|let|var)\s*\{/g)) {
+    const openIdx = m.index + m[0].length - 1;
+    const closeIdx = findBalancedEnd(bodyPrelude, openIdx, "{", "}");
+    if (closeIdx === -1) continue;
+    const after = skipWs(bodyPrelude, closeIdx + 1);
+    if (bodyPrelude[after] !== "=") continue;
+    const rhsStart = skipWs(bodyPrelude, after + 1);
+    let rhsEnd = rhsStart;
+    while (rhsEnd < bodyPrelude.length && bodyPrelude[rhsEnd] !== ";" && bodyPrelude[rhsEnd] !== "\n") rhsEnd++;
+    const rhs = bodyPrelude.slice(rhsStart, rhsEnd).trim();
+    if (out.wholeProps.has(rhs) || (ext === ".svelte" && /^\$props\s*\(\s*\)$/.test(rhs))) {
+      parseDestructuredProps(bodyPrelude.slice(openIdx + 1, closeIdx), out);
+    }
+  }
+  for (const m of bodyPrelude.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([^;\n]+)/g)) {
+    const id = m[1];
+    const init = m[2];
+    const matchers = getPropMatchers(out);
+    if (!out.classProps.has(id) && exprRefsProp(init, matchers.cls)) out.classProps.add(id);
+    if (!out.styleProps.has(id) && exprRefsProp(init, matchers.style)) out.styleProps.add(id);
+  }
+  return out;
+}
+
+function analyzeStyleObjectExpr(expr, styleMatcher) {
+  const entries = splitBalancedTopLevel(expr.slice(1, -1), ",");
+  let lastSpreadIdx = -1;
+  let lastShrinkIdx = -1;
+  let refsStyle = false;
+  for (let idx = 0; idx < entries.length; idx++) {
+    const entry = entries[idx].trim();
+    if (!entry) continue;
+    if (entry.startsWith("...")) {
+      if (exprRefsProp(entry.slice(3), styleMatcher)) {
+        lastSpreadIdx = idx;
+        refsStyle = true;
+      }
+      continue;
+    }
+    const km = /^(?:["']([^"']+)["']|([A-Za-z_$][\w$-]*))\s*:([\s\S]*)$/.exec(entry);
+    if (!km) continue;
+    const key = (km[1] ?? km[2]).toLowerCase();
+    if (key === "flexshrink" || key === "flex-shrink" || key === "flex") {
+      lastShrinkIdx = idx;
+      if (exprRefsProp(km[3], styleMatcher)) refsStyle = true;
+    }
+  }
+  if (lastSpreadIdx === -1) return refsStyle ? "after" : "none";
+  return lastShrinkIdx > lastSpreadIdx ? "before" : "after";
+}
+
+function scanTagForwarding(tagText, propInfo) {
+  let classForward = "none";
+  let styleForward = "none";
+  if (!propInfo || (!propInfo.wholeProps.size && !propInfo.classProps.size && !propInfo.styleProps.size)) {
+    return { classForward, styleForward };
+  }
+  const matchers = getPropMatchers(propInfo);
+  let i = 1;
+  while (i < tagText.length && /[A-Za-z0-9_:.-]/.test(tagText[i])) i++;
+  while (i < tagText.length) {
+    i = skipWs(tagText, i);
+    if (i >= tagText.length || tagText[i] === ">" || (tagText[i] === "/" && tagText[i + 1] === ">")) break;
+    if (tagText[i] === "{") {
+      const end = findBalancedEnd(tagText, i, "{", "}");
+      if (end === -1) break;
+      const expr = tagText.slice(i + 1, end).trim();
+      if (expr.startsWith("...") && propInfo.wholeProps.has(stripOuterParens(expr.slice(3)))) {
+        classForward = "replace";
+        styleForward = "replace";
+      }
+      i = end + 1;
+      continue;
+    }
+    TAG_ATTR_NAME_RE.lastIndex = i;
+    const nameMatch = TAG_ATTR_NAME_RE.exec(tagText);
+    if (!nameMatch) {
+      i++;
+      continue;
+    }
+    const attrName = nameMatch[0];
+    i = skipWs(tagText, TAG_ATTR_NAME_RE.lastIndex);
+    let valKind = "bool";
+    let expr = "";
+    if (tagText[i] === "=") {
+      i = skipWs(tagText, i + 1);
+      const val = readAttrValue(tagText, i);
+      if (val) {
+        valKind = val.kind;
+        expr = val.kind === "expr" ? val.body.trim() : "";
+        i = val.contentStart + val.body.length + (tagText[val.contentStart + val.body.length] === (val.kind === "expr" ? "}" : tagText[i]) ? 1 : 0);
+      } else if (tagText[i] === "{") {
+        break;
+      } else {
+        valKind = "quoted";
+        while (i < tagText.length && !/[\s>/]/.test(tagText[i])) i++;
+      }
+    }
+    if (CLASS_PROP_NAMES.has(attrName)) {
+      if (valKind !== "expr") classForward = "none";
+      else if (exprIsBarePropRef(expr, matchers.cls)) classForward = "replace";
+      else if (exprRefsProp(expr, matchers.cls)) classForward = "merge";
+      else classForward = "none";
+    } else if (STYLE_PROP_NAMES.has(attrName)) {
+      if (valKind !== "expr") styleForward = "none";
+      else if (expr.startsWith("{") && findBalancedEnd(expr, 0, "{", "}") === expr.length - 1) styleForward = analyzeStyleObjectExpr(expr, matchers.style);
+      else if (exprIsBarePropRef(expr, matchers.style)) styleForward = "replace";
+      else if (exprRefsProp(expr, matchers.style)) styleForward = "after";
+      else styleForward = "none";
+    }
+  }
+  return { classForward, styleForward };
+}
+
+function makeIconRootInfo(r, defLocalCss, propInfo) {
   if (!CONCRETE_ICON_ROOT_TAGS.has(r.tagLow)) return null;
+  const { classForward, styleForward } = scanTagForwarding(r.tagText, propInfo);
   return {
     tag: r.tagLow,
     itemClasses: labelBoxClasses(r, ""),
     inline: getNodeInlineDecls(r),
     defLocalCss,
     hidden: isVisuallyHiddenAtBase(r),
-    forwardsClass: /\b(?:className|class|class:list)\s*=\s*\{|\{\s*\.\.\./.test(r.tagText),
-    forwardsStyle: /\bstyle\s*=\s*\{|\{\s*\.\.\./.test(r.tagText),
+    classForward,
+    styleForward,
   };
 }
+
+const DECL_KW_RE = /\b(?:const|let|var)\b/;
 
 function collectLocalIconComponents(masked, ext, fileName, roots, fileLocalCss, fileExports) {
   const rec = { default: null, named: new Map(), locals: new Map() };
@@ -2362,7 +2637,15 @@ function collectLocalIconComponents(masked, ext, fileName, roots, fileLocalCss, 
   if (!JS_EXTS.has(ext)) {
     const visibleRoots = roots.filter((r) => r.tagLow !== "style" && r.tagLow !== "script");
     if (visibleRoots.length > 0) {
-      const infos = visibleRoots.map((r) => makeIconRootInfo(r, fileLocalCss));
+      let cachedProps = null;
+      let prevEnd = 0;
+      const infos = visibleRoots.map((r) => {
+        if (!cachedProps || DECL_KW_RE.test(masked.slice(prevEnd, r.openOffset))) {
+          cachedProps = extractComponentProps("", masked.slice(0, r.openOffset), ext);
+        }
+        prevEnd = r.openOffset;
+        return makeIconRootInfo(r, fileLocalCss, cachedProps);
+      });
       rec.default = infos.every(Boolean) ? infos : null;
     }
     return;
@@ -2389,11 +2672,19 @@ function collectLocalIconComponents(masked, ext, fileName, roots, fileLocalCss, 
   for (const def of defs) {
     const range = def.isFn ? findFnBodyRange(masked, def.end - 1) : readArrowBodyRange(masked, def.end, { unwrapParens: true });
     if (!range) continue;
+    const paramText = def.isFn ? masked.slice(def.end, range.parenEnd) : extractArrowParamText(masked, def.end - 2);
     while (rootIdx < roots.length && roots[rootIdx].openOffset < range.bodyStart) rootIdx++;
     const rootInfos = [];
     let hasConcreteOnly = true;
+    let cachedProps = null;
+    let prevEnd = range.bodyStart;
     for (let k = rootIdx; k < roots.length && roots[k].openOffset < range.bodyEnd; k++) {
-      const info = makeIconRootInfo(roots[k], fileLocalCss);
+      const r = roots[k];
+      if (!cachedProps || DECL_KW_RE.test(masked.slice(prevEnd, r.openOffset))) {
+        cachedProps = extractComponentProps(paramText, masked.slice(range.bodyStart, r.openOffset), ext);
+      }
+      prevEnd = r.openOffset;
+      const info = makeIconRootInfo(r, fileLocalCss, cachedProps);
       if (!info) hasConcreteOnly = false;
       else rootInfos.push(info);
     }
@@ -2495,6 +2786,8 @@ function checkFlexIconShrink(node, ancestors, iconSymbols, cssLayers, emit, getR
         isDirectChild,
         callSiteClasses,
         callSiteInline,
+        hasCallSiteClass: CLASS_ATTR_RE.test(item.tagText),
+        hasCallSiteStyle: STYLE_ATTR_RE.test(item.tagText),
         callSiteProtected: ownRes === true,
       }))
     : null;
@@ -2521,7 +2814,7 @@ export function scanMarkupStructure(
   ext,
   ruleFilter,
   emit,
-  cssLayers,
+  cssLayerSets,
   iconTracker,
   fileName,
   fileLocalCss,
@@ -2534,6 +2827,7 @@ export function scanMarkupStructure(
   if (iconTracker && on("flex-icon-shrink")) {
     collectLocalIconComponents(masked, ext, fileName, roots, fileLocalCss, iconTracker.fileExports);
   }
+  const layerSets = cssLayerSets?.length ? cssLayerSets : [[]];
   const iconSymbols = extractIconSymbols(masked);
   const ancestors = [];
   const walk = (node, hiddenAbove = false, hiddenBaseAbove = false, visuallyHiddenBaseAbove = false, inPillSkipAbove = false) => {
@@ -2547,12 +2841,16 @@ export function scanMarkupStructure(
       if (!inPillSkip) checkTextPillRoster(node, iconSymbols, emit);
     }
     if (on("pulsing-kicker-badge")) checkPlainEyebrow(node, emit);
-    if (on("text-only-feature-grid")) checkTextOnlyFeatureGrid(node, iconSymbols, cssLayers, emit);
+    if (on("text-only-feature-grid")) {
+      for (const cssLayers of layerSets) checkTextOnlyFeatureGrid(node, iconSymbols, cssLayers, emit);
+    }
     if (on("crowded-row-actions") && isListRow(node) && !hidden && !isInsideMenuBodyPath(node, ancestors)) {
       checkRowActions(node, iconSymbols, emit);
     }
     if (on("unaligned-inline-icon")) checkUnalignedFlexControl(node, iconSymbols, emit);
-    if (on("flex-icon-shrink") && !visuallyHiddenBase) checkFlexIconShrink(node, ancestors, iconSymbols, cssLayers, emit, getRelativeImports);
+    if (on("flex-icon-shrink") && !visuallyHiddenBase) {
+      for (const cssLayers of layerSets) checkFlexIconShrink(node, ancestors, iconSymbols, cssLayers, emit, getRelativeImports);
+    }
     if (on("dead-end-notice")) checkDeadEndNotice(node, ancestors, emit);
     if (on("wordy-helper-text")) checkWordyHelperText(node, ancestors, emit);
     if (on("tight-label-box")) checkTightLabelBox(node, ancestors, emit, hiddenBaseAbove);
