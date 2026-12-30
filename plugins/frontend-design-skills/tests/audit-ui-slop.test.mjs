@@ -199,7 +199,7 @@ struct Row: View {
   assert.match(cssHit.example, /color-mix\(/);
 });
 
-test("sibling AI-slop rules cover both Tailwind and CSS while keeping subtle highlights, nav blur, and SVG paths clean", (t) => {
+test("sibling AI-slop rules cover both Tailwind and CSS while keeping card glows, nav blur, and SVG paths clean", (t) => {
   const longPath = "M0 0 " + "L10 10 ".repeat(350);
   const result = runAudit(t, {
     "effects.css": `
@@ -208,10 +208,10 @@ test("sibling AI-slop rules cover both Tailwind and CSS while keeping subtle hig
 .glass { backdrop-filter: blur(24px); background: rgba(255, 255, 255, 0.08); }
 header.nav-bar { position: sticky; backdrop-filter: blur(24px); }
 .neon { box-shadow: 0 0 28px 0 rgba(168, 85, 247, 0.55); }
-.neutral-zero-spread { box-shadow: 0 0 24px 0 rgba(0, 0, 0, 0.5); }
-.zero-alpha { box-shadow: 0 0 24px rgba(168, 85, 247, 0); }
 article:hover { transform: scale(1.05); }
 .avatar { &:hover { transform: scale(1.08); } }
+.slider:hover::-webkit-slider-thumb { transform: scale(1.08); }
+.play::after { border-left: 11px solid #3b82f6; border-top: 7px solid transparent; border-bottom: 7px solid transparent; }
 .reset-trans { transition: all 150ms ease; transition: opacity 150ms ease; }
 `,
     "Landing.tsx": `
@@ -229,8 +229,7 @@ export function Landing() {
       <div className="rounded-xl bg-white/10 backdrop-blur-none p-6">Reset blur card</div>
       <header className="sticky top-0 border-b backdrop-blur-xl">Allowed sticky nav</header>
       <div className="fixed inset-0 bg-black/80 backdrop-blur-2xl">Allowed modal scrim</div>
-      <div className="rounded-xl border border-primary shadow-[0_0_32px_rgba(0,226,180,0.12)]">Subtle card highlight</div>
-      <div className="rounded-xl border border-purple-500 shadow-[0_0_32px_rgba(168,85,247,0.55)]">Garish neon glow</div>
+      <div className="rounded-xl border border-purple-500 shadow-[0_0_32px_rgba(168,85,247,0.55)]">Highlighted card glow</div>
       <a href="/go" className="rounded-xl border p-4 transition-all hover:scale-105">Zoom card</a>
       <button type="button" className="transition-colors">🚀 Launch app</button>
       <span className={\`size-1.5 rounded-full bg-current \${recording ? "animate-pulse" : ""}\`} />
@@ -247,18 +246,16 @@ export function Landing() {
     "effects.css:2:gradient-text:review",
     "effects.css:3:ambient-gradient-blob:review",
     "effects.css:4:heavy-glass-panel:review",
-    "effects.css:6:neon-glow-shadow:review",
-    "effects.css:9:hover-scale-card:review",
+    "effects.css:7:hover-scale-card:review",
     "Landing.tsx:6:ambient-gradient-blob:review",
     "Landing.tsx:7:pulsing-kicker-badge:review",
     "Landing.tsx:8:pulsing-kicker-badge:review",
     "Landing.tsx:11:gradient-text:review",
     "Landing.tsx:12:heavy-glass-panel:review",
-    "Landing.tsx:17:neon-glow-shadow:review",
-    "Landing.tsx:18:hover-scale-card:review",
-    "Landing.tsx:18:transition-all:fix",
-    "Landing.tsx:19:emoji-as-ui-icon:review",
-    "Landing.tsx:20:pulsing-kicker-badge:review",
+    "Landing.tsx:17:hover-scale-card:review",
+    "Landing.tsx:17:transition-all:fix",
+    "Landing.tsx:18:emoji-as-ui-icon:review",
+    "Landing.tsx:19:pulsing-kicker-badge:review",
   ]);
   const coveredElsewhere = new Set([
     "double-focus-line",
@@ -1222,7 +1219,7 @@ test("tight-label-box uses stylesheet cascade order and combined viewport and co
   assert.deepEqual(findings.map(({line, problem}) => [line, problem.match(/\d+px/)?.[0]]), expected);
 });
 
-test("neutral tokens, zero chroma colors and translucent hex glows stay off accent findings", (t) => {
+test("neutral tokens and zero chroma colors stay off accent findings", (t) => {
   const { findings } = runAudit(t, {
     "tokens.css": [
       ".a { border-left: 1px solid var(--color-gray-200); }",
@@ -1232,8 +1229,6 @@ test("neutral tokens, zero chroma colors and translucent hex glows stay off acce
       ".e { border-left: 2px solid oklch(0.8 0 0); }",
       ".f { border-left: 1px solid hsl(0 0% 80%); }",
       ".g { border-left: 1px solid oklch(0.7 0.15 250); }",
-      ".h { box-shadow: 0 0 24px #3b82f633; }",
-      ".i { box-shadow: 0 0 24px #3b82f6cc; }",
       ".j { border-top: 3px solid var(--color-border-accent); border-radius: 8px; }",
       ".k { border-top: 3px solid var(--color-bg-brand); border-radius: 8px; }",
       ".l { border-top: 3px solid var(--color-text-primary); border-radius: 8px; }",
@@ -1244,22 +1239,20 @@ test("neutral tokens, zero chroma colors and translucent hex glows stay off acce
       ".q { border-top: 3px solid color-mix(in srgb, #cccccc 40%, transparent); border-radius: 8px; }",
       ".r { border-top: 3px solid color-mix(in oklab, var(--border) 60%, var(--brand)); border-radius: 8px; }",
     ].join("\n"),
-    "Glow.tsx": [
-      '<div className="rounded-xl shadow-[0_0_24px_#3b82f633]">Soft</div>',
+    "Borders.tsx": [
       '<div className="border-l border-[oklch(0.8_0_0)] pl-3">Neutral</div>',
       '<div className="border-l border-[oklch(0.7_0.15_250)] pl-3">Accent</div>',
     ].join("\n"),
   });
   assert.deepEqual(findings.map((f) => `${path.basename(f.file)}:${f.line}:${f.rule}:${f.confidence}`), [
-    "Glow.tsx:3:left-accent-bar:fix",
+    "Borders.tsx:2:left-accent-bar:fix",
     "tokens.css:3:left-accent-bar:fix",
     "tokens.css:5:left-accent-bar:review",
     "tokens.css:7:left-accent-bar:fix",
-    "tokens.css:9:neon-glow-shadow:review",
-    "tokens.css:10:rounded-accent-border:fix",
-    "tokens.css:11:rounded-accent-border:fix",
+    "tokens.css:8:rounded-accent-border:fix",
+    "tokens.css:9:rounded-accent-border:fix",
+    "tokens.css:14:rounded-accent-border:fix",
     "tokens.css:16:rounded-accent-border:fix",
-    "tokens.css:18:rounded-accent-border:fix",
   ]);
 });
 
@@ -1401,58 +1394,55 @@ test("pb_data folders hold runtime data and are never audited", (t) => {
   assert.equal(files, 1);
 });
 
-test("tight-label-box flags unwrapped multi-button action rows while sparing wrapped, stacked, scrolling, single/icon, and short literal pairs", (t) => {
+test("tight-label-box flags rows of three labeled buttons that cannot wrap while sparing pairs, wrapped, stacked, scrolling and icon rows", (t) => {
   const marked = [
-    '<div className="rounded-xl border p-4"><div className="flex gap-2"><Button>Einstellungen speichern</Button><Button>Abbrechen</Button></div></div>',
-    '<div className="inline-flex items-center gap-2"><PrimaryButton>Save changes</PrimaryButton><SecondaryButton>Cancel</SecondaryButton></div>',
-    '<div className="flex sm:flex-wrap gap-2"><button type="button">Approve request</button><button type="button">Reject</button></div>',
-    '<div className="flex gap-2"><Tooltip><Button>Export CSV</Button></Tooltip><Button>Print report</Button></div>',
-    '<div role="dialog"><div className="flex justify-end gap-2"><Button>Cancel</Button><Button>Delete permanently</Button></div></div>',
-    '<div className="flex flex-wrap flex-nowrap gap-2"><button type="button">Save draft</button><button type="button">Discard</button></div>',
-    '<div className="flex gap-2"><Button>{t.save}</Button><Button>{t.cancel}</Button></div>',
     '<div className="flex gap-2"><Button>Back</Button><Button>Skip</Button><Button>Next</Button></div>',
-    '<div className="flex gap-2"><Button className="min-w-40">Cancel</Button><Button className="min-w-40">Save</Button></div>',
-    '<div className="flex items-center gap-2"><input className="w-64" placeholder="Search" /><Button>Cancel</Button><Button>Save</Button></div>',
+    '<div className="flex sm:flex-wrap gap-2"><button type="button">Approve request</button><button type="button">Reject</button><button type="button">Later</button></div>',
+    '<div className="flex gap-2"><Tooltip><Button>Export CSV</Button></Tooltip><Button>Print report</Button><Button>{t.cancel}</Button></div>',
+    '<div role="dialog"><div className="flex justify-end gap-2"><Button>Cancel</Button><Button>Archive</Button><Button>Delete permanently</Button></div></div>',
+    '<div className="flex flex-wrap flex-nowrap gap-2"><button type="button">Save draft</button><button type="button">Discard</button><button type="button">Send</button></div>',
   ];
   const clean = [
-    '<div className="flex flex-wrap gap-2"><Button>Edit</Button><Button>Delete</Button></div>',
-    '<div className="flex flex-wrap-reverse gap-2"><Button>Edit</Button><Button>Delete</Button></div>',
-    '<div className="flex flex-col sm:flex-row gap-2"><Button>Save</Button><Button>Cancel</Button></div>',
-    '<div className="flex flex-col-reverse md:flex-row gap-2"><Button>Save</Button><Button>Cancel</Button></div>',
-    '<div className="flex overflow-x-auto gap-2"><Button>First</Button><Button>Second</Button></div>',
-    '<div className="flex overflow-x-scroll gap-2"><Button>First</Button><Button>Second</Button></div>',
-    '<div className="flex gap-2" style={{ flexWrap: "wrap" }}><Button>Save</Button><Button>Cancel</Button></div>',
-    '<div className="sm:flex gap-2"><Button>Save</Button><Button>Cancel</Button></div>',
-    '<div className="hidden sm:flex gap-2"><Button>Save</Button><Button>Cancel</Button></div>',
-    '<div className="flex invisible gap-2"><Button>Save</Button><Button>Cancel</Button></div>',
-    '<div className="flex sr-only gap-2"><Button>Save</Button><Button>Cancel</Button></div>',
+    '<div className="flex gap-2"><Button>Einstellungen speichern</Button><Button>Abbrechen</Button></div>',
+    '<div className="flex gap-2"><Button>{t.save}</Button><Button>{t.cancel}</Button></div>',
+    '<div className="flex flex-wrap gap-2"><Button>Edit</Button><Button>Delete</Button><Button>Other</Button></div>',
+    '<div className="flex flex-wrap-reverse gap-2"><Button>Edit</Button><Button>Delete</Button><Button>Other</Button></div>',
+    '<div className="flex flex-col sm:flex-row gap-2"><Button>Save</Button><Button>Cancel</Button><Button>Other</Button></div>',
+    '<div className="flex flex-col-reverse md:flex-row gap-2"><Button>Save</Button><Button>Cancel</Button><Button>Other</Button></div>',
+    '<div className="flex overflow-x-auto gap-2"><Button>First</Button><Button>Second</Button><Button>Other</Button></div>',
+    '<div className="flex overflow-x-scroll gap-2"><Button>First</Button><Button>Second</Button><Button>Other</Button></div>',
+    '<div className="flex gap-2" style={{ flexWrap: "wrap" }}><Button>Save</Button><Button>Cancel</Button><Button>Other</Button></div>',
+    '<div className="sm:flex gap-2"><Button>Save</Button><Button>Cancel</Button><Button>Other</Button></div>',
+    '<div className="hidden sm:flex gap-2"><Button>Save</Button><Button>Cancel</Button><Button>Other</Button></div>',
+    '<div className="flex invisible gap-2"><Button>Save</Button><Button>Cancel</Button><Button>Other</Button></div>',
+    '<div className="flex sr-only gap-2"><Button>Save</Button><Button>Cancel</Button><Button>Other</Button></div>',
     '<div className="flex gap-2"><Button>Save</Button></div>',
     '<div className="flex justify-end gap-2"><Button>Cancel</Button><Button>Save</Button></div>',
     '<div className="flex gap-2"><Button>Keep editing</Button><Button>Done</Button></div>',
     '<div className="flex gap-2"><Button>Save</Button><Button isIconOnly aria-label="More"><Dots /></Button></div>',
     '<div className="flex gap-2"><IconButton aria-label="Edit"><EditIcon /></IconButton><button type="button" aria-label="Delete"><TrashIcon /><span className="sr-only">Delete</span></button></div>',
-    '<nav className="flex gap-2"><button type="button">Previous</button><button type="button">Next</button></nav>',
-    '<header className="flex gap-2"><button type="button">Sign in</button><button type="button">Get started</button></header>',
-    '<ul className="flex gap-2"><li><button type="button">One</button></li><li><button type="button">Two</button></li></ul>',
-    '<li><div className="flex gap-2"><Button>Edit</Button><Button>Delete</Button></div></li>',
-    '<div role="row"><div className="flex gap-2"><Button>Edit</Button><Button>Delete</Button></div></div>',
-    '<div role="tablist" className="flex gap-2"><button type="button" role="tab">General</button><button type="button" role="tab">Billing</button></div>',
-    '<div role="toolbar" className="flex gap-2"><button type="button">Bold</button><button type="button">Italic</button></div>',
-    '<div role="menubar" className="flex gap-2"><button type="button">File</button><button type="button">Edit</button></div>',
-    '<Popover.Content className="flex gap-2"><Button>Apply</Button><Button>Reset</Button></Popover.Content>',
-    '<Popover.Dialog><div className="flex gap-2"><Button>Apply</Button><Button>Reset</Button></div></Popover.Dialog>',
-    '<div className="flex gap-2"><p><Button>First</Button></p><p><Button>Second</Button></p></div>',
+    '<nav className="flex gap-2"><button type="button">Previous</button><button type="button">Next</button><button type="button">Other</button></nav>',
+    '<header className="flex gap-2"><button type="button">Sign in</button><button type="button">Get started</button><button type="button">Other</button></header>',
+    '<ul className="flex gap-2"><li><button type="button">One</button></li><li><button type="button">Two</button></li><li><button type="button">Three</button></li></ul>',
+    '<li><div className="flex gap-2"><Button>Edit</Button><Button>Delete</Button><Button>Other</Button></div></li>',
+    '<div role="row"><div className="flex gap-2"><Button>Edit</Button><Button>Delete</Button><Button>Other</Button></div></div>',
+    '<div role="tablist" className="flex gap-2"><button type="button" role="tab">General</button><button type="button" role="tab">Billing</button><button type="button" role="tab">Usage</button></div>',
+    '<div role="toolbar" className="flex gap-2"><button type="button">Bold</button><button type="button">Italic</button><button type="button">Other</button></div>',
+    '<div role="menubar" className="flex gap-2"><button type="button">File</button><button type="button">Edit</button><button type="button">View</button></div>',
+    '<Popover.Content className="flex gap-2"><Button>Apply</Button><Button>Reset</Button><Button>Other</Button></Popover.Content>',
+    '<Popover.Dialog><div className="flex gap-2"><Button>Apply</Button><Button>Reset</Button><Button>Other</Button></div></Popover.Dialog>',
+    '<div className="flex gap-2"><p><Button>First</Button></p><p><Button>Second</Button></p><p><Button>Third</Button></p></div>',
     '<div className="flex gap-2"><Dropdown><Dropdown.Trigger><Button>Actions</Button></Dropdown.Trigger><Dropdown.Popover><Button>Edit</Button><Button>Delete</Button></Dropdown.Popover></Dropdown></div>',
-    '<div className="flex gap-4"><div className="rounded-xl border p-4"><Button>Plan A</Button></div><div className="rounded-xl border p-4"><Button>Plan B</Button></div></div>',
-    '<div className="flex items-center justify-between gap-4"><div><h3>Title</h3></div><div className="flex flex-wrap gap-2"><Button>Save</Button><Button>Cancel</Button></div></div>',
+    '<div className="flex gap-4"><div className="rounded-xl border p-4"><Button>Plan A</Button></div><div className="rounded-xl border p-4"><Button>Plan B</Button></div><div className="rounded-xl border p-4"><Button>Plan C</Button></div></div>',
+    '<div className="flex items-center justify-between gap-4"><div><h3>Title</h3></div><div className="flex flex-wrap gap-2"><Button>Save</Button><Button>Cancel</Button><Button>Other</Button></div></div>',
     '{/* ui-slop-ignore tight-label-box */}',
-    '<div className="flex gap-2"><Button>Save</Button><Button>Cancel</Button></div>',
+    '<div className="flex gap-2"><Button>Save</Button><Button>Cancel</Button><Button>Other</Button></div>',
   ];
   const { findings } = runAudit(
     t,
     {
       "actions.tsx": [...marked, ...clean].join("\n"),
-      "actions.html": '<div class="flex gap-2" style="flex-wrap: wrap;"><button>Save changes</button><button>Discard draft</button></div>\n<div class="flex gap-2"><button>Save changes</button><button>Discard draft</button></div>',
+      "actions.html": '<div class="flex gap-2" style="flex-wrap: wrap;"><button>Save changes</button><button>Discard draft</button><button>Send</button></div>\n<div class="flex gap-2"><button>Save changes</button><button>Discard draft</button><button>Send</button></div>',
     },
     { rules: ["tight-label-box"] },
   );
@@ -1616,7 +1606,7 @@ test("--fail-on fix exits clean on review-only findings while the review default
   assert.match(bad.stderr, /--fail-on must be 'fix' or 'review'/);
 });
 
-test("heavy-glass-panel spares floating docks and tab bars but keeps flagging content cards", (t) => {
+test("heavy-glass-panel spares floating docks, bars, menus and composers but keeps flagging content cards", (t) => {
   const { findings } = runAudit(
     t,
     {
@@ -1625,11 +1615,19 @@ test("heavy-glass-panel spares floating docks and tab bars but keeps flagging co
         ".mobile-tabbar { backdrop-filter: blur(24px); }",
         ".tab-bar { -webkit-backdrop-filter: blur(30px); }",
         ".content-card { backdrop-filter: blur(24px); }",
+        ".account-menu { backdrop-filter: blur(24px); }",
+        ".chat-composer { backdrop-filter: blur(24px); }",
+        ".zoom { position: absolute; backdrop-filter: blur(24px); }",
+        ".sidebar-card { backdrop-filter: blur(24px); }",
+      ].join("\n"),
+      "Glass.tsx": [
+        '<div className="absolute bottom-2 rounded-lg bg-popover/90 backdrop-blur-xl">Tools</div>',
+        '<div className="rounded-lg bg-popover/90 backdrop-blur-xl">Card</div>',
       ].join("\n"),
     },
     { rules: ["heavy-glass-panel"] },
   );
-  assert.deepEqual(findings.map((f) => f.line), [4]);
+  assert.deepEqual(findings.map((f) => [path.basename(f.file), f.line]), [["glass.css", 4], ["glass.css", 8], ["Glass.tsx", 2]]);
 });
 
 test("layout-containment-trap flags a blurred, transformed or filtered ancestor that holds a fixed descendant rule", (t) => {
@@ -1751,17 +1749,16 @@ test("structural audit spares multiline block-span buttons, literal ternaries, m
       '<button type="button" className="flex gap-2"><Mail className="size-4" /><span className="block">Save</span></button>',
     ].join("\n"),
     "ActionBars.tsx": [
-      '<div className="flex gap-2"><Button>{saving ? "Saving…" : "Save"}</Button><Button>Cancel</Button></div>',
-      '<div className="flex gap-2"><Button>{saving ? "Saving changes…" : "Save"}</Button><Button>Cancel</Button></div>',
-      '<div className="flex gap-2"><Button>{saving ? label : "Save"}</Button><Button>Cancel</Button></div>',
-      '<div className="flex gap-1"><Button>Unhide</Button><Button aria-label="Remove"><Icon /><span className="max-sm:sr-only">Remove from my Alim</span></Button></div>',
-      '<div className="flex gap-1"><Button>Unhide</Button><ConfirmButton trigger={<Button aria-label="Remove"><Icon /><span className="max-sm:sr-only">Remove</span></Button>}>Dialog text.</ConfirmButton></div>',
-      '<div className="flex gap-1"><Button>Cancel</Button><ConfirmButton trigger={<Button>Delete permanently</Button>}>Dialog text.</ConfirmButton></div>',
-      '<div className="flex gap-2">{editing ? <Button>Save draft</Button> : <Button>Edit note</Button>}</div>',
-      '<div className="flex gap-2">{editing ? <div><Button>Save draft</Button></div> : <div><Button>Edit note</Button></div>}</div>',
-      '<div className="flex gap-2">{editing ? <><Button>Save changes</Button><Button>Discard draft</Button></> : <Button>Edit</Button>}</div>',
-      '<div className="flex max-sm:flex-wrap gap-2"><Button>Save draft</Button><Button>Discard</Button></div>',
-      '<div className="flex max-sm:flex-col gap-2"><Button>Save draft</Button><Button>Discard</Button></div>',
+      '<div className="flex gap-2"><Button>{saving ? "Saving changes…" : "Save"}</Button><Button>Cancel</Button><Button>Share</Button></div>',
+      '<div className="flex gap-2"><Button>{saving ? label : "Save"}</Button><Button>Cancel</Button><Button>Share</Button></div>',
+      '<div className="flex gap-1"><Button>Unhide</Button><Button aria-label="Remove"><Icon /><span className="max-sm:sr-only">Remove from my Alim</span></Button><Button>Share</Button></div>',
+      '<div className="flex gap-1"><Button>Unhide</Button><ConfirmButton trigger={<Button aria-label="Remove"><Icon /><span className="max-sm:sr-only">Remove</span></Button>}>Dialog text.</ConfirmButton><Button>Share</Button></div>',
+      '<div className="flex gap-1"><Button>Cancel</Button><ConfirmButton trigger={<Button>Delete permanently</Button>}>Dialog text.</ConfirmButton><Button>Share</Button></div>',
+      '<div className="flex gap-2">{editing ? <Button>Save draft</Button> : <Button>Edit note</Button>}<Button>Share</Button></div>',
+      '<div className="flex gap-2">{editing ? <div><Button>Save draft</Button></div> : <div><Button>Edit note</Button></div>}<Button>Share</Button></div>',
+      '<div className="flex gap-2">{editing ? <><Button>Save changes</Button><Button>Discard draft</Button></> : <Button>Edit</Button>}<Button>Share</Button></div>',
+      '<div className="flex max-sm:flex-wrap gap-2"><Button>Save draft</Button><Button>Discard</Button><Button>Share</Button></div>',
+      '<div className="flex max-sm:flex-col gap-2"><Button>Save draft</Button><Button>Discard</Button><Button>Share</Button></div>',
     ].join("\n"),
     "RowCases.tsx": [
       '<li><button type="button" className="w-full text-left"><span>Thread</span></button><button aria-label="Pin"><PinIcon /></button><button aria-label="Hide"><HideIcon /></button></li>',
@@ -1777,10 +1774,10 @@ test("structural audit spares multiline block-span buttons, literal ternaries, m
   assert.deepEqual(
     findings.map((f) => `${path.basename(f.file)}:${f.line}:${f.rule}`),
     [
+      "ActionBars.tsx:1:tight-label-box",
       "ActionBars.tsx:2:tight-label-box",
-      "ActionBars.tsx:3:tight-label-box",
-      "ActionBars.tsx:6:tight-label-box",
-      "ActionBars.tsx:9:tight-label-box",
+      "ActionBars.tsx:5:tight-label-box",
+      "ActionBars.tsx:8:tight-label-box",
       "MultiSpan.tsx:4:unaligned-inline-icon",
       "RowCases.tsx:3:crowded-row-actions",
       "RowCases.tsx:5:crowded-row-actions",
@@ -1806,4 +1803,22 @@ test("version-in-copy flags update messages that name a version", (t) => {
     "Update.swift": 'LabeledContent("Version \\(version) is ready")\nText("Alim \\(version)")\n',
   }, { rules: ["version-in-copy"] });
   assert.deepEqual(findings.map((f) => `${path.basename(f.file)}:${f.line}`).sort(), ["Bad.tsx:2", "Bad.tsx:3", "Bad.tsx:4", "Update.swift:1"]);
+});
+
+test("narrowed exemptions still flag real stripes and card zooms", (t) => {
+  const { findings } = runAudit(t, {
+    "a.css": [
+      ".card { border-left: 4px solid #3b82f6; border-top: 1px solid transparent; border-bottom: 1px solid transparent; border-radius: 8px; }",
+      ".thumbnail-card:hover { transform: scale(1.05); }",
+    ].join("\n"),
+    "b.tsx": [
+      '<div className="absolute left-0 inset-y-0 w-1 -translate-x-1/2 bg-primary" />',
+      '<span className="absolute inset-y-1 w-0.5 -translate-x-1/2 bg-primary" style={mark} />',
+    ].join("\n"),
+  });
+  assert.deepEqual(findings.map((f) => `${path.basename(f.file)}:${f.line}:${f.rule}`), [
+    "a.css:1:rounded-accent-border",
+    "a.css:2:hover-scale-card",
+    "b.tsx:1:left-accent-bar",
+  ]);
 });

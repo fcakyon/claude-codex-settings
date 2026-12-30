@@ -537,7 +537,7 @@ Fallback browser and desktop companion alongside `zendriver`, ideal for interact
 </details>
 
 <details>
-<summary><strong>frontend-design-skills</strong> - Frontend design, testing, and writing skills (Anthropic + OpenAI + Vercel)</summary>
+<summary><strong>frontend-design-skills</strong> - Product UI design, testing, and writing skills</summary>
 
 | Claude Code                                                    | Codex CLI                                                 | Antigravity CLI                                                        |
 | -------------------------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------------------------------- |
@@ -549,14 +549,12 @@ Fallback browser and desktop companion alongside `zendriver`, ideal for interact
 npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/frontend-design-skills --skill '*'
 ```
 
-Frontend design, testing, and writing skills from [anthropics/claude-plugins-official](https://github.com/anthropics/claude-plugins-official), [openai/plugins](https://github.com/openai/plugins), [vercel-labs/writing-guidelines](https://github.com/vercel-labs/writing-guidelines), and [vercel-labs/json-render](https://github.com/vercel-labs/json-render).
+Product UI design and testing skills, plus writing and rendering skills from [vercel-labs/writing-guidelines](https://github.com/vercel-labs/writing-guidelines), and [vercel-labs/json-render](https://github.com/vercel-labs/json-render).
 
 | Skill                                                                                                       | Description                                                                       | Install                                                                                                                                                                           |
 | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`product-ui-design`](./plugins/frontend-design-skills/skills/product-ui-design/SKILL.md)                   | Design product flows, polished controls and app-specific design rules             | Included in the plugin                                                                                                                                                            |
-| [`openai-frontend-design`](./plugins/frontend-design-skills/skills/openai-frontend-design/SKILL.md)         | Composition-first design: restrained layout, image-led hierarchy, tasteful motion | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/openai-frontend-design.zip)     |
 | [`frontend-testing-debugging`](./plugins/frontend-design-skills/skills/frontend-testing-debugging/SKILL.md) | Test rendered apps, debug interactions, and check responsive layouts              | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/frontend-testing-debugging.zip) |
-| [`anthropic-frontend-design`](./plugins/frontend-design-skills/skills/anthropic-frontend-design/SKILL.md)   | Bold aesthetic direction, distinctive typography, anti-generic AI aesthetics      | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/anthropic-frontend-design.zip)  |
 | [`json-render-core`](./plugins/frontend-design-skills/skills/json-render-core/SKILL.md)                     | Define component catalogs, actions and JSON specs                                 | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/json-render-core.zip)           |
 | [`json-render-react`](./plugins/frontend-design-skills/skills/json-render-react/SKILL.md)                   | Render interactive AI responses on the web                                        | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/json-render-react.zip)          |
 | [`json-render-react-native`](./plugins/frontend-design-skills/skills/json-render-react-native/SKILL.md)     | Render interactive AI responses in React Native and Expo                          | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/json-render-react-native.zip)   |
@@ -1651,7 +1649,7 @@ exec "$@" --thinking-display summarized
 - [x] Deployment: [Cloudflare](https://www.cloudflare.com) platform skill
 - [x] Deployment: [Hetzner Cloud](https://www.hetzner.com/cloud) CLI skill
 - [x] Deployment: [Dokploy](https://github.com/Dokploy/dokploy) deployment skill
-- [x] Frontend design: Anthropic + OpenAI + Vercel skills (bundled as `frontend-design-skills`)
+- [x] Frontend design: product UI, testing, writing and json-render skills (bundled as `frontend-design-skills`)
 - [ ] Frontend: [TanStack](https://tanstack.com) (Router, Query, Table, Form)
 - [x] Real-time: [LiveKit](https://livekit.io) voice/video agent skill
 - [x] Documents: Google Docs, PPTX, DOCX, Excel from OpenAI (bundled as `openai-office-skills`)
