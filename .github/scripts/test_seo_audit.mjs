@@ -1442,9 +1442,13 @@ test('checkHead probes Twitterbot/1.0 on HTML and share images and validates X c
     if (isTwitter && u.pathname === '/') return { status: 403, body: 'Blocked' }
     if (isTwitter && u.pathname === '/og.png') return { status: 403, body: 'Forbidden' }
     if (isTwitter && u.pathname === '/gone.png') return { status: 404, body: 'Not found' }
+    if (isTwitter && u.pathname === '/untyped.png') return { status: 200, type: '', body: 'not an image' }
+    if (isTwitter && u.pathname === '/bare-302.png') return { status: 302, type: '', body: '' }
     return {
       '/og.png': png(1200, 630),
       '/gone.png': png(1200, 630),
+      '/untyped.png': png(1200, 630),
+      '/bare-302.png': png(1200, 630),
       '/final.png': png(1200, 630),
       '/small.png': png(280, 150),
       '/huge.png': png(4200, 2100),
@@ -1461,6 +1465,10 @@ test('checkHead probes Twitterbot/1.0 on HTML and share images and validates X c
       '/blocked-og': cardPage(u, { 'twitter:card': 'SUMMARY_LARGE_IMAGE', 'og:image': image('/og.png') }),
       '/redirected': cardPage(u, { ...large, 'og:image': image('/moved') }),
       '/gone': cardPage(u, { ...large, 'og:image': image('/gone.png') }),
+      '/untyped': cardPage(u, { ...large, 'og:image': image('/untyped.png') }),
+      '/bare-302': cardPage(u, { ...large, 'og:image': image('/bare-302.png') }),
+      '/data-tw': cardPage(u, { ...large, 'og:image': image('/small.png'), 'twitter:image': 'data:image/png;base64,iVBORw0KGgo=' }),
+      '/preview-redir': cardPage(u, { ...large, 'og:image': 'https://prod.example/moved' }),
       '/oversized': cardPage(u, { ...large, 'og:image': image('/small.png'), 'twitter:image': image('/huge.png') }),
       '/hash-dup': cardPage(u, { ...large, 'og:image': image('/small.png#a'), 'twitter:image': image('/small.png#b') }),
       '/small': cardPage(u, { ...large, 'og:image': image('/small.png') }),
@@ -1470,9 +1478,10 @@ test('checkHead probes Twitterbot/1.0 on HTML and share images and validates X c
   const some = (messages, pattern) => assert(messages.some((m) => pattern.test(m)), `${pattern}: ${JSON.stringify(messages)}`)
   const none = (messages, pattern) => assert(!messages.some((m) => pattern.test(m)), `${pattern}: ${JSON.stringify(messages)}`)
   const heads = Object.fromEntries(
-    await Promise.all(
-      ['', 'blocked-og', 'redirected', 'gone', 'oversized', 'hash-dup', 'small', 'missing-card'].map(async (path) => [path, await checkHead(`${origin}/${path}`)]),
-    ),
+    await Promise.all([
+      ...['', 'blocked-og', 'redirected', 'gone', 'untyped', 'bare-302', 'data-tw', 'oversized', 'hash-dup', 'small', 'missing-card'].map(async (path) => [path, await checkHead(`${origin}/${path}`)]),
+      checkHead(`${origin}/preview-redir`, { siteOrigin: 'https://prod.example' }).then((res) => ['preview-redir', res]),
+    ]),
   )
 
   const { agents, site } = heads['']
@@ -1497,9 +1506,14 @@ test('checkHead probes Twitterbot/1.0 on HTML and share images and validates X c
   assert.equal(redirected.type, 'image/png')
   assert.equal(redirected.url, `${origin}/final.png`)
   some(heads.gone.site.errors, /returned 404 to Twitterbot\/1\.0/)
+  some(heads.untyped.site.warnings, /returned untyped to Twitterbot\/1\.0 instead of an image/)
+  some(heads['bare-302'].site.warnings, /returned HTTP 302 to Twitterbot\/1\.0 instead of a 2xx image response/)
+  some(heads['data-tw'].site.errors, /280x150, under X's 300x157 minimum for summary_large_image/)
+  assert.equal(heads['preview-redir'].site.shareImages[0].twitterbot.url, 'https://prod.example/final.png')
   some(heads.oversized.site.errors, /4200x2100, over X's 4096x4096 maximum/)
   none(heads.oversized.site.errors, /280x150, under X's 300x157 minimum/)
   assert.equal(heads['hash-dup'].site.shareImages.length, 1)
+  assert.equal(heads['hash-dup'].site.shareImages[0].label, 'og:image')
   some(heads.small.site.errors, /280x150, under X's 300x157 minimum for summary_large_image/)
   some(heads['missing-card'].agents[0].warnings, /has no twitter:card, and X has no Open Graph fallback/)
   some(heads['missing-card'].agents[0].warnings, /twitter:image should be an absolute URL: "\/huge\.png"/)
@@ -1523,7 +1537,8 @@ test('auditSite checks Twitterbot robots policy on HTML and share images plus su
   const twRobot = result.findings.find((f) => f.rule === 'robots.agent' && f.evidence.agent === 'Twitterbot')
   assert.equal(twRobot?.evidence.allowed, true)
   assert.equal(twRobot?.evidence.role, 'X link previews')
-  assert(result.findings.some((f) => f.rule === 'robots.twitter-image' && f.status === 'fail' && f.url === `${origin}/cards/blocked.png`))
+  assert.equal(result.valid, false)
+  assert.equal(result.findings.filter((f) => f.rule === 'robots.twitter-image' && f.status === 'fail' && f.url === `${origin}/cards/blocked.png`).length, 1)
   assert(!result.findings.some((f) => f.rule === 'robots.twitter-image' && f.url === `${origin}/cards/ok.png`))
   assert(result.findings.some((f) => f.rule === 'page.twitter-card' && f.status === 'review' && f.url === `${origin}/sub`))
   assert(result.findings.some((f) => f.rule === 'page.twitter-image' && f.status === 'review' && f.url === `${origin}/sub`))

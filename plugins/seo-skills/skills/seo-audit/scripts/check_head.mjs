@@ -30,7 +30,8 @@ export const twitterCardWarning = (card) =>
   card && !TWITTER_CARDS.has(card)
     ? `twitter:card "${card}" is not a valid X card type. Use summary, summary_large_image, app, or player.`
     : null;
-const contentTypeOf = (headers) => headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";
+const mimeTypeOf = (value) => value?.split(";")[0].trim().toLowerCase() ?? "";
+const contentTypeOf = (headers) => mimeTypeOf(headers.get("content-type"));
 const isImageType = (type) => type.startsWith("image/") || type === "application/octet-stream";
 const RUNS_JAVASCRIPT = new Set(["browser", "googlebot"]);
 const CACHE_PARAM = "check_head";
@@ -93,6 +94,12 @@ export const isGeneratedImageRoute = (value) => {
 };
 export const isSiteOrigin = (url, pageOrigin, previewOrigin) =>
   Boolean(url && (url.origin === pageOrigin || (previewOrigin && url.origin === previewOrigin)));
+export const httpUrlOf = (value, base) => {
+  const url = URL.parse(value, base);
+  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) return null;
+  url.hash = "";
+  return url.href;
+};
 export const toPreviewUrl = (value, pageOrigin, previewOrigin, base) => {
   const parsed = value instanceof URL ? value : value ? URL.parse(value, base) : null;
   if (!parsed) return null;
@@ -875,7 +882,7 @@ const inspect = async ([agent, userAgent], target, options = {}) => {
   ].filter(([, value]) => value);
   for (const [label, value] of shareImages) {
     const imageUrl = label === "og:image" ? ogImageUrl : twImageUrl;
-    if (url.protocol === "https:" && imageUrl?.protocol === "http:") {
+    if (url.protocol === "https:" && URL.parse(value, url)?.protocol === "http:") {
       warnings.push(`${label} uses http:// on an HTTPS page: "${value}". Use HTTPS for reliable link previews.`);
     }
     if (
@@ -1023,7 +1030,7 @@ const inspect = async ([agent, userAgent], target, options = {}) => {
       shareImageMeta: {
         alt: content("og:image:alt", "twitter:image:alt"),
         height: Number(content("og:image:height")) || null,
-        type: content("og:image:type")?.toLowerCase() || null,
+        type: mimeTypeOf(content("og:image:type")) || null,
         width: Number(content("og:image:width")) || null,
       },
       shareImages,
@@ -1408,7 +1415,7 @@ const checkSite = async ({ site, twitter, url }, { expectNoindex = false } = {})
     return probes.get(key);
   };
   const touchLinked = site.icons.some((icon) => icon.rel.includes("apple-touch-icon"));
-  const xCardLabel = site.shareImages.some(([label, href]) => label === "twitter:image" && URL.canParse(href, page)) ? "twitter:image" : "og:image";
+  const xCardLabel = site.shareImages.some(([label, href]) => label === "twitter:image" && httpUrlOf(href, page)) ? "twitter:image" : "og:image";
   const [shares, logo, icons, rootTouchIcon, unknown, twinHop, httpHop, manifest, staticAssets] = await Promise.all([
     Promise.all(
       site.shareImages.map(async ([label, href]) => {
@@ -1420,8 +1427,8 @@ const checkSite = async ({ site, twitter, url }, { expectNoindex = false } = {})
         const twitterbot =
           asset.problem || asset.unchecked || !rawTwitterbot
             ? null
-            : rawTwitterbot.url === pair.fetchUrl.href && rawTwitterbot.url !== pair.declaredUrl.href
-              ? { ...rawTwitterbot, url: pair.declaredUrl.href }
+            : pair.fetchUrl.href !== pair.declaredUrl.href && rawTwitterbot.url
+              ? { ...rawTwitterbot, url: toPreviewUrl(rawTwitterbot.url, previewOrigin, page.origin)?.href ?? rawTwitterbot.url }
               : rawTwitterbot;
         return { ...asset, label, twitterbot };
       })
@@ -1459,8 +1466,10 @@ const checkSite = async ({ site, twitter, url }, { expectNoindex = false } = {})
       warnings.push(`${label} ${targetDesc} returned ${twitterbot.status} to Twitterbot/1.0 (possible bot filter or rate limit).`);
     } else if (twitterbot?.status >= 400) {
       errors.push(`${label} ${targetDesc} returned ${twitterbot.status} to Twitterbot/1.0, so X cannot fetch the card image.`);
-    } else if (twitterbot?.type && !isImageType(twitterbot.type)) {
-      warnings.push(`${label} ${targetDesc} returned ${twitterbot.type} to Twitterbot/1.0 instead of an image.`);
+    } else if (twitterbot?.status && (twitterbot.status < 200 || twitterbot.status >= 300)) {
+      warnings.push(`${label} ${targetDesc} returned HTTP ${twitterbot.status} to Twitterbot/1.0 instead of a 2xx image response.`);
+    } else if (twitterbot?.status && !isImageType(twitterbot.type)) {
+      warnings.push(`${label} ${targetDesc} returned ${twitterbot.type || "untyped"} to Twitterbot/1.0 instead of an image.`);
     }
     const imageUrl = URL.parse(image.url);
     if (

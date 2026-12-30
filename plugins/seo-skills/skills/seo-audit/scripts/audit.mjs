@@ -22,6 +22,7 @@ import {
   googleRules,
   hasNoindexHeader,
   hasNoindexRules,
+  httpUrlOf as urlOf,
   inferPreviewOrigin,
   inspectJsonLd,
   isGeneratedImageRoute,
@@ -50,12 +51,6 @@ const SOURCES = {
 const asArray = (value) => value === undefined ? [] : Array.isArray(value) ? value : [value]
 const textOf = (node) => node.nodeName === '#text' ? node.value : (node.childNodes ?? []).map(textOf).join(' ')
 const compact = (text) => text.replace(/\s+/g, ' ').trim()
-const urlOf = (value, base) => {
-  const url = URL.parse(value, base)
-  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) return null
-  url.hash = ''
-  return url.href
-}
 
 function pageOf(html, url, headers) {
   const nodes = []
