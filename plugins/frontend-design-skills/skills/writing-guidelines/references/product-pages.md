@@ -10,7 +10,8 @@ Lead with what happened or what the reader needs to do. Cut generic greetings, w
 
 Review landing copy against these rules:
 
-- Headline states the outcome in 4 to 7 sharp words, not corporate boilerplate or mechanism jargon (`Fast local search, minus the setup.`, not `Unified Enterprise Search Infrastructure Platform`)
+- Headline states the outcome in 4 to 7 sharp words, not corporate boilerplate, mechanism jargon (`Fast local search, minus the setup.`, not `Unified Enterprise Search Infrastructure Platform`) or flat inventory labels (`Installable plugins for coding agents`)
+- Check the repo description, README and `llms.txt` before writing hero or meta copy so it leads with the product's core promise rather than a secondary option
 - Add a supporting line only when the headline and visual leave open who it is for. Keep it to one crisp sentence, 1 or 2 balanced lines with no single-word orphan line
 - Write in the audience's own lively, direct words, with zero corporate filler or buzzwords. Developer voice is for developer products
 - For section subtitles, keep one only when it states a real reading rule (`Lower is better. Each metric has its own scale.`)
@@ -30,7 +31,7 @@ Review landing copy against these rules:
 ## SEO and share snippets
 
 - Use short `<title>` tags (under 60 characters) and concise meta, OG, and X descriptions (roughly 50 to 120 characters) as truncation cues so search snippets and phones show one complete sentence without clipping
-- Give Open Graph cards one large short headline, the logo and the product visual, with no subtitle, small text or web address
+- Give Open Graph cards one short headline, the logo and a single product visual or unlabelled brand-logo grid, with no eyebrow, subtitle, text-pill roster, fake code mockup, small text or web address
 - Verify current tool, client, model and SDK names and their canonical root domains before publishing examples (never retired or rebranded product names, or stale subdomains)
 
 ## Docs pages

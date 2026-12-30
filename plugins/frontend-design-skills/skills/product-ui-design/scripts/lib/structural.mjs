@@ -42,7 +42,7 @@ import {
   RULE_REMEDIES,
   TW_TOKEN_RE,
 } from "./constants.mjs";
-import { parseLengthPx, splitTopLevel, stripVariantPrefix } from "./css.mjs";
+import { countGridTemplateTracks, isNeutralCssColor, isNoShrinkValue, parseLengthPx, splitTopLevel, stripVariantPrefix } from "./css.mjs";
 import {
   areMutuallyExclusive,
   extractAttrValues,
@@ -274,6 +274,23 @@ function isBesideBrandLockup(pillNode, ancestors, iconSymbols) {
   return Boolean(hasPrevMark && prevIsWordmark);
 }
 
+function hasAnyClass(classes, target) {
+  if (!target?.size) return false;
+  for (const cls of classes) {
+    if (target.has(cls)) return true;
+  }
+  return false;
+}
+
+function isPillShape(node, baseSet, inline) {
+  const isPillComponent = node.tagName === "Badge" || node.tagName === "Chip" || node.tagName === "Pill";
+  const hasExplicitNonPillRadius = [...baseSet].some((b) => /^rounded-(?:none|xs|sm|md|lg|xl|2xl|3xl)$/.test(b));
+  const hasRoundedFull =
+    baseSet.has("rounded-full") ||
+    inline.some((d) => d.prop === "border-radius" && (parseLengthPx(d.value) ?? 0) >= 999);
+  return hasRoundedFull || (isPillComponent && !hasExplicitNonPillRadius);
+}
+
 function checkDecorativeBrandPill(node, ancestors, allNodes, iconSymbols, emit) {
   if (!PILL_TAGS.has(node.tagLow)) return;
   if (isInteractiveElement(node)) return;
@@ -283,12 +300,8 @@ function checkDecorativeBrandPill(node, ancestors, allNodes, iconSymbols, emit) 
 
   const baseSet = getNodeBaseSet(node);
   const inline = getNodeInlineDecls(node);
-  const hasExplicitNonPillRadius = [...baseSet].some((b) => /^rounded-(?:none|xs|sm|md|lg|xl|2xl|3xl)$/.test(b));
-  const hasRoundedFull =
-    baseSet.has("rounded-full") ||
-    inline.some((d) => d.prop === "border-radius" && (parseLengthPx(d.value) ?? 0) >= 999);
   const isPillComponent = node.tagName === "Badge" || node.tagName === "Chip" || node.tagName === "Pill";
-  if (!hasRoundedFull && !(isPillComponent && !hasExplicitNonPillRadius)) return;
+  if (!isPillShape(node, baseSet, inline)) return;
 
   const text = getSubtreeText(node);
   const exprs = getSubtreeExprs(node);
@@ -327,10 +340,11 @@ function checkDecorativeBrandPill(node, ancestors, allNodes, iconSymbols, emit) 
   }
 }
 
-function isSurfaceCard(node) {
+function isSurfaceCard(node, cssCtx) {
   if (isInteractiveElement(node) || node.tagLow === "dl" || node.tagLow === "table") return false;
   if (node.tagName === "Card" || node.tagName === "CardRoot") return true;
   const baseSet = getNodeBaseSet(node);
+  if (hasAnyClass(baseSet, cssCtx?.cardClasses)) return true;
   const inline = getNodeInlineDecls(node);
   const hasCardRadius =
     [...baseSet].some((b) => /^rounded(?:-(?:xs|sm|md|lg|xl|2xl|3xl|\[[^\]]+\]))?$/.test(b)) ||
@@ -441,7 +455,7 @@ function isTextOnlyFeatureCard(card, iconSymbols) {
   return state.blocks >= 2 && state.hasHeadingOrBodyRole;
 }
 
-function checkTextOnlyFeatureGrid(gridNode, iconSymbols, emit) {
+function checkTextOnlyFeatureGrid(gridNode, iconSymbols, cssCtx, emit) {
   if (gridNode.tagLow === "dl" || gridNode.tagLow === "table" || gridNode.tagLow === "thead" || gridNode.tagLow === "tbody") return;
   const baseSet = getNodeBaseSet(gridNode);
   const inline = getNodeInlineDecls(gridNode);
@@ -451,12 +465,13 @@ function checkTextOnlyFeatureGrid(gridNode, iconSymbols, emit) {
   });
   const gridColsDecl = !isMultiColTw ? (inline.find((d) => d.prop === "grid-template-columns")?.value ?? "") : "";
   const isMultiColInline = Boolean(gridColsDecl && countGridTemplateTracks(gridColsDecl) >= 2);
-  if (!isMultiColTw && !isMultiColInline) return;
+  const isMultiColCss = hasAnyClass(baseSet, cssCtx?.gridClasses);
+  if (!isMultiColTw && !isMultiColInline && !isMultiColCss) return;
 
   let textOnlyCount = 0;
   let hasMapTemplate = false;
   for (const child of unwrapFragments(gridNode.children)) {
-    if (!isSurfaceCard(child)) continue;
+    if (!isSurfaceCard(child, cssCtx)) continue;
     if (isTextOnlyFeatureCard(child, iconSymbols)) {
       textOnlyCount++;
       if (child.inMap) hasMapTemplate = true;
@@ -1291,19 +1306,6 @@ function actionRowButtons(container) {
 
 const DATE_INPUT_TYPES = new Set(["date", "month", "time", "datetime-local", "week"]);
 
-function countGridTemplateTracks(value) {
-  const cleaned = value.trim();
-  if (!cleaned || /^(?:none|subgrid)$/i.test(cleaned)) return 0;
-  const tracks = splitTopLevel(cleaned.replace(/\[[^\]]*\]/g, " "), /\s/);
-  if (tracks.length === 1 && /^repeat\(\s*auto-(?:fit|fill)\s*,/i.test(tracks[0])) return 0;
-  let count = 0;
-  for (const track of tracks) {
-    const rep = /^repeat\(\s*(\d+)\s*,([\s\S]+)\)$/i.exec(track);
-    count += rep ? parseInt(rep[1], 10) * Math.max(1, countGridTemplateTracks(rep[2])) : 1;
-  }
-  return count;
-}
-
 function isBaseGridDisplay(classes, inline) {
   const inlineDisplay = inline.findLast((d) => d.prop === "display")?.value?.toLowerCase();
   const hasInlineGrid = inlineDisplay === "grid" || inlineDisplay === "inline-grid";
@@ -1743,7 +1745,156 @@ function checkWordyHelperText(node, ancestors, emit) {
   emit(node.openOffset, "wordy-helper-text", "review", `${words} words of helper text beside a control.`, RULE_REMEDIES["wordy-helper-text"]);
 }
 
-export function scanMarkupStructure(masked, ext, ruleFilter, emit) {
+const TAB_ROLES = new Set(["tab"]);
+const PILL_STATUS_WORDS_RE =
+  /^(?:pro|max|free|plus|team|enterprise|beta|alpha|new|live|draft|active|inactive|pending|connected|disconnected|failed|error|done|ready|synced|paused|archived|open|closed|merged|online|offline|verified|trial|default|optional|required|read only|admin|owner|member|viewer|guest|all|ok)$/i;
+
+function isPlainTextPill(node, iconSymbols) {
+  if (!PILL_TAGS.has(node.tagLow) || node.ownExprs.length > 0 || isInteractiveElement(node)) return false;
+  const baseSet = getNodeBaseSet(node);
+  const inline = getNodeInlineDecls(node);
+  if (!isPillShape(node, baseSet, inline)) return false;
+  let hasBorderOrBg = false;
+  for (const b of baseSet) {
+    if (b === "border" || (/^bg-/.test(b) && !/^bg-(?:transparent|none|white|black|background|surface|inherit|current)$/.test(b))) {
+      hasBorderOrBg = true;
+      break;
+    }
+  }
+  if (!hasBorderOrBg) {
+    hasBorderOrBg = inline.some(
+      (d) => /^(?:border|border-color|background|background-color)$/.test(d.prop) && !/^(?:none|0|transparent)$/i.test(d.value.trim()),
+    );
+  }
+  if (!hasBorderOrBg || isVisualOrIconNode(node, iconSymbols)) return false;
+  if (hasSubtreeTag(node, (d) => d.ownExprs.length > 0 || isInteractiveElement(d) || isVisualOrIconNode(d, iconSymbols))) {
+    return false;
+  }
+  const text = getSubtreeText(node);
+  if (!/^[A-Z]/.test(text) || text.length > 24 || /\d/.test(text) || PILL_STATUS_WORDS_RE.test(text)) return false;
+  return countWords(text) <= 3;
+}
+
+function checkTextPillRoster(node, iconSymbols, emit) {
+  const baseSet = getNodeBaseSet(node);
+  const inline = getNodeInlineDecls(node);
+  if (!isHorizontalFlexAtBase(baseSet, inline)) return;
+  const unwrapped = unwrapFragments(node.children);
+  if (unwrapped.length < 3) return;
+  let hits = 0;
+  for (let i = 0; i < unwrapped.length; i++) {
+    if (hits + (unwrapped.length - i) < 3) return;
+    if (isHiddenAtBase(unwrapped[i])) continue;
+    if (isPlainTextPill(unwrapped[i], iconSymbols) && ++hits >= 3) {
+      emit(
+        node.openOffset,
+        "decorative-brand-pill",
+        "review",
+        "Row of 3 or more text-only rounded pills without icons or logos.",
+        RULE_REMEDIES["decorative-brand-pill"].pillRoster,
+      );
+      return;
+    }
+  }
+}
+
+const EYEBROW_SKIP_ATTR_RE = /\b(?:breadcrumb|date|time|meta|count|version|author|byline|step|nav|status|badge|pill)\b/i;
+const EYEBROW_MUTED_CLASS_RE = /^(?:text-(?:muted|secondary|subtle|zinc|slate|gray|neutral|stone|xs|sm)(?:-[\w/]+)?|opacity-\d+)$/;
+
+function checkPlainEyebrow(headingNode, emit) {
+  if (headingNode.tagLow !== "h1" || !headingNode.parent) return;
+  const siblings = unwrapFragments(headingNode.parent.children).filter((ch) => ch.tagName);
+  const idx = siblings.indexOf(headingNode);
+  if (idx <= 0) return;
+  const prev = siblings[idx - 1];
+  if ((prev.tagLow !== "p" && prev.tagLow !== "span") || prev.ownExprs.length > 0) return;
+  if (EYEBROW_SKIP_ATTR_RE.test(prev.tagText) || isInteractiveElement(prev)) return;
+  if (hasSubtreeTag(prev, (d) => d.ownExprs.length > 0 || isInteractiveElement(d) || d.tagLow === "svg" || MEDIA_TAGS.has(d.tagLow) || isTinyDotElement(d))) {
+    return;
+  }
+  const text = getSubtreeText(prev);
+  if (!text || text.length > 60 || /\d{4}|^\d+\s+|[·•/›]/.test(text)) return;
+  const words = countWords(text);
+  if (words < 2 || words > 8) return;
+  const baseSet = getNodeBaseSet(prev);
+  const inline = getNodeInlineDecls(prev);
+  let isMutedOrEyebrow = /\b(?:eyebrow|kicker|tagline|overline|lead-label|subtitle)\b/i.test(prev.tagText);
+  if (!isMutedOrEyebrow) {
+    for (const b of baseSet) {
+      if (EYEBROW_MUTED_CLASS_RE.test(b)) {
+        isMutedOrEyebrow = true;
+        break;
+      }
+    }
+  }
+  if (!isMutedOrEyebrow) {
+    isMutedOrEyebrow = inline.some((d) => {
+      if (d.prop !== "color") return false;
+      const v = d.value.trim();
+      return /^var\(--(?:muted|secondary|subtle)/i.test(v) || (isNeutralCssColor(v) && /^#[5-9a-f]/i.test(v));
+    });
+  }
+  if (!isMutedOrEyebrow) return;
+  emit(
+    prev.openOffset,
+    "pulsing-kicker-badge",
+    "review",
+    "Plain muted eyebrow sits directly above `<h1>`.",
+    RULE_REMEDIES["pulsing-kicker-badge"].plainEyebrow,
+  );
+}
+
+function hasIconNoShrink(node) {
+  const baseSet = getNodeBaseSet(node);
+  if (baseSet.has("shrink-0") || baseSet.has("flex-none")) return true;
+  const inline = getNodeInlineDecls(node);
+  for (let i = inline.length - 1; i >= 0; i--) {
+    if (isNoShrinkValue(inline[i].prop, inline[i].value)) return true;
+    if (inline[i].prop === "flex-shrink" || inline[i].prop === "flex") return false;
+  }
+  return false;
+}
+
+function checkFlexIconShrink(node, ancestors, iconSymbols, cssCtx, emit) {
+  const isInlineControl =
+    INLINE_CONTROL_TAGS.has(node.tagLow) ||
+    INLINE_CONTROL_COMPONENTS.has(node.tagName) ||
+    INLINE_CONTROL_TRIGGER_RE.test(node.tagName) ||
+    (/\brole\s*=/i.test(node.tagText) && hasNodeRole(node, TAB_ROLES));
+  if (!isInlineControl) return;
+  const baseSet = getNodeBaseSet(node);
+  const inline = getNodeInlineDecls(node);
+  if (!isHorizontalFlexAtBase(baseSet, inline)) return;
+  const hasNowrap =
+    baseSet.has("whitespace-nowrap") ||
+    inline.some((d) => d.prop === "white-space" && /^nowrap$/i.test(d.value.trim())) ||
+    hasAnyClass(baseSet, cssCtx?.nowrapClasses);
+  const parent = ancestors.at(-1);
+  const parentInGrid =
+    Boolean(parent) && (baseGridColumnCount(parent) >= 2 || hasAnyClass(getNodeBaseSet(parent), cssCtx?.gridClasses));
+  if (!hasNowrap && !parentInGrid) return;
+  if (hasAnyClass(baseSet, cssCtx?.iconNoShrinkClasses)) return;
+  const iconNodes = [];
+  const collectIcons = (n) => {
+    for (const ch of n.children) {
+      if (isInlineIconName(ch.tagName, iconSymbols)) iconNodes.push(ch);
+      else if (ch.tagLow !== "svg" && ch.tagLow !== "style" && ch.tagLow !== "script" && !getNodeBaseSet(ch).has("sr-only") && !hasSubtreeVisibleText(ch)) {
+        collectIcons(ch);
+      }
+    }
+  };
+  collectIcons(node);
+  if (iconNodes.length === 0 || iconNodes.every(hasIconNoShrink) || !hasSubtreeVisibleText(node)) return;
+  emit(
+    node.openOffset,
+    "flex-icon-shrink",
+    "review",
+    `Horizontal flex <${node.tagName}> icon can shrink at narrow widths without \`shrink-0\`.`,
+    RULE_REMEDIES["flex-icon-shrink"].tw,
+  );
+}
+
+export function scanMarkupStructure(masked, ext, ruleFilter, emit, cssCtx = null) {
   if (!masked.includes("<")) return;
   const on = (rule) => !ruleFilter || ruleFilter.has(rule);
   const { roots, allNodes } = parseMarkupElements(masked, ext);
@@ -1754,12 +1905,17 @@ export function scanMarkupStructure(masked, ext, ruleFilter, emit) {
     const hidden = hiddenAbove || (on("crowded-row-actions") && hidesRowActions(node));
     const hiddenBase = hiddenBaseAbove || isHiddenAtBase(node);
     if (on("header-legal-link")) checkHeaderLegalLink(node, ancestors, emit);
-    if (on("decorative-brand-pill")) checkDecorativeBrandPill(node, ancestors, allNodes, iconSymbols, emit);
-    if (on("text-only-feature-grid")) checkTextOnlyFeatureGrid(node, iconSymbols, emit);
+    if (on("decorative-brand-pill")) {
+      checkDecorativeBrandPill(node, ancestors, allNodes, iconSymbols, emit);
+      checkTextPillRoster(node, iconSymbols, emit);
+    }
+    if (on("pulsing-kicker-badge")) checkPlainEyebrow(node, emit);
+    if (on("text-only-feature-grid")) checkTextOnlyFeatureGrid(node, iconSymbols, cssCtx, emit);
     if (on("crowded-row-actions") && isListRow(node) && !hidden && !isInsideMenuBodyPath(node, ancestors)) {
       checkRowActions(node, iconSymbols, emit);
     }
     if (on("unaligned-inline-icon")) checkUnalignedFlexControl(node, iconSymbols, emit);
+    if (on("flex-icon-shrink")) checkFlexIconShrink(node, ancestors, iconSymbols, cssCtx, emit);
     if (on("dead-end-notice")) checkDeadEndNotice(node, ancestors, emit);
     if (on("wordy-helper-text")) checkWordyHelperText(node, ancestors, emit);
     if (on("tight-label-box")) checkTightLabelBox(node, ancestors, emit, hiddenBaseAbove);

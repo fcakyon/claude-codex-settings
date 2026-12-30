@@ -267,6 +267,7 @@ export function Landing() {
     "text-only-feature-grid",
     "crowded-row-actions",
     "unaligned-inline-icon",
+    "flex-icon-shrink",
     "detached-account-logout",
     "dead-end-notice",
     "wordy-helper-text",
@@ -1803,6 +1804,77 @@ test("version-in-copy flags update messages that name a version", (t) => {
     "Update.swift": 'LabeledContent("Version \\(version) is ready")\nText("Alim \\(version)")\n',
   }, { rules: ["version-in-copy"] });
   assert.deepEqual(findings.map((f) => `${path.basename(f.file)}:${f.line}`).sort(), ["Bad.tsx:2", "Bad.tsx:3", "Bad.tsx:4", "Update.swift:1"]);
+});
+
+test("taste-aligned rules catch plain eyebrows, pill rosters, shrinking flex icons, wide CSS grids, mobile nowrap, and plain-CSS text card grids", (t) => {
+  const { findings } = runAudit(t, {
+    "styles.css": `
+.wide-grid { display: grid; grid-template-columns: 46px 170px minmax(240px, 1.5fr) minmax(150px, 0.75fr) 112px; }
+.safe-grid { display: grid; grid-template-columns: 36px minmax(120px, 160px) minmax(180px, 1.5fr) minmax(120px, 0.75fr) 112px; }
+.scroll-grid { display: grid; grid-template-columns: 200px 200px 200px 200px; overflow-x: auto; }
+.feature-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.feature-card { border: 1px solid #ddd; border-radius: 12px; background: #fff; }
+.fixed-tab svg { flex: 0 0 auto; }
+@media (max-width: 760px) {
+  .bad-tab { flex-direction: row; white-space: nowrap; }
+  .ellipsis-tab { white-space: nowrap; text-overflow: ellipsis; }
+  .fixed-tab { flex-direction: row; }
+}
+`,
+    "Hero.tsx": `
+export function Hero() {
+  return (
+    <section>
+      <p className="text-sm text-muted">Battle-tested skills, plugins &amp; settings</p>
+      <h1>Teach your AI agent how to ship.</h1>
+      <div className="flex gap-2">
+        <span className="rounded-full border px-3">Claude Code</span>
+        <span className="rounded-full border px-3">Codex</span>
+        <span className="rounded-full border px-3">Antigravity</span>
+      </div>
+      <div className="flex gap-2">
+        <span className="rounded-full border px-3">Pro</span>
+        <span className="rounded-full border px-3">Active</span>
+        <span className="rounded-full border px-3">Pending</span>
+      </div>
+      <div className="flex gap-2">
+        <span className="rounded-full border px-3"><Logo />Claude</span>
+        <span className="rounded-full border px-3"><Logo />Codex</span>
+        <span className="rounded-full border px-3"><Logo />Antigravity</span>
+      </div>
+    </section>
+  );
+}
+`,
+    "Controls.tsx": `
+export function Controls() {
+  return (
+    <div className="grid grid-cols-2">
+      <button className="inline-flex items-center gap-2 whitespace-nowrap"><Icon /><span>Claude Code</span></button>
+      <button className="inline-flex items-center gap-2 whitespace-nowrap"><Icon className="shrink-0" /><span>Codex</span></button>
+    </div>
+  );
+}
+`,
+    "CssGrid.astro": `
+<div class="feature-grid">
+  <div class="feature-card"><h2>One</h2><p>Plain copy only.</p></div>
+  <div class="feature-card"><h2>Two</h2><p>Plain copy only.</p></div>
+</div>
+`,
+  });
+  assert.deepEqual(
+    findings.map((f) => `${path.basename(f.file)}:${f.line}:${f.rule}`),
+    [
+      "Controls.tsx:5:flex-icon-shrink",
+      "CssGrid.astro:2:text-only-feature-grid",
+      "Hero.tsx:5:pulsing-kicker-badge",
+      "Hero.tsx:7:decorative-brand-pill",
+      "styles.css:2:tight-label-box",
+      "styles.css:9:flex-icon-shrink",
+      "styles.css:9:tight-label-box",
+    ],
+  );
 });
 
 test("narrowed exemptions still flag real stripes and card zooms", (t) => {

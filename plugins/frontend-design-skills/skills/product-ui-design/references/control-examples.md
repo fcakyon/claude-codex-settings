@@ -1648,3 +1648,42 @@ Top-align split hero columns beside variable-height tabbed previews, keep all pa
   </div>
 </div>
 ```
+
+## Bad vs good: tool switchers and docs subpages
+
+Docs and catalog pages feel dull when flat rounded pills sit over bare `<pre>` blocks and plain headings. Set subpages on a lightly tinted canvas with elevated surface cards, replace rounded pill tabs with logo-led tiles whose active state anchors to the terminal ink, give icons `flex: 0 0 auto` so labels wrap at `320px`, and put commands under a named dark header bar with Copy/Copied feedback. Keep menu paths bold per `writing-guidelines/references/product-pages.md`.
+
+```css
+/* Bad: flat pills, monochrome shrinking icons, nowrap clips or collapses icons at 320px */
+.tab-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.tab { border-radius: 999px; border: 1px solid var(--border); padding: 0 12px; white-space: nowrap; }
+
+/* Good: tinted canvas, elevated card, logo tiles with unshrunk icons, wrapping labels on narrow screens */
+.subpage { background: var(--canvas); }
+.install-card { border: 1px solid var(--border); border-radius: 20px; background: var(--surface); box-shadow: var(--lift); }
+.tool-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 6px; padding: 6px; background: var(--surface-hover); }
+.tool-tab svg { flex: 0 0 auto; }
+.tool-tab.is-active { background: var(--terminal); color: var(--terminal-text); }
+@media (max-width: 760px) {
+  .tool-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tool-tab { padding: 8px 10px; line-height: 1.2; }
+}
+```
+
+```html
+<!-- Bad: bare command block -->
+<pre><code>claude plugin marketplace add org/repo</code></pre>
+
+<!-- Good: named terminal header bar with Copy/Copied feedback and bold UI path -->
+<div class="command">
+  <div class="command-bar">
+    <span>Terminal</span>
+    <button class="copy-button" type="button">Copy</button>
+  </div>
+  <pre><code>claude plugin marketplace add org/repo</code></pre>
+</div>
+<aside class="desktop-callout">
+  <h3>Desktop app</h3>
+  <p>Select <strong>+</strong> beside the prompt, then <strong>Plugins</strong> and <strong>Add plugin</strong>.</p>
+</aside>
+```

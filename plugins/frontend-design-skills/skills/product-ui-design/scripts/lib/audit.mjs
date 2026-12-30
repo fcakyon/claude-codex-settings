@@ -6,6 +6,7 @@ import path from "node:path";
 import {
   BARE_UTILITY_RE,
   CODE_EXTS,
+  CSS_EXTS,
   EMOJI_RE,
   JS_EXTS,
   MARKUP_EXTS,
@@ -17,6 +18,7 @@ import {
   SKIP_DIRS,
   STICKY_TAG_RE,
   STRUCTURAL_RULES,
+  STYLE_TAG_EXTS,
   TACTICAL_KICKER_RE,
   TEST_DIRS,
   TEST_FILE_RE,
@@ -24,8 +26,11 @@ import {
 } from "./constants.mjs";
 import {
   analyzeClassTokens,
+  checkCssResponsiveRisks,
   checkDeclarations,
   checkFixedDescendantTraps,
+  collectCssContext,
+  createCssContext,
   getCssSegments,
   isNeutralCssColor,
   parseCssBlocks,
@@ -258,11 +263,30 @@ function checkSvgFile(masked, emit) {
   }
 }
 
-function checkFile(file, src, ruleFilter, findings) {
+function collectProjectCssContext(files, ruleFilter) {
+  const ctx = createCssContext();
+  const cache = new Map();
+  for (const file of files) {
+    const ext = path.extname(file).toLowerCase();
+    if (!CSS_EXTS.has(ext) && (!STYLE_TAG_EXTS.has(ext) || ext === ".svg")) continue;
+    const src = fs.readFileSync(file, "utf8");
+    if (isMinifiedSource(src)) continue;
+    if (!CSS_EXTS.has(ext) && !/<style\b/i.test(src)) continue;
+    const masked = maskSource(src, ext);
+    const segmentBlocks = getCssSegments(masked, ext).map((segment) =>
+      parseCssBlocks(segment.text, segment.offset, { includeTopLevel: segment.includeTopLevel }),
+    );
+    for (const blocks of segmentBlocks) collectCssContext(blocks, ctx, ruleFilter);
+    cache.set(file, { src, masked, segmentBlocks });
+  }
+  return { cssCtx: ctx, cache };
+}
+
+function checkFile(file, src, ruleFilter, findings, cssCtx, cached = null) {
   if (isMinifiedSource(src)) return findings;
   const ext = path.extname(file).toLowerCase();
   const navLinks = MARKUP_EXTS.has(ext) && /<nav[\s>]/i.test(src) ? new Set() : null;
-  const masked = maskSource(src, ext, navLinks);
+  const masked = cached && !navLinks ? cached.masked : maskSource(src, ext, navLinks);
   const seen = new Set();
   let lineStarts = null;
 
@@ -286,16 +310,23 @@ function checkFile(file, src, ruleFilter, findings) {
     });
   };
 
-  for (const segment of getCssSegments(masked, ext)) {
-    const blocks = parseCssBlocks(segment.text, segment.offset, { includeTopLevel: segment.includeTopLevel });
+  const segmentBlocks = cached
+    ? cached.segmentBlocks
+    : getCssSegments(masked, ext).map((segment) =>
+        parseCssBlocks(segment.text, segment.offset, { includeTopLevel: segment.includeTopLevel }),
+      );
+  for (const blocks of segmentBlocks) {
     for (const block of blocks) checkDeclarations(block.decls, { selector: block.selector }, emit);
     if (!ruleFilter || ruleFilter.has("layout-containment-trap")) checkFixedDescendantTraps(blocks, emit);
+    if (!ruleFilter || ruleFilter.has("tight-label-box") || ruleFilter.has("flex-icon-shrink")) {
+      checkCssResponsiveRisks(blocks, cssCtx, ruleFilter, emit);
+    }
   }
 
   if (MARKUP_EXTS.has(ext)) {
     scanMarkupTags(masked, ext, navLinks, emit);
     if (!ruleFilter || [...STRUCTURAL_RULES].some((r) => ruleFilter.has(r))) {
-      scanMarkupStructure(masked, ext, ruleFilter, emit);
+      scanMarkupStructure(masked, ext, ruleFilter, emit, cssCtx);
     }
   }
   if (MARKUP_EXTS.has(ext) || ext === ".swift") {
@@ -340,9 +371,12 @@ function collectFiles(root, includeTests) {
 export function audit({ paths = ["."], rules = null, includeTests = false } = {}) {
   const ruleFilter = rules ? new Set(rules) : null;
   const files = [...new Set(paths.flatMap((p) => collectFiles(p, includeTests)))].sort();
+  const needCssCtx = !ruleFilter || ruleFilter.has("text-only-feature-grid") || ruleFilter.has("flex-icon-shrink");
+  const { cssCtx, cache } = needCssCtx ? collectProjectCssContext(files, ruleFilter) : { cssCtx: null, cache: null };
   const findings = [];
   for (const file of files) {
-    checkFile(file, fs.readFileSync(file, "utf8"), ruleFilter, findings);
+    const cached = cache?.get(file) ?? null;
+    checkFile(file, cached ? cached.src : fs.readFileSync(file, "utf8"), ruleFilter, findings, cssCtx, cached);
   }
   findings.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule));
   return { files: files.length, findings };

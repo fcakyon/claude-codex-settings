@@ -17,6 +17,7 @@ export const RULES = [
   "crowded-row-actions",
   "tight-label-box",
   "unaligned-inline-icon",
+  "flex-icon-shrink",
   "detached-account-logout",
   "dead-end-notice",
   "wordy-helper-text",
@@ -155,6 +156,7 @@ export const STRUCTURAL_RULES = new Set([
   "crowded-row-actions",
   "tight-label-box",
   "unaligned-inline-icon",
+  "flex-icon-shrink",
   "detached-account-logout",
   "dead-end-notice",
   "wordy-helper-text",
@@ -310,6 +312,10 @@ export const RULE_REMEDIES = {
       suggestion: "Needs human context: drop a kicker that repeats its heading. Keep numbers and labels that orient the user.",
       example: '<h2 className="text-2xl font-semibold tracking-tight">Concrete product outcome</h2>',
     },
+    plainEyebrow: {
+      suggestion: "Needs human context: remove a plain muted eyebrow above `<h1>` when the headline can stand on its own.",
+      example: '<h1 className="text-4xl font-semibold tracking-tight text-foreground">Teach your AI agent how to ship.</h1>',
+    },
   },
   "gradient-text": {
     suggestion: "Needs human context: use solid high-contrast foreground text on headlines and reserve accent color for interactive actions.",
@@ -358,6 +364,10 @@ export const RULE_REMEDIES = {
       suggestion: "Needs human context: remove decorative rounded pill badges beside the brand logo in `<header>`. Keep only interactive controls or state that changes the user's next action.",
       example: '<a href="/" className="inline-flex items-center gap-2 font-semibold"><BrandMark className="size-6" /><span>Product</span></a>',
     },
+    pillRoster: {
+      suggestion: "Needs human context: replace a row of text-only rounded pills naming tools or models with unlabelled full-color brand logos.",
+      example: '<div className="flex items-center gap-4"><ClaudeLogo /><CodexLogo /><AntigravityLogo /></div>',
+    },
   },
   "text-only-feature-grid": {
     suggestion: "Needs human context: replace the multi-box text card grid with one compact interactive product surface, structured table, or live UI component instead of marketing copy.",
@@ -388,6 +398,14 @@ export const RULE_REMEDIES = {
       suggestion: "Start narrow date, month, and time grids at 1 column (`grid-cols-1 sm:grid-cols-2`) with `min-w-0` so native iOS controls fit without overflowing or overlapping adjacent columns.",
       example: '<div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><label className="min-w-0">Start<input type="month" className="w-full min-w-0" /></label></div>',
     },
+    cssGrid: {
+      suggestion: "Use `minmax()` minimums or drop fixed track widths so the grid fits narrow desktop panels without clipping the last column.",
+      example: "grid-template-columns: 36px minmax(120px, 160px) minmax(180px, 1.5fr) minmax(120px, 0.75fr) 112px;",
+    },
+    mobileNowrap: {
+      suggestion: "Let mobile tab or button labels wrap (or add `text-overflow: ellipsis` or `overflow-x: auto`) so narrow screens do not clip or collapse icons.",
+      example: "@media (max-width: 760px) { .tool-tab { padding: 8px 10px; line-height: 1.2; } }",
+    },
   },
   "layout-containment-trap": {
     css: {
@@ -414,6 +432,16 @@ export const RULE_REMEDIES = {
   "unaligned-inline-icon": {
     suggestion: "Needs human context: add `items-center` (or `align-items: center`) to horizontal flex controls pairing an icon or logo with text.",
     example: '<button type="button" className="inline-flex items-center gap-2"><SearchIcon className="size-4" /> Search</button>',
+  },
+  "flex-icon-shrink": {
+    tw: {
+      suggestion: "Needs human context: add `shrink-0` to the icon and let the label wrap so narrow viewports (`320px`) do not collapse the icon.",
+      example: '<button type="button" className="inline-flex items-center gap-2"><ToolIcon className="size-5 shrink-0" aria-hidden="true" /><span>Tool name</span></button>',
+    },
+    css: {
+      suggestion: "Needs human context: prevent icons inside flex buttons or tabs from shrinking under `nowrap` or narrow grid columns.",
+      example: ".tool-tab svg { flex: 0 0 auto; }",
+    },
   },
   "version-in-copy": {
     suggestion: "Name the action alone. Keep the version in About and diagnostics.",
