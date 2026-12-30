@@ -2417,9 +2417,8 @@ const stripTopLevelSuffix = (text, stopChar) => splitBalancedTopLevel(text, stop
 
 const EXCL_CLASSNAME = 1;
 const EXCL_CLASS = 2;
-const EXCL_CLASS_LIST = 4;
-const EXCL_STYLE = 8;
-const EXCL_HIDDEN = 16;
+const EXCL_STYLE = 4;
+const EXCL_HIDDEN = 8;
 
 function parseDestructuredProps(body, out) {
   let exclMask = 0;
@@ -2442,7 +2441,8 @@ function parseDestructuredProps(body, out) {
     const alias = m[4] ?? key;
     if (CLASS_PROP_NAMES.has(key)) {
       out.classProps.add(alias);
-      exclMask |= key === "className" ? EXCL_CLASSNAME : key === "class" ? EXCL_CLASS : EXCL_CLASS_LIST;
+      if (key === "className") exclMask |= EXCL_CLASSNAME;
+      else if (key === "class") exclMask |= EXCL_CLASS;
     } else if (STYLE_PROP_NAMES.has(key)) {
       out.styleProps.add(alias);
       exclMask |= EXCL_STYLE;
@@ -2512,7 +2512,7 @@ const exprIsBarePropRef = (expr, matcher) => Boolean(matcher.bare?.test(stripOut
 const exprRefsProp = (expr, matcher) => Boolean(matcher.ref?.test(stripStringLiterals(expr)));
 
 function extractComponentProps(paramText, bodyPrelude, ext) {
-  const classExclMask = JS_EXTS.has(ext) ? EXCL_CLASSNAME : ext === ".astro" ? EXCL_CLASS | EXCL_CLASS_LIST : EXCL_CLASS;
+  const classExclMask = JS_EXTS.has(ext) ? EXCL_CLASSNAME : EXCL_CLASS;
   const out = { wholeProps: new Set(), classProps: new Set(), styleProps: new Set(), hiddenProps: new Set(), restExcluded: null, classExclMask, _sig: "", _matchers: null };
   if (JS_EXTS.has(ext) && paramText) {
     const firstRaw = splitBalancedTopLevel(paramText, ",")[0] ?? "";
@@ -2603,7 +2603,7 @@ function scanTagForwarding(tagText, propInfo) {
         const restName = stripOuterParens(entry.expr.slice(3));
         if (propInfo.wholeProps.has(restName)) {
           const excl = propInfo.restExcluded?.get(restName) ?? 0;
-          if ((excl & propInfo.classExclMask) !== propInfo.classExclMask) classForward = "replace";
+          if (!(excl & propInfo.classExclMask)) classForward = "replace";
           if (!(excl & EXCL_STYLE)) styleForward = "replace";
           if (!(excl & EXCL_HIDDEN)) hiddenOverridable = true;
         }

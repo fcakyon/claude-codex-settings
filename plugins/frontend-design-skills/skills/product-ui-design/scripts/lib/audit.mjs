@@ -533,7 +533,7 @@ function expandCssGraph(rootEdge, cssState) {
     if (visiting.has(edge.file)) return nodes.get(key) ?? null;
     const existing = nodes.get(key);
     if (existing) return existing;
-    if (visitsByFile.has(edge.file) && nodes.size >= MAX_EXPAND_NODES) {
+    if (visitsByFile.has(edge.file) && nodes.size - visitsByFile.size >= MAX_EXPAND_NODES) {
       overflowed = true;
       return null;
     }

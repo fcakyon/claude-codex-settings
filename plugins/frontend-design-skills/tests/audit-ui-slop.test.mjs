@@ -3034,6 +3034,34 @@ export function Use() { return (<div>
 </div>); }`,
   }, { rules: ["flex-icon-shrink"] });
   assert.deepEqual(findingKeys(classExclRes), ["Use.tsx:5:flex-icon-shrink"]);
+
+  // 5. 508 unrelated unique imports do not force lossy traversal on 3 variants of one reset sheet
+  const manyUnique = {};
+  const uniqueImports = [];
+  for (let i = 0; i < 508; i++) {
+    manyUnique[`u${i}.css`] = `.u${i} { color: red; }`;
+    uniqueImports.push(`@import "u${i}.css";`);
+  }
+  manyUnique["base.css"] = `.r508 svg { flex-shrink: 0; }`;
+  manyUnique["reset.css"] = `.r508 svg { flex-shrink: 1; }`;
+  manyUnique["entry.css"] = `${uniqueImports.join("\n")}\n@import "base.css";\n@import "reset.css" (min-width: 1000px);\n@import "reset.css" (width: 320px);\n@import "reset.css" (min-width: 1001px);`;
+  manyUnique["index.html"] = `<head><link rel="stylesheet" href="entry.css"></head><body><button class="flex items-center whitespace-nowrap r508"><svg /><span>R</span></button></body>`;
+  assert.deepEqual(findingKeys(runAudit(t, manyUnique, { rules: ["flex-icon-shrink"] })), ["index.html:1:flex-icon-shrink"]);
+
+  // 6. Multiline quoted attribute text mentioning type=module does not mark a classic script as a module
+  const multilineScriptRes = runAudit(t, {
+    "protect.css": `.ml2 svg { flex-shrink: 0; }`,
+    "main.ts": `import "./protect.css";\nexport const ok = true;`,
+    "index.html": `<head></head><body><button class="flex items-center whitespace-nowrap ml2"><svg /><span>M</span></button><script data-desc="line 1\ntype=module" src="./main.ts"></script></body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(multilineScriptRes), ["index.html:1:flex-icon-shrink"]);
+
+  // 7. Astro icon stripping class from Astro.props blocks caller class forwarding through rest props
+  const astroExclRes = runAudit(t, {
+    "Icon.astro": `---\nconst { class: cls, ...rest } = Astro.props;\n---\n<svg {...rest} />`,
+    "Use.astro": `---\nimport Icon from "./Icon.astro";\n---\n<button class="flex items-center whitespace-nowrap"><Icon class="shrink-0" /><span>A</span></button>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(astroExclRes), ["Use.astro:4:flex-icon-shrink"]);
 });
 
 test("--rule pulsing-kicker-badge runs plain eyebrow checks in isolation", (t) => {

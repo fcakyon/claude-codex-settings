@@ -357,7 +357,7 @@ export function scanTagAttrs(tagText, onEntry) {
       while (i < tagText.length && isTagSpace(tagText.charCodeAt(i))) i++;
       const vch = tagText[i];
       if (vch === '"' || vch === "'") {
-        const end = skipQuoted(tagText, i, { stopOnNewline: true });
+        const end = skipQuoted(tagText, i);
         valKind = "quoted";
         value = tagText.slice(i + 1, tagText[end - 1] === vch ? end - 1 : end);
         i = end;
