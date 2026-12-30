@@ -262,33 +262,18 @@ function checkSvgFile(masked, emit) {
   }
 }
 
-function collectProjectCssContext(files, ruleFilter) {
-  const ctx = createCssContext();
-  const cache = new Map();
-  for (const file of files) {
-    const ext = path.extname(file).toLowerCase();
-    if (!CSS_EXTS.has(ext)) continue;
-    const src = fs.readFileSync(file, "utf8");
-    if (isMinifiedSource(src)) continue;
-    const masked = maskSource(src, ext);
-    const segmentBlocks = getCssSegments(masked, ext).map((segment) =>
-      parseCssBlocks(segment.text, segment.offset, { includeTopLevel: segment.includeTopLevel }),
-    );
-    for (const blocks of segmentBlocks) collectCssContext(blocks, ctx, ruleFilter);
-    cache.set(file, { src, masked, segmentBlocks });
-  }
-  return { cssCtx: ctx, cache };
-}
+const CSS_MODULE_RE = /\.module\.(?:css|scss|less)$/i;
 
-function checkFile(file, src, ruleFilter, findings, cssCtx, cached = null) {
+function checkFile(file, src, ruleFilter, findings, cssCtx, iconTracker = null) {
   if (isMinifiedSource(src)) return findings;
   const ext = path.extname(file).toLowerCase();
+  const isCss = CSS_EXTS.has(ext);
   const navLinks = MARKUP_EXTS.has(ext) && /<nav[\s>]/i.test(src) ? new Set() : null;
-  const masked = cached && !navLinks ? cached.masked : maskSource(src, ext, navLinks);
+  const masked = maskSource(src, ext, navLinks);
   const seen = new Set();
   let lineStarts = null;
 
-  const emit = (offset, rule, confidence, problem, remedy) => {
+  const emit = (offset, rule, confidence, problem, remedy, meta = null) => {
     if (ruleFilter && !ruleFilter.has(rule)) return;
     lineStarts ??= buildLineStarts(src);
     const line = lineFromStarts(lineStarts, offset);
@@ -296,7 +281,7 @@ function checkFile(file, src, ruleFilter, findings, cssCtx, cached = null) {
     const key = `${line}:${rule}`;
     if (seen.has(key)) return;
     seen.add(key);
-    findings.push({
+    const finding = {
       file,
       line,
       rule,
@@ -305,20 +290,27 @@ function checkFile(file, src, ruleFilter, findings, cssCtx, cached = null) {
       problem,
       suggestion: remedy.suggestion,
       example: remedy.example,
-    });
+    };
+    findings.push(finding);
+    if (meta?.deferIconNames && iconTracker) {
+      iconTracker.pending.push({ finding, iconNames: meta.deferIconNames });
+    }
   };
 
-  const segmentBlocks = cached
-    ? cached.segmentBlocks
-    : getCssSegments(masked, ext).map((segment) =>
-        parseCssBlocks(segment.text, segment.offset, { includeTopLevel: segment.includeTopLevel }),
-      );
-  const scanMarkup = MARKUP_EXTS.has(ext) && masked.includes("<");
+  const segmentBlocks = getCssSegments(masked, ext).map((segment) =>
+    parseCssBlocks(segment.text, segment.offset, { includeTopLevel: segment.includeTopLevel }),
+  );
   let cssLayers = cssCtx ? [cssCtx] : [];
-  if (!cached && segmentBlocks.length > 0 && cssCtx && scanMarkup) {
-    const localCssCtx = createCssContext();
-    for (const blocks of segmentBlocks) collectCssContext(blocks, localCssCtx, ruleFilter);
-    if (localCssCtx.base.size || localCssCtx.mobile.size) cssLayers = [cssCtx, localCssCtx];
+  if (cssCtx && segmentBlocks.length > 0) {
+    if (isCss) {
+      if (!CSS_MODULE_RE.test(file)) {
+        for (const blocks of segmentBlocks) collectCssContext(blocks, cssCtx, ruleFilter);
+      }
+    } else if (MARKUP_EXTS.has(ext) && masked.includes("<")) {
+      const localCssCtx = createCssContext();
+      for (const blocks of segmentBlocks) collectCssContext(blocks, localCssCtx, ruleFilter);
+      if (localCssCtx.classes.size || localCssCtx.icons.size) cssLayers = [cssCtx, localCssCtx];
+    }
   }
   for (const blocks of segmentBlocks) {
     for (const block of blocks) checkDeclarations(block.decls, { selector: block.selector }, emit);
@@ -329,7 +321,7 @@ function checkFile(file, src, ruleFilter, findings, cssCtx, cached = null) {
   if (MARKUP_EXTS.has(ext)) {
     scanMarkupTags(masked, ext, navLinks, emit);
     if (!ruleFilter || [...STRUCTURAL_RULES].some((r) => ruleFilter.has(r))) {
-      scanMarkupStructure(masked, ext, ruleFilter, emit, cssLayers);
+      scanMarkupStructure(masked, ext, ruleFilter, emit, cssLayers, iconTracker, file);
     }
   }
   if (MARKUP_EXTS.has(ext) || ext === ".swift") {
@@ -370,16 +362,61 @@ function collectFiles(root, includeTests) {
   return files;
 }
 
+function isIconCompProtected(iconDefs, name, callerFile) {
+  const defs = iconDefs.get(name);
+  if (!defs?.length) return false;
+  let sameProtected = true;
+  let hasSame = false;
+  const callerDir = path.dirname(callerFile).split(path.sep);
+  let bestLen = -1;
+  let bestProtected = true;
+  let hasExported = false;
+  for (const d of defs) {
+    if (d.file === callerFile) {
+      hasSame = true;
+      sameProtected = sameProtected && d.isProtected;
+      continue;
+    }
+    if (!d.exported) continue;
+    hasExported = true;
+    d.dirParts ??= path.dirname(d.file).split(path.sep);
+    let shared = 0;
+    while (shared < callerDir.length && shared < d.dirParts.length && callerDir[shared] === d.dirParts[shared]) shared++;
+    if (shared > bestLen) {
+      bestLen = shared;
+      bestProtected = d.isProtected;
+    } else if (shared === bestLen) {
+      bestProtected = bestProtected && d.isProtected;
+    }
+  }
+  if (hasSame) return sameProtected;
+  return hasExported && bestProtected;
+}
+
 /** Audit UI sources under `paths` for AI-slop patterns and return structured findings. */
 export function audit({ paths = ["."], rules = null, includeTests = false } = {}) {
   const ruleFilter = rules ? new Set(rules) : null;
   const files = [...new Set(paths.flatMap((p) => collectFiles(p, includeTests)))].sort();
   const needCssCtx = !ruleFilter || ruleFilter.has("text-only-feature-grid") || ruleFilter.has("flex-icon-shrink");
-  const { cssCtx, cache } = needCssCtx ? collectProjectCssContext(files, ruleFilter) : { cssCtx: null, cache: null };
-  const findings = [];
+  const cssCtx = needCssCtx ? createCssContext() : null;
+  const iconTracker = !ruleFilter || ruleFilter.has("flex-icon-shrink") ? { protectedComps: new Map(), pending: [] } : null;
+  const cssFiles = [];
+  const otherFiles = [];
   for (const file of files) {
-    const cached = cache?.get(file) ?? null;
-    checkFile(file, cached ? cached.src : fs.readFileSync(file, "utf8"), ruleFilter, findings, cssCtx, cached);
+    (CSS_EXTS.has(path.extname(file).toLowerCase()) ? cssFiles : otherFiles).push(file);
+  }
+  let findings = [];
+  for (const file of [...cssFiles, ...otherFiles]) {
+    checkFile(file, fs.readFileSync(file, "utf8"), ruleFilter, findings, cssCtx, iconTracker);
+  }
+  if (iconTracker?.pending.length) {
+    const suppressed = new Set();
+    for (const { finding, iconNames } of iconTracker.pending) {
+      if (iconNames.every((name) => isIconCompProtected(iconTracker.protectedComps, name, finding.file))) {
+        suppressed.add(finding);
+      }
+    }
+    if (suppressed.size) findings = findings.filter((f) => !suppressed.has(f));
   }
   findings.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule));
   return { files: files.length, findings };

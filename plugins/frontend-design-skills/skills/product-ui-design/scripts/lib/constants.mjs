@@ -366,7 +366,7 @@ export const RULE_REMEDIES = {
       example: '<a href="/" className="inline-flex items-center gap-2 font-semibold"><BrandMark className="size-6" /><span>Product</span></a>',
     },
     pillRoster: {
-      suggestion: "Needs human context: replace a row of text-only rounded pills naming tools or models with unlabelled full-color brand logos.",
+      suggestion: "Needs human context: replace rows of text-only rounded pills with unlabelled full-color brand logos when naming tools or models, or plain text or a list for categories.",
       example: '<div className="flex items-center gap-4"><ClaudeLogo /><CodexLogo /><AntigravityLogo /></div>',
     },
   },

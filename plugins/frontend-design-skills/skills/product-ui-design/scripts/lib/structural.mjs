@@ -12,6 +12,7 @@ import {
   INLINE_CONTROL_TAGS,
   INLINE_CONTROL_TRIGGER_RE,
   INTERACTIVE_PROP_RE,
+  JS_EXTS,
   KPI_EXPR_RE,
   KPI_LITERAL_RE,
   LABEL_BOX_CLASS_GROUPS,
@@ -42,7 +43,22 @@ import {
   RULE_REMEDIES,
   TW_TOKEN_RE,
 } from "./constants.mjs";
-import { countGridTemplateTracks, isNeutralCssColor, parseLengthPx, resolveNoShrinkDecls, splitTopLevel, stripVariantPrefix } from "./css.mjs";
+import {
+  appendContextEntry,
+  countGridTemplateTracks,
+  DESKTOP_CSS_WIDTH,
+  isCardSurfaceDecl,
+  isCssMultiColGrid,
+  isCssSurfaceCard,
+  isNeutralCssColor,
+  MOBILE_CSS_WIDTH,
+  parseLengthPx,
+  pickWinningProp,
+  resolveCssClassDecls,
+  resolveNoShrinkDecls,
+  splitTopLevel,
+  stripVariantPrefix,
+} from "./css.mjs";
 import {
   areMutuallyExclusive,
   extractAttrValues,
@@ -274,35 +290,6 @@ function isBesideBrandLockup(pillNode, ancestors, iconSymbols) {
   return Boolean(hasPrevMark && prevIsWordmark);
 }
 
-function getSingleCssClassProp(cls, cssLayers, prop) {
-  let value;
-  for (const tier of ["base", "mobile"]) {
-    for (const ctx of cssLayers) {
-      const found = ctx[tier].get(cls)?.[prop];
-      if (found !== undefined) value = found;
-    }
-  }
-  return value;
-}
-
-function hasCssFlag(classes, cssLayers, flag) {
-  if (!cssLayers?.length) return false;
-  for (const cls of classes) {
-    if (getSingleCssClassProp(cls, cssLayers, flag) === true) return true;
-  }
-  return false;
-}
-
-function getCssClassProp(classes, cssLayers, prop) {
-  if (!cssLayers?.length) return undefined;
-  let value;
-  for (const cls of classes) {
-    const found = getSingleCssClassProp(cls, cssLayers, prop);
-    if (found !== undefined) value = found;
-  }
-  return value;
-}
-
 function isPillShape(node, baseSet, inline) {
   const isPillComponent = node.tagName === "Badge" || node.tagName === "Chip" || node.tagName === "Pill";
   const hasExplicitNonPillRadius = [...baseSet].some((b) => /^rounded-(?:none|xs|sm|md|lg|xl|2xl|3xl)$/.test(b));
@@ -361,11 +348,11 @@ function checkDecorativeBrandPill(node, ancestors, allNodes, iconSymbols, emit) 
   }
 }
 
-function isSurfaceCard(node, cssCtx) {
+function isSurfaceCard(node, cssLayers) {
   if (isInteractiveElement(node) || node.tagLow === "dl" || node.tagLow === "table") return false;
   if (node.tagName === "Card" || node.tagName === "CardRoot") return true;
   const baseSet = getNodeBaseSet(node);
-  if (hasCssFlag(baseSet, cssCtx, "card")) return true;
+  if (isCssSurfaceCard(resolveCssClassDecls(baseSet, cssLayers, DESKTOP_CSS_WIDTH))) return true;
   const inline = getNodeInlineDecls(node);
   const hasCardRadius =
     [...baseSet].some((b) => /^rounded(?:-(?:xs|sm|md|lg|xl|2xl|3xl|\[[^\]]+\]))?$/.test(b)) ||
@@ -383,9 +370,7 @@ function isSurfaceCard(node, cssCtx) {
   );
   const hasShadow = [...baseSet].some((b) => /^shadow(?:-(?:2xs|xs|sm|md|lg|xl|2xl|inner|\[[^\]]+\]))?$/.test(b));
   const hasRing = [...baseSet].some((b) => /^ring(?:-(?:1|2|inset|[a-z]+(?:-\d+)?(?:\/\d+)?))?$/.test(b));
-  const hasInlineSurface = inline.some((d) =>
-    /^(?:border|border-color|background|background-color|box-shadow)$/.test(d.prop) && !/^(?:none|0|transparent)$/i.test(d.value.trim()),
-  );
+  const hasInlineSurface = inline.some(isCardSurfaceDecl);
   return hasBorder || hasBg || hasShadow || hasRing || hasInlineSurface;
 }
 
@@ -486,7 +471,7 @@ function checkTextOnlyFeatureGrid(gridNode, iconSymbols, cssCtx, emit) {
   });
   const gridColsDecl = !isMultiColTw ? (inline.find((d) => d.prop === "grid-template-columns")?.value ?? "") : "";
   const isMultiColInline = Boolean(gridColsDecl && countGridTemplateTracks(gridColsDecl) >= 2);
-  const isMultiColCss = hasCssFlag(baseSet, cssCtx, "grid");
+  const isMultiColCss = isCssMultiColGrid(resolveCssClassDecls(baseSet, cssCtx, DESKTOP_CSS_WIDTH));
   if (!isMultiColTw && !isMultiColInline && !isMultiColCss) return;
 
   let textOnlyCount = 0;
@@ -516,12 +501,11 @@ function isVisibleTextExpr(exprObj) {
   return !/\b(?:renderIcon|getIcon)\b/.test(expr);
 }
 
-function hasSubtreeVisibleText(node) {
-  if (node.tagLow === "svg" || node.tagLow === "style" || node.tagLow === "script") return false;
-  if (getNodeBaseSet(node).has("sr-only")) return false;
-  if (node.ownTexts.some((t) => /[A-Za-z0-9\p{L}]/u.test(t.text))) return true;
-  if (node.ownExprs.some(isVisibleTextExpr)) return true;
-  return node.children.some(hasSubtreeVisibleText);
+function hasSubtreeVisibleText(node, skip = null) {
+  if (skip?.(node) || node.tagLow === "svg" || node.tagLow === "style" || node.tagLow === "script") return false;
+  if (isSrOnlyNode(node)) return false;
+  if (hasOwnVisibleText(node)) return true;
+  return node.children.some((ch) => hasSubtreeVisibleText(ch, skip));
 }
 
 function isInlineIconName(tagName, iconSymbols) {
@@ -1175,27 +1159,31 @@ function isInlineFlexColumn(inline) {
   );
 }
 
-function isHorizontalFlexAtBase(baseClasses, inline, cssLayers = null) {
+function baseFlexSource(baseClasses, inline) {
   const inlineDisplay = inline.findLast((d) => d.prop === "display")?.value?.toLowerCase();
-  const hasInlineFlex = inlineDisplay === "flex" || inlineDisplay === "inline-flex";
-  const hasTwFlex = baseClasses.has("flex") || baseClasses.has("inline-flex");
-  if (!hasTwFlex && !hasInlineFlex) {
-    if (inlineDisplay || !cssLayers?.length) return false;
+  if (inlineDisplay) return inlineDisplay === "flex" || inlineDisplay === "inline-flex" ? "inline" : "blocked";
+  if (baseClasses.has("flex") || baseClasses.has("inline-flex")) return "tw";
+  return null;
+}
+
+function isHorizontalFlexAtBase(baseClasses, inline, cssByProp = null, flexSrc = baseFlexSource(baseClasses, inline)) {
+  if (flexSrc === "blocked") return false;
+  if (!flexSrc) {
+    if (!cssByProp) return false;
     if ([...baseClasses].some((c) => LABEL_BOX_DISPLAY_RE.test(c))) return false;
-    const cssDisplay = getCssClassProp(baseClasses, cssLayers, "display");
+    const cssDisplay = cssByProp.get("display")?.value?.trim().toLowerCase();
     if (cssDisplay !== "flex" && cssDisplay !== "inline-flex") return false;
   }
-  if (inlineDisplay && !hasInlineFlex) return false;
   if (baseClasses.has("flex-col") || baseClasses.has("flex-col-reverse")) return false;
   if (isInlineFlexColumn(inline)) return false;
   if (
-    cssLayers?.length &&
+    cssByProp &&
     !inline.some((d) => d.prop === "flex-direction" || d.prop === "flex-flow") &&
     !baseClasses.has("flex-row") &&
     !baseClasses.has("flex-row-reverse")
   ) {
-    const cssDir = getCssClassProp(baseClasses, cssLayers, "flexDir");
-    if (cssDir && /^column/i.test(cssDir)) return false;
+    const dirWinner = pickWinningProp(cssByProp, "flex-direction", "flex-flow");
+    if (dirWinner && /\bcolumn(?:-reverse)?\b/i.test(dirWinner.value)) return false;
   }
   return true;
 }
@@ -1893,11 +1881,71 @@ function checkPlainEyebrow(headingNode, emit) {
   );
 }
 
-function hasIconNoShrink(node) {
-  const baseClasses = labelBoxClasses(node, "");
-  if (baseClasses.has("shrink-0") || baseClasses.has("flex-none")) return true;
-  const resolved = resolveNoShrinkDecls(getNodeInlineDecls(node));
-  return resolved === true;
+const CONCRETE_ICON_ROOT_TAGS = new Set(["svg", "img", "span", "div"]);
+const LOCAL_ICON_NAME_SRC = "Icon|[A-Z][A-Za-z0-9]*(?:Icon|Logo|Mark)";
+const LOCAL_ICON_NAME_RE = new RegExp(`^(?:${LOCAL_ICON_NAME_SRC})$`);
+const LOCAL_ICON_DEF_RE = new RegExp(
+  `(?:^|[;\\n])\\s*(export\\s+(?:default\\s+)?)?(?:function\\s+(${LOCAL_ICON_NAME_SRC})\\s*\\(|const\\s+(${LOCAL_ICON_NAME_SRC})\\s*(?::[^=]+)?=\\s*(?:\\([^)]*\\)|[A-Za-z_$][\\w$]*)\\s*=>)`,
+  "g",
+);
+
+function hasElementOwnNoShrink(node, cssLayers) {
+  const inlineRes = resolveNoShrinkDecls(getNodeInlineDecls(node));
+  if (inlineRes !== null) return inlineRes;
+  const itemClasses = labelBoxClasses(node, "");
+  if (itemClasses.has("shrink-0") || itemClasses.has("flex-none")) return true;
+  return resolveNoShrinkDecls(resolveCssClassDecls(itemClasses, cssLayers, MOBILE_CSS_WIDTH, "classes"));
+}
+
+function collectLocalIconComponents(masked, ext, fileName, roots, cssLayers, iconCompProtection) {
+  const isProtectedRoot = (r) => CONCRETE_ICON_ROOT_TAGS.has(r.tagLow) && hasElementOwnNoShrink(r, cssLayers) === true;
+  if (!JS_EXTS.has(ext)) {
+    const baseName = fileName.replace(/^.*[/\\]/, "").replace(/\.[^.]+$/, "");
+    if (!LOCAL_ICON_NAME_RE.test(baseName)) return;
+    const visibleRoots = roots.filter((r) => r.tagLow !== "style" && r.tagLow !== "script");
+    if (visibleRoots.length > 0) {
+      appendContextEntry(iconCompProtection, baseName, { file: fileName, exported: true, isProtected: visibleRoots.every(isProtectedRoot) });
+    }
+    return;
+  }
+  let rootIdx = 0;
+  for (const m of masked.matchAll(LOCAL_ICON_DEF_RE)) {
+    const exported = Boolean(m[1]);
+    const name = m[2] ?? m[3];
+    const isFn = Boolean(m[2]);
+    let bodyStart = -1;
+    let bodyEnd = -1;
+    if (isFn) {
+      const openParen = m.index + m[0].length - 1;
+      const parenEnd = findBalancedEnd(masked, openParen, "(", ")");
+      if (parenEnd === -1) continue;
+      const braceIdx = masked.indexOf("{", parenEnd + 1);
+      if (braceIdx === -1 || masked.slice(parenEnd + 1, braceIdx).includes(";")) continue;
+      bodyStart = braceIdx + 1;
+      bodyEnd = findBalancedEnd(masked, braceIdx, "{", "}");
+    } else {
+      let pos = m.index + m[0].length;
+      while (pos < masked.length && /\s/.test(masked[pos])) pos++;
+      const ch = masked[pos];
+      if (ch === "{" || ch === "(") {
+        bodyStart = pos + 1;
+        bodyEnd = findBalancedEnd(masked, pos, ch, ch === "{" ? "}" : ")");
+      } else {
+        bodyStart = pos;
+        bodyEnd = pos;
+        while (bodyEnd < masked.length && masked[bodyEnd] !== ";" && masked[bodyEnd] !== "\n") bodyEnd++;
+      }
+    }
+    if (bodyEnd === -1) continue;
+    while (rootIdx < roots.length && roots[rootIdx].openOffset < bodyStart) rootIdx++;
+    let hasRoot = false;
+    let allProtected = true;
+    for (let k = rootIdx; k < roots.length && roots[k].openOffset < bodyEnd; k++) {
+      hasRoot = true;
+      if (!isProtectedRoot(roots[k])) allProtected = false;
+    }
+    if (hasRoot) appendContextEntry(iconCompProtection, name, { file: fileName, exported, isProtected: allProtected });
+  }
 }
 
 function checkFlexIconShrink(node, ancestors, iconSymbols, cssLayers, emit) {
@@ -1909,36 +1957,64 @@ function checkFlexIconShrink(node, ancestors, iconSymbols, cssLayers, emit) {
   if (!isInlineControl) return;
   const baseClasses = labelBoxClasses(node, "");
   const inline = getNodeInlineDecls(node);
-  if (!isHorizontalFlexAtBase(baseClasses, inline, cssLayers)) return;
+  const flexSrc = baseFlexSource(baseClasses, inline);
+  if (flexSrc === "blocked" || baseClasses.has("flex-col") || baseClasses.has("flex-col-reverse") || isInlineFlexColumn(inline)) return;
+  const cssByProp = resolveCssClassDecls(baseClasses, cssLayers, MOBILE_CSS_WIDTH, "classes");
+  if (!isHorizontalFlexAtBase(baseClasses, inline, cssByProp, flexSrc)) return;
+  const inlineWs = inline.findLast((d) => d.prop === "white-space")?.value?.trim().toLowerCase();
   const hasNowrap =
-    baseClasses.has("whitespace-nowrap") ||
-    inline.some((d) => d.prop === "white-space" && /^nowrap$/i.test(d.value.trim())) ||
-    hasCssFlag(baseClasses, cssLayers, "mobileNowrap");
-  const parent = ancestors.at(-1);
+    inlineWs !== undefined
+      ? inlineWs === "nowrap"
+      : baseClasses.has("whitespace-nowrap") || cssByProp?.get("white-space")?.value?.trim().toLowerCase() === "nowrap";
+  const parent = ancestors.findLast((a) => a.tagName);
   const parentInGrid =
-    Boolean(parent) && (baseGridColumnCount(parent) >= 2 || hasCssFlag(labelBoxClasses(parent, ""), cssLayers, "grid"));
+    Boolean(parent) &&
+    (baseGridColumnCount(parent) >= 2 ||
+      isCssMultiColGrid(resolveCssClassDecls(labelBoxClasses(parent, ""), cssLayers, MOBILE_CSS_WIDTH, "classes")));
   if (!hasNowrap && !parentInGrid) return;
-  if (getCssClassProp(baseClasses, cssLayers, "iconNoShrink") === true) return;
   const directIconItems = [];
   for (const ch of unwrapFragments(node.children)) {
     if (isInlineIconName(ch.tagName, iconSymbols)) directIconItems.push(ch);
     else if (isTransparentIconWrapper(ch) && hasDirectInlineIcon(ch, iconSymbols)) directIconItems.push(ch);
   }
-  if (directIconItems.length === 0 || directIconItems.every(hasIconNoShrink) || !hasSubtreeVisibleText(node)) return;
+  if (!directIconItems.length) return;
+  let buttonIconNoShrink;
+  const vulnerable = [];
+  for (const item of directIconItems) {
+    const ownRes = hasElementOwnNoShrink(item, cssLayers);
+    if (ownRes === true) continue;
+    if (ownRes === null && isInlineIconName(item.tagName, iconSymbols)) {
+      buttonIconNoShrink ??= resolveNoShrinkDecls(resolveCssClassDecls(baseClasses, cssLayers, MOBILE_CSS_WIDTH, "icons")) === true;
+      if (buttonIconNoShrink) continue;
+    }
+    if (hasSubtreeVisibleText(node, (n) => n === item || areMutuallyExclusive(n, item))) {
+      vulnerable.push({ item, ownRes });
+    }
+  }
+  if (vulnerable.length === 0) return;
+  const deferIconNames = vulnerable.every(
+    ({ item, ownRes }) => ownRes === null && !iconSymbols.has(item.tagName) && LOCAL_ICON_NAME_RE.test(item.tagName),
+  )
+    ? [...new Set(vulnerable.map(({ item }) => item.tagName))]
+    : null;
   emit(
     node.openOffset,
     "flex-icon-shrink",
     "review",
     `Horizontal flex <${node.tagName}> icon can shrink at narrow widths without \`shrink-0\`.`,
-    RULE_REMEDIES["flex-icon-shrink"].tw,
+    RULE_REMEDIES["flex-icon-shrink"][flexSrc ? "tw" : "css"],
+    deferIconNames ? { deferIconNames } : null,
   );
 }
 
-export function scanMarkupStructure(masked, ext, ruleFilter, emit, cssLayers = null) {
+export function scanMarkupStructure(masked, ext, ruleFilter, emit, cssLayers = null, iconTracker = null, fileName = "") {
   if (!masked.includes("<")) return;
   const on = (rule) => !ruleFilter || ruleFilter.has(rule);
   const { roots, allNodes } = parseMarkupElements(masked, ext);
   if (allNodes.length === 0) return;
+  if (iconTracker && on("flex-icon-shrink")) {
+    collectLocalIconComponents(masked, ext, fileName, roots, cssLayers, iconTracker.protectedComps);
+  }
   const iconSymbols = extractIconSymbols(masked);
   const ancestors = [];
   const walk = (node, hiddenAbove = false, hiddenBaseAbove = false, inPillSkipAbove = false) => {

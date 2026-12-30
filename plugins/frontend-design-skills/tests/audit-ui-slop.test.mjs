@@ -1926,6 +1926,114 @@ export function Controls() {
   );
 });
 
+test("CSS cascade scoping, media widths, overflow, fragments, and local icons", (t) => {
+  const { findings } = runAudit(t, {
+    "A.module.css": ".mod-tab svg { flex-shrink: 0; }",
+    "styles.css": `
+.mod-tab { display: flex; white-space: nowrap; }
+.hover-tab { display: flex; white-space: nowrap; }
+.hover-tab:hover svg { flex-shrink: 0; }
+.svg-hover-tab { display: flex; white-space: nowrap; }
+.svg-hover-tab svg:hover { flex-shrink: 0; }
+.sibling-tab { display: flex; white-space: nowrap; }
+.sibling-tab + svg { flex-shrink: 0; }
+.protected-tab { display: flex; white-space: nowrap; }
+.protected-tab svg { flex-shrink: 0 !important; }
+.protected-tab svg { flex-shrink: 1; }
+.os-icon { flex: none; }
+.col-tab { display: flex; flex-direction: column; white-space: nowrap; }
+@media (max-width: 280px) {
+  .col-tab { flex-direction: row; }
+}
+.reset-nowrap { display: flex; white-space: nowrap; }
+@media (max-width: 760px) {
+  .reset-nowrap { white-space: normal; }
+}
+.was-grid { display: grid; grid-template-columns: 1fr 1fr; }
+.was-grid { grid-template-columns: 1fr; }
+.split-grid { display: grid; grid-template-columns: 1fr 1fr; }
+.split-card { border: 1px solid #ddd; }
+.split-card { border-radius: 10px; }
+.desktop-five { display: grid; grid-template-columns: 46px 170px minmax(240px, 1.5fr) minmax(150px, 0.75fr) 112px; gap: 14px; }
+@media (max-width: 1100px) {
+  .desktop-five { grid-template-columns: 42px 160px minmax(240px, 1fr) 120px; }
+}
+@media (max-width: 760px) {
+  .desktop-five { grid-template-columns: 34px 1fr auto; }
+  .narrow-grid { display: grid; grid-template-columns: 250px 250px; }
+  .bad-overflow-tab { white-space: nowrap; overflow: auto; overflow-x: hidden; }
+  .good-ellipsis-tab { white-space: nowrap; }
+}
+@media (max-width: 480px) {
+  .gap-grid { display: grid; grid-template-columns: 240px 240px; gap: 16px; }
+}
+.good-ellipsis-tab { overflow: hidden; text-overflow: ellipsis; }
+`,
+    "apps/web/src/ui.tsx": `
+export function Icon() {
+  return <svg className="os-icon" viewBox="0 0 24 24" />;
+}
+`,
+    "apps/ext/src/popup.tsx": `
+function Icon() {
+  return <svg viewBox="0 0 24 24" />;
+}
+export function Popup() {
+  return <button className="inline-flex items-center whitespace-nowrap"><Icon /><span>Ext</span></button>;
+}
+`,
+    "apps/web/src/Controls.tsx": `
+function BareIcon() {
+  return <svg viewBox="0 0 24 24" />;
+}
+export function Controls({ loading }) {
+  return (
+    <div>
+      <button className="mod-tab"><svg /><span>Mod</span></button>
+      <button className="hover-tab"><svg /><span>Hover</span></button>
+      <button className="svg-hover-tab"><svg /><span>SvgHover</span></button>
+      <button className="sibling-tab"><svg /><span>Sibling</span></button>
+      <button className="protected-tab"><svg /><span>Protected</span></button>
+      <button className="col-tab"><svg /><span>Column</span></button>
+      <button className="reset-nowrap"><svg /><span>Reset</span></button>
+      <button className="inline-flex items-center whitespace-nowrap"><Icon /><span>LocalProtected</span></button>
+      <button className="inline-flex items-center whitespace-nowrap"><BareIcon /><span>Bare</span></button>
+      <button className="inline-flex items-center whitespace-nowrap">{loading ? <svg /> : <span>Save</span>}</button>
+      <div className="grid grid-cols-2"><><button className="inline-flex items-center"><svg /><span>Frag</span></button></></div>
+      <div className="was-grid">
+        <div className="split-card"><h2>One</h2><p>Plain copy only.</p></div>
+        <div className="split-card"><h2>Two</h2><p>Plain copy only.</p></div>
+      </div>
+      <div className="split-grid">
+        <div className="split-card"><h2>One</h2><p>Plain copy only.</p></div>
+        <div className="split-card"><h2>Two</h2><p>Plain copy only.</p></div>
+      </div>
+    </div>
+  );
+}
+`,
+  });
+  assert.deepEqual(
+    findings.map((f) => `${path.basename(f.file)}:${f.line}:${f.rule}`),
+    [
+      "popup.tsx:6:flex-icon-shrink",
+      "Controls.tsx:8:flex-icon-shrink",
+      "Controls.tsx:9:flex-icon-shrink",
+      "Controls.tsx:10:flex-icon-shrink",
+      "Controls.tsx:11:flex-icon-shrink",
+      "Controls.tsx:16:flex-icon-shrink",
+      "Controls.tsx:18:flex-icon-shrink",
+      "Controls.tsx:23:text-only-feature-grid",
+      "styles.css:26:tight-label-box",
+      "styles.css:32:tight-label-box",
+      "styles.css:33:tight-label-box",
+      "styles.css:37:tight-label-box",
+    ],
+  );
+  const modFinding = findings.find((f) => f.file.endsWith("Controls.tsx") && f.line === 8);
+  assert.match(modFinding.example, /flex: 0 0 auto/);
+});
+
 test("--rule pulsing-kicker-badge runs plain eyebrow checks in isolation", (t) => {
   const { findings } = runAudit(t, {
     "Hero.tsx": '<section><p className="text-sm text-muted">Battle-tested skills and plugins</p><h1>Ship faster</h1></section>',
