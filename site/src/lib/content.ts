@@ -39,18 +39,20 @@ export const author = {
     LinkedIn: "https://www.linkedin.com/in/fcakyon",
   },
 };
-export const site = {
+const publicSiteUrl = process.env.PUBLIC_SITE_URL?.replace(/\/+$/, "");
+export const sites = {
   settings: {
     variant: "settings" as const,
     name: "Claude Settings",
-    url: process.env.PUBLIC_SITE_URL || "https://claudesettings.com",
+    url: (variant === "settings" && publicSiteUrl) || "https://claudesettings.com",
   },
   plugins: {
     variant: "plugins" as const,
     name: "Agent Plugins",
-    url: process.env.PUBLIC_SITE_URL || "https://agentplugins.net",
+    url: (variant === "plugins" && publicSiteUrl) || "https://agentplugins.net",
   },
-}[variant];
+};
+export const site = sites[variant];
 
 const editorDirectories = [
   {
@@ -175,7 +177,7 @@ export const plugins = marketplace.plugins
     const tools = [
       ...(claudeCommand ? ["Claude Code"] : []),
       ...(hasCodex ? ["Codex"] : []),
-      ...(hasCursor ? ["Cursor"] : []),
+      ...(hasCursor ? ["Grok Build"] : []),
       ...(hasAntigravity ? ["Antigravity"] : []),
     ];
     const externalUrl =
@@ -216,6 +218,7 @@ export const plugins = marketplace.plugins
       search: [
         plugin.name,
         seo.description,
+        plugin.description,
         plugin.category,
         ...(plugin.keywords || []),
         ...(plugin.tags || []),
@@ -240,7 +243,7 @@ export const plugins = marketplace.plugins
           ? [
               {
                 id: "codex",
-                icon: "openai",
+                icon: "codex",
                 tool: "OpenAI Codex",
                 command: codexCommand,
               },
@@ -251,7 +254,7 @@ export const plugins = marketplace.plugins
               {
                 id: "cursor",
                 icon: "cursor",
-                tool: "Cursor",
+                tool: "Grok Build",
                 command: cursorCommand,
               },
             ]
@@ -318,6 +321,7 @@ export const skills = plugins
         ? plugin.name.replace(/-office-skills$/, "")
         : plugin.name;
       const asset = `${duplicateSkillNames.has(name) ? `${assetPlugin}-${name}` : name}.zip`;
+      const trigger = description.trim();
       const seo = catalogSeo.skills[key as keyof typeof catalogSeo.skills];
       if (!seo) throw new Error(`Missing public skill metadata: ${key}`);
       return {
@@ -329,18 +333,31 @@ export const skills = plugins
         downloads: downloadStats.assets[asset]?.count || 0,
         downloadUrl: downloadStats.assets[asset]?.url,
         sourceUrl: `${repositoryUrl}/tree/main/${path}`,
-        trigger: description.trim(),
+        trigger,
         sections: sectionHeadings(body),
         files: skillFiles(resolve(root, path)).map((file) => ({ path: file, url: `${repositoryUrl}/blob/main/${path}/${file}` })),
         seo,
         detailUrl: `/plugins/${plugin.name}/skills/${name}/`,
-        search: [name, plugin.name, plugin.category, seo.title, seo.description].filter(Boolean).join(" ").toLowerCase(),
+        search: [
+          name,
+          plugin.name,
+          plugin.category,
+          seo.title,
+          seo.description,
+          trigger,
+          ...(plugin.keywords || []),
+          ...(plugin.tags || []),
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase(),
       };
     }),
   )
   .sort((a, b) => a.name.localeCompare(b.name) || a.plugin.localeCompare(b.plugin));
 
 export type Skill = (typeof skills)[number];
+export const downloadableSkills = skills.filter((skill) => skill.downloadUrl).length;
 export const popularSkills = skills.toSorted((a, b) => b.downloads - a.downloads);
 export const skillByKey = new Map(skills.map((skill) => [skill.key, skill]));
 export const skillsByPlugin = Object.groupBy(skills, (skill) => skill.plugin);
@@ -380,11 +397,11 @@ export const codingTools = [
     label: "Claude Code",
     marketplace: `claude plugin marketplace add ${marketplaceSlug}`,
   },
-  { id: "codex", icon: "openai", label: "Codex CLI", marketplace: `codex plugin marketplace add ${marketplaceSlug}` },
+  { id: "codex", icon: "codex", label: "Codex CLI", marketplace: `codex plugin marketplace add ${marketplaceSlug}` },
   {
     id: "cursor",
     icon: "cursor",
-    label: "Cursor",
+    label: "Grok Build",
     marketplace: `agent plugin marketplace add ${repositoryUrl}`,
   },
   { id: "antigravity", icon: "antigravity", label: "Antigravity CLI", marketplace: undefined },

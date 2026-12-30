@@ -1338,7 +1338,7 @@ if (!reduced) row.animate([{ transform: `translateY(${dy}px)` }, { transform: "n
 
 ## Bad vs good: keyboard handlers and client search
 
-For Enter on text fields during IME composition, see `modern-web-guidance` (`ime-safe-enter-submit`). Global shortcuts skip events that are already handled, repeated or composing, yield while a modal dialog is open, and leave Ctrl+letter alone on macOS, where it edits text.
+For Enter on text fields during IME composition, see `modern-web-guidance` (`ime-safe-enter-submit`). Global shortcuts skip events that are already handled, repeated or composing, yield while a modal dialog is open, and leave Ctrl+letter alone on macOS, where it edits text. Horizontal arrow-key tab handlers ignore `defaultPrevented`, composing, `Alt`, `Ctrl` and `Meta` so browser Back and word-jump shortcuts keep working, and call `preventDefault()` on handled arrows so the page or tablist does not scroll.
 
 ```tsx
 // Bad: the shortcut fires over dialogs and during composition
@@ -1353,6 +1353,14 @@ const onKey = (e: KeyboardEvent) => {
   if (document.querySelector('[role="alertdialog"], [role="dialog"][aria-modal="true"]')) return;
   e.preventDefault();
   togglePanel();
+};
+
+const onTabKeyDown = (e: React.KeyboardEvent<HTMLElement>, move: (dir: 1 | -1) => void) => {
+  if (e.defaultPrevented || e.nativeEvent.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
+  const dir = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+  if (!dir) return;
+  e.preventDefault();
+  move(dir);
 };
 ```
 
@@ -1373,7 +1381,7 @@ const hits = items
 
 ## Bad vs good: touch sizes and phone sheets
 
-Size controls through one token that grows under a coarse pointer, and raise input text to `16px` there so phones do not zoom on focus.
+Size controls through one token that grows under `any-pointer: coarse` (phones, tablets and touch laptops with a trackpad), and raise input text to `16px` there so phones do not zoom on focus.
 
 ```css
 /* Bad: 36 px targets and 14 px input text on touch too */
@@ -1387,7 +1395,7 @@ Size controls through one token that grows under a coarse pointer, and raise inp
   --control: 32px;
   --input-text: 14px;
 }
-@media (pointer: coarse) {
+@media (any-pointer: coarse) {
   :root {
     --control: 44px;
     --input-text: 16px;
@@ -1647,6 +1655,135 @@ Top-align split hero columns beside variable-height tabbed previews, keep all pa
     <div hidden={tab !== "mcp"}><MCPSetupCard theme="auto" /></div>
   </div>
 </div>
+```
+
+## Bad vs good: landing chapters and guided setup stages
+
+Pairs with [tabbed hero stage](#bad-vs-good-tabbed-hero-stage-and-dark-mode-theme-sync), [keyboard handlers](#bad-vs-good-keyboard-handlers-and-client-search) and [touch sizes](#bad-vs-good-touch-sizes-and-phone-sheets) (`--control`). Scale miniature pointer scenes from a parent container's `cqw` size and nest the pointer inside its click target.
+
+```tsx
+// Bad: bordered endpoint box over side-by-side setup cards, dark window on dark stage, detached pointer
+<section>
+  <div className="rounded-xl border p-4">
+    <code aria-label="Endpoint URL">https://app.example.com/endpoint</code>
+  </div>
+  <div className="grid gap-4 md:grid-cols-2">
+    <div className="rounded-xl border p-5">
+      <IconChip /> <h3>Client A</h3>
+      <ol><li><span className="circle">1</span> Open Settings</li></ol>
+    </div>
+    <div className="rounded-xl border p-5">
+      <IconChip /> <h3>Client B</h3>
+      <ol><li><span className="circle">1</span> Open Integrations</li></ol>
+    </div>
+  </div>
+  <div className="stage-dark">
+    <DarkPreviewWindow />
+    <Pointer style={{ left: 214, top: 132 }} />
+  </div>
+</section>
+
+// Good: CSS-synced stage contrast, roving tablist/tabpanel, aria-current, stable Pause label, inert mini scene
+const autoPlay = inView && !paused && !held && !reducedMotion;
+
+<section className="stage-shell" data-play={autoPlay || undefined}>
+  <div className="client-bar">
+    <div role="tablist" aria-label="Client" onKeyDown={(e) => onTabKeyDown(e, moveClient)}>
+      {clients.map((c) => (
+        <button
+          key={c.id}
+          type="button"
+          role="tab"
+          id={`tab-${c.id}`}
+          aria-controls={`panel-${c.id}`}
+          aria-selected={client === c.id}
+          tabIndex={client === c.id ? 0 : -1}
+        >
+          {c.label}
+        </button>
+      ))}
+    </div>
+    <div className="endpoint-bar">
+      <code>https://app.example.com/endpoint</code>
+      <button type="button" onClick={copy}>Copy</button>
+    </div>
+  </div>
+
+  <div className="stage-grid" role="tabpanel" id={`panel-${client}`} aria-labelledby={`tab-${client}`}>
+    <ol className="hairline-rail">
+      {steps.map((s, i) => (
+        <li key={s.id}>
+          <button
+            type="button"
+            aria-current={i === active ? "step" : undefined}
+            onClick={() => select(i)}
+          >
+            <span>{i + 1}</span> {s.title}
+          </button>
+          <span className="rail-progress" aria-hidden="true" />
+        </li>
+      ))}
+    </ol>
+
+    <div className="stage-backdrop">
+      <button
+        type="button"
+        className="stage-pause"
+        aria-pressed={paused}
+        onClick={() => setPaused((p) => !p)}
+      >
+        Pause
+      </button>
+
+      <div className="mini-frame" aria-hidden="true">
+        <div className="mini-scene">
+          <span className="stage-loop" />
+          <div className="mini-target">
+            <BrandMark className="mini-mark" />
+            <span>Integrations</span>
+            <Pointer className="mini-pointer" />
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+```
+
+```css
+/* Invert stage tokens under the same CSS theme selector as the preview window */
+.stage-backdrop { background: var(--stage-bg); }
+
+/* Resting styles match the finished frame for SSR, no-JS and reduced motion */
+/* Wrap .mini-scene so cqw resolves against .mini-frame, not itself */
+.mini-frame { container-type: inline-size; }
+.mini-scene { aspect-ratio: 16 / 10; font-size: 2.6cqw; }
+.mini-mark { width: 1.2em; height: 1.2em; }
+.mini-target { position: relative; }
+.mini-pointer { position: absolute; inset-inline-end: 0.9em; inset-block-start: 0.8em; }
+
+/* Attach keyframe animations only once JS enables playback. autoPlay drives data-play */
+.rail-progress { transform-origin: left; }
+.rail-progress:dir(rtl) { transform-origin: right; }
+.stage-shell:not([data-play]) .rail-progress,
+.stage-shell:not([data-play]) .stage-loop {
+  animation-play-state: paused;
+}
+
+/* Reveal staggered rail items immediately on focus. Latch keyframe reveals on focusin so blur does not replay them */
+.hairline-rail:has(:focus-visible) > li {
+  opacity: 1;
+  transform: none;
+  transition: none;
+}
+
+.stage-pause { min-width: var(--control); min-height: var(--control); }
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-pause { display: none; }
+  .rail-progress,
+  .stage-loop { animation: none; }
+}
 ```
 
 ## Bad vs good: tool switchers and docs subpages

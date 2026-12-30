@@ -22,7 +22,7 @@ Confirm the target URL, rendered content, console errors and framework overlays,
 
 Delegate state coverage, coverage ledgers, text/locale fit, icon alignment and separate functional, rendered-quality and runtime verdicts to `ui-regression` when installed. Without it, still check control text fit across real translations after fonts load, empty/typed/cleared inputs, contrast and asset sharpness, search results, empty and failure states, long names on hover and focus, pane dividers by drag and arrow keys, and scroll bars at rest. Headless Chromium hides scroll bars unless launched without `--hide-scrollbars`.
 
-**Capture matrix.** Capture desktop and `390 px` PNGs across supported themes, close-ups of changed compact controls, `320 px` PNGs when toolbars, headings, tabs or multi-column control grids change, and `360 px` cards when OG images change. At `390 px` and `320 px`, assert `scrollWidth <= clientWidth` and unshrunk control icons, and reach the final control via real wheel or touch scroll. Inspect every capture after media decodes, compare references at matching state and viewport, and mark uninspected visuals unverified.
+**Capture matrix.** Capture desktop and `390 px` PNGs across supported themes, close-ups of changed compact controls, `320 px` PNGs when toolbars, headings, tabs or multi-column control grids change, and `360 px` cards when OG images change. At `390 px` and `320 px`, assert `scrollWidth <= clientWidth` and unshrunk control icons, verify computed interactive control heights `>= 44 px` under `hasTouch: true` (`any-pointer: coarse`, see cascade layers below), and reach the final control via real wheel or touch scroll. Inspect every capture after media decodes, compare references at matching state and viewport, and mark uninspected visuals unverified.
 
 For landing pages and docs, inspect the production build as visitors receive it across the matrix, then verify:
 
@@ -30,13 +30,14 @@ For landing pages and docs, inspect the production build as visitors receive it 
 2. Primary action destination URL or downloaded filename and type.
 3. Artwork bounds vs containers, mobile `scrollWidth <= clientWidth` on `documentElement` and inner bars (headings, `[role="tablist"]`, `<code>` bars, nav), single-line tabs, and active mobile tab scrolled into view.
 4. Interactive tabbed preview stability: click through every tab and assert `0 px` vertical shift on the tablist and sibling column across `raf1`, `50 ms`, and `300 ms`. Inspect computed `fontFamily` / `fontSize` distribution and theme-toggle icon state in both light and dark themes.
-5. Static still frame under `prefers-reduced-motion: reduce`.
+5. Static complete finished frame under `prefers-reduced-motion: reduce`, with playback controls matching whether auto-play is active.
 6. `audit-design-md.mjs` (`DESIGN.md` present), plus `seo-audit` (`check_head.mjs`, `check_llms_txt.mjs`) and `schema` (`validate_schema.mjs`) on landing, docs or OG changes.
 7. Docs screenshots and quoted UI labels matching the current UI.
+8. Staggered reveals: verify keyboard Tab reaches controls immediately without waiting on entrance delays or trapping focus, alongside the arrow-key and `<code>` checks in `product-ui-design` (`UI engineering hygiene`).
 
 When text shifts across locales or screens, trace source value, translation, Unicode normalization, JS casing, CSS transforms, inherited `lang`, text direction and font fallback. Fix the owning transform or layout rule instead of stripping accents or forcing one language.
 
-When utility classes appear ignored, check cascade layers: Tailwind v4 utilities live inside `@layer utilities`, so unlayered element resets (`button { color: inherit }`) override them regardless of specificity. Keep resets in `@layer base`, leaving rules unlayered only for deliberate utility overrides (such as 44 px coarse-pointer targets).
+When utility classes appear ignored, check cascade layers: Tailwind v4 utilities live inside `@layer utilities`, so unlayered element resets (`button { color: inherit }`) override them regardless of specificity. Keep resets in `@layer base`, leaving rules unlayered only for deliberate utility overrides (such as 44 px coarse-pointer targets). Also check that unlayered component stylesheets do not beat global coarse-pointer rules with higher-specificity selectors (for example `.switch button` overriding `button { min-height: 44px }`).
 
 Check native `date`, `month`, and `time` inputs and `position: fixed` overlays in WebKit at `390 px` and `320 px` as well as Chromium, because iOS WebKit enforces wider intrinsic chrome on date controls. Avoid `contain: layout`, `paint`, `strict`, or `content` on ancestors that host fixed sheets or dialogs, and check that scrolled sheet controls actually receive pointer hits rather than sitting under a trapped backdrop.
 

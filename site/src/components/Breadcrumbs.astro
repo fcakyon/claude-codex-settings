@@ -1,4 +1,6 @@
 ---
+import Icon from "./Icon.astro"
+
 interface Item {
   label: string
   href?: string
@@ -16,7 +18,7 @@ const { items } = Astro.props
     {items.map((item, index) => (
       <li>
         {item.href ? <a href={item.href}>{item.label}</a> : <span aria-current="page">{item.label}</span>}
-        {index < items.length - 1 && <span aria-hidden="true">/</span>}
+        {index < items.length - 1 && <Icon name="chevron" size={13} />}
       </li>
     ))}
   </ol>
