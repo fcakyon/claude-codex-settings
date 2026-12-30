@@ -8,7 +8,6 @@ export const RULES = [
   "sticky-viewport-gap",
   "ambient-gradient-blob",
   "heavy-glass-panel",
-  "neon-glow-shadow",
   "emoji-as-ui-icon",
   "hover-scale-card",
   "transition-all",
@@ -131,7 +130,6 @@ export const TW_BORDER_WIDTH_RE = /^(0|1|2|4|8|\[(\d+(?:\.\d+)?)px\])$/;
 export const TW_BORDER_STYLES = new Set(["solid", "dashed", "dotted", "double", "none"]);
 const CSS_LENGTH_RE = "(\\d+(?:\\.\\d+)?(?:px|rem|em))";
 export const CSS_INSET_SHADOW_RE = new RegExp(`^inset\\s+${CSS_LENGTH_RE}\\s+0(?:px)?\\s+${CSS_LENGTH_RE}?`, "i");
-export const CSS_OUTER_GLOW_RE = new RegExp(`^0(?:px)?\\s+0(?:px)?\\s+${CSS_LENGTH_RE}(?:\\s+(?:0|[\\d.]+(?:px|rem|em)))?\\s+(.+)$`, "i");
 export const CSS_BLUR_RE = new RegExp(`blur\\(\\s*${CSS_LENGTH_RE}\\s*\\)`, "i");
 export const STICKY_TAG_RE = /<(\/?)([A-Za-z][A-Za-z0-9._:-]*)(?=[\s/>])/y;
 export const TAG_SCAN_LIMIT = 8192;
@@ -322,16 +320,12 @@ export const RULE_REMEDIES = {
     example: ".preview { position: sticky; top: clamp(1rem, (100svh - var(--preview-height)) / 2, 10rem); }",
   },
   "ambient-gradient-blob": {
-    suggestion: "Needs human context: remove large decorative blurred background orbs and let spacing and clean surface contrast frame the layout.",
-    example: '<section className="relative bg-background py-16">',
+    suggestion: "Needs human context: replace the blurred orb with the real product visual, set on a soft gradient stage if the page needs color.",
+    example: '<div className="rounded-2xl bg-gradient-to-b from-primary/15 to-transparent p-6"><ProductDemo /></div>',
   },
   "heavy-glass-panel": {
-    suggestion: "Needs human context: replace heavy static glassmorphism on content cards with an opaque or subtly elevated solid surface token.",
+    suggestion: "Needs human context: keep glass for surfaces that content passes behind, such as docks, composers and menus, and give cards in the page flow a solid surface.",
     example: '<div className="rounded-xl border border-border bg-surface p-5">',
-  },
-  "neon-glow-shadow": {
-    suggestion: "Needs human context: tone down intense colored outer glow to a crisp 1px border and gentle neutral elevation.",
-    example: '<div className="rounded-xl border border-primary/40 bg-surface shadow-sm">',
   },
   "emoji-as-ui-icon": {
     suggestion: "Needs human context: remove the decorative emoji or use a consistent icon if it clarifies the label.",

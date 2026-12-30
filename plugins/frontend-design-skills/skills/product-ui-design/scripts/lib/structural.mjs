@@ -1032,10 +1032,9 @@ function labelBoxPadding(classes, inline) {
   return sides[0] + sides[1];
 }
 
-function hasLabelBoxWidth(classes, inline, { minWidth = false } = {}) {
-  const bound = minWidth ? "(?:max-|min-)?" : "(?:max-)?";
-  return [...classes].some((token) => new RegExp(`^(?:${bound}w|size)-(?!auto$|none$).+`).test(token)) ||
-    inline.some(({ prop, value }) => new RegExp(`^${bound}width$`).test(prop) && !/^(?:auto|none)$/.test(value));
+function hasLabelBoxWidth(classes, inline) {
+  return [...classes].some((token) => /^(?:(?:max-)?w|size)-(?!auto$|none$).+/.test(token)) ||
+    inline.some(({ prop, value }) => /^(?:max-)?width$/.test(prop) && !/^(?:auto|none)$/.test(value));
 }
 
 function hasLabelBoxTruncate(classes) {
@@ -1247,13 +1246,14 @@ function shouldStopActionRowDescent(node) {
   return isInlineFlexColumn(inline) || inline.some((d) => d.prop === "display" && /^(?:inline-)?grid$/i.test(d.value));
 }
 
-function hasChildOwnActionRow(node) {
+// Two labeled buttons fit a phone, three in one row usually do not.
+function hasOwnActionRow(node) {
   const classes = labelBoxClasses(node, "");
   const inline = getNodeInlineDecls(node);
   return (
     isHorizontalFlexAtBase(classes, inline) &&
     !wrapsOrScrollsAtBase(classes, inline) &&
-    actionRowSimultaneousGroups(actionRowButtons(node)).some((group) => group.length >= 2)
+    actionRowSimultaneousGroups(actionRowButtons(node)).some((group) => group.length >= 3)
   );
 }
 
@@ -1280,7 +1280,7 @@ function actionRowButtons(container) {
         continue;
       }
       if (shouldStopActionRowDescent(ch)) continue;
-      if (hasChildOwnActionRow(ch)) continue;
+      if (hasOwnActionRow(ch)) continue;
       visit(ch.children, depth + 1);
     }
   };
@@ -1380,22 +1380,6 @@ function hasDateLikeInput(container, cols) {
   });
 }
 
-// Two literal labels of up to 16 characters together, such as Cancel and Save, fit a 320px row when nothing
-// else shares the row and neither button sets its own width. Translated or dynamic labels can grow, so they keep the finding.
-function isShortStaticPair(row, buttons) {
-  const sharesRow =
-    row.ownTexts.length > 0 ||
-    row.ownExprs.length > 0 ||
-    unwrapFragments(row.children).some(
-      (child) => !buttons.includes(child) && !buttons.some((b) => areMutuallyExclusive(child, b)),
-    );
-  const setsWidth = (button) =>
-    hasLabelBoxWidth(new Set(labelBoxTokens(button).map(({ base }) => base)), getNodeInlineDecls(button), { minWidth: true });
-  if (buttons.length !== 2 || sharesRow || buttons.some(setsWidth)) return false;
-  const [first, second] = buttons.map((button) => staticControlLabel(button, ""));
-  return Boolean(first && second) && first.length + second.length <= 16;
-}
-
 function checkTightLabelBox(node, ancestors, emit, hiddenBaseAbove = false) {
   const report = (variant, problem) =>
     emit(node.openOffset, "tight-label-box", "review", problem, RULE_REMEDIES["tight-label-box"][variant]);
@@ -1439,9 +1423,7 @@ function checkTightLabelBox(node, ancestors, emit, hiddenBaseAbove = false) {
   if (
     !hiddenAtBase &&
     !isSkippedActionRowContainer(node, ancestors) &&
-    isHorizontalFlexAtBase(baseClasses, inline) &&
-    !wrapsOrScrollsAtBase(baseClasses, inline) &&
-    actionRowSimultaneousGroups(actionRowButtons(node)).some((group) => group.length >= 2 && !isShortStaticPair(node, group))
+    hasOwnActionRow(node)
   ) {
     return report("actionRow", "Horizontal flex row of labeled buttons has no wrap or mobile stack fallback.");
   }

@@ -42,7 +42,7 @@ Render `3 + 3` slots backed by one native `one-time-code` input, say where the c
 
 ## Bad vs good: alerts, callouts, and status blocks
 
-A thick single-side border on a rounded box bends into a crescent. Show a status as a dot and its name, and set off a standalone note with a hairline top divider. A `2px` leading bar on the selected row of a list is a selection cue, not a callout, see [selection and split panes](#bad-vs-good-selection-and-split-panes).
+A thick single-side border on a rounded box bends into a crescent. Show a status as a tinted chip with its icon and name, and set off a standalone note with a hairline top divider.
 
 ```tsx
 // Bad: a flat left bar, and a rounded card with a thick left stripe
@@ -54,13 +54,13 @@ A thick single-side border on a rounded box bends into a crescent. Show a status
   <p className="font-semibold">Pending verification</p>
 </div>
 
-// Good: a hairline top divider for the note, a plain dot and name for the status
+// Good: a hairline top divider for the note, a tinted chip for the status
 <aside className="border-t border-border pt-7">
   <h2>Maintenance tonight</h2>
   <p>Saving is paused from 02:00 to 03:00.</p>
 </aside>
-<p className="flex items-center gap-2 text-sm">
-  <span className="size-2 rounded-full bg-warning" aria-hidden="true" />
+<p className="inline-flex items-center gap-1.5 rounded-md bg-warning/15 px-2 py-1 text-sm text-warning-text">
+  <ClockIcon className="size-4" aria-hidden="true" />
   Pending verification
 </p>
 ```
@@ -294,7 +294,7 @@ Take the logo from the integration, not the email domain. The app syncs by itsel
 </li>
 ```
 
-If similar addresses differ only at the end, allow a deliberate line break on mobile or provide an accessible detail view instead of hiding the distinguishing part.
+If similar addresses differ only at the end, shorten the middle on mobile so the distinguishing part stays on the one line.
 
 ## Bad vs good: sidebar and topbar user menu
 
@@ -356,7 +356,7 @@ People expect their avatar to open settings and session controls, while a bare e
   height: 8px;
   flex: none;
   border-radius: 999px;
-  background: var(--foreground);
+  background: var(--accent);
 }
 ```
 
@@ -730,7 +730,7 @@ Count the rows between the top bar and the first line of content, with the side 
 
 ## Bad vs good: selection and split panes
 
-An `accent-soft` fill mixed at 10 to 15 percent reads salmon on a light surface and muddy brown on a dark one, and once it marks selection it spreads to every selected list row, nav tab, dock tab and freshly captured row. Give selection a neutral `--selected` fill and keep the accent to a `2px` leading bar on rows marked `aria-current="true"` or `aria-selected="true"`. On `--selected`, shift metadata to `--secondary-foreground` and render links in `--foreground` wherever the link color falls under `4.5:1`.
+An `accent-soft` fill mixed at 10 to 15 percent reads salmon on a light surface and muddy brown on a dark one, and once it marks selection it spreads to every selected list row, nav tab and dock tab. Give selection a neutral `--selected` fill with rounded corners and room around the label. A selected list row marked `aria-current="true"` or `aria-selected="true"` may add a `2px` leading bar. On `--selected`, shift metadata to `--secondary-foreground` and render links in `--foreground` wherever the link color falls under `4.5:1`.
 
 On desktop, set the list column on `--background` and the open item on `--surface` as flush panes that fill the viewport height, divided by one `1px` `--border` hairline that people can [drag](#draggable-pane-divider). Never float a bordered list card beside a bordered detail card, and never nest a card inside a card. Each pane keeps one optical left axis for its first glyph, field edge, checkbox and avatar, so row hover and selected fills bleed outward with a negative `margin-inline` and matching `padding-inline` instead of pushing content in.
 
@@ -740,13 +740,10 @@ On desktop, set the list column on `--background` and the open item on `--surfac
 .split { gap: 12px; padding: 12px; }
 .list, .detail { border: 1px solid var(--border); border-radius: 12px; }
 
-/* Good: a neutral fill with a 2px leading bar, and flush panes split by one hairline */
+/* Good: a rounded neutral fill, and flush panes split by one hairline */
 .row[aria-current="true"] {
-  background-color: var(--selected);
-  background-image: linear-gradient(var(--accent), var(--accent));
-  background-size: 2px calc(100% - 16px);
-  background-position: 0 50%;
-  background-repeat: no-repeat;
+  background: var(--selected);
+  border-radius: 8px;
 }
 .row[aria-current="true"] .meta { color: var(--secondary-foreground); }
 .row[aria-current="true"] a { color: var(--foreground); }
@@ -892,7 +889,7 @@ A composer puts the same actions in an inset bottom bar inside the shell. The sh
 }
 .input-shell:has(:is(input, textarea):focus-visible) {
   border-color: var(--focus);
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus) 22%, transparent);
+  box-shadow: 0 0 0 1px var(--focus);
 }
 .input-field {
   border: 0;
@@ -1058,7 +1055,7 @@ Where hover exists, let the shortcut take the place of the time in one fixed slo
 
 ## Bad vs good: in-place editing
 
-A `Reschedule` button under an overdue date repeats the date, doubles the row height and pushes the next item off screen. Make the visible value the edit trigger, and put Dismiss in the row menu.
+A `Reschedule` button under an overdue date repeats the date, doubles the row height and pushes the next item off screen. Make the visible value the edit trigger, and put Dismiss in the row menu behind a small confirm.
 
 ```tsx
 // Bad: a stacked action row repeats the visible due date
@@ -1066,7 +1063,7 @@ A `Reschedule` button under an overdue date repeats the date, doubles the row he
 <Button size="sm" variant="secondary" onPress={() => openRescheduleModal(task)}>Reschedule</Button>
 <Button size="sm" variant="ghost" onPress={() => dismiss(task.id)}>Dismiss</Button>
 
-// Good: the visible date opens the date picker, Dismiss lives in the row menu with Undo
+// Good: the visible date opens the date picker, Dismiss lives in the row menu
 <div className="flex min-w-0 items-center gap-2">
   <p className="min-w-0 flex-1 wrap-anywhere">{task.title}</p>
   <DuePicker value={task.due} onChange={(due) => reschedule(task.id, due)}>
@@ -1079,7 +1076,7 @@ A `Reschedule` button under an overdue date repeats the date, doubles the row he
       {dueLabel}
     </button>
   </DuePicker>
-  <RowMenu task={task} aria-label={`More actions for ${task.title}`} onDismiss={() => dismissWithUndo(task)} />
+  <RowMenu task={task} aria-label={`More actions for ${task.title}`} onDismiss={() => confirmDismiss(task)} />
 </div>
 ```
 
@@ -1244,29 +1241,19 @@ Infer links and attributes from typed names only in private capture fields. Neve
 <ul>{record.items.map((item) => <RecordItem key={item.id} item={item} />)}</ul>
 ```
 
-## Bad vs good: reversible deletion
+## Bad vs good: removing an item
 
-Show `Delete` in the record menu only where it is allowed. Delete at once with an Undo toast when the record can be restored, and ask for a one-line confirmation only when it cannot. Skip warning walls that list every child item.
+Ask once, beside the control, before anything is removed, including a small `×` on a row. Name the item and what goes with it in one line. Skip warning walls, typed confirmations and extra checkboxes.
 
 ```tsx
-// Bad: a warning wall before a delete that could be undone anyway
-<AlertDialog.Body>
-  <p className="font-bold uppercase">Warning! This action is permanent!</p>
-  <ul>{children.map((child) => <li key={child.id}>{child.title}</li>)}</ul>
-</AlertDialog.Body>
+// Bad: the cross removes at once, or a warning wall lists every child
+<button aria-label="Remove" onClick={() => remove(item.id)}><XIcon aria-hidden="true" /></button>
+<AlertDialog.Body><p className="font-bold uppercase">Warning! This action is permanent!</p></AlertDialog.Body>
 
-// Good: a guarded menu item that deletes at once and offers Undo
-<Dropdown.Menu onAction={(key) => (key === "delete" ? deleteWithUndo(record) : runAction(key))}>
-  <Dropdown.Item id="rename">Rename</Dropdown.Item>
-  {canDeleteRecord(record) ? <Dropdown.Item id="delete" variant="danger">Delete</Dropdown.Item> : null}
-</Dropdown.Menu>
-
-const deleteWithUndo = async (record: RecordItem) => {
-  await deleteRecord(record.id)
-  navigate(listPath)
-  const undo = () => restoreRecord(record.id).then(() => navigate(recordPath(record.id)))
-  toast("Deleted", { timeout: 8000, actionProps: { children: "Undo", onPress: undo } })
-}
+// Good: the same cross opens a one-line confirm anchored to it
+<ConfirmPopover title={`Remove ${item.title}?`} confirmLabel="Remove" onConfirm={() => remove(item.id)}>
+  <button aria-label={`Remove ${item.title}`}><XIcon aria-hidden="true" /></button>
+</ConfirmPopover>
 ```
 
 Hide the item rather than disabling it for records that can never be deleted, since no action on the page can make it available.
@@ -1331,7 +1318,7 @@ case "parsed":
 
 ## Bad vs good: placing a new item
 
-When a saved item belongs further down a sorted list, show it first with a brief neutral `--selected` fill, never an `accent-soft` flash, hold it about 300 ms, then slide every moved row into place with transforms only. Place rows at once under reduced motion, keep the item when a refreshed first page omits it, and offer Open in the save toast.
+When a saved item belongs further down a sorted list, show it first with a brief soft accent glow, hold it about 300 ms, then slide every moved row into place with transforms only. Place rows at once under reduced motion, keep the item when a refreshed first page omits it, and offer Open in the save toast.
 
 ```tsx
 // Bad: the new row may sort off screen or past the refreshed first page
@@ -1397,7 +1384,7 @@ Size controls through one token that grows under a coarse pointer, and raise inp
 
 /* Good */
 :root {
-  --control: 38px;
+  --control: 32px;
   --input-text: 14px;
 }
 @media (pointer: coarse) {
@@ -1454,8 +1441,10 @@ header .dock { position: fixed; bottom: 12px; border-radius: 999px; }
   padding: 4px;
   border: 1px solid var(--border);
   border-radius: 20px;
-  backdrop-filter: blur(16px);
+  background: color-mix(in oklab, var(--surface) 72%, transparent);
+  backdrop-filter: blur(16px) saturate(1.6);
 }
+@media (prefers-reduced-transparency: reduce) { .dock { background: var(--surface); } }
 .dock [aria-current="page"] { border-radius: 15px; }
 .round-button { border-radius: 999px; }
 ```

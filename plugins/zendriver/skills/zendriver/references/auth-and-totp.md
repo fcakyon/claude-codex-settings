@@ -49,11 +49,30 @@ Google serves different overlays across steps, so match the click mechanism to e
 4. **Password step (`challenge/pwd`)**: fill `input[name="Passwd"]` (avoiding Google's offscreen `name="hiddenPassword"` decoy) via origin-bound `call_function_on`, then click `#passwordNext button`.
 5. **2FA step (`challenge/selection` or `challenge/totp`)**: if Google opens a second selection screen or `challenge/pk/presend`, click `"Try another way"` (or `"More ways"`), then find `"Google Authenticator"` and invoke origin-bound `call_function_on(..., user_gesture=True)`. On `challenge/totp`, select visible `#totpPin, input[name="totpPin"]` (falling back to `input[type="tel"]` only on `/challenge/totp` segment paths) and `#totpNext button` first, read `(code, step)` from `op --otp` inside one 30s step with `>= 3s` remaining, bound the origin-bound `call_function_on` focus+fill and `#totpNext button` click to the seconds remaining in `step` (requiring `>= 1s` left before each), inspect for up to 2s on a click timeout so an already-processed submit does not retry twice (retrying once otherwise), and confirm the parsed `[aria-label^="Google Account:"]` identity field on `https://myaccount.google.com` matches the expected account.
 
+## When Google Rejects the Password
+
+`google-login` returns `"reason": "wrong_password"` only after Google shows that message. Do not submit the password again, since repeated attempts can lock the account. Sign in through Account recovery instead, which takes the authenticator code plus a code Google emails to the recovery address:
+
+1. Rerun in the background with a path that does not exist yet. The password is never typed:
+
+```bash
+xvfb-run -a --server-args="-screen 0 1280x900x24" uv run --no-project --with zendriver python <skill-dir>/scripts/zd_browse.py google-login \
+  --item ITEM_ID \
+  --profile ~/.config/my-app/chrome \
+  --headed \
+  --recovery-code-file /path/to/new-code-file
+```
+
+2. Wait for `Google sent a code to ...` on stderr, then ask the account owner for that code. In T3 Code use `request_secret` with `delivery: "file"` and copy the returned file to the path. The helper waits up to 15 minutes.
+3. The helper deletes the code file after reading it, and returns `email_code_rejected` for a wrong code. It skips Google's offer to change the password, so tell the owner to update the 1Password item.
+
+Google opens these screens in order: passkey (`challenge/pk`, then `challenge/pk/presend`), sign-in choices, a phone prompt, the recovery choices with `Google Authenticator`, `challenge/totp`, the email choices, `challenge/ipe/verify` with `#idvPinId`, and a password nudge under `speedbump/changepassword`. The helper clicks `Try another way` until the authenticator choice appears, and never picks a text message or phone prompt.
+
 ## When to Escalate to Fallback (`agent-browser` over Shared CDP)
 
 Switch to `agent-browser` attached to the user's real Chrome (such as `mac-chrome` over port 9333) only when a site strictly demands:
 
-- Hardware or iCloud WebAuthn passkeys (`Use your passkey` with no TOTP or password fallback)
+- Hardware or iCloud WebAuthn passkeys (`Use your passkey` with no TOTP or password fallback behind any `Try another way`)
 - Interactive security/2FA enrollment pages or unlocked 1Password browser extension popups
 - Interactive CAPTCHAs that block stealth headless sessions
 - Exploratory UI debugging via compact `@eN` accessibility snapshots (`agent-browser snapshot -i`), Electron desktop automation, API client derivation, or WebMCP tool discovery
