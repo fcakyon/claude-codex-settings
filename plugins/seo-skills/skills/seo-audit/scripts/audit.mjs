@@ -8,6 +8,7 @@ import { parse } from 'parse5'
 import { XMLParser, XMLValidator } from 'fast-xml-parser'
 import robotsParser from 'robots-parser'
 import {
+  ABSOLUTE_URL,
   SLOW_TTFB_MS,
   allowsLargeImagePreview,
   canonicalJsonKey,
@@ -21,6 +22,7 @@ import {
   googleRules,
   hasNoindexHeader,
   hasNoindexRules,
+  httpUrlOf as urlOf,
   inferPreviewOrigin,
   inspectJsonLd,
   isGeneratedImageRoute,
@@ -29,6 +31,7 @@ import {
   renderDomWithChrome,
   snippetLengthWarnings,
   toPreviewUrl,
+  twitterCardWarning,
 } from './check_head.mjs'
 
 setDefaultResultOrder('ipv4first')
@@ -48,12 +51,6 @@ const SOURCES = {
 const asArray = (value) => value === undefined ? [] : Array.isArray(value) ? value : [value]
 const textOf = (node) => node.nodeName === '#text' ? node.value : (node.childNodes ?? []).map(textOf).join(' ')
 const compact = (text) => text.replace(/\s+/g, ' ').trim()
-const urlOf = (value, base) => {
-  const url = URL.parse(value, base)
-  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) return null
-  url.hash = ''
-  return url.href
-}
 
 function pageOf(html, url, headers) {
   const nodes = []
@@ -73,7 +70,7 @@ function pageOf(html, url, headers) {
   const metaNodes = []
   const robotsMetas = []
   const descriptions = []
-  let ogUrl = null, ogImage = null, twitterImage = null, ogDescription = null, twitterDescription = null
+  let ogUrl = null, ogImage = null, twitterImage = null, twitterCard = null, ogDescription = null, twitterDescription = null
   for (const n of nodes) {
     if (n.tag !== 'meta') continue
     metaNodes.push({ name: n.tag, attributes: n.attrs })
@@ -85,6 +82,7 @@ function pageOf(html, url, headers) {
     if (key === 'og:url' && !ogUrl) ogUrl = content.trim() || null
     else if ((key === 'og:image' || key === 'og:image:url') && !ogImage) ogImage = content.trim() || null
     else if ((key === 'twitter:image' || key === 'twitter:image:src') && !twitterImage) twitterImage = content.trim() || null
+    else if (key === 'twitter:card' && !twitterCard) twitterCard = content.trim() || null
     else if (key === 'og:description' && !ogDescription) ogDescription = content.trim() || null
     else if (key === 'twitter:description' && !twitterDescription) twitterDescription = content.trim() || null
   }
@@ -100,6 +98,7 @@ function pageOf(html, url, headers) {
     ogUrl,
     ogImage,
     twitterImage,
+    twitterCard,
     ogDescription,
     twitterDescription,
     metaAttrMismatches: findMetaAttributeMismatches(metaNodes),
@@ -390,7 +389,7 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
     if (robots.isAllowed(llmsUrl, 'Googlebot') !== false) {
       llmsTask = probeHeaders(llmsUrl, origin, (next) => robots.isAllowed(next, 'Googlebot') !== false)
     }
-    for (const [agent, role] of [['Googlebot', 'Google Search'], ['OAI-SearchBot', 'AI search'], ['PerplexityBot', 'AI search'], ['GPTBot', 'model training']]) {
+    for (const [agent, role] of [['Googlebot', 'Google Search'], ['Twitterbot', 'X link previews'], ['OAI-SearchBot', 'AI search'], ['PerplexityBot', 'AI search'], ['GPTBot', 'model training']]) {
       add('robots.agent', 'pass', root.url, { agent, role, allowed: robots.isAllowed(root.url, agent) !== false }, 'robots')
     }
   }
@@ -501,6 +500,7 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
   const pages = new Map()
   const visited = new Set()
   const checkedGeneratedImages = new Set()
+  const checkedTwitterImages = new Set()
   const generatedImageProbes = []
   const nextBatch = (limit) => {
     const preferred = []
@@ -560,7 +560,7 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
       else if (!canonicals.length && !page.noindex) add('canonical.missing', 'review', requested, 'No canonical in HTML or HTTP Link headers. Google can still choose one.', 'canonical')
       for (const canonical of page.canonical) {
         if (canonical.raw) flagLocalhostForPage('canonical', canonical.raw)
-        if (!/^https?:\/\//i.test(canonical.raw ?? '')) add('canonical.relative', 'review', requested, canonical.raw ?? 'Empty canonical.', 'canonical')
+        if (!ABSOLUTE_URL.test(canonical.raw ?? '')) add('canonical.relative', 'review', requested, canonical.raw ?? 'Empty canonical.', 'canonical')
         const resolvedCanonical = toLocalUrl(canonical.url)
         enqueue(resolvedCanonical, 'canonical', true)
         if (page.noindex && canonical.url) add('canonical.noindex-conflict', 'review', requested, `Noindex page declares canonical ${canonical.url}, sending conflicting signals.`, 'canonical')
@@ -576,20 +576,30 @@ export async function auditSite(target, { maxPages = 20, expectNoindex = false, 
         if (page.titles.length !== 1 || !page.titles[0]) add('page.title', 'review', requested, { titles: page.titles })
         if (!page.descriptions.length || !page.descriptions[0]) add('page.description', 'review', requested, 'No description in server HTML.')
         if (!page.h1.length) add('page.h1', 'review', requested, 'No H1 in server HTML. Check the rendered page before concluding it is missing.')
+        const parsedTwitterImage = page.twitterImage ? urlOf(page.twitterImage, res.url) : null
         if (requested !== root.url) {
           if (!page.maxImagePreviewLarge) add('page.max-image-preview', 'review', requested, 'No robots rule sets max-image-preview:large, which Google recommends for Discover.', 'indexing')
-          if (page.ogImage && !/^https?:\/\//i.test(page.ogImage)) add('page.og-image', 'review', requested, `og:image is not an absolute URL: "${page.ogImage}".`)
+          if (page.ogImage && !ABSOLUTE_URL.test(page.ogImage)) add('page.og-image', 'review', requested, `og:image is not an absolute URL: "${page.ogImage}".`)
+          if (page.twitterImage && (!ABSOLUTE_URL.test(page.twitterImage) || !parsedTwitterImage)) add('page.twitter-image', 'review', requested, `twitter:image is not a valid absolute URL: "${page.twitterImage}".`)
+          const cardWarning = twitterCardWarning(page.twitterCard)
+          if (cardWarning) add('page.twitter-card', 'review', requested, cardWarning)
           for (const mismatch of page.metaAttrMismatches) add('page.meta-attribute', 'review', requested, mismatch)
           const snippets = { title: page.titles[0], description: page.descriptions[0], 'og:description': page.ogDescription, 'twitter:description': page.twitterDescription }
           for (const message of snippetLengthWarnings(snippets)) add('page.snippet-length', 'review', requested, message)
         }
-        for (const imgVal of [page.ogImage, page.twitterImage].filter(Boolean)) {
-          const parsedImg = URL.parse(imgVal, res.url)
-          if (!parsedImg || !isGeneratedImageRoute(parsedImg)) continue
-          parsedImg.hash = ''
-          const probeHref = toLocalUrl(parsedImg.href)
-          const probeUrl = URL.parse(probeHref)
-          if (!probeUrl || probeUrl.origin !== origin || checkedGeneratedImages.has(probeHref)) continue
+        const xImage = parsedTwitterImage ? page.twitterImage : page.ogImage
+        for (const imgVal of new Set([page.ogImage, xImage].filter(Boolean))) {
+          const imgUrl = urlOf(imgVal, res.url)
+          if (!imgUrl) continue
+          const probeHref = toLocalUrl(imgUrl)
+          if (new URL(probeHref).origin !== origin) continue
+          if (robots && imgVal === xImage && !checkedTwitterImages.has(probeHref)) {
+            checkedTwitterImages.add(probeHref)
+            if (robots.isAllowed(probeHref, 'Twitterbot') === false) {
+              add('robots.twitter-image', 'fail', imgUrl, 'robots.txt disallows Twitterbot from fetching this share image, which prevents X link previews.', 'robots')
+            }
+          }
+          if (!isGeneratedImageRoute(imgUrl) || checkedGeneratedImages.has(probeHref)) continue
           if (robots && robots.isAllowed(probeHref, 'Googlebot') === false) continue
           checkedGeneratedImages.add(probeHref)
           generatedImageProbes.push(probeHeaders(probeHref, origin, (next) => !robots || robots.isAllowed(next, 'Googlebot') !== false))

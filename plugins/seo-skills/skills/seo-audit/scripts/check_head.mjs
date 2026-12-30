@@ -23,7 +23,16 @@ const AGENTS = {
     "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ClaudeBot/1.0; +claudebot@anthropic.com)",
   perplexitybot:
     "Mozilla/5.0 (compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)",
+  twitterbot: "Twitterbot/1.0",
 };
+const TWITTER_CARDS = new Set(["summary", "summary_large_image", "app", "player"]);
+export const twitterCardWarning = (card) =>
+  card && !TWITTER_CARDS.has(card)
+    ? `twitter:card "${card}" is not a valid X card type. Use summary, summary_large_image, app, or player.`
+    : null;
+const mimeTypeOf = (value) => value?.split(";")[0].trim().toLowerCase() ?? "";
+const contentTypeOf = (headers) => mimeTypeOf(headers.get("content-type"));
+const isImageType = (type) => type.startsWith("image/") || type === "application/octet-stream";
 const RUNS_JAVASCRIPT = new Set(["browser", "googlebot"]);
 const CACHE_PARAM = "check_head";
 const MAX_REDIRECTS = 10;
@@ -56,7 +65,7 @@ const ENTITIES = {
 const RAW_TEXT = /<!--[\s\S]*?-->|<(script|style|svg|noscript)\b([^>]*)>([\s\S]*?)<\/\1\s*>/gi;
 const TAG = /<([a-z][\w:-]*)((?:\s+[^\s=/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>"'][^\s>]*))?)*)\s*\/?>/gi;
 const ATTRIBUTE = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
-const ABSOLUTE_URL = /^https?:\/\//i;
+export const ABSOLUTE_URL = /^https?:\/\//i;
 const LOOPBACK_HOST = /^(?:(?:.+\.)?localhost\.?|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[?(?:::1|::|::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4})\]?)$/i;
 export const isLoopbackHost = (hostname) =>
   LOOPBACK_HOST.test(hostname) || /\.local$/i.test(hostname);
@@ -85,6 +94,12 @@ export const isGeneratedImageRoute = (value) => {
 };
 export const isSiteOrigin = (url, pageOrigin, previewOrigin) =>
   Boolean(url && (url.origin === pageOrigin || (previewOrigin && url.origin === previewOrigin)));
+export const httpUrlOf = (value, base) => {
+  const url = URL.parse(value, base);
+  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) return null;
+  url.hash = "";
+  return url.href;
+};
 export const toPreviewUrl = (value, pageOrigin, previewOrigin, base) => {
   const parsed = value instanceof URL ? value : value ? URL.parse(value, base) : null;
   if (!parsed) return null;
@@ -848,19 +863,28 @@ const inspect = async ([agent, userAgent], target, options = {}) => {
     card: content("twitter:card"),
     image: content("twitter:image", "twitter:image:src"),
   };
-  if (twitter.image) flagLocalhost("twitter:image", twitter.image);
+  if (twitter.image) {
+    flagLocalhost("twitter:image", twitter.image);
+    if (!ABSOLUTE_URL.test(twitter.image)) {
+      warnings.push(`twitter:image should be an absolute URL: "${twitter.image}".`);
+    }
+  }
+  const [ogImageUrl, twImageUrl] = [openGraph.image, twitter.image].map((value) => {
+    const parsed = toPreviewUrl(value, url.origin, previewOrigin, url);
+    if (parsed) parsed.hash = "";
+    return parsed;
+  });
   const isSameShareImage =
-    openGraph.image &&
-    twitter.image &&
-    (twitter.image === openGraph.image ||
-      (URL.parse(twitter.image, url)?.href &&
-        URL.parse(twitter.image, url)?.href === URL.parse(openGraph.image, url)?.href));
+    twitter.image && (twitter.image === openGraph.image || (twImageUrl && twImageUrl.href === ogImageUrl?.href));
   const shareImages = [
     ["og:image", openGraph.image],
     ["twitter:image", !isSameShareImage && twitter.image],
   ].filter(([, value]) => value);
   for (const [label, value] of shareImages) {
-    const imageUrl = URL.parse(value, url);
+    const imageUrl = label === "og:image" ? ogImageUrl : twImageUrl;
+    if (url.protocol === "https:" && URL.parse(value, url)?.protocol === "http:") {
+      warnings.push(`${label} uses http:// on an HTTPS page: "${value}". Use HTTPS for reliable link previews.`);
+    }
     if (
       isSiteOrigin(imageUrl, url.origin, previewOrigin) &&
       /\/(?:opengraph|twitter)-image$/.test(imageUrl.pathname) &&
@@ -874,9 +898,16 @@ const inspect = async ([agent, userAgent], target, options = {}) => {
     for (const key of ["og:title", "og:description"]) {
       if (!content(key)) warnings.push(`The page has no ${key}, which WhatsApp needs for a preview.`);
     }
-    if (!twitter.card) {
-      warnings.push("The page has no twitter:card, so X shows at most a small summary card.");
-    }
+    const cardWarning = twitter.card
+      ? twitterCardWarning(twitter.card)
+      : "The page has no twitter:card, and X has no Open Graph fallback for card type, so X may skip rendering a link preview.";
+    if (cardWarning) warnings.push(cardWarning);
+    const titleLength = length(content("twitter:title") ?? "");
+    if (titleLength > 70)
+      warnings.push(`twitter:title is ${titleLength} characters. X truncates card titles past 70 characters.`);
+    const altLength = length(content("twitter:image:alt") ?? "");
+    if (altLength > 420)
+      warnings.push(`twitter:image:alt is ${altLength} characters. X caps card image alt text at 420 characters.`);
   }
 
   const h1 = [...doc.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1\s*>/gi)].map(([, text]) =>
@@ -999,6 +1030,7 @@ const inspect = async ([agent, userAgent], target, options = {}) => {
       shareImageMeta: {
         alt: content("og:image:alt", "twitter:image:alt"),
         height: Number(content("og:image:height")) || null,
+        type: mimeTypeOf(content("og:image:type")) || null,
         width: Number(content("og:image:width")) || null,
       },
       shareImages,
@@ -1014,6 +1046,7 @@ const inspect = async ([agent, userAgent], target, options = {}) => {
 
 const KB = 1024;
 const SHARE_FORMATS = /^image\/(jpeg|png|gif)$/;
+const TWITTER_SHARE_FORMATS = /^image\/(jpeg|png|gif|webp)$/;
 const GOOGLE_IMAGE_FORMATS = /^image\/(bmp|gif|jpeg|png|webp|svg\+xml|avif)$/;
 const COMPRESSED_ENCODING = /\b(gzip|br|zstd|deflate)\b/i;
 const UNREACHABLE = /^(ENOTFOUND|ECONNREFUSED)$/;
@@ -1078,13 +1111,13 @@ const downloadAsset = async (url) => {
       { headers: { "user-agent": AGENTS.browser } },
       {
         consume: async (response) => {
-          const type = response.headers.get("content-type")?.split(";")[0].trim() ?? "";
+          const type = contentTypeOf(response.headers);
           const xRobotsTag = response.headers.get("x-robots-tag") ?? "";
           const length = Number(response.headers.get("content-length"));
           // Browsers sniff favicons, so a generic binary type still counts when the header is an image.
           const problem = !response.ok
             ? `returned ${response.status}`
-            : !type.startsWith("image/") && type !== "application/octet-stream"
+            : !isImageType(type)
               ? `is ${type || "untyped"}, not an image`
               : null;
           if (problem || length >= 5 * KB * KB) {
@@ -1132,7 +1165,7 @@ const inspectTextAsset = async (url) => {
       { headers: { "user-agent": AGENTS.browser } },
       {
         consume: async (response) => {
-          const type = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";
+          const type = contentTypeOf(response.headers);
           const encoding = (response.headers.get("content-encoding") ?? "").trim();
           const cacheControl = (response.headers.get("cache-control") ?? "").trim();
           const headerLen = Number(response.headers.get("content-length"));
@@ -1172,7 +1205,7 @@ const inspectManifest = async (href, pageUrl, fetchAsset, resolvePreviewUrl) => 
       },
       {
         consume: async (response) => {
-          const type = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";
+          const type = contentTypeOf(response.headers);
           const headerLen = Number(response.headers.get("content-length"));
           if (!response.ok) {
             await response.body?.cancel();
@@ -1223,15 +1256,20 @@ const inspectManifest = async (href, pageUrl, fetchAsset, resolvePreviewUrl) => 
     return { url: resolved.href, unchecked: error.cause?.code ?? error.cause?.message ?? error.message };
   }
 };
-const probe = async (url, redirect = "manual") => {
+const probe = async (url, redirect = "manual", userAgent = AGENTS.browser) => {
   try {
     return await fetchWithRetry(
       url,
-      { headers: { "user-agent": AGENTS.browser }, redirect },
+      { headers: { "user-agent": userAgent }, redirect },
       {
         consume: async (response) => {
           await response.body?.cancel();
-          return { location: response.headers.get("location"), status: response.status };
+          return {
+            location: response.headers.get("location"),
+            status: response.status,
+            type: contentTypeOf(response.headers),
+            url: response.url,
+          };
         },
       }
     );
@@ -1340,12 +1378,14 @@ const checkRedirectChain = (label, chain, expectedPage, warnings) => {
 };
 
 // Site checks run once with the browser user agent, against the page the browser reached.
-const checkSite = async ({ site, url }, { expectNoindex = false } = {}) => {
+const checkSite = async ({ site, twitter, url }, { expectNoindex = false } = {}) => {
   const page = new URL(url);
   const previewOrigin = site.previewOrigin ?? null;
   const resolvePreviewUrl = (href, base) => {
     const declaredUrl = href ? URL.parse(href, base) : null;
-    return declaredUrl ? { declaredUrl, fetchUrl: toPreviewUrl(declaredUrl, page.origin, previewOrigin) } : null;
+    if (!declaredUrl) return null;
+    declaredUrl.hash = "";
+    return { declaredUrl, fetchUrl: toPreviewUrl(declaredUrl, page.origin, previewOrigin) };
   };
   // Each asset URL is downloaded once per run, however many tags point at it.
   const assets = new Map();
@@ -1375,8 +1415,24 @@ const checkSite = async ({ site, url }, { expectNoindex = false } = {}) => {
     return probes.get(key);
   };
   const touchLinked = site.icons.some((icon) => icon.rel.includes("apple-touch-icon"));
+  const xCardLabel = site.shareImages.some(([label, href]) => label === "twitter:image" && httpUrlOf(href, page)) ? "twitter:image" : "og:image";
   const [shares, logo, icons, rootTouchIcon, unknown, twinHop, httpHop, manifest, staticAssets] = await Promise.all([
-    Promise.all(site.shareImages.map(async ([label, href]) => ({ ...(await fetchAsset(href, page)), label }))),
+    Promise.all(
+      site.shareImages.map(async ([label, href]) => {
+        const pair = label === xCardLabel ? resolvePreviewUrl(href, page) : null;
+        const [asset, rawTwitterbot] = await Promise.all([
+          fetchAsset(href, page),
+          pair && probe(pair.fetchUrl, "follow", AGENTS.twitterbot),
+        ]);
+        const twitterbot =
+          asset.problem || asset.unchecked || !rawTwitterbot
+            ? null
+            : pair.fetchUrl.href !== pair.declaredUrl.href && rawTwitterbot.url
+              ? { ...rawTwitterbot, url: toPreviewUrl(rawTwitterbot.url, previewOrigin, page.origin)?.href ?? rawTwitterbot.url }
+              : rawTwitterbot;
+        return { ...asset, label, twitterbot };
+      })
+    ),
     site.organization?.logo ? fetchAsset(site.organization.logo, page) : null,
     Promise.all(site.icons.map(async (icon) => ({ ...(await fetchAsset(icon.href, page)), rel: icon.rel }))),
     touchLinked ? null : fetchAsset("/apple-touch-icon.png", page),
@@ -1401,8 +1457,20 @@ const checkSite = async ({ site, url }, { expectNoindex = false } = {}) => {
   };
 
   for (const image of shares) {
-    const { label } = image;
+    const { label, twitterbot } = image;
     if (broken(label, image)) continue;
+    const targetDesc = twitterbot?.url && twitterbot.url !== image.url ? `${image.url} (-> ${twitterbot.url})` : image.url;
+    if (twitterbot?.unchecked) {
+      warnings.push(`${label} ${targetDesc} could not be checked as Twitterbot/1.0 (${twitterbot.unchecked}).`);
+    } else if ([401, 403, 429].includes(twitterbot?.status)) {
+      warnings.push(`${label} ${targetDesc} returned ${twitterbot.status} to Twitterbot/1.0 (possible bot filter or rate limit).`);
+    } else if (twitterbot?.status >= 400) {
+      errors.push(`${label} ${targetDesc} returned ${twitterbot.status} to Twitterbot/1.0, so X cannot fetch the card image.`);
+    } else if (twitterbot?.status && (twitterbot.status < 200 || twitterbot.status >= 300)) {
+      warnings.push(`${label} ${targetDesc} returned HTTP ${twitterbot.status} to Twitterbot/1.0 instead of a 2xx image response.`);
+    } else if (twitterbot?.status && !isImageType(twitterbot.type)) {
+      warnings.push(`${label} ${targetDesc} returned ${twitterbot.type || "untyped"} to Twitterbot/1.0 instead of an image.`);
+    }
     const imageUrl = URL.parse(image.url);
     if (
       isSiteOrigin(imageUrl, page.origin, previewOrigin) &&
@@ -1417,21 +1485,30 @@ const checkSite = async ({ site, url }, { expectNoindex = false } = {}) => {
       errors.push(`${label} is SVG, which X, Meta and Discord don't render. Use PNG or JPEG.`);
       continue;
     }
-    if (!SHARE_FORMATS.test(image.type))
-      warnings.push(`${label} is ${image.type}. Meta documents only JPEG, PNG and GIF share images.`);
+    const [formats, advice] =
+      label === "twitter:image"
+        ? [TWITTER_SHARE_FORMATS, "X documents JPEG, PNG, WebP and GIF card images"]
+        : [SHARE_FORMATS, "Meta documents only JPEG, PNG and GIF share images"];
+    if (!formats.test(image.type)) warnings.push(`${label} is ${image.type}. ${advice}.`);
     if (image.bytes >= 5 * KB * KB)
       errors.push(`${label} is ${(image.bytes / KB / KB).toFixed(1)} MB. LinkedIn and X reject images of 5 MB or more.`);
     else if (label === "og:image" && image.bytes > 600 * KB)
       warnings.push(`${label} is ${Math.round(image.bytes / KB)} KB. WhatsApp falls back to a small preview above 600 KB.`);
     if (!image.size) continue;
     const { width, height } = image.size;
+    if (label === xCardLabel) {
+      if (width > 4096 || height > 4096)
+        errors.push(`${label} is ${width}x${height}, over X's 4096x4096 maximum.`);
+      if (twitter.card === "summary_large_image" && (width < 300 || height < 157))
+        errors.push(`${label} is ${width}x${height}, under X's 300x157 minimum for summary_large_image.`);
+    }
     if (side(image) < 200) errors.push(`${label} is ${width}x${height}, under Meta's 200x200 minimum.`);
     else if (width < 1200 || height < 630)
       warnings.push(`${label} is ${width}x${height}. Meta recommends at least 1200x630 for sharp cards.`);
     if (label === "og:image" && (width / height < 1.7 || width / height > 2.1))
       warnings.push(`og:image is ${(width / height).toFixed(2)}:1. Meta and LinkedIn crop to about 1.91:1.`);
   }
-  const share = shares.find((image) => image.label === "og:image" && image.size);
+  const share = shares.find((image) => image.label === "og:image");
   warnings.push(...snippetLengthWarnings(site.snippets));
   const meta = site.shareImageMeta;
   if (site.shareImages.length) {
@@ -1439,10 +1516,13 @@ const checkSite = async ({ site, url }, { expectNoindex = false } = {}) => {
       if (!expectNoindex) {
         warnings.push("og:image has no og:image:width and og:image:height, so Meta and Discord download it before rendering.");
       }
-    } else if (share && (meta.width !== share.size.width || meta.height !== share.size.height)) {
+    } else if (share?.size && (meta.width !== share.size.width || meta.height !== share.size.height)) {
       warnings.push(
         `og:image:width and og:image:height say ${meta.width}x${meta.height}, but the file is ${share.size.width}x${share.size.height}.`
       );
+    }
+    if (meta.type && share?.type && meta.type !== share.type) {
+      warnings.push(`og:image:type says "${meta.type}", but the server returned "${share.type}".`);
     }
     if (!expectNoindex && !meta.alt)
       warnings.push("og:image has no og:image:alt, which the Open Graph protocol asks for.");
@@ -1568,7 +1648,13 @@ const checkSite = async ({ site, url }, { expectNoindex = false } = {}) => {
       encoding: asset.encoding || null,
       cacheControl: asset.cacheControl || null,
     })),
-    shareImages: shares.map((image) => ({ bytes: image.bytes ?? null, label: image.label, xRobotsTag: image.xRobotsTag ?? "", ...summary(image) })),
+    shareImages: shares.map((image) => ({
+      bytes: image.bytes ?? null,
+      label: image.label,
+      twitterbot: image.twitterbot ?? null,
+      xRobotsTag: image.xRobotsTag ?? "",
+      ...summary(image),
+    })),
     logo: logo && summary(logo),
     icons: [...icons, ...(rootTouchIcon ? [{ ...rootTouchIcon, rel: "apple-touch-icon (root)" }] : [])].map(
       (icon) => ({ rel: icon.rel, ...summary(icon) })
