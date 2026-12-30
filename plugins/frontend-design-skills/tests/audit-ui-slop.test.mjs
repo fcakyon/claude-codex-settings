@@ -2690,6 +2690,117 @@ export function Vis() { return (<div>
   assert.ok(layerElapsed < 200, `expected <200ms for 9600 layers, got ${layerElapsed.toFixed(1)}ms`);
 });
 
+test("layered chains, multi-prop media combos, distinct preludes, inline style ids, ESM order, hidden local icons, double-import perf, layer cache, inline-only HTML, and unquoted attrs", (t) => {
+  // 1. 4000-file CSS chain with layer(n) on every @import avoids RangeError
+  const layeredChain = {};
+  for (let i = 0; i < 4000; i++) {
+    layeredChain[`l${i}.css`] = i < 3999 ? `@import "l${i + 1}.css" layer(n${i});` : `.leaf svg { flex-shrink: 0; }`;
+  }
+  layeredChain["layered.html"] = `<head><link rel="stylesheet" href="l0.css"></head><body><button class="flex items-center whitespace-nowrap leaf"><svg /><span>Ok</span></button></body>`;
+  const layeredRes = runAudit(t, layeredChain, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(layeredRes), []);
+
+  // 2. Compatible multi-property media rules combine when both set columns and gap
+  const multiPropRes = runAudit(t, {
+    "mp.css": `@media (max-width: 760px) and (orientation: portrait) { .g { grid-template-columns: 100px 100px; gap: 100px !important; } }
+@media (max-width: 760px) and (prefers-color-scheme: dark) { .g { grid-template-columns: 150px 150px; gap: 0; } }`,
+  }, { rules: ["tight-label-box"] });
+  assert.deepEqual(findingKeys(multiPropRes), ["mp.css:2:tight-label-box"]);
+
+  // 3. Separate @layer prelude statements before @import keep their order
+  const preludeRes = runAudit(t, {
+    "sub.css": "@layer high { .p svg { flex-shrink: 0; } }\n@layer low { .p svg { flex-shrink: 1; } }",
+    "entry.css": `@layer boot;\n@layer low, high;\n@import "./sub.css";`,
+    "p.html": `<head><link rel="stylesheet" href="entry.css"></head><body><button class="flex items-center whitespace-nowrap p"><svg /><span>P</span></button></body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(preludeRes), []);
+
+  // 4. Inline <style> blocks in separate HTML entries stay isolated
+  const inlineIsoRes = runAudit(t, {
+    "unused.css": ".u { color: red; }",
+    "A.tsx": `export function A() { return <button className="flex items-center whitespace-nowrap t"><svg /><span>A</span></button>; }`,
+    "B.tsx": `export function B() { return <button className="flex items-center whitespace-nowrap t"><svg /><span>B</span></button>; }`,
+    "a.html": `<head><style>.t svg { flex-shrink: 0; }</style></head><body><script type="module" src="./A.tsx"></script></body>`,
+    "b.html": `<head><style>.t svg { flex-shrink: 1; }</style></head><body><script type="module" src="./B.tsx"></script></body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(inlineIsoRes), ["B.tsx:1:flex-icon-shrink"]);
+
+  // 5. Repeated static ESM CSS imports keep first-evaluation order (CSS @import still uses last occurrence)
+  const esmOrderRes = runAudit(t, {
+    "base.css": ".m svg { flex-shrink: 0; }",
+    "override.css": ".m svg { flex-shrink: 1; }",
+    "Early.ts": `import "./base.css";\nimport "./override.css";\nexport const ok = true;`,
+    "App.tsx": `import { ok } from "./Early";\nimport "./base.css";\nexport function App() { return <button data-ok={ok} className="flex items-center whitespace-nowrap m"><svg /><span>M</span></button>; }`,
+    "css-entry.css": `@import "./base.css";\n@import "./override.css";\n@import "./base.css";`,
+    "css.html": `<head><link rel="stylesheet" href="css-entry.css"></head><body><button class="flex items-center whitespace-nowrap m"><svg /><span>C</span></button></body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(esmOrderRes), ["App.tsx:3:flex-icon-shrink"]);
+
+  // 6. Local icon ignoring props stays flagged when caller passes hidden; forwarding and unresolved skip
+  const hiddenLocalRes = runAudit(t, {
+    "Icon.tsx": `export function Icon() { return <svg className="size-4" />; }`,
+    "FwdIcon.tsx": `export function FwdIcon(props) { return <svg {...props} />; }`,
+    "App.tsx": `import { Icon } from "./Icon";
+import { FwdIcon } from "./FwdIcon";
+import { ExternalIcon } from "external-icons";
+export function App() { return (<div>
+  <button className="flex items-center whitespace-nowrap"><Icon className="hidden" /><span>1</span></button>
+  <button className="flex items-center whitespace-nowrap"><Icon hidden /><span>2</span></button>
+  <button className="flex items-center whitespace-nowrap"><FwdIcon className="hidden" /><span>3</span></button>
+  <button className="flex items-center whitespace-nowrap"><FwdIcon hidden /><span>4</span></button>
+  <button className="flex items-center whitespace-nowrap"><ExternalIcon className="hidden" /><span>5</span></button>
+</div>); }`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(hiddenLocalRes), [
+    "App.tsx:5:flex-icon-shrink",
+    "App.tsx:6:flex-icon-shrink",
+  ]);
+
+  // 7. 2400-file double-importing CSS chain completes in O(V+E) time
+  const doubleChain = {};
+  for (let i = 0; i < 2400; i++) {
+    doubleChain[`d${i}.css`] = i < 2399 ? `@import "d${i + 1}.css";\n@import "d${i + 1}.css";` : `.dbl svg { flex-shrink: 0; }`;
+  }
+  doubleChain["dbl.html"] = `<head><link rel="stylesheet" href="d0.css"></head><body><button class="flex items-center whitespace-nowrap dbl"><svg /><span>D</span></button></body>`;
+  const dblStart = performance.now();
+  const dblRes = runAudit(t, doubleChain, { rules: ["flex-icon-shrink"] });
+  const dblElapsed = performance.now() - dblStart;
+  assert.deepEqual(findingKeys(dblRes), []);
+  assert.ok(dblElapsed < 1000, `expected <1000ms for 2400 double-import chain, got ${dblElapsed.toFixed(1)}ms`);
+
+  // 8. 1600 controls x 1600 layers stay fast via cached layer ranks
+  const cacheLayers = Array.from({ length: 1600 }, (_, i) => `@layer l${i} { .ctab svg { flex-shrink: ${i === 1599 ? 0 : 1}; } }`).join("\n");
+  const cacheButtons = Array.from({ length: 1600 }, (_, i) => `<button className="flex items-center whitespace-nowrap ctab"><svg /><span>${i}</span></button>`).join("\n");
+  const cacheStart = performance.now();
+  const cacheRes = runAudit(t, {
+    "cl.css": cacheLayers,
+    "Many.tsx": `export function Many() { return <div>${cacheButtons}</div>; }`,
+  }, { rules: ["flex-icon-shrink"] });
+  const cacheElapsed = performance.now() - cacheStart;
+  assert.deepEqual(findingKeys(cacheRes), []);
+  assert.ok(cacheElapsed < 1000, `expected <1000ms for 1600 controls x 1600 layers, got ${cacheElapsed.toFixed(1)}ms`);
+
+  // 9. Inline-only HTML <style> propagates to <script src="./App.tsx"> with zero external CSS files
+  const inlineOkRes = runAudit(t, {
+    "App.tsx": `export function App() { return <button className="flex items-center whitespace-nowrap x"><svg /><span>A</span></button>; }`,
+    "index.html": `<head><style>.x svg { flex-shrink: 0; }</style></head><body><script type="module" src="./App.tsx"></script></body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(inlineOkRes), []);
+
+  const inlineBadRes = runAudit(t, {
+    "App.tsx": `export function App() { return <button className="flex items-center whitespace-nowrap x"><svg /><span>A</span></button>; }`,
+    "index.html": `<head><style>.x svg { flex-shrink: 1; }</style></head><body><script type="module" src="./App.tsx"></script></body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(inlineBadRes), ["App.tsx:1:flex-icon-shrink"]);
+
+  // 10. Unquoted HTML href attribute keeps path slashes
+  const unquotedRes = runAudit(t, {
+    "assets/ui.css": ".uq svg { flex-shrink: 0; }",
+    "uq.html": `<head><link rel=stylesheet href=assets/ui.css></head><body><button class="flex items-center whitespace-nowrap uq"><svg /><span>U</span></button></body>`,
+  }, { rules: ["flex-icon-shrink"] });
+  assert.deepEqual(findingKeys(unquotedRes), []);
+});
+
 test("--rule pulsing-kicker-badge runs plain eyebrow checks in isolation", (t) => {
   const { findings } = runAudit(t, {
     "Hero.tsx": '<section><p className="text-sm text-muted">Battle-tested skills and plugins</p><h1>Ship faster</h1></section>',

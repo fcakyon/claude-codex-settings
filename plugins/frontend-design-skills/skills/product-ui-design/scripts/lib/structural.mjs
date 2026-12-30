@@ -2605,8 +2605,8 @@ export function mergeIconClasses(rootClasses, callSiteClasses) {
 }
 
 /** Check whether a resolved icon root remains visually hidden after applying forwarded props. */
-export function isIconRootVisuallyHidden(rootInfo, itemClasses, inline, hasCallSiteHiddenFalse = false) {
-  if (rootInfo.hiddenAttr && !(rootInfo.hiddenOverridable && hasCallSiteHiddenFalse)) return true;
+export function isIconRootVisuallyHidden(rootInfo, itemClasses, inline, hasCallSiteHiddenFalse = false, hasCallSiteHiddenTrue = false) {
+  if (rootInfo.hiddenOverridable ? hasCallSiteHiddenTrue || (rootInfo.hiddenAttr && !hasCallSiteHiddenFalse) : rootInfo.hiddenAttr) return true;
   if (inline?.length && inline.some((d) => d.prop === "display" || d.prop === "visibility" || d.prop === "opacity")) {
     const eff = winningDecls(inline);
     for (const d of eff.values()) {
@@ -2750,15 +2750,15 @@ function checkFlexIconShrink(node, ancestors, iconSymbols, cssLayers, emit, getR
   const useTwRemedy = baseClasses.has("flex") || baseClasses.has("inline-flex") || Boolean(cssByProp?.get("display")?.inline);
   const directIconItems = [];
   for (const ch of unwrapFragments(node.children)) {
-    if (isVisuallyHiddenAtBase(ch)) continue;
-    if (isInlineIconName(ch.tagName, iconSymbols)) directIconItems.push(ch);
-    else if (isTransparentIconWrapper(ch) && hasDirectInlineIcon(ch, iconSymbols, isVisuallyHiddenAtBase)) directIconItems.push(ch);
+    const isLocalIconComp = !iconSymbols.has(ch.tagName) && LOCAL_ICON_NAME_RE.test(ch.tagName);
+    if (!isLocalIconComp && isVisuallyHiddenAtBase(ch)) continue;
+    if (isInlineIconName(ch.tagName, iconSymbols)) directIconItems.push({ item: ch, isLocalIconComp });
+    else if (isTransparentIconWrapper(ch) && hasDirectInlineIcon(ch, iconSymbols, isVisuallyHiddenAtBase)) directIconItems.push({ item: ch, isLocalIconComp });
   }
   if (!directIconItems.length) return;
   const vulnerable = [];
-  for (const item of directIconItems) {
+  for (const { item, isLocalIconComp } of directIconItems) {
     const isKnownIconLib = iconSymbols.has(item.tagName);
-    const isLocalIconComp = !isKnownIconLib && LOCAL_ICON_NAME_RE.test(item.tagName);
     const itemTag =
       item.tagLow === "svg" || isKnownIconLib
         ? "svg"
@@ -2780,16 +2780,20 @@ function checkFlexIconShrink(node, ancestors, iconSymbols, cssLayers, emit, getR
   }
   if (vulnerable.length === 0) return;
   const deferItems = vulnerable.every(({ isLocalIconComp }) => isLocalIconComp)
-    ? vulnerable.map(({ item, ownRes, isDirectChild, callSiteClasses, callSiteInline }) => ({
-        name: item.tagName,
-        isDirectChild,
-        callSiteClasses,
-        callSiteInline,
-        hasCallSiteClass: CLASS_ATTR_RE.test(item.tagText),
-        hasCallSiteStyle: STYLE_ATTR_RE.test(item.tagText),
-        hasCallSiteHiddenFalse: /\bhidden\s*=\s*\{\s*false\s*\}/i.test(item.tagText),
-        callSiteProtected: ownRes === true,
-      }))
+    ? vulnerable.map(({ item, ownRes, isDirectChild, callSiteClasses, callSiteInline }) => {
+        const hasCallSiteHiddenTrue = isHiddenAttr(item.tagText);
+        return {
+          name: item.tagName,
+          isDirectChild,
+          callSiteClasses,
+          callSiteInline,
+          hasCallSiteClass: CLASS_ATTR_RE.test(item.tagText),
+          hasCallSiteStyle: STYLE_ATTR_RE.test(item.tagText),
+          hasCallSiteHiddenFalse: /\bhidden\s*=\s*\{\s*false\s*\}/i.test(item.tagText),
+          hasCallSiteHiddenTrue,
+          callSiteProtected: ownRes === true || hasCallSiteHiddenTrue || isVisuallyHiddenAtBase(item),
+        };
+      })
     : null;
   emit(
     node.openOffset,

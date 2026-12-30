@@ -264,13 +264,18 @@ function buildLayerRankMap(layerOrder) {
   }
   const ranks = new Map();
   let seq = 0;
-  const visit = (node, fullName) => {
-    for (const [seg, child] of node.children) {
-      visit(child, fullName ? `${fullName}.${seg}` : seg);
+  const stack = [{ fullName: "", iter: root.children.entries() }];
+  while (stack.length) {
+    const top = stack[stack.length - 1];
+    const next = top.iter.next();
+    if (!next.done) {
+      const [seg, child] = next.value;
+      stack.push({ fullName: top.fullName ? `${top.fullName}.${seg}` : seg, iter: child.children.entries() });
+    } else {
+      stack.pop();
+      if (top.fullName) ranks.set(top.fullName, seq++);
     }
-    if (fullName) ranks.set(fullName, seq++);
-  };
-  visit(root, "");
+  }
   return ranks;
 }
 
@@ -1586,9 +1591,32 @@ function combinedLayerOrder(cssLayers, orderedOnly = false) {
   return seen;
 }
 
+const layerRankCache = new WeakMap();
+
+function getCssLayerRanks(cssLayers) {
+  let cached = layerRankCache.get(cssLayers);
+  if (!cached) {
+    const orderedRanks = buildLayerRankMap(combinedLayerOrder(cssLayers, true));
+    let fullRanks;
+    cached = {
+      orderedRanks,
+      full() {
+        if (fullRanks === undefined) {
+          fullRanks = cssLayers.some((l) => l.sourceGroup === 0)
+            ? buildLayerRankMap(combinedLayerOrder(cssLayers, false))
+            : orderedRanks;
+        }
+        return fullRanks;
+      },
+    };
+    layerRankCache.set(cssLayers, cached);
+  }
+  return cached;
+}
+
 function resolveActiveDecls(active, cssLayers) {
   if (!active.length) return null;
-  const rankMap = active.some((a) => a.layerName) ? buildLayerRankMap(combinedLayerOrder(cssLayers, true)) : null;
+  const rankMap = active.some((a) => a.layerName) ? getCssLayerRanks(cssLayers).orderedRanks : null;
   active.sort((a, b) => a.sourceGroup - b.sourceGroup || a.entry.seq - b.entry.seq);
   const byProp = new Map();
   const seqRef = { value: 0 };
@@ -1693,17 +1721,12 @@ export function resolveIconNoShrink({ itemClasses, itemInline = [], buttonClasse
       });
     }
     const hasLayers = entries.some((e) => e.layerName);
-    orderedRanks = hasLayers ? buildLayerRankMap(combinedLayerOrder(cssLayers, true)) : null;
-    let fullRanks = null;
-    let hasUnordered = false;
+    const cachedRanks = hasLayers ? getCssLayerRanks(cssLayers) : null;
+    orderedRanks = cachedRanks?.orderedRanks ?? null;
     const getLayerRank = (layerName) => {
       if (!layerName) return Infinity;
       if (orderedRanks?.has(layerName)) return orderedRanks.get(layerName);
-      if (fullRanks === null) {
-        hasUnordered = cssLayers.some((l) => l.sourceGroup === 0);
-        fullRanks = hasUnordered ? buildLayerRankMap(combinedLayerOrder(cssLayers, false)) : orderedRanks;
-      }
-      return layerRankOf(layerName, fullRanks);
+      return layerRankOf(layerName, cachedRanks.full());
     };
     for (const { sourceGroup, fileId, specificity, entry, conditional, layerName } of entries) {
       const layerRank = getLayerRank(layerName);
@@ -1951,7 +1974,7 @@ function sweepSelector(sel, entries, checkNowrap, state) {
 
 const MAX_COND_STATES = 64;
 const RISK_GRID_COLS = 1;
-const RISK_NOWRAP = 32;
+const RISK_NOWRAP = 128;
 const RISK_ANY = RISK_GRID_COLS | RISK_NOWRAP;
 
 function entryRiskPropMask(decls) {
@@ -1959,9 +1982,11 @@ function entryRiskPropMask(decls) {
   for (const d of decls) {
     if (d.prop === "grid-template-columns") mask |= RISK_GRID_COLS;
     else if (d.prop === "display" && isGridDisplay(d.value.trim().toLowerCase())) mask |= 2;
-    else if (d.prop === "gap" || d.prop === "column-gap") mask |= 4;
-    else if ((d.prop === "overflow" || d.prop === "overflow-x") && !isScrollableValue(d.value.trim().split(/\s+/)[0] ?? "")) mask |= 8;
-    else if (d.prop === "text-overflow" && !isEllipsisValue(d.value.trim())) mask |= 16;
+    else if (d.prop === "gap") mask |= 4;
+    else if (d.prop === "column-gap") mask |= 8;
+    else if (d.prop === "overflow" && !isScrollableValue(d.value.trim().split(/\s+/)[0] ?? "")) mask |= 16;
+    else if (d.prop === "overflow-x" && !isScrollableValue(d.value.trim().split(/\s+/)[0] ?? "")) mask |= 32;
+    else if (d.prop === "text-overflow" && !isEllipsisValue(d.value.trim())) mask |= 64;
     else if (isNowrapDecl(d)) mask |= RISK_NOWRAP;
   }
   return mask;
@@ -2047,7 +2072,7 @@ export function checkCssResponsiveRisks(blocks, ruleFilter, emit) {
       const cur = queue[qi];
       for (const g of singletonList) {
         if (condStates.size >= MAX_COND_STATES) break;
-        if ((cur.propMask & g.propMask) === g.propMask) continue;
+        if (cur.propMask === g.propMask && (cur.propMask & (cur.propMask - 1)) === 0) continue;
         const mergedParts = mergeCondParts(cur.condParts, g.condParts);
         if (mergedParts.length === cur.condParts.length || hasContradictoryConds(mergedParts)) continue;
         const key = mergedParts.join(" && ");

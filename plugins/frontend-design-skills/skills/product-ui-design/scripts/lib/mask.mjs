@@ -371,7 +371,7 @@ export function scanTagAttrs(tagText, onEntry) {
         const vStart = i;
         while (i < tagText.length) {
           const code = tagText.charCodeAt(i);
-          if (isTagSpace(code) || code === 62 || code === 47) break;
+          if (isTagSpace(code) || code === 62 || (code === 47 && tagText.charCodeAt(i + 1) === 62)) break;
           i++;
         }
         valKind = "quoted";

@@ -357,109 +357,112 @@ function intersectEdgeBranches(parentBranches, query) {
   return parentBranches ? intersectBranchLists(parentBranches, next) : next;
 }
 
-const makePreImportCtx = (fileId, layerOrder) => ({ fileId, classes: EMPTY_MAP, icons: EMPTY_MAP, layerOrder });
+const isRealCssFile = (file) => !file.startsWith("\0");
+const makeLayerEntry = (key, layerOrder) => ({
+  file: `\0layers:${key}`,
+  edgeBranches: null,
+  edgeLayer: "",
+  edgeConditional: false,
+  ctx: { fileId: 0, classes: EMPTY_MAP, icons: EMPTY_MAP, layerOrder },
+});
 const edgeBranchKey = (branches) => (branches ? branches.map(branchKey).join(",") : "");
 const edgeCacheKey = (edge) => `${edge.file}\0${edge.edgeLayer}\0${edge.edgeConditional}\0${edgeBranchKey(edge.edgeBranches)}`;
-const expandedEntryKey = (entry) => `${edgeCacheKey(entry)}\0${entry.isPreImport ? "pre" : "main"}`;
 
-function compactExpanded(ordered) {
-  if (ordered.length <= 1) return ordered;
-  const keys = ordered.map(edgeCacheKey);
-  const lastMainIdx = new Map();
-  for (let i = 0; i < ordered.length; i++) {
-    if (!ordered[i].isPreImport) lastMainIdx.set(keys[i], i);
-  }
-  const seenPre = new Set();
-  const out = [];
-  for (let i = 0; i < ordered.length; i++) {
-    const e = ordered[i];
-    const key = keys[i];
-    if (e.isPreImport) {
-      if (seenPre.has(key)) continue;
-      seenPre.add(key);
-      out.push(e);
-    } else if (lastMainIdx.get(key) === i) {
-      out.push(e);
-    } else if (e.ctx?.layerOrder?.size && !seenPre.has(key)) {
-      seenPre.add(key);
-      out.push({ ...e, ctx: makePreImportCtx(e.ctx.fileId, e.ctx.layerOrder), isPreImport: true });
-    }
-  }
-  return out;
+function nextImportEdge(edge, fileId, imp, cssState) {
+  const dep = resolveStylesheetPath(edge.file, imp.spec, cssState);
+  if (!dep) return null;
+  const nextBranches = intersectEdgeBranches(edge.edgeBranches, imp.media);
+  if (nextBranches && !nextBranches.length) return null;
+  const qualLayer = qualifyAnonLayers(imp.layer, fileId);
+  return {
+    file: dep,
+    edgeBranches: nextBranches,
+    edgeLayer: applyEdgeLayer(qualLayer, edge.edgeLayer),
+    edgeConditional: Boolean(edge.edgeConditional || imp.hasSupports),
+  };
 }
 
-function expandStylesheets(startEdges, cssState) {
-  const cacheKey = startEdges.length === 1 ? edgeCacheKey(startEdges[0]) : startEdges.map(edgeCacheKey).join("\x01");
+function expandCssGraph(rootEdge, cssState) {
+  const cacheKey = edgeCacheKey(rootEdge);
   const cached = cssState.expandCache.get(cacheKey);
   if (cached) return cached;
-  const ordered = [];
+
+  // Pass 1: forward DFS records @layer order by first appearance and caches resolved child edges.
+  const layerOrder = new Set();
   const visiting = new Set();
-  const spanByKey = new Map();
+  const nodes = new Map();
   const stack = [];
-  const pushEdge = (edge) => {
+  const push = (edge) => {
     const key = edgeCacheKey(edge);
-    if (visiting.has(edge.file)) {
-      if (stack.length) stack[stack.length - 1].hitCycle = true;
-      return;
-    }
-    const span = spanByKey.get(key);
-    if (span) {
-      for (let j = span[0]; j < span[1]; j++) ordered.push(ordered[j]);
-      if (stack.length) stack[stack.length - 1].hadReplay = true;
-      return;
-    }
+    if (visiting.has(edge.file)) return null;
+    if (nodes.has(key)) return key;
     const info = cssState.byFile.get(edge.file);
-    if (!info) return;
+    if (!info) return null;
+    const node = { edge, info, children: [] };
+    nodes.set(key, node);
     visiting.add(edge.file);
-    stack.push({ edge, key, info, idx: 0, startIdx: ordered.length, hitCycle: false, hadReplay: false });
+    if (edge.edgeLayer) layerOrder.add(edge.edgeLayer);
+    stack.push({ node, idx: 0 });
+    return key;
   };
-  let lastRootCompacted = false;
-  for (let i = 0; i < startEdges.length; i++) {
-    lastRootCompacted = false;
-    pushEdge(startEdges[i]);
-    while (stack.length) {
-      const frame = stack[stack.length - 1];
-      if (frame.idx < frame.info.prelude.length) {
-        const item = frame.info.prelude[frame.idx++];
-        if (item.kind === "layer") {
-          ordered.push({ ...frame.edge, ctx: makePreImportCtx(frame.info.ctx.fileId, item.names), isPreImport: true });
-          continue;
+  const rootKey = push(rootEdge);
+  if (!rootKey) {
+    cssState.expandCache.set(cacheKey, EMPTY_ARR);
+    return EMPTY_ARR;
+  }
+  while (stack.length) {
+    const frame = stack[stack.length - 1];
+    const { node } = frame;
+    if (frame.idx < node.info.prelude.length) {
+      const item = node.info.prelude[frame.idx++];
+      if (item.kind === "layer") {
+        for (const name of item.names) {
+          if (name) layerOrder.add(applyEdgeLayer(qualifyAnonLayers(name, node.info.ctx.fileId), node.edge.edgeLayer));
         }
-        const imp = item.imp;
-        const dep = resolveStylesheetPath(frame.edge.file, imp.spec, cssState);
-        if (!dep) continue;
-        const nextBranches = intersectEdgeBranches(frame.edge.edgeBranches, imp.media);
-        if (nextBranches && !nextBranches.length) continue;
-        const qualLayer = qualifyAnonLayers(imp.layer, frame.info.ctx.fileId);
-        pushEdge({
-          file: dep,
-          edgeBranches: nextBranches,
-          edgeLayer: applyEdgeLayer(qualLayer, frame.edge.edgeLayer),
-          edgeConditional: Boolean(frame.edge.edgeConditional || imp.hasSupports),
-        });
         continue;
       }
-      stack.pop();
-      visiting.delete(frame.edge.file);
-      ordered.push({ ...frame.edge, ctx: frame.info.ctx, isPreImport: false });
-      if (frame.hadReplay) {
-        const compacted = compactExpanded(ordered.slice(frame.startIdx));
-        ordered.length = frame.startIdx;
-        for (let j = 0; j < compacted.length; j++) ordered.push(compacted[j]);
-        for (const [k, s] of spanByKey) {
-          if (s[1] > frame.startIdx) spanByKey.delete(k);
-        }
-        if (!stack.length) lastRootCompacted = true;
-      }
-      if (frame.hitCycle && stack.length) stack[stack.length - 1].hitCycle = true;
-      if (!frame.hitCycle && !spanByKey.has(frame.key)) {
-        spanByKey.set(frame.key, [frame.startIdx, ordered.length]);
-      }
+      const next = nextImportEdge(node.edge, node.info.ctx.fileId, item.imp, cssState);
+      const childKey = next ? push(next) : null;
+      if (childKey) node.children.push(childKey);
+      continue;
+    }
+    stack.pop();
+    visiting.delete(node.edge.file);
+    for (const name of node.info.ctx.layerOrder ?? []) {
+      if (name) layerOrder.add(applyEdgeLayer(name, node.edge.edgeLayer));
     }
   }
-  const result = startEdges.length === 1 && lastRootCompacted ? ordered : compactExpanded(ordered);
+
+  // Pass 2: reverse-child preorder DFS over cached child keys emits rules by last appearance once reversed.
+  const revRules = [];
+  const seen = new Set();
+  const revStack = [rootKey];
+  while (revStack.length) {
+    const key = revStack.pop();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const node = nodes.get(key);
+    if (hasCssEntries(node.info.ctx)) revRules.push({ ...node.edge, ctx: node.info.ctx });
+    for (let i = 0; i < node.children.length; i++) revStack.push(node.children[i]);
+  }
+  revRules.reverse();
+  const result = layerOrder.size ? [makeLayerEntry(cacheKey, layerOrder), ...revRules] : revRules;
   cssState.expandCache.set(cacheKey, result);
   return result;
+}
+
+function dedupRuleEntries(entries) {
+  if (entries.length <= 1) return entries;
+  const keys = entries.map((e) => (e.file.startsWith("\0layers:") ? "" : edgeCacheKey(e)));
+  const lastIdx = new Map();
+  for (let i = 0; i < keys.length; i++) {
+    if (keys[i]) lastIdx.set(keys[i], i);
+  }
+  const out = [];
+  for (let i = 0; i < entries.length; i++) {
+    if (!keys[i] || lastIdx.get(keys[i]) === i) out.push(entries[i]);
+  }
+  return out;
 }
 
 function expandStyleSegment(segment, blocks, file, cssState, ruleFilter) {
@@ -467,36 +470,38 @@ function expandStyleSegment(segment, blocks, file, cssState, ruleFilter) {
   if (edgeBranches && !edgeBranches.length) return { styleCtx: null, entries: [] };
   const styleCtx = createCssContext(++cssState.nextFileId);
   collectCssContext(blocks, styleCtx, ruleFilter);
-  const entries = [];
-  for (const item of blocks.prelude ?? []) {
+  const hasEntries = hasCssEntries(styleCtx);
+  const styleFile = `\0style:${styleCtx.fileId}`;
+  const prelude = blocks.prelude ?? EMPTY_ARR;
+  if (!prelude.length) {
+    const entries = hasEntries ? [{ file: styleFile, edgeBranches, edgeLayer: "", edgeConditional: false, ctx: styleCtx }] : [];
+    return { styleCtx: hasEntries ? styleCtx : null, entries };
+  }
+  const layerOrder = new Set();
+  const rules = [];
+  const baseEdge = { file, edgeBranches, edgeLayer: "", edgeConditional: false };
+  for (const item of prelude) {
     if (item.kind === "layer") {
-      entries.push({
-        file: "",
-        edgeBranches,
-        edgeLayer: "",
-        edgeConditional: false,
-        ctx: makePreImportCtx(styleCtx.fileId, item.names),
-        isPreImport: true,
-      });
+      for (const name of item.names) {
+        if (name) layerOrder.add(qualifyAnonLayers(name, styleCtx.fileId));
+      }
       continue;
     }
-    const imp = item.imp;
-    const dep = resolveStylesheetPath(file, imp.spec, cssState);
-    if (!dep) continue;
-    const nextBranches = intersectEdgeBranches(edgeBranches, imp.media);
-    if (nextBranches && !nextBranches.length) continue;
-    entries.push(
-      ...expandStylesheets(
-        [{ file: dep, edgeBranches: nextBranches, edgeLayer: qualifyAnonLayers(imp.layer, styleCtx.fileId), edgeConditional: Boolean(imp.hasSupports) }],
-        cssState,
-      ),
-    );
+    const next = nextImportEdge(baseEdge, styleCtx.fileId, item.imp, cssState);
+    if (!next) continue;
+    for (const entry of expandCssGraph(next, cssState)) {
+      if (entry.file.startsWith("\0layers:")) {
+        for (const name of entry.ctx.layerOrder) layerOrder.add(name);
+      } else {
+        rules.push(entry);
+      }
+    }
   }
-  const hasEntries = hasCssEntries(styleCtx);
-  if (hasEntries) {
-    entries.push({ file: "", edgeBranches, edgeLayer: "", edgeConditional: false, ctx: styleCtx, isPreImport: false });
-  }
-  return { styleCtx: hasEntries ? styleCtx : null, entries: compactExpanded(entries) };
+  for (const name of styleCtx.layerOrder) layerOrder.add(name);
+  if (hasEntries) rules.push({ file: styleFile, edgeBranches, edgeLayer: "", edgeConditional: false, ctx: styleCtx });
+  const deduped = dedupRuleEntries(rules);
+  const entries = layerOrder.size ? [makeLayerEntry(styleFile, layerOrder), ...deduped] : deduped;
+  return { styleCtx: hasEntries ? styleCtx : null, entries };
 }
 
 function nearestPackageRoot(startDir, cache) {
@@ -623,6 +628,7 @@ function buildModuleGraph(cssState, fileSet, importsByFile, htmlOwnedCssFiles, h
   const layersBySig = new Map();
   const collectEntryCss = (entryFile, prefixLayers = []) => {
     const visited = new Set();
+    const seenCssDeps = new Set();
     const entries = prefixLayers.length ? [...prefixLayers] : [];
     const modStack = [{ mod: entryFile, i: 0, items: null }];
     let hasExplicitCss = prefixLayers.length > 0;
@@ -643,21 +649,22 @@ function buildModuleGraph(cssState, fileSet, importsByFile, htmlOwnedCssFiles, h
       const item = frame.items[frame.i++];
       if (item.kind === "css") {
         if (!item.isModuleCss) hasExplicitCss = true;
-        if (!item.dep) continue;
-        for (const entry of expandStylesheets([{ file: item.dep, edgeBranches: null, edgeLayer: "", edgeConditional: false }], cssState)) {
+        if (!item.dep || seenCssDeps.has(item.dep)) continue;
+        seenCssDeps.add(item.dep);
+        for (const entry of expandCssGraph({ file: item.dep, edgeBranches: null, edgeLayer: "", edgeConditional: false }, cssState)) {
           entries.push(entry);
-          importedCssFiles.add(entry.file);
+          if (isRealCssFile(entry.file)) importedCssFiles.add(entry.file);
         }
       } else if (!visited.has(item.target)) {
         modStack.push({ mod: item.target, i: 0, items: null });
       }
     }
-    const compacted = compactExpanded(entries);
-    const sig = compacted.length ? compacted.map(expandedEntryKey).join("\x01") : hasExplicitCss ? "\0explicit" : "";
-    if (compacted.length && !layersBySig.has(sig)) {
+    const deduped = dedupRuleEntries(entries);
+    const sig = deduped.length ? deduped.map(edgeCacheKey).join("\x01") : hasExplicitCss ? "\0explicit" : "";
+    if (deduped.length && !layersBySig.has(sig)) {
       layersBySig.set(
         sig,
-        compacted.map((entry, idx) => ({ ...entry, sourceGroup: idx + 1 })),
+        deduped.map((entry, idx) => ({ ...entry, sourceGroup: idx + 1 })),
       );
     }
     return sig;
@@ -720,7 +727,7 @@ function buildHtmlCssLayers(masked, file, cssState, styleItems) {
   const layers = [];
   let seq = 0;
   for (const item of items) {
-    const entries = item.kind === "link" ? expandStylesheets([item.edge], cssState) : item.entries;
+    const entries = item.kind === "link" ? expandCssGraph(item.edge, cssState) : item.entries;
     for (const entry of entries) layers.push({ ...entry, sourceGroup: ++seq });
   }
   return layers;
@@ -991,7 +998,7 @@ function isDeferredIconItemProtected(item, nodeOffset, callerFile, imports, butt
           : [...rootInfo.inline, ...item.callSiteInline];
       inline = merged.map((d, idx) => ({ ...d, offset: idx }));
     }
-    if (isIconRootVisuallyHidden(rootInfo, itemClasses, inline, item.hasCallSiteHiddenFalse)) return true;
+    if (isIconRootVisuallyHidden(rootInfo, itemClasses, inline, item.hasCallSiteHiddenFalse, item.hasCallSiteHiddenTrue)) return true;
     let mergedLayers = cssLayers;
     if (rootInfo.defLocalCss) {
       maxGroup ??= cssLayers.reduce((m, l) => Math.max(m, l.sourceGroup ?? 0), 0);
@@ -1038,40 +1045,56 @@ export function audit({ paths = ["."], rules = null, includeTests = false } = {}
   const minifiedFiles = new Set();
   const importsByFile = new Map();
   let moduleGraph = null;
-  if (cssState?.byFile.size) {
-    const htmlOwnedCssFiles = new Set();
-    const htmlEntries = [];
-    for (const file of otherFiles) {
-      const ext = path.extname(file).toLowerCase();
-      if (!MARKUP_EXTS.has(ext)) continue;
+  if (cssState) {
+    const readMasked = (file, ext) => {
       const src = fs.readFileSync(file, "utf8");
       if (isMinifiedSource(src)) {
         minifiedFiles.add(file);
-        continue;
+        return null;
       }
       const navLinks = /<nav[\s>]/i.test(src) ? new Set() : null;
-      const masked = maskSource(src, ext, navLinks);
-      if (HTML_EXTS.has(ext)) {
-        const segments = getCssSegments(masked, ext);
-        const segmentBlocks = parseSegmentBlocks(segments);
-        const htmlLayers = collectHtmlLayers(masked, file, segments, segmentBlocks, cssState, ruleFilter);
-        for (const entry of htmlLayers) {
-          if (entry.file) htmlOwnedCssFiles.add(entry.file);
-        }
+      return { src, navLinks, masked: maskSource(src, ext, navLinks) };
+    };
+    const htmlOwnedCssFiles = new Set();
+    const htmlEntries = [];
+    const nonHtmlMarkup = [];
+    for (const file of otherFiles) {
+      const ext = path.extname(file).toLowerCase();
+      if (!MARKUP_EXTS.has(ext)) continue;
+      if (!HTML_EXTS.has(ext)) {
+        nonHtmlMarkup.push([file, ext]);
+        continue;
+      }
+      const read = readMasked(file, ext);
+      if (!read) continue;
+      const { src, navLinks, masked } = read;
+      const segments = getCssSegments(masked, ext);
+      const segmentBlocks = parseSegmentBlocks(segments);
+      const htmlLayers = collectHtmlLayers(masked, file, segments, segmentBlocks, cssState, ruleFilter);
+      for (const entry of htmlLayers) {
+        if (isRealCssFile(entry.file)) htmlOwnedCssFiles.add(entry.file);
+      }
+      if (cssState.byFile.size || htmlLayers.length) {
         const scriptMods = [];
         for (const s of extractHtmlModuleScripts(masked)) {
           const mod = resolveHtmlScriptPath(file, s, fileSet, cssState.searchRoots, cssState.scriptCache);
           if (mod) scriptMods.push(mod);
         }
         if (scriptMods.length) htmlEntries.push({ scriptMods, htmlLayers });
-        preByFile.set(file, { src, masked, navLinks, imports: null, htmlLayers, segments, segmentBlocks });
-        continue;
       }
-      const imports = /\bimport\b|\bexport\s*(?:\*|\{)/.test(src) ? extractRelativeImports(masked) : null;
-      if (imports) importsByFile.set(file, imports);
-      preByFile.set(file, { src, masked, navLinks, imports });
+      preByFile.set(file, { src, masked, navLinks, imports: null, htmlLayers, segments, segmentBlocks });
     }
-    moduleGraph = buildModuleGraph(cssState, fileSet, importsByFile, htmlOwnedCssFiles, htmlEntries);
+    if (cssState.byFile.size || htmlEntries.some((e) => e.htmlLayers.length > 0)) {
+      for (const [file, ext] of nonHtmlMarkup) {
+        const read = readMasked(file, ext);
+        if (!read) continue;
+        const { src, navLinks, masked } = read;
+        const imports = /\bimport\b|\bexport\s*(?:\*|\{)/.test(src) ? extractRelativeImports(masked) : null;
+        if (imports) importsByFile.set(file, imports);
+        preByFile.set(file, { src, masked, navLinks, imports });
+      }
+      moduleGraph = buildModuleGraph(cssState, fileSet, importsByFile, htmlOwnedCssFiles, htmlEntries);
+    }
   }
   for (const file of otherFiles) {
     if (minifiedFiles.has(file)) continue;
