@@ -406,7 +406,7 @@ export const RULE_REMEDIES = {
     },
     mobileNowrap: {
       suggestion: "Let mobile tab or button labels wrap, or add `overflow: hidden` with `text-overflow: ellipsis` or `overflow-x: auto`, so narrow screens do not clip them.",
-      example: "@media (max-width: 760px) { .tool-tab { padding: 8px 10px; line-height: 1.2; } }",
+      example: "@media (max-width: 760px) { .tool-tab { white-space: normal; padding: 8px 10px; line-height: 1.2; } }",
     },
   },
   "layout-containment-trap": {
