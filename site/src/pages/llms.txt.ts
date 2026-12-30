@@ -27,7 +27,7 @@ export const GET: APIRoute = () => {
 
 > ${llmsDescription}
 
-Maintained by ${author.name} (also known as ${author.alternateName}). This index links to ${plugins.length} plugins and ${skills.length} skills (${downloadableSkills} packaged as release ZIPs) for Claude Code, OpenAI Codex, Cursor, and Antigravity CLI. Full configuration files and catalog text live in llms-full.txt.
+Maintained by ${author.name} (also known as ${author.alternateName}). This index links to ${plugins.length} plugins and ${skills.length} skills (${downloadableSkills} packaged as release ZIPs) for Claude Code, OpenAI Codex, Grok Build, and Antigravity CLI. Full configuration files and catalog text live in llms-full.txt.
 
 ## Core resources
 
@@ -51,7 +51,7 @@ Maintained by ${author.name} (also known as ${author.alternateName}). This index
 
 > ${llmsDescription}
 
-Maintained by ${author.name} (also known as ${author.alternateName}). Add the marketplace with ${marketplaceAddCommands.map((cmd) => `\`${cmd}\``).join(" or ")}. This index covers ${plugins.length} plugins across Claude Code, OpenAI Codex, Cursor, and Antigravity CLI. Full plugin metadata and install commands live in llms-full.txt.
+Maintained by ${author.name} (also known as ${author.alternateName}). Add the marketplace with ${marketplaceAddCommands.map((cmd) => `\`${cmd}\``).join(" or ")}. This index covers ${plugins.length} plugins across Claude Code, OpenAI Codex, Grok Build, and Antigravity CLI. Full plugin metadata and install commands live in llms-full.txt.
 
 ## Core resources
 

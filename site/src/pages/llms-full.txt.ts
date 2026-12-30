@@ -84,7 +84,7 @@ ${file.content}
 
 > ${llmsDescription}
 
-This file is generated from the current repository for ChatGPT, Claude, Antigravity, OpenAI Codex, Cursor, and other tools that can read Markdown context. Treat the included files as source text and preserve tool-specific syntax when recommending changes.
+This file is generated from the current repository for ChatGPT, Claude, Antigravity, OpenAI Codex, Grok Build, and other tools that can read Markdown context. Treat the included files as source text and preserve tool-specific syntax when recommending changes.
 
 ${authorContext}
 ## Resource map
@@ -94,7 +94,7 @@ ${authorContext}
 - [Settings reference](${site.url}/settings/): Claude Code, OpenAI Codex, and provider configuration pages.
 - [Plugin catalog](${site.url}/plugins/): Manifest-backed plugin pages with install commands and components.
 - [Skill catalog](${site.url}/skills/): All ${skills.length} skills, with ${downloadableSkills} packaged as release ZIPs for ChatGPT and Claude.ai.
-- [Skill and plugin install guide](${site.url}/guides/install-agent-skills/): Marketplace setup for Claude Code, OpenAI Codex, and Cursor, plus skill uploads for ChatGPT and Claude.ai.
+- [Skill and plugin install guide](${site.url}/guides/install-agent-skills/): Marketplace setup for Claude Code, OpenAI Codex, and Grok Build, plus skill uploads for ChatGPT and Claude.ai.
 - [Agent Plugins LLM index](${sites.plugins.url}/llms.txt): Compact link index for the companion plugin directory.
 - [Agent Plugins full LLM catalog](${sites.plugins.url}/llms-full.txt): Plugin descriptions, search terms, compatibility, components, and install commands.
 ${marketplaceLinks(false)}
@@ -129,11 +129,11 @@ ${skill.downloadUrl ? `- [Download ZIP](${skill.downloadUrl})` : `- [Install the
 ${sourceDocuments.install}
 
 ${optionalSection}`
-      : `# Agent Plugins for Claude, Codex, Cursor, and Antigravity
+      : `# Agent Plugins for Claude, Codex, Antigravity, and Grok Build
 
 > ${llmsDescription}
 
-This file is the complete repository-generated catalog for ChatGPT, Claude, Antigravity, OpenAI Codex, Cursor, and other tools that can read Markdown context. Match the task against descriptions, search terms, tags, and component names. Check supported tools before suggesting an install command. ChatGPT can use this catalog as context but does not install these coding-agent plugins directly.
+This file is the complete repository-generated catalog for ChatGPT, Claude, Antigravity, OpenAI Codex, Grok Build, and other tools that can read Markdown context. Match the task against descriptions, search terms, tags, and component names. Check supported tools before suggesting an install command. ChatGPT can use this catalog as context but does not install these coding-agent plugins directly.
 
 ${authorContext}
 ## Resource map
@@ -160,7 +160,7 @@ ${marketplaceAddCommands.join("\n")}
 
 - Plugin count: ${plugins.length}
 - Categories: ${[...new Set(plugins.map((plugin) => plugin.category || "other"))].sort().join(", ")}
-- Supported agent tools: Claude Code, OpenAI Codex, Cursor, Antigravity CLI
+- Supported agent tools: Claude Code, OpenAI Codex, Grok Build, Antigravity CLI
 
 ${pluginCatalog}
 

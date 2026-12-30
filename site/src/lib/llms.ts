@@ -1,17 +1,13 @@
 import {
   author,
   codingTools,
-  providerNames,
   rawRepositoryUrl,
   repositoryUrl,
   site,
 } from "./content";
 import { translations } from "./i18n";
 
-export const llmsDescription =
-  site.variant === "settings"
-    ? translations.en.settings.meta.description(providerNames.join(", "))
-    : translations.en.plugins.meta.description;
+export const llmsDescription = translations.en[site.variant].meta.description;
 
 export const marketplaceAddCommands = codingTools
   .filter((tool): tool is typeof tool & { marketplace: string } => tool.id === "claude" || tool.id === "codex")
@@ -27,7 +23,7 @@ export const marketplaceLinks = (includeInstall = true) =>
     includeInstall ? `- [Installation guide](${rawRepositoryUrl}/INSTALL.md): Prerequisites and cross-tool setup instructions.` : "",
     `- [Claude marketplace](${rawRepositoryUrl}/.claude-plugin/marketplace.json): Canonical plugin metadata, versions, categories, and sources.`,
     `- [Codex marketplace](${rawRepositoryUrl}/.agents/plugins/marketplace.json): OpenAI Codex plugin availability.`,
-    `- [Cursor marketplace](${rawRepositoryUrl}/.cursor-plugin/marketplace.json): Cursor plugin availability.`,
+    `- [Grok Build marketplace](${rawRepositoryUrl}/.cursor-plugin/marketplace.json): Grok Build (formerly Cursor) plugin availability.`,
   ]
     .filter(Boolean)
     .join("\n");

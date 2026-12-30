@@ -20,11 +20,11 @@ export const translations = {
     },
     settings: {
       meta: {
-        title: "Claude Settings for Claude Code, Codex and Cursor",
-        description: (providers: string) =>
-          `Copy Claude Code and Codex CLI settings with ${providers} variants, plus plugins, skills and hooks.`,
+        title: "Claude Settings: Battle-Tested Agent Skills & Configs",
+        description:
+          "Battle-tested skills, plugins, hooks and settings for Claude Code, Codex, Antigravity, Grok Build, Kimi and more.",
         imageAlt:
-          "Claude Settings card showing .claude/settings.json, .codex/config.toml and CLAUDE.md with Kimi, MiniMax and Z.ai presets",
+          "Claude Settings: Teach your AI agent how to ship. Logos of Claude, Codex, Antigravity and Grok Build on white tiles.",
       },
       nav: [
         ["Settings", "/settings/"],
@@ -33,9 +33,9 @@ export const translations = {
         ["Install", "/guides/install-agent-skills/"],
       ],
       hero: {
-        title: "Claude Code and Codex settings",
+        title: "Teach your AI agent how to ship",
         description: (providers: string) =>
-          `Copy the settings files, including variants for ${providers}. Then install plugins that add skills, hooks and agents.`,
+          `Battle-tested skills, plugins, hooks and settings for Claude Code, Codex, Antigravity and Grok Build, with ${providers} configs.`,
         browse: (count: number) => `Browse ${count} plugins`,
         install: "Install guide",
       },
@@ -57,11 +57,11 @@ export const translations = {
     },
     plugins: {
       meta: {
-        title: "Agent Plugins for Claude Code, Codex, Cursor and Antigravity",
+        title: "Agent Plugins for Claude Code, Codex, Antigravity & Grok",
         description:
-          "Browse installable skills, hooks and agents for Claude Code, OpenAI Codex, Cursor and Antigravity by Fatih C. Akyon.",
+          "Make your AI agent an expert in anything with battle-tested skills, hooks and agents for Claude, Codex and Antigravity.",
         imageAlt:
-          "Agent Plugins card listing simplify, code-review and humanize plugins with a Claude Code install command",
+          "Agent Plugins: Make your AI agent an expert in anything. Logos of Claude, Codex, Antigravity and Grok Build joined by a lime plug.",
       },
       nav: [
         ["Browse", "#browse"],
@@ -69,8 +69,8 @@ export const translations = {
         ["Compatibility", "#compatibility"],
       ],
       hero: {
-        title: "Plugins for Claude Code, Codex, Cursor and Antigravity",
-        description: "Search by task, pick a plugin and copy its install command.",
+        title: "Make your AI agent an expert in anything",
+        description: "Battle-tested skills, hooks and agents for Claude Code, Codex, Antigravity and Grok Build.",
       },
       compatibility: {
         title: "Supported tools",
@@ -119,19 +119,20 @@ export const translations = {
     },
     settings: {
       meta: {
-        title: "Claude Code 配置与 Codex CLI 插件 | Claude Settings",
-        description: (providers: string) =>
-          `复制可直接使用的 Claude Code 与 Codex CLI 配置（含 ${providers} 版本），并从同一个插件市场安装插件、技能和钩子。`,
+        title: "Claude Settings：实战验证的 AI 智能体技能、插件与配置",
+        description:
+          "经实战验证的 Claude Code、Codex、Antigravity 与 Grok Build 技能、插件、钩子与配置，并支持 Kimi、MiniMax 与 GLM。",
         imageAlt:
-          "Claude Settings 预览卡，展示 .claude/settings.json、.codex/config.toml 与 CLAUDE.md，以及 Kimi、MiniMax 和 Z.ai 预设",
+          "Claude Settings 预览卡：教你的 AI 智能体高效交付，白色卡片上展示 Claude、Codex、Antigravity 与 Grok Build 图标。",
       },
       nav: [
         ["安装", "#install"],
         ["插件", "#plugins"],
       ],
       hero: {
-        title: "Claude Code 与 Codex 配置",
-        description: (providers: string) => `复制配置文件，包括 ${providers} 版本。然后安装插件，添加技能、钩子和智能体。`,
+        title: "教你的 AI 编程智能体高效交付",
+        description: (providers: string) =>
+          `经实战验证的技能、插件、钩子与配置，适用于 Claude Code、Codex、Antigravity 与 Grok Build，并附带 ${providers} 配置。`,
         browse: (count: number) => `浏览 ${count} 个插件`,
         install: "安装指南",
       },
@@ -153,10 +154,10 @@ export const translations = {
     },
     plugins: {
       meta: {
-        title: "Claude Code 与 Codex CLI 插件目录 | Agent Plugins",
-        description: "浏览适用于 Claude Code、Codex CLI、Cursor 和 Antigravity CLI 的技能、钩子与智能体，并复制安装命令。",
+        title: "Agent Plugins：实战验证的 AI 智能体插件与技能目录",
+        description: "用经实战验证的技能、钩子与智能体，让 Claude Code、Codex、Antigravity 与 Grok Build 胜任各类工程任务。",
         imageAlt:
-          "Agent Plugins 预览卡，展示 simplify、code-review 与 humanize 插件以及 Claude Code 安装命令",
+          "Agent Plugins 预览卡：让你的 AI 智能体精通各类工程任务，青柠色插头连接 Claude、Codex、Antigravity 与 Grok Build 图标。",
       },
       nav: [
         ["浏览", "#browse"],
@@ -164,8 +165,8 @@ export const translations = {
         ["兼容性", "#compatibility"],
       ],
       hero: {
-        title: "适用于 Claude Code、Codex、Cursor 和 Antigravity 的插件",
-        description: "按任务搜索，选择插件，复制安装命令。",
+        title: "让你的 AI 编程智能体精通各类工程任务",
+        description: "适用于 Claude Code、Codex、Antigravity 与 Grok Build 的实战技能、钩子与智能体。",
       },
       compatibility: {
         title: "支持的工具",

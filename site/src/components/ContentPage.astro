@@ -32,35 +32,41 @@ const homeCrumb = { label: "Home", href: "/" }
 const settingsCards = [
   {
     title: "Configure Claude Code",
+    icons: ["claude"],
     description: "The settings.json with permissions, hooks, environment variables and enabled plugins.",
     href: "/settings/claude-code/",
   },
   {
     title: "Configure OpenAI Codex",
+    icons: ["codex"],
     description: "The config.toml with model, reasoning, plugin and project settings.",
     href: "/settings/codex/",
   },
   {
     title: "Use Kimi models",
+    icons: ["claude", "codex"],
     description: "Claude Code and Codex files that point both tools at Kimi.",
     href: "/settings/providers/kimi/",
   },
   {
     title: "Use MiniMax models",
+    icons: ["claude", "codex"],
     description: "Claude Code and Codex files that point both tools at MiniMax.",
     href: "/settings/providers/minimax/",
   },
   {
     title: "Use Z.ai models",
+    icons: ["claude", "codex"],
     description: "Claude Code and Codex files for Z.ai GLM models.",
     href: "/settings/providers/zai/",
   },
   {
     title: "Write a CLAUDE.md file",
+    icons: ["file"],
     description: "The rules file this repository uses, as a starting point for yours.",
     href: "/guides/claude-md/",
   },
-]
+] as const
 const configurationCopy = {
   "claude-code": {
     title: "Claude Code settings.json with hooks and permissions",
@@ -103,8 +109,8 @@ let configuration: (typeof configurationCopy)[keyof typeof configurationCopy] | 
 let provider: (typeof providerCopy)[keyof typeof providerCopy] | undefined
 
 if (page.kind === "pluginHub") {
-  title = "Find plugins for Claude Code, Codex, Cursor, and Antigravity"
-  description = `${plugins.length} plugins for Claude Code, Codex, Cursor and Antigravity CLI. Compare tools, components and install commands.`
+  title = "Battle-tested plugins for Claude, Codex and Antigravity"
+  description = `${plugins.length} battle-tested plugins for Claude Code, Codex, Antigravity and Grok Build with copy-ready install commands.`
   intro = `${plugins.length} plugins with ${skills.length} skills, plus hooks and agents. Filter by category or search for a task.`
   breadcrumbs = [homeCrumb, { label: "Plugins" }]
 } else if (page.kind === "skillHub") {
@@ -152,8 +158,8 @@ if (page.kind === "pluginHub") {
   intro = "A CLAUDE.md file gives coding agents the rules of your repository. Keep each rule concrete, testable and specific to the codebase."
   breadcrumbs = [homeCrumb, { label: "CLAUDE.md" }]
 } else {
-  title = "Install agent skills for Claude Code, Codex and Cursor"
-  description = "Add the marketplace to Claude Code, Codex or Cursor, install plugins, and upload skill ZIPs to ChatGPT or Claude.ai."
+  title = "Install skills and plugins for your coding agent"
+  description = "Add the marketplace to Claude Code, Codex, Grok Build or Antigravity, or upload skill ZIPs to ChatGPT and Claude.ai."
   intro = "Pick your app. Coding agents install plugins from this marketplace. ChatGPT and Claude.ai take a skill ZIP."
   breadcrumbs = [homeCrumb, { label: "Install agent skills and plugins" }]
 }
@@ -230,12 +236,12 @@ const claudeFile = page.kind === "claudeGuide" ? claudeGuideFile : undefined
     {plugin ? <PluginPage {plugin} /> : skill ? (
       <header class="catalog-hero">
         <div class="catalog-hero-copy">
-          <DownloadCount count={skill.downloads} />
           <h1>{title}</h1>
           <p>{skill.seo.description}</p>
           <div class="hero-links">
             <a class="official-link" href={`/plugins/${skill.plugin}/`}>Part of the {skill.plugin} plugin</a>
             <a class="official-link" href={skill.sourceUrl}>Source on GitHub</a>
+            <DownloadCount count={skill.downloads} />
           </div>
         </div>
         <aside class="catalog-install">
@@ -257,7 +263,13 @@ const claudeFile = page.kind === "claudeGuide" ? claudeGuideFile : undefined
 
     {page.kind === "settingsHub" && (
       <div class="reference-grid">
-        {settingsCards.map((card) => <a class="reference-card" href={card.href}><h2>{card.title}</h2><p>{card.description}</p></a>)}
+        {settingsCards.map((card) => (
+          <a class="reference-card" href={card.href}>
+            <span class="reference-icons">{card.icons.map((icon) => <Icon name={icon} size={24} />)}</span>
+            <h2>{card.title}</h2>
+            <p>{card.description}</p>
+          </a>
+        ))}
       </div>
     )}
 

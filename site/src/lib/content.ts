@@ -177,7 +177,7 @@ export const plugins = marketplace.plugins
     const tools = [
       ...(claudeCommand ? ["Claude Code"] : []),
       ...(hasCodex ? ["Codex"] : []),
-      ...(hasCursor ? ["Cursor"] : []),
+      ...(hasCursor ? ["Grok Build"] : []),
       ...(hasAntigravity ? ["Antigravity"] : []),
     ];
     const externalUrl =
@@ -243,7 +243,7 @@ export const plugins = marketplace.plugins
           ? [
               {
                 id: "codex",
-                icon: "openai",
+                icon: "codex",
                 tool: "OpenAI Codex",
                 command: codexCommand,
               },
@@ -254,7 +254,7 @@ export const plugins = marketplace.plugins
               {
                 id: "cursor",
                 icon: "cursor",
-                tool: "Cursor",
+                tool: "Grok Build",
                 command: cursorCommand,
               },
             ]
@@ -397,11 +397,11 @@ export const codingTools = [
     label: "Claude Code",
     marketplace: `claude plugin marketplace add ${marketplaceSlug}`,
   },
-  { id: "codex", icon: "openai", label: "Codex CLI", marketplace: `codex plugin marketplace add ${marketplaceSlug}` },
+  { id: "codex", icon: "codex", label: "Codex CLI", marketplace: `codex plugin marketplace add ${marketplaceSlug}` },
   {
     id: "cursor",
     icon: "cursor",
-    label: "Cursor",
+    label: "Grok Build",
     marketplace: `agent plugin marketplace add ${repositoryUrl}`,
   },
   { id: "antigravity", icon: "antigravity", label: "Antigravity CLI", marketplace: undefined },

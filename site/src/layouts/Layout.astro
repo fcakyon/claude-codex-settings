@@ -2,7 +2,7 @@
 import { Font } from "astro:assets"
 import Header from "../components/Header.astro"
 import Icon, { type IconName } from "../components/Icon.astro"
-import { author, providerNames, repositoryUrl, site, type SiteVariant } from "../lib/content"
+import { author, repositoryUrl, site, type SiteVariant } from "../lib/content"
 import { locales, translations, type Locale } from "../lib/i18n"
 import "../styles/global.css"
 
@@ -18,7 +18,7 @@ interface Props {
 
 const { locale, variant } = Astro.props
 const copy = translations[locale]
-const siteDescription = variant === "settings" ? copy.settings.meta.description(providerNames.join(locale === "en" ? ", " : "、")) : copy.plugins.meta.description
+const siteDescription = copy[variant].meta.description
 const { title, description = siteDescription, canonical, alternates, structuredData: pageStructuredData } = Astro.props
 const image = new URL(`/og-${variant}.png`, Astro.site).href
 const imageAlt = copy[variant].meta.imageAlt

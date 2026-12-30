@@ -28,7 +28,7 @@ const guideTabs = [
   {
     id: "codex",
     label: "Codex",
-    icon: "openai",
+    icon: "codex",
     title: "Add this marketplace to OpenAI Codex",
     intro: "Plugins work in the Codex CLI and desktop app, not in the IDE extension.",
     code: `${marketplaceCommands.codex}\n${target.codexCommand}`,
@@ -37,14 +37,15 @@ const guideTabs = [
     docs: ["OpenAI plugin docs", "https://learn.chatgpt.com/docs/plugins"],
   },
   {
-    id: "cursor",
-    label: "Cursor",
+    id: "grok-build",
+    aliases: ["cursor"],
+    label: "Grok Build",
     icon: "cursor",
-    title: "Add this marketplace to Cursor",
-    intro: "Plugins you install for your user work in the Cursor app and the Cursor Agent CLI.",
+    title: "Add this marketplace to Grok Build",
+    intro: "Plugins you install for your user work in the Grok Build app and CLI (formerly Cursor).",
     code: `${marketplaceCommands.cursor}\n${target.cursorCommand}`,
     app: "Open <strong>Customize</strong>, find the plugin and select <strong>Install</strong>.",
-    docs: ["Cursor plugin docs", "https://cursor.com/docs/plugins"],
+    docs: ["Grok Build plugin docs", "https://cursor.com/docs/plugins"],
   },
   {
     id: "antigravity-cli",
@@ -53,14 +54,14 @@ const guideTabs = [
     title: "Install skills and MCP servers in Antigravity CLI",
     intro: "Install Antigravity CLI and uv, then clone this repository to use its bundle installer.",
     code: `git clone ${repositoryUrl}.git\ncd claude-codex-settings\n${target.antigravityCommand}`,
-    note: "Start a new Antigravity CLI session after installing. These bundles include skills and MCP servers; Claude-specific hooks and agents stay with their original tools.",
+    note: "Start a new Antigravity CLI session after installing. These bundles include skills and MCP servers. Claude-specific hooks and agents stay with their original tools.",
     docs: ["Antigravity CLI plugin docs", "https://antigravity.google/docs/plugins"],
   },
   {
     id: "chatgpt",
     aliases: ["web-skill-uploads"],
     label: "ChatGPT",
-    icon: "openai",
+    icon: "chatgpt",
     title: "Upload a skill to ChatGPT",
     intro: "Personal skills work on eligible ChatGPT plans. Workspace admins can turn off uploads.",
     steps: [
@@ -91,7 +92,7 @@ const guideTabs = [
 const supportedTabs = guideTabs.filter((tab) => {
   if (!compact) return true
   if ("steps" in tab) return Boolean(skill || target.components?.skills.length)
-  return { "claude-code": target.claudeCommand, codex: target.codexCommand, cursor: target.cursorCommand, "antigravity-cli": target.antigravityCommand }[tab.id]
+  return { "claude-code": target.claudeCommand, codex: target.codexCommand, "grok-build": target.cursorCommand, "antigravity-cli": target.antigravityCommand }[tab.id]
 })
 ---
 
@@ -108,20 +109,29 @@ const supportedTabs = guideTabs.filter((tab) => {
         tabindex={index === 0 ? 0 : -1}
         data-aliases={"aliases" in tab ? tab.aliases.join(" ") : undefined}
       >
-        <Icon name={tab.icon} size={17} />
+        <Icon name={tab.icon} size={22} />
         <span>{tab.label}</span>
       </button>
     ))}
   </div>
   {supportedTabs.map((tab, index) => (
     <div id={tab.id} class="guide-panel" role="tabpanel" aria-labelledby={`tab-${tab.id}`} hidden={index > 0}>
+      {!compact && (
+        <div class="guide-head">
+          <h2>{tab.title}</h2>
+          <p>{tab.intro}</p>
+        </div>
+      )}
       <div class="guide-main">
-        {!compact && <h2>{tab.title}</h2>}
-        {!compact && <p>{tab.intro}</p>}
         {"code" in tab && (
           <div class="command">
+            <div class="command-bar">
+              <span>Terminal</span>
+              <button class="copy-button" type="button" data-copy={tab.code} aria-label={`Copy ${tab.label} commands`}>
+                <Icon name="copy" size={16} /><span class="copy-label">Copy</span><span class="copied-label">Copied</span>
+              </button>
+            </div>
             <pre><code>{tab.code.split("\n").map((line) => <span>{line}</span>)}</code></pre>
-            <button class="icon-button code-copy" type="button" data-copy={tab.code} aria-label={`Copy ${tab.label} commands`}><Icon name="copy" size={16} /></button>
           </div>
         )}
         {"note" in tab && <p set:html={tab.note} />}
@@ -135,12 +145,11 @@ const supportedTabs = guideTabs.filter((tab) => {
             <ol class="steps-list">{tab.steps.map((step) => <li set:html={step} />)}</ol>
           </>
         )}
-        {compact && "app" in tab && <p class="install-app"><strong>Desktop app:</strong> <span set:html={tab.app} /></p>}
         {!compact && <a class="official-link" href={tab.docs[1]}>{tab.docs[0]}</a>}
       </div>
-      {!compact && "app" in tab && (
+      {"app" in tab && (
         <div class="guide-aside">
-          <h3>In the desktop app</h3>
+          <h3><Icon name="window" size={compact ? 18 : 20} />Desktop app</h3>
           <p set:html={tab.app} />
         </div>
       )}
