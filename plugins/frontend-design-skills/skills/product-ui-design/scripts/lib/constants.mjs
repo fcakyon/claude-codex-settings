@@ -68,7 +68,6 @@ export const MARKUP_EXTS = new Set([...JS_EXTS, ...HTML_TEMPLATE_EXTS, ".astro"]
 export const CODE_EXTS = new Set([...CSS_EXTS, ...MARKUP_EXTS, ".swift", ".svg"]);
 export const HTML_COMMENT_EXTS = new Set([...STYLE_TAG_EXTS, ".tsx", ".jsx"]);
 export const SLASH_COMMENT_EXTS = new Set([".scss", ".less", ".swift", ".astro", ...JS_EXTS]);
-export const EXTERNAL_URL_RE = /^(?:https?:|data:|\/\/)/i;
 export const EMBED_OPEN_RE = /<(script|style|textarea|title)\b([^>]*)>/yi;
 
 export const MAX_FILE_BYTES = 500_000;

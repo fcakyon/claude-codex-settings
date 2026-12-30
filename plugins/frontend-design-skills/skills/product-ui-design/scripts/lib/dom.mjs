@@ -16,7 +16,6 @@ import {
   findTagEnd,
   isRegexStart,
   scanTemplateLiteral,
-  skipJsLiteral,
   skipQuoted,
   skipRegexLiteral,
   skipTemplateLiteral,
@@ -149,12 +148,19 @@ function hasUnclosedMapCall(exprSlice) {
   const openMapDepths = [];
   let parenDepth = 0;
   while (i < exprSlice.length) {
-    const next = skipJsLiteral(exprSlice, i);
-    if (next !== i) {
-      i = next;
+    const c = exprSlice[i];
+    if (c === '"' || c === "'") {
+      i = skipQuoted(exprSlice, i, { stopOnNewline: true });
       continue;
     }
-    const c = exprSlice[i];
+    if (c === "`") {
+      i = skipTemplateLiteral(exprSlice, i);
+      continue;
+    }
+    if (c === "/" && isRegexStart(exprSlice, i)) {
+      i = skipRegexLiteral(exprSlice, i);
+      continue;
+    }
     if (c === "(") {
       parenDepth++;
       if (/\.(?:map|flatMap)\s*$/.test(exprSlice.slice(Math.max(0, i - 16), i))) {
@@ -387,9 +393,16 @@ export function parseMarkupElements(masked, ext) {
       continue;
     }
 
-    const next = skipJsLiteral(masked, i);
-    if (next !== i) {
-      i = next;
+    if (c === '"' || c === "'") {
+      i = skipQuoted(masked, i, { stopOnNewline: true });
+      continue;
+    }
+    if (c === "`") {
+      i = skipTemplateLiteral(masked, i);
+      continue;
+    }
+    if (c === "/" && isRegexStart(masked, i)) {
+      i = skipRegexLiteral(masked, i);
       continue;
     }
     if (c === "{" || c === "(" || c === "[") {
