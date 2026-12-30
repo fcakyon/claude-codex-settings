@@ -71,8 +71,8 @@ Read the design document and shipping screens first, or for a new product start 
 
 - **Alive, not bare.** Replace generated-looking decoration with something real: the product's own UI, profile photos, file and link type icons, chips or a live number. A plain gray screen of text fails too.
 - **Color with a job.** Fill the main action with the brand accent, never default black. Keep status colors vivid, never mixed with the text color, and define them once as light and dark tokens shared by every app. Tell people, dates, links and kinds apart with colored chips and icons. Row actions stay monochrome.
-- **Glass and light.** Use visible glass on surfaces that content passes behind: docks, pinned bars, composers, menus. Keep it to one layer, with an opaque fallback under reduced transparency. A soft glow on a highlighted card or a new item and a gradient stage behind a demo are welcome. Skip hover glows and gradients on small badges.
-- **Motion.** In the app, animate what changed: a finished todo strikes through before the next slides up, a [new item moves into place](references/control-examples.md#bad-vs-good-placing-a-new-item), a panel grows from its trigger. Landing demos and brand marks may move on their own: loop them at a readable pace, pause offscreen and hold a still frame under reduced motion. No blinking dots or text that only flies in.
+- **Glass and light.** Use visible glass on surfaces that content passes behind: docks, pinned bars, composers, menus. Keep it to one layer, with an opaque fallback under reduced transparency. A soft glow on a highlighted card or a new item and a gradient stage behind a demo are welcome. Invert stage and window contrast so each product window lifts off its backdrop (light windows on a deep brand-lit stage, dark windows on a pale contrasting stage). Skip hover glows and gradients on small badges.
+- **Motion.** In the app, animate what changed: a finished todo strikes through before the next slides up, a [new item moves into place](references/control-examples.md#bad-vs-good-placing-a-new-item), a panel grows from its trigger. Landing demos, setup guides and brand marks may move on their own: loop at a readable pace, rest on the finished frame for SSR and reduced motion, pause offscreen or while held (clock and inner loops alike), offer a **Pause** toggle when auto-playing, and reveal staggered controls on keyboard focus. See [landing chapters and guided setup stages](references/control-examples.md#bad-vs-good-landing-chapters-and-guided-setup-stages). No blinking dots or text that only flies in.
 - **Compact.** Spend space on content: small headings, modest radii, side by side on wide screens, no empty reserved columns.
 - **Say it once.** Show a logo, title or action once per view. A recognized mark carries provider meaning without a caption that repeats it.
 - **Icons need names.** Icon-only buttons get an `aria-label` and a tooltip. Show a label when the icon alone hides the meaning. Use the provider's real logo in color, legible on light and dark, and one icon per concept.
@@ -81,7 +81,7 @@ Read the design document and shipping screens first, or for a new product start 
 - **Type.** Few sizes, assigned by role, so peer views share one title size. Body text follows the platform, `14px` on the web and `13px` on Mac, and only short labels and trailing times go smaller.
 - **Charts.** Label sparse points directly and drop a legend that repeats those labels. Leave room for labels at the axis limits. See [comparison matrix and cost chart](references/control-examples.md#bad-vs-good-comparison-matrix-and-cost-chart).
 - **References are interaction evidence.** Borrow how a reference behaves, never its branding, colors or copy.
-- **New looks.** Render two or three real directions with believable content before building one. A landing page opens on the working product in motion, one short benefit headline and one action. Skip stock hero kits, invented mock UI, stat blocks and enterprise phrasing.
+- **New looks.** Render two or three real directions with believable content before building one. A landing page opens on the working product in motion, one short benefit headline and one action. For feature overviews and multi-step setup guides, prefer one contrasting lit stage beside a hairline chapter or step rail over static bento grids, side-by-side setup cards with icon chips or numbered circles, or nested boxes. See [landing chapters and guided setup stages](references/control-examples.md#bad-vs-good-landing-chapters-and-guided-setup-stages). Skip stock hero kits, invented mock UI, stat blocks and enterprise phrasing.
 
 ## UI engineering hygiene
 
@@ -93,8 +93,8 @@ Read the design document and shipping screens first, or for a new product start 
 - Put `position: relative` on scroll wrappers holding `sr-only` text, and `overscroll-behavior: contain` in modals and sheets.
 - Mark decorative SVGs `aria-hidden`, size `<img>` elements and format with `Intl`.
 - Keep one DOM node per control through its states so visible focus stays put, and drop inactive controls from the tab order.
-- Guard Enter during IME composition per `modern-web-guidance`. See [keyboard handlers](references/control-examples.md#bad-vs-good-keyboard-handlers-and-client-search).
-- Give touch targets at least 44 px and keep phone input text at 16 px so browsers do not zoom.
+- Guard Enter during IME composition per `modern-web-guidance`, ignore `Alt`, `Ctrl` and `Meta` in arrow-key tab handlers, and keep `aria-label` off `<code>` elements. See [keyboard handlers](references/control-examples.md#bad-vs-good-keyboard-handlers-and-client-search).
+- Give touch targets at least 44 px under `any-pointer: coarse` and keep phone input text at 16 px so browsers do not zoom. See [touch sizes](references/control-examples.md#bad-vs-good-touch-sizes-and-phone-sheets).
 
 ## Verify the journey
 
@@ -116,6 +116,7 @@ node scripts/audit-ui-slop.mjs <dir-or-file...> [--json] [--rule <id[,id...]>] [
 - Skips dependencies, build output and minified assets. Use `--include-tests` to scan tests.
 - Comments are masked. Add `ui-slop-ignore` or `ui-slop-ignore <rule-id>` on the finding's line or the line above for intentional exceptions.
 - `dead-end-notice` and `wordy-helper-text` read static JSX and HTML text only. Read messages that come from a server, and native Swift or Kotlin views, yourself.
+- `text-only-feature-grid` flags text-only cards only, so visual review still checks static decorative icon or bento grids against **New looks**.
 - Exit `1` means findings at or above `--fail-on` (default `review`), `0` none at that threshold, `2` usage error. `--fail-on fix` passes CI on review-only findings.
 
 ### Rules
