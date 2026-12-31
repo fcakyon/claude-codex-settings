@@ -1,19 +1,22 @@
 ---
 import Icon from "./Icon.astro"
+import SkillExample from "./SkillExample.astro"
 import type { Skill } from "../lib/content"
 
 interface Props {
   skill: Skill
   describe?: boolean
   showPlugin?: boolean
+  example?: Skill["seo"]["examples"][number]
 }
 
-const { skill, describe = true, showPlugin = true } = Astro.props
+const { skill, describe = true, showPlugin = true, example } = Astro.props
 ---
 
 <article class="plugin-card skill-card">
   <strong><a href={skill.detailUrl}>{skill.name}</a></strong>
   {describe && <span class="plugin-card-description">{skill.seo.description}</span>}
+  {example && <SkillExample {example} />}
   <span class="plugin-card-meta">
     {showPlugin && skill.plugin !== skill.name && <span>{skill.plugin}</span>}
     {skill.downloadUrl && (

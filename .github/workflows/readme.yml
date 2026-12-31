@@ -1,0 +1,20 @@
+name: README
+
+on:
+  pull_request:
+    paths:
+      - "README.md"
+      - ".github/workflows/readme.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  examples:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: node --experimental-strip-types site/scripts/readme-examples.mjs

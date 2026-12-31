@@ -222,16 +222,34 @@
   },
   "skills": {
     "swift-skills/macos-release": {
+      "examples": [
+        {
+          "prompt": "Sign and notarize Notes Buddy 2.1, then check the DMG against our Sparkle feed before I publish it.",
+          "outcome": "A signed, stapled DMG with its signature, version, file size and Sparkle key checked against the feed."
+        }
+      ],
       "title": "Sign, notarize and verify macOS releases",
       "description": "Verify Developer ID signing and notarization, match DMGs to Sparkle feeds, and publish Mac releases cleanly.",
       "related": ["swift-skills/swiftui-audit", "swift-skills/swiftui-best-practices", "apple-app-skills/asc"]
     },
     "swift-skills/swiftui-audit": {
+      "examples": [
+        {
+          "prompt": "Scan Sources/App for deprecated SwiftUI modifiers and index-based ForEach IDs. Our target is iOS 17.",
+          "outcome": "Findings by file and line, split into direct replacements and cases that need your decision."
+        }
+      ],
       "title": "Find specific SwiftUI problems in source code",
       "description": "Scan SwiftUI source for concrete bugs and anti-patterns with file locations and direct fix guidance.",
       "related": ["swift-skills/swiftui-best-practices", "swift-skills/macos-release"]
     },
     "heroui-skills/heroui-react": {
+      "examples": [
+        {
+          "prompt": "Add an Invite teammate dialog to our Vite app with HeroUI v3. It needs an email field, a role select and a disabled state while sending.",
+          "outcome": "A React dialog component built from HeroUI v3 parts, with labeled fields, email validation and a pending state on the submit button."
+        }
+      ],
       "title": "Build React interfaces with HeroUI v3",
       "description": "Build and theme React interfaces with HeroUI v3, using its components, Tailwind CSS and documentation tools.",
       "related": [
@@ -241,21 +259,45 @@
       ]
     },
     "heroui-skills/heroui-migration": {
+      "examples": [
+        {
+          "prompt": "Migrate src/components/UserModal.tsx and SettingsCard.tsx from HeroUI v2 to v3. The rest of the app has to stay on v2 for now.",
+          "outcome": "Both components rewritten with v3 compound parts, onPress and useOverlayState, plus a package setup that lets v2 and v3 run side by side."
+        }
+      ],
       "title": "Migrate HeroUI React apps from v2 to v3",
       "description": "Move HeroUI React applications from v2 to v3 with component migration guides, styling guidance and migration tools.",
       "related": ["heroui-skills/heroui-react", "react-skills/react-best-practices"]
     },
     "heroui-skills/heroui-native": {
+      "examples": [
+        {
+          "prompt": "Build a sign-in screen for our Expo app with HeroUI Native. It needs email and password fields, inline errors, and light and dark themes.",
+          "outcome": "A React Native screen built with HeroUI Native fields and buttons, validation messages under each field, and theme colors for both modes."
+        }
+      ],
       "title": "Build React Native interfaces with HeroUI",
       "description": "Build and theme React Native interfaces with HeroUI Native, using component documentation and mobile UI guidance.",
       "related": ["react-skills/react-native-skills", "heroui-skills/heroui-react"]
     },
     "swift-skills/swiftui-best-practices": {
+      "examples": [
+        {
+          "prompt": "Review CheckoutView.swift for VoiceOver, Dynamic Type and state handling on iOS 18.",
+          "outcome": "Line-by-line issues with before and after code, followed by the fixes to make first."
+        }
+      ],
       "title": "SwiftUI code review and development practices",
       "description": "Review SwiftUI views, state, navigation and accessibility on iOS and macOS with current API guidance.",
       "related": ["swift-skills/swiftui-audit", "swift-skills/macos-release", "apple-app-skills/mobilebuildmcp-cli"]
     },
     "swift-skills/swift-concurrency": {
+      "examples": [
+        {
+          "prompt": "Swift 6 says sending ImageCache risks causing data races in ThumbnailLoader.swift. Fix it without using @unchecked Sendable.",
+          "outcome": "The smallest safe isolation change, with the project's concurrency settings and the reason it removes the race."
+        }
+      ],
       "title": "Swift Concurrency, actors and Swift 6 migration",
       "description": "Fix Swift data races, refactor callbacks to async/await and actors, and guide Swift 6 Sendable migrations.",
       "related": [
@@ -265,6 +307,12 @@
       ]
     },
     "swift-skills/swift-testing": {
+      "examples": [
+        {
+          "prompt": "Convert PriceFormatterTests.swift from XCTest to Swift Testing and merge the six currency tests into one.",
+          "outcome": "One parameterized test covering all six currencies with #expect, safe to run in parallel."
+        }
+      ],
       "title": "Swift Testing macros, traits and XCTest migration",
       "description": "Write parallel-safe Swift tests with #expect, #require, traits and tags, and migrate legacy XCTest suites.",
       "related": [
@@ -274,21 +322,45 @@
       ]
     },
     "swift-skills/macos-app-patterns": {
+      "examples": [
+        {
+          "prompt": "Buttons in our menu bar popover ignore the first click when another app is in front. Find and fix the cause.",
+          "outcome": "A fix that keeps the popover open through the click, checked with real mouse events while another app is active."
+        }
+      ],
       "title": "macOS AppKit and SwiftUI window and lifecycle patterns",
       "description": "Build macOS apps with MainActor coordinators, multi-display overlays, menu bar items and isolated Swift tests.",
       "related": ["swift-skills/swiftui-best-practices", "swift-skills/swift-concurrency", "swift-skills/macos-release"]
     },
     "apple-app-skills/mobilebuildmcp-cli": {
+      "examples": [
+        {
+          "prompt": "Build and run the Trailmark scheme on an iPhone simulator, tap Save on the first trail and capture the logs for the crash that follows.",
+          "outcome": "The app running in the simulator, a screenshot from before the tap and the log lines around the crash."
+        }
+      ],
       "title": "Build, test and debug Apple apps from the terminal",
       "description": "Build, run and test Apple apps, read logs and drive simulator UI with the MobileBuildMCP CLI tool.",
       "related": ["apple-app-skills/asc", "swift-skills/swiftui-best-practices"]
     },
     "apple-app-skills/asc": {
+      "examples": [
+        {
+          "prompt": "Upload build/Trailmark.ipa to TestFlight, wait for processing, then give the Beta Testers group access with the test note: Try offline maps.",
+          "outcome": "A processed TestFlight build assigned to Beta Testers with your test note, plus its build ID and status."
+        }
+      ],
       "title": "Ship App Store, TestFlight and notarized builds with asc",
       "description": "Manage certificates, Xcode exports, TestFlight betas, Mac notarization and App Store submissions with asc.",
       "related": ["apple-app-skills/mobilebuildmcp-cli", "swift-skills/macos-release"]
     },
     "typescript-skills/typescript-best-practices": {
+      "examples": [
+        {
+          "prompt": "Our Payment type has optional error, receiptUrl and refundedAt fields. Make impossible combinations fail to compile.",
+          "outcome": "A Payment union with one shape per status, API data validated on entry and every status handled."
+        }
+      ],
       "title": "TypeScript best practices and type safety",
       "description": "Apply TypeScript patterns for discriminated unions, branded types and runtime validation in safer app code.",
       "related": [
@@ -298,11 +370,23 @@
       ]
     },
     "adhd-output-style/adhd-output-style": {
+      "examples": [
+        {
+          "prompt": "Use ADHD output while you help me move this Express app from Node 18 to Node 22. Give me one action per step.",
+          "outcome": "A numbered upgrade plan of up to five steps with time estimates, ending in one action that takes under two minutes."
+        }
+      ],
       "title": "ADHD friendly response formatting skill",
       "description": "Format agent replies with short steps, visible progress and clear next actions to cut reading effort.",
       "related": ["humanize/humanize", "frontend-design-skills/writing-guidelines"]
     },
     "agent-browser/agent-browser": {
+      "examples": [
+        {
+          "prompt": "Open books.toscrape.com, go to the Travel category and save every title, price and stock status to travel-books.csv.",
+          "outcome": "travel-books.csv with one row per Travel book, plus a screenshot of the category page to check it against."
+        }
+      ],
       "title": "Agent browser automation skill for websites",
       "description": "Navigate sites, fill forms, inspect DOM state and capture screenshots with named agent-browser sessions.",
       "related": [
@@ -313,196 +397,430 @@
       ]
     },
     "agent-browser/derive-client": {
+      "examples": [
+        {
+          "prompt": "Record searches for two different cities on our store locator at localhost:3000, then build a Python CLI that returns stores by city without a browser.",
+          "outcome": "A Python script that takes a city and prints matching stores as JSON, checked with live calls to each endpoint it uses."
+        }
+      ],
       "title": "Derive an API client from browser traffic",
       "description": "Record a web workflow as browser traffic and generate a standalone API client for repeatable CLI runs.",
       "related": ["agent-browser/agent-browser", "agent-browser/webmcp-gen"]
     },
     "agent-browser/dogfood": {
+      "examples": [
+        {
+          "prompt": "Dogfood the checkout at localhost:3000. Focus on coupon codes, address errors and the back button.",
+          "outcome": "dogfood-output/report.md with each issue's severity, numbered repro steps and screenshots, plus videos for interactive bugs."
+        }
+      ],
       "title": "Website dogfooding and bug discovery skill",
       "description": "Explore a web app for UX bugs and record repro steps, screenshots and video so every issue can be fixed.",
       "related": ["agent-browser/agent-browser", "agent-browser/derive-client", "agent-browser/electron"]
     },
     "agent-browser/electron": {
+      "examples": [
+        {
+          "prompt": "Launch VS Code with remote debugging on port 9223, search the open workspace for TODO and screenshot the results panel.",
+          "outcome": "A PNG of the VS Code search panel and a text list of the matching files it shows."
+        }
+      ],
       "title": "Electron desktop app automation skill",
       "description": "Automate Electron desktop apps over Chrome DevTools Protocol with agent-browser to test screens and flows.",
       "related": ["agent-browser/agent-browser", "qa/ui-regression"]
     },
     "agent-browser/webmcp-gen": {
+      "examples": [
+        {
+          "prompt": "Expose the flight search form at localhost:5173 as a WebMCP tool with origin, destination and date inputs. Prove it returns the same flights as the form.",
+          "outcome": "webmcp.init.js, its manifest and test cases, plus eval-report.md comparing tool calls with the form."
+        }
+      ],
       "title": "Build and validate WebMCP page tools",
       "description": "Expose web workflows as experimental WebMCP tools and verify actions match the existing user interface.",
       "related": ["agent-browser/derive-client", "qa/ui-regression"]
     },
     "anthropic-office-skills/docx": {
+      "examples": [
+        {
+          "prompt": "In consulting-agreement.docx, change the payment term from 30 to 45 days and the notice period from 2 to 4 weeks. Show both as tracked changes.",
+          "outcome": "A Word file with both edits as tracked changes you can accept or reject, with the original formatting kept."
+        }
+      ],
       "title": "Anthropic Word document creation and editing skill",
       "description": "Create and edit Word docs and templates with Anthropic guidance for formatting, tables and tracked changes.",
       "related": ["openai-office-skills/doc", "frontend-design-skills/writing-guidelines"]
     },
     "anthropic-office-skills/pdf": {
+      "examples": [
+        {
+          "prompt": "Combine the 12 scanned receipts in receipts/ into one searchable PDF, ordered by receipt date.",
+          "outcome": "A 12-receipt PDF in date order with selectable text, plus a list of any dates that need a manual check."
+        }
+      ],
       "title": "Anthropic PDF processing and form filling skill",
       "description": "Read, merge, split and build PDFs with Anthropic guidance for tables, form filling and OCR on scans.",
       "related": ["openai-office-skills/pdf", "frontend-design-skills/writing-guidelines"]
     },
     "anthropic-office-skills/pptx": {
+      "examples": [
+        {
+          "prompt": "Use brand-template.pptx to turn q3-review.md into an 8-slide deck. Put the revenue table on slide 4 as a native chart and add speaker notes.",
+          "outcome": "An editable 8-slide PowerPoint file in your template, with a native revenue chart and notes on every slide."
+        }
+      ],
       "title": "Anthropic PowerPoint presentation editing skill",
       "description": "Create and edit PowerPoint decks with Anthropic guidance for slide layouts, templates and speaker notes.",
       "related": ["openai-office-skills/slides", "frontend-design-skills/writing-guidelines"]
     },
     "anthropic-office-skills/xlsx": {
+      "examples": [
+        {
+          "prompt": "Clean up orders.csv: remove duplicate order IDs and fix the mixed date formats. Then add a sheet that totals revenue by month and region.",
+          "outcome": "An Excel workbook with a cleaned Orders sheet and a Summary sheet whose totals are live formulas."
+        }
+      ],
       "title": "Anthropic Excel spreadsheet editing skill",
       "description": "Create and repair Excel workbooks with Anthropic guidance for data cleanup, formulas and sheet formatting.",
       "related": ["openai-office-skills/spreadsheet", "frontend-design-skills/writing-guidelines"]
     },
     "azure-tools/azure-usage": {
+      "examples": [
+        {
+          "prompt": "List my Azure storage accounts and the blob containers in each. Flag any container with public access and leave everything unchanged.",
+          "outcome": "A table of storage accounts, containers and access levels, with public containers marked for review."
+        }
+      ],
       "title": "Azure resource management with MCP tools",
       "description": "Query Azure storage, Key Vault, Cosmos DB and AKS through MCP tools with operation-scoped workflow guidance.",
       "related": ["azure-tools/setup"]
     },
     "azure-tools/setup": {
+      "examples": [
+        {
+          "prompt": "Azure MCP says authentication failed when I list storage accounts. Check my Azure CLI install, sign-in and Node version, then help me fix it.",
+          "outcome": "The failed check named, the command to fix it and a repeat storage account listing to confirm access."
+        }
+      ],
       "title": "Azure MCP authentication and setup skill",
       "description": "Set up Azure MCP and fix auth errors by checking Azure CLI install, sign-in state and tool configuration.",
       "related": ["azure-tools/azure-usage"]
     },
     "compliance/casa-audit": {
+      "examples": [
+        {
+          "prompt": "Run a CASA readiness audit on https://staging.example.com and this repo. We request the gmail.readonly scope.",
+          "outcome": "A Markdown report with failures by severity, the fixes to make before submission and the evidence to check by hand."
+        }
+      ],
       "title": "Audit OAuth web apps for Google CASA AL1",
       "description": "Run HTTP header, secret hygiene, vulnerability, container and Google Limited Use checks before CASA AL1.",
       "related": ["compliance/zoom-app-publish", "qa/run-qa", "remote-mcp-skills/remote-mcp"]
     },
     "compliance/google-oauth-verification-demo": {
+      "examples": [
+        {
+          "prompt": "Record a Google verification demo for our calendar.events scope. Use the test reviewer account and create an event called Demo sync.",
+          "outcome": "A redacted video with the full consent screen and the new calendar event, plus written steps for the reviewer."
+        }
+      ],
       "title": "Record a Google OAuth verification demo",
       "description": "Record Google consent screens and scope usage while redacting personal details for OAuth video review.",
       "related": ["compliance/casa-audit", "agent-browser/agent-browser"]
     },
     "compliance/zoom-app-publish": {
+      "examples": [
+        {
+          "prompt": "People outside our Zoom account see an error before they reach our OAuth callback. Find out why and list what blocks our Marketplace submission.",
+          "outcome": "The cause of the sign-in error and a submission checklist for credentials, redirect URLs, legal pages and scopes."
+        }
+      ],
       "title": "Prepare and submit a Zoom App Marketplace listing",
       "description": "Fix external Zoom OAuth errors, verify legal URLs and data disclosures, rotate secrets and pass review.",
       "related": ["compliance/casa-audit", "compliance/google-oauth-verification-demo", "qa/run-qa"]
     },
     "cloudflare-skills/agents-sdk": {
+      "examples": [
+        {
+          "prompt": "Build a Cloudflare support agent that remembers each customer's open tickets and sends a follow-up 24 hours after the last reply.",
+          "outcome": "An Agents SDK project with saved ticket state, a scheduled follow-up and a local chat page to try it."
+        }
+      ],
       "title": "Cloudflare Agents SDK development skill",
       "description": "Build and debug stateful AI agents on Cloudflare using the Agents SDK and the official agents package.",
       "related": ["cloudflare-skills/cloudflare-deploy", "cloudflare-skills/workers-best-practices"]
     },
     "cloudflare-skills/basin": {
+      "examples": [
+        {
+          "prompt": "Stream checkout events from my Worker into an Iceberg table on R2 with Cloudflare Basin. Then write a query for daily revenue by country.",
+          "outcome": "A Basin pipeline configuration, the Worker code that sends events and a SQL file for the daily revenue query."
+        }
+      ],
       "title": "Cloudflare Basin analytics and pipelines skill",
       "description": "Build analytics pipelines with Cloudflare Basin, stream into R2 Iceberg tables and debug SQL ingestion.",
       "related": ["cloudflare-skills/k2", "cloudflare-skills/cf-cli"]
     },
     "cloudflare-skills/cf-cli": {
+      "examples": [
+        {
+          "prompt": "Use the cf CLI to add a CNAME from docs.example.com to example.pages.dev. Show me the dry run before you create it.",
+          "outcome": "The request preview for your approval, then the created DNS record and its ID."
+        }
+      ],
       "title": "Cloudflare cf CLI commands and deployment skill",
       "description": "Run Cloudflare cf CLI commands for Workers, DNS and storage, check schemas and compare cf with Wrangler.",
       "related": ["cloudflare-skills/cloudflare-deploy", "cloudflare-skills/workers-best-practices"]
     },
     "cloudflare-skills/cloudflare-deploy": {
+      "examples": [
+        {
+          "prompt": "I'm building a photo-sharing app with uploads, thumbnails, user accounts and a nightly cleanup job. Which Cloudflare products should I use?",
+          "outcome": "A short architecture that matches each need to a Cloudflare product, with the reason for each choice and the limits to check."
+        }
+      ],
       "title": "Choose Cloudflare products and deployment paths",
       "description": "Match app needs to Cloudflare compute, storage, networking and security products before deploying.",
       "related": ["cloudflare-skills/cf-cli", "cloudflare-skills/wrangler"]
     },
     "cloudflare-skills/cloudflare-email-service": {
+      "examples": [
+        {
+          "prompt": "Send a receipt from orders@example.com when my Worker's /checkout route succeeds. Forward replies to support@example.com.",
+          "outcome": "Worker code that sends the receipt, a reply forwarding rule and a list of any DNS records you still need."
+        }
+      ],
       "title": "Cloudflare Email Sending and Routing setup skill",
       "description": "Set up and debug Cloudflare Email Sending and Email Routing integrations and delivery configuration.",
       "related": ["reusable-app-components/email-design", "cloudflare-skills/cf-cli"]
     },
     "cloudflare-skills/cloudflare-one": {
+      "examples": [
+        {
+          "prompt": "Put grafana.internal.example.com behind Cloudflare Access for the Engineering group in Okta. Pilot it with five people first.",
+          "outcome": "A tunnel and Access policy plan limited to five pilot users, with sign-in tests and rollback steps."
+        }
+      ],
       "title": "Cloudflare One Zero Trust configuration skill",
       "description": "Design, configure and debug Cloudflare One Zero Trust and SASE policies, access rules and networking.",
       "related": ["cloudflare-skills/cloudflare-one-migrations", "cloudflare-skills/gateway-workers"]
     },
     "cloudflare-skills/cloudflare-one-migrations": {
+      "examples": [
+        {
+          "prompt": "Map the Zscaler URL filtering rules in zia-export.json to Cloudflare Gateway policies. Tell me which rules have no direct match.",
+          "outcome": "A table that covers every exported rule with its Gateway policy or a Not Migrated reason, plus a pilot rollout plan."
+        }
+      ],
       "title": "Plan a Cloudflare One migration",
       "description": "Plan a move from a VPN, SWG or SASE vendor to Cloudflare One with policy mapping and phased rollout steps.",
       "related": ["cloudflare-skills/cloudflare-one", "cloudflare-skills/gateway-workers"]
     },
     "cloudflare-skills/durable-objects": {
+      "examples": [
+        {
+          "prompt": "Use one Durable Object per event so two people can't book the same seat. Release unpaid seats after 10 minutes.",
+          "outcome": "A Durable Object with seat storage and an expiry alarm, plus tests for simultaneous bookings and released seats."
+        }
+      ],
       "title": "Cloudflare Durable Objects development skill",
       "description": "Build and debug Cloudflare Durable Objects for persistent state, storage and coordination in Workers apps.",
       "related": ["cloudflare-skills/cloudflare-deploy", "cloudflare-skills/workers-best-practices"]
     },
     "cloudflare-skills/gateway-workers": {
+      "examples": [
+        {
+          "prompt": "Write a Gateway Worker that adds an X-Device-Trust header to requests for wiki.example.com and passes them on to the original site.",
+          "outcome": "A GatewayMiddleware Worker with missing device data handled, plus the Forward policy settings that call it."
+        }
+      ],
       "title": "Cloudflare Gateway Workers middleware skill",
       "description": "Build Cloudflare Gateway HTTP Forward middleware Workers with GatewayMiddleware types and continuation.",
       "related": ["cloudflare-skills/cloudflare-deploy", "cloudflare-skills/workers-best-practices"]
     },
     "cloudflare-skills/k2": {
+      "examples": [
+        {
+          "prompt": "Create a K2 stream for order events. Write to it from my checkout Worker and read it from a separate fulfillment consumer.",
+          "outcome": "Stream setup, producer code in the checkout Worker and a consumer that acknowledges orders and retries failures."
+        }
+      ],
       "title": "Cloudflare K2 durable streams and logs skill",
       "description": "Set up and debug Cloudflare K2 Streams durable logs, retention settings, HTTP inputs and subscriptions.",
       "related": ["cloudflare-skills/basin", "cloudflare-skills/cf-cli"]
     },
     "cloudflare-skills/nextjs-on-cloudflare": {
+      "examples": [
+        {
+          "prompt": "Check whether this Next.js 15 App Router store can move from Vercel to Cloudflare Workers with vinext. If it can, migrate it on a new branch.",
+          "outcome": "A compatibility report first, then a branch with the vinext setup and the store running locally in the Workers runtime."
+        }
+      ],
       "title": "Deploy Next.js on Cloudflare with vinext",
       "description": "Deploy or migrate Next.js apps to Cloudflare Workers with vinext using upstream setup and routing guides.",
       "related": ["cloudflare-skills/cloudflare-deploy", "cloudflare-skills/workers-best-practices"]
     },
     "cloudflare-skills/sandbox-migrate-to-next": {
+      "examples": [
+        {
+          "prompt": "Move our code runner from stable @cloudflare/sandbox to the 1.0 preview. List every exec call that changes before you edit anything.",
+          "outcome": "A list of affected calls, then matching package and container versions, updated code and a cutover checklist."
+        }
+      ],
       "title": "Migrate Cloudflare Sandbox to the next SDK",
       "description": "Migrate a Cloudflare Sandbox app from the stable package to the SDK 1.0 preview with step-by-step edits.",
       "related": ["cloudflare-skills/sandbox-stable", "cloudflare-skills/sandbox-next"]
     },
     "cloudflare-skills/sandbox-next": {
+      "examples": [
+        {
+          "prompt": "Using the Cloudflare Sandbox 1.0 preview, add a /run endpoint that executes a submitted Python file and stops it after 30 seconds.",
+          "outcome": "A Worker endpoint that returns the script's output and exit code, plus a test that a 60-second script is stopped."
+        }
+      ],
       "title": "Cloudflare Sandbox next SDK development skill",
       "description": "Build and maintain Cloudflare Sandbox apps on the SDK 1.0 preview using current API and runtime guidance.",
       "related": ["cloudflare-skills/sandbox-migrate-to-next", "cloudflare-skills/sandbox-stable"]
     },
     "cloudflare-skills/sandbox-stable": {
+      "examples": [
+        {
+          "prompt": "In our stable Cloudflare Sandbox app, clone a public GitHub repo, run npm test and stream the output to the browser. Stay on the stable package.",
+          "outcome": "A Worker route that streams test output as it arrives and reports the exit code, with the package line unchanged."
+        }
+      ],
       "title": "Cloudflare Sandbox stable SDK development skill",
       "description": "Build and maintain Cloudflare Sandbox apps on the stable @cloudflare/sandbox package and API workflow.",
       "related": ["cloudflare-skills/sandbox-migrate-to-next", "cloudflare-skills/sandbox-next"]
     },
     "cloudflare-skills/turnstile-spin": {
+      "examples": [
+        {
+          "prompt": "Add Cloudflare Turnstile to the signup form in this Next.js app. Reject signups on the server when verification fails.",
+          "outcome": "A widget on the signup form, a server-side check before account creation and tests with valid and missing tokens."
+        }
+      ],
       "title": "Cloudflare Turnstile bot verification setup skill",
       "description": "Add or fix Cloudflare Turnstile verification across frontend widgets and server-side Siteverify checks.",
       "related": ["reusable-app-components/app-auth", "cloudflare-skills/workers-best-practices"]
     },
     "cloudflare-skills/web-perf": {
+      "examples": [
+        {
+          "prompt": "Audit the product page at localhost:3000/products/42. Find what delays the largest image and what makes the layout jump.",
+          "outcome": "A Core Web Vitals table, the elements behind each problem and code fixes ranked by expected impact."
+        }
+      ],
       "title": "Cloudflare website performance audit skill",
       "description": "Audit loading and interaction speed with Cloudflare guidance, Core Web Vitals and Lighthouse diagnostics.",
       "related": ["seo-skills/seo-audit", "cloudflare-skills/workers-profiling"]
     },
     "cloudflare-skills/workers-best-practices": {
+      "examples": [
+        {
+          "prompt": "Review src/index.ts and wrangler.jsonc before launch. Look for unawaited promises, state shared between requests and missing logs or traces.",
+          "outcome": "A review with file and line references, the production risk of each issue and a suggested fix."
+        }
+      ],
       "title": "Cloudflare Workers code review and development skill",
       "description": "Write and review Cloudflare Workers code with production patterns for request handling and platform APIs.",
       "related": ["cloudflare-skills/workers-profiling", "cloudflare-skills/durable-objects"]
     },
     "cloudflare-skills/workers-profiling": {
+      "examples": [
+        {
+          "prompt": "Our image-resizer Worker keeps hitting its CPU limit in production. Capture a CPU profile and find the function using the most time.",
+          "outcome": "A CPU profile file, the costliest functions with their source locations and the smallest code change to try first."
+        }
+      ],
       "title": "Profile Cloudflare Workers CPU and memory usage",
       "description": "Profile CPU time and memory allocation in deployed Workers and Durable Objects to guide targeted fixes.",
       "related": ["cloudflare-skills/cloudflare-deploy", "cloudflare-skills/workers-best-practices"]
     },
     "cloudflare-skills/wrangler": {
+      "examples": [
+        {
+          "prompt": "Add a KV namespace called SESSIONS to staging in this Wrangler project. Update the types and test it locally before you deploy.",
+          "outcome": "A SESSIONS binding in the staging config, regenerated TypeScript types and a local read and write check."
+        }
+      ],
       "title": "Cloudflare Wrangler configuration and deploy skill",
       "description": "Run and debug Wrangler CLI for existing Cloudflare projects, configs, local dev, previews and deploys.",
       "related": ["cloudflare-skills/cloudflare-deploy", "cloudflare-skills/workers-best-practices"]
     },
     "codex-advisor/codex-advisor": {
+      "examples": [
+        {
+          "prompt": "Get a GPT second opinion on docs/sharding-plan.md. Is tenant_id a safe shard key if one customer owns 40% of our rows?",
+          "outcome": "GPT's verdict on the shard key, its evidence from the repo and any claim that conflicts with your files."
+        }
+      ],
       "title": "Codex second opinion and cross model review skill",
       "description": "Ask Codex for an independent plan or code review and test its findings before changing your approach.",
       "related": ["fable-advisor/fable-advisor", "simplify/simplify"]
     },
     "dokploy-skills/dokploy-deploy": {
+      "examples": [
+        {
+          "prompt": "Deploy this repo's docker-compose.yml to my self-hosted Dokploy server. Serve the web service at app.example.com over HTTPS and back up Postgres daily.",
+          "outcome": "A Dokploy Compose app with its domain and HTTPS set up, a daily database backup and a check of the live URL."
+        }
+      ],
       "title": "Dokploy app deployment and server management skill",
       "description": "Deploy apps and Docker Compose stacks on Dokploy and manage domains, databases and self-hosted servers.",
       "related": ["openship-skills/openship-deploy", "hetzner-skills/hetzner-deploy"]
     },
     "fable-advisor/fable-advisor": {
+      "examples": [
+        {
+          "prompt": "Ask Fable to challenge my plan to replace Redis locks with Postgres advisory locks in src/jobs/lock.ts. We run 12 workers through PgBouncer.",
+          "outcome": "Fable's verdict on the lock change, the code it checked and any PgBouncer risk to settle before you edit."
+        }
+      ],
       "title": "Fable second opinion and plan review skill",
       "description": "Get a Claude Fable second opinion on a plan or hard bug and check claims against code before acting.",
       "related": ["codex-advisor/codex-advisor", "simplify/simplify"]
     },
     "frontend-design-skills/json-render-core": {
+      "examples": [
+        {
+          "prompt": "Define a json-render catalog for our travel assistant with FlightCard, DatePicker and PriceFilter components plus a book_flight action. Generate the system prompt from it.",
+          "outcome": "A typed catalog.ts with Zod props for all three components, the book_flight action, and a generated prompt that limits the model to that catalog."
+        }
+      ],
       "title": "JSON catalogs for interactive AI responses",
       "description": "Define the components an AI response can show, the data each accepts and the actions a user can take.",
       "related": ["frontend-design-skills/json-render-react", "frontend-design-skills/json-render-react-native"]
     },
     "frontend-design-skills/json-render-react": {
+      "examples": [
+        {
+          "prompt": "Our support chat streams json-render specs. Render the OrderStatus and RefundForm components in React, and call /api/refunds when someone submits the form.",
+          "outcome": "A React registry for both components, a renderer connected to the stream, and a submit handler that posts the form values to /api/refunds."
+        }
+      ],
       "title": "Render interactive AI responses in React",
       "description": "Connect a json-render catalog to React components, handle user actions and render streamed specs on the web.",
       "related": ["frontend-design-skills/json-render-core", "frontend-design-skills/json-render-react-native"]
     },
     "frontend-design-skills/json-render-react-native": {
+      "examples": [
+        {
+          "prompt": "In our Expo fitness app, render the AI workout plan as native cards with a checkbox per exercise and a Start timer button.",
+          "outcome": "A native catalog and registry, a workout screen that renders the spec, checkboxes bound to state, and a handler that starts the timer."
+        }
+      ],
       "title": "Render interactive AI responses in React Native",
       "description": "Map a json-render catalog to native controls and handle user actions in React Native and Expo apps.",
       "related": ["frontend-design-skills/json-render-core", "frontend-design-skills/json-render-react"]
     },
     "frontend-design-skills/product-ui-design": {
+      "examples": [
+        {
+          "prompt": "Redesign the billing page in app/billing/page.tsx. People can't find how to change their card, and three buttons all open the same plan dialog.",
+          "outcome": "An updated billing page with one clear route to change the card and one to change the plan, checked on desktop and mobile in light and dark themes."
+        }
+      ],
       "title": "Product UI design and UX polish skill",
       "description": "Design clear product flows and controls, define UI rules and check desktop, mobile and theme views.",
       "related": [
@@ -512,141 +830,309 @@
       ]
     },
     "frontend-design-skills/frontend-testing-debugging": {
+      "examples": [
+        {
+          "prompt": "The Save button on /settings/profile disappears behind the keyboard on my phone. Reproduce it at 390 px, fix it, and check 320 px and desktop too.",
+          "outcome": "A CSS or layout fix, with before and after screenshots at each width and a check that Save can be reached by scrolling and tapping."
+        }
+      ],
       "title": "Frontend UI debugging and responsive testing skill",
       "description": "Debug rendered UI changes with browser evidence, reference screenshots and responsive layout checks.",
       "related": ["qa/ui-regression", "qa/run-qa"]
     },
     "frontend-design-skills/writing-guidelines": {
+      "examples": [
+        {
+          "prompt": "Review docs/quickstart.mdx and docs/webhooks.mdx against the writing guidelines. List the problems by line and don't edit the files yet.",
+          "outcome": "Findings grouped by file, each with a line number and the exact wording, heading, list or punctuation to change."
+        }
+      ],
       "title": "Apply writing guidelines with an agent skill",
       "description": "Audit docs and UI copy for voice, banned words, headings, lists and punctuation with line-level notes.",
       "related": ["humanize/humanize", "adhd-output-style/adhd-output-style"]
     },
     "gcloud-tools/gcloud-usage": {
+      "examples": [
+        {
+          "prompt": "Our checkout-api service on Cloud Run started returning 500s around 14:00 UTC today. Find the first errors and trace one failed request.",
+          "outcome": "A timeline of the failure with the log filters used, the matching error entries, the slow or failing span, and the most likely cause."
+        }
+      ],
       "title": "Google Cloud logs and observability skill",
       "description": "Investigate Google Cloud production failures with logs, metrics and traces via Cloud Observability tools.",
       "related": ["gcloud-tools/setup"]
     },
     "gcloud-tools/setup": {
+      "examples": [
+        {
+          "prompt": "The gcloud MCP server says ADC not found. Get it working with my acme-staging project and confirm it can read logs.",
+          "outcome": "The login command for you to approve, acme-staging set as the active project, and a test log read that confirms access or names the missing role."
+        }
+      ],
       "title": "Google Cloud authentication and MCP setup skill",
       "description": "Configure gcloud and Application Default Credentials and fix missing project, login or MCP errors.",
       "related": ["gcloud-tools/gcloud-usage"]
     },
     "github-dev/babysit-pr": {
+      "examples": [
+        {
+          "prompt": "Babysit PR #482 until CI is green. Fix real test failures, rerun confirmed flakes, and answer the open bot comments. Don't merge it.",
+          "outcome": "Fix commits pushed to the PR branch, open bot threads answered or resolved, and a final status that lists any check or review still blocking it."
+        }
+      ],
       "title": "Babysit GitHub pull requests through CI and reviews",
       "description": "Monitor open pull requests, fix CI failures, resolve review threads and update branches until checks pass.",
       "related": ["github-dev/resolve-pr-comments", "github-dev/review-pr"]
     },
     "capture/capture-demo-video": {
+      "examples": [
+        {
+          "prompt": "Record inviting sam@example.com from the Settings page at localhost:3000. Start before the Invite click and end when the pending invite appears.",
+          "outcome": "A captioned MP4 showing the whole invite flow with a visible pointer, plus a contact sheet to review."
+        }
+      ],
       "title": "Record a product walkthrough for a pull request",
       "description": "Record a real browser or app walkthrough with readable states and synchronized pointer events when supported.",
       "related": ["capture/create-demo-video", "capture/cirro-setup"]
     },
     "capture/capture-screenshot": {
+      "examples": [
+        {
+          "prompt": "Compare the pricing page on main and on this branch at 390px wide in dark mode. Highlight the new annual billing toggle.",
+          "outcome": "Matching before and after screenshots at the same scale, with the billing toggle highlighted in the new version."
+        }
+      ],
       "title": "Capture and annotate screenshots for GitHub review",
       "description": "Capture a live UI state or compare two revisions with focused highlights, captions and redactions.",
       "related": ["capture/share-demo-video", "github-dev/create-issue"]
     },
     "capture/check-auto-capture": {
+      "examples": [
+        {
+          "prompt": "Stop offering demos after I open pull requests on this machine. Tell me what the setting was before.",
+          "outcome": "Your previous preference reported and the local setting saved as never. You can still ask for a recording directly."
+        }
+      ],
       "title": "Set your local pull request demo preference",
       "description": "Check or update your local preference for offering, drafting or skipping pull request demo captures.",
       "related": ["capture/offer-pr-demo"]
     },
     "capture/cirro-setup": {
+      "examples": [
+        {
+          "prompt": "Set up Cirro on this Ubuntu 24.04 machine and check that it runs before I record a demo.",
+          "outcome": "The pinned Cirro build in your user cache, with its checksum matched and a doctor report on the install."
+        }
+      ],
       "title": "Install the pinned Cirro recorder for your system",
       "description": "Install and cache the pinned Cirro recorder on Linux, macOS or Windows for offline capture and editing.",
       "related": ["capture/capture-demo-video", "capture/capture-screenshot"]
     },
     "capture/create-demo-video": {
+      "examples": [
+        {
+          "prompt": "Edit onboarding.mov: cut the pause between 0:12 and 0:20, caption the Import CSV step and mask the email in the top-right corner.",
+          "outcome": "A trimmed video with the caption and email mask in place, plus still frames to check both edits."
+        }
+      ],
       "title": "Edit a walkthrough with captions and a clear cursor",
       "description": "Trim pauses, add captions or masks and render edited demos with smooth cursor animation from input logs.",
       "related": ["capture/capture-demo-video", "capture/share-demo-video"]
     },
     "capture/offer-pr-demo": {
+      "examples": [
+        {
+          "prompt": "I opened PR 214, which adds drag-to-reorder to the task list. Check whether reviewers need a demo and offer the right one.",
+          "outcome": "One specific offer, such as a short video of a task being dragged, or a note that the PR already shows it."
+        }
+      ],
       "title": "Offer a demo when a pull request changes the UI",
       "description": "Decide whether a still or video helps review a UI change and follow the user's local demo preference.",
       "related": ["capture/check-auto-capture", "github-dev/create-pr"]
     },
     "capture/plan-demo": {
+      "examples": [
+        {
+          "prompt": "Write a shot list for a 20-second PR demo of restoring a deleted note from Trash. Include the test data and a caption for each step.",
+          "outcome": "A recording plan with the starting screen, each click, its caption, the pauses and the restored note as the final shot."
+        }
+      ],
       "title": "Plan a short walkthrough of a visible change",
       "description": "Outline the starting view, actions and visible result for a crisp pull request walkthrough shot list.",
       "related": ["capture/capture-demo-video", "capture/capture-screenshot"]
     },
     "capture/share-demo-video": {
+      "examples": [
+        {
+          "prompt": "Attach /tmp/demo/after.mp4 to PR 214 under the Demo heading and confirm that it plays there.",
+          "outcome": "PR 214 with an inline video under Demo, its existing text unchanged and the uploaded file opened to check playback."
+        }
+      ],
       "title": "Attach a reviewed recording to a pull request",
       "description": "Attach a reviewed video or screenshot to a GitHub pull request or issue and verify the uploaded media.",
       "related": ["github-dev/create-pr", "github-dev/create-issue"]
     },
     "github-dev/clean-gone-branches": {
+      "examples": [
+        {
+          "prompt": "Clean up local branches whose remote was deleted. Keep anything with uncommitted or unmerged work and tell me what you kept.",
+          "outcome": "Merged branches and their clean worktrees removed, plus a list of every deleted branch and every one kept, with the reason."
+        }
+      ],
       "title": "Clean local Git branches removed from remote",
       "description": "Find local Git branches deleted on the remote and remove stale checkouts while keeping unfinished work.",
       "related": ["github-dev/commit-staged", "github-dev/create-pr"]
     },
     "github-dev/commit-staged": {
+      "examples": [
+        {
+          "prompt": "Commit what I've staged in src/auth. The reason is that expired refresh tokens were sending people to a blank page.",
+          "outcome": "One commit of the staged files only, with a fix(auth) header, the reason in the body, and a verification line naming the checks that ran."
+        }
+      ],
       "title": "Review and commit staged Git changes with an agent",
       "description": "Review staged diffs and craft a focused, rule-compliant commit message before committing your changes.",
       "related": ["simplify/simplify", "github-dev/create-pr"]
     },
     "github-dev/create-issue": {
+      "examples": [
+        {
+          "prompt": "File a bug: exporting a report with more than 1,000 rows to CSV drops the last row. It happens on v2.3.1 in Chrome and Firefox.",
+          "outcome": "A GitHub issue with a factual title, numbered reproduction steps, current and expected behavior, and a check for existing duplicates."
+        }
+      ],
       "title": "Create clear GitHub issues with an agent skill",
       "description": "Turn a bug report or feature idea into a concise GitHub issue with reproduction steps and source detail.",
       "related": ["github-dev/create-pr", "frontend-design-skills/writing-guidelines"]
     },
     "github-dev/create-pr": {
+      "examples": [
+        {
+          "prompt": "Open a PR from this branch to main for the new CSV import screen. Include before and after screenshots and request the usual reviewers.",
+          "outcome": "A published pull request that explains the problem and the change, shows both screenshots, and lists the checks that ran on the final commit."
+        }
+      ],
       "title": "Create GitHub pull requests with an agent skill",
       "description": "Open a clear GitHub pull request with checked base, verified commits, redacted proof and attached media.",
       "related": ["github-dev/review-pr", "github-dev/update-pr-summary"]
     },
     "github-dev/guide-pr-review": {
+      "examples": [
+        {
+          "prompt": "Give me a review guide for PR #317. It touches 40 files, and I want to know which session handling changes to read first.",
+          "outcome": "A ranked list of the riskiest changes with file and line references, a map of the files by layer, and the paths no test covers."
+        }
+      ],
       "title": "Generate a structured walkthrough guide for large PRs",
       "description": "Generate a pull request review map ranking risky behavior changes, file layers and verification gaps.",
       "related": ["github-dev/review-pr", "github-dev/update-pr-summary"]
     },
     "github-dev/resolve-pr-comments": {
+      "examples": [
+        {
+          "prompt": "Go through the unresolved comments on PR #205. Fix the valid ones, and draft replies for the rest so I can approve them before you post.",
+          "outcome": "Tested fixes for the valid comments, plus a draft reply for each remaining thread that cites the code behind the answer."
+        }
+      ],
       "title": "Resolve pull request comments with an agent skill",
       "description": "Work through unresolved PR comments, apply valid code fixes and draft concise replies before posting.",
       "related": ["github-dev/review-pr", "github-dev/update-pr-summary"]
     },
     "github-dev/review-pr": {
+      "examples": [
+        {
+          "prompt": "Review PR #911, which adds rate limiting to our login endpoint. Look for ways around the limit and for tests that don't prove anything.",
+          "outcome": "Findings ranked by severity with file and line references, how each failure happens, and which claims in the PR still lack evidence."
+        }
+      ],
       "title": "Review GitHub pull requests with an agent skill",
       "description": "Review a pull request diff for bugs, regressions and missing tests, ranking findings with file references.",
       "related": ["github-dev/resolve-pr-comments", "test-audit/test-audit"]
     },
     "github-dev/setup": {
+      "examples": [
+        {
+          "prompt": "gh pr create fails with a 401 on this machine. Find out which account is active and get me access to acme/web-app again.",
+          "outcome": "A diagnosis of the active account, token scopes and gh version, the login or refresh command to run, and a test read of acme/web-app."
+        }
+      ],
       "title": "GitHub CLI authentication and setup skill",
       "description": "Set up GitHub CLI and diagnose auth or connection failures by checking tooling and signed-in accounts.",
       "related": ["github-dev/create-issue", "github-dev/create-pr"]
     },
     "github-dev/triage-prs": {
+      "examples": [
+        {
+          "prompt": "Triage the open PRs in acme/ui-kit against CONTRIBUTING.md. Dry run only, so don't comment, label or close anything.",
+          "outcome": "A decision for each open PR, such as ready for review, needs information or duplicate, with the evidence and the rule it rests on."
+        }
+      ],
       "title": "Triage incoming pull requests against repository rules",
       "description": "Screen open pull requests with deterministic checks and repo rules to rank valid work or policy closes.",
       "related": ["github-dev/review-pr", "github-dev/create-issue"]
     },
     "github-dev/update-pr-summary": {
+      "examples": [
+        {
+          "prompt": "Rewrite the title and description of PR #128. We replaced the Redis queue with Postgres after it was opened, and the text still describes Redis.",
+          "outcome": "An updated PR title and body that match the final diff, with the Redis text removed and existing screenshots kept."
+        }
+      ],
       "title": "Rewrite GitHub pull request titles and descriptions",
       "description": "Rewrite a pull request title and description to match its final diff without relying on chat history.",
       "related": ["github-dev/create-pr", "frontend-design-skills/writing-guidelines"]
     },
     "google-telemetry/google-telemetry": {
+      "examples": [
+        {
+          "prompt": "Compare Search Console clicks and GA4 signups for /pricing in the 14 days before and after our December 1 redesign.",
+          "outcome": "A before and after table with exact date ranges, notes on reporting lag or missing events, and what the numbers can and can't show."
+        }
+      ],
       "title": "Read Google Analytics and Search Console reports",
       "description": "Query GA4 events and Search Console clicks while separating lag, missing tracking and access errors.",
       "related": ["google-telemetry/setup", "seo-skills/seo-audit"]
     },
     "google-telemetry/setup": {
+      "examples": [
+        {
+          "prompt": "Set up the Search Console CLI with a service account so my agent can read example.com. I don't need Google Analytics.",
+          "outcome": "The CLI installed, steps to grant the service account access to example.com, and a test query that confirms the property is readable."
+        }
+      ],
       "title": "Set up read access to Google Analytics and Search Console",
       "description": "Install GA4 and Search Console CLIs, grant read access via service account or login and verify properties.",
       "related": ["google-telemetry/google-telemetry", "gcloud-tools/setup"]
     },
     "hetzner-skills/hetzner-deploy": {
+      "examples": [
+        {
+          "prompt": "Create an Ubuntu server called staging-web in Falkenstein on Hetzner. Allow HTTP and HTTPS from anywhere, but SSH only from 203.0.113.10.",
+          "outcome": "A running server with your SSH key and a firewall attached, the hcloud commands used, and the server's IP address and monthly price."
+        }
+      ],
       "title": "Hetzner Cloud deployment and hcloud CLI skill",
       "description": "Manage Hetzner Cloud servers, networks, firewalls, load balancers, DNS zones and volumes via hcloud.",
       "related": ["openship-skills/openship-config", "dokploy-skills/dokploy-deploy"]
     },
     "humanize/humanize": {
+      "examples": [
+        {
+          "prompt": "Make this sound like a person wrote it: We are thrilled to announce a transformative new dashboard that empowers teams to seamlessly unlock insights.",
+          "outcome": "A plain rewrite in your tone that says what the dashboard does, plus a question about any fact the original leaves out."
+        }
+      ],
       "title": "Humanize writing and remove generic AI phrasing",
       "description": "Revise docs, UI copy and messages into natural prose, removing AI phrasing while keeping meaning and tone.",
       "related": ["frontend-design-skills/writing-guidelines", "adhd-output-style/adhd-output-style"]
     },
     "livekit-skills/building-livekit-agents": {
+      "examples": [
+        {
+          "prompt": "Build a LiveKit voice agent in Python that books dental appointments. It should repeat the date and time and get a yes before saving anything.",
+          "outcome": "A Python agent with separate tasks for collecting details and confirming, a booking tool that runs only after approval, and a test of the full call."
+        }
+      ],
       "title": "Build LiveKit voice and chat AI agents",
       "description": "Design LiveKit voice and chat agents with clear tasks, handoffs, tool behavior and low-latency flow.",
       "related": [
@@ -656,6 +1142,12 @@
       ]
     },
     "livekit-skills/debugging-livekit-agents": {
+      "examples": [
+        {
+          "prompt": "Talk to my restaurant agent as a caller who changes a booking from two people to four. Find out why it still books a table for two.",
+          "outcome": "The conversation turns that reproduce the bug, the wrong tool call arguments, a code or prompt fix, and a replay of the same turns."
+        }
+      ],
       "title": "Debug LiveKit agents through live conversations",
       "description": "Debug LiveKit agents in live multi-turn chats with lk agent debugger to inspect responses and tool calls.",
       "related": [
@@ -665,6 +1157,12 @@
       ]
     },
     "livekit-skills/operating-livekit-agents": {
+      "examples": [
+        {
+          "prompt": "Deploy my support agent to LiveKit Cloud. Then find out why the first call after each restart takes several seconds to answer.",
+          "outcome": "A deployed version checked through its status and logs, the cause of the slow first call, a prewarming fix, and the rollback command."
+        }
+      ],
       "title": "Deploy and operate LiveKit agents in production",
       "description": "Deploy, roll back and monitor LiveKit worker processes while auditing secrets, shutdowns and upgrades.",
       "related": [
@@ -674,6 +1172,12 @@
       ]
     },
     "livekit-skills/reading-livekit-docs": {
+      "examples": [
+        {
+          "prompt": "Which arguments does AgentSession accept in the livekit-agents version we have installed? Show me one official example that handles interruptions.",
+          "outcome": "The current arguments checked against your installed version, a link to the docs page, and an example from a LiveKit repository."
+        }
+      ],
       "title": "Look up LiveKit APIs, models and CLI documentation",
       "description": "Look up current LiveKit APIs, CLI flags, SDK signatures and changelogs before writing agent code.",
       "related": [
@@ -683,6 +1187,12 @@
       ]
     },
     "livekit-skills/running-livekit-simulations": {
+      "examples": [
+        {
+          "prompt": "Run scenarios/billing.yaml against my local agent in text mode. For every failure, tell me if the agent or the scenario is wrong.",
+          "outcome": "A pass or fail result for each scenario, the transcript turn where each failure starts, and a proposed fix to the agent or scenario."
+        }
+      ],
       "title": "Run LiveKit agent text and audio simulations",
       "description": "Run LiveKit text and audio conversation simulations locally or remotely to catch failures pre-release.",
       "related": [
@@ -692,6 +1202,12 @@
       ]
     },
     "livekit-skills/testing-livekit-agents": {
+      "examples": [
+        {
+          "prompt": "Write pytest tests for my LiveKit agent's cancel_order tool. Cover a successful cancel, an order that already shipped and a tool error.",
+          "outcome": "Three focused tests with a mocked cancel_order tool that check its arguments, the events in each turn and what the agent tells the customer."
+        }
+      ],
       "title": "Write LiveKit agent tests with pytest or Vitest",
       "description": "Test LiveKit agent replies, tool calls and handoffs in pytest or Vitest using the SDK session harness.",
       "related": [
@@ -701,6 +1217,12 @@
       ]
     },
     "livekit-skills/writing-livekit-scenarios": {
+      "examples": [
+        {
+          "prompt": "Write simulation scenarios for our hotel booking agent. Include a caller who changes dates twice and one who asks for a sold-out room.",
+          "outcome": "A scenario file with caller instructions, pass criteria and seeded room data for each case, plus the agent code that reads that data."
+        }
+      ],
       "title": "Write LiveKit agent simulation scenarios",
       "description": "Write repeatable LiveKit simulation scenarios covering realistic user behavior, edge cases and outcomes.",
       "related": [
@@ -710,6 +1232,12 @@
       ]
     },
     "mongodb-skills/mongodb-atlas-stream-processing": {
+      "examples": [
+        {
+          "prompt": "Set up Atlas Stream Processing to read the orders topic from Kafka, total sales per store every 5 minutes, and write to analytics.store_sales.",
+          "outcome": "A stream workspace, Kafka and Atlas connections, and a validated processor with a 5-minute window and a dead letter queue for bad messages."
+        }
+      ],
       "title": "MongoDB Atlas Stream Processing workflow skill",
       "description": "Build and run MongoDB Atlas Stream Processing pipelines, workspaces, connections and processor debugging.",
       "related": [
@@ -719,6 +1247,12 @@
       ]
     },
     "mongodb-skills/mongodb-connection": {
+      "examples": [
+        {
+          "prompt": "Our Node.js API on AWS Lambda hits the Atlas connection limit during traffic spikes. Review src/db.ts and fix the client setup.",
+          "outcome": "An updated db.ts that reuses one client across warm invocations, with a reason for each pool and timeout value and the metrics to watch."
+        }
+      ],
       "title": "MongoDB connection pools and timeout tuning skill",
       "description": "Tune MongoDB connection pools and timeouts and diagnose driver connection failures using workload data.",
       "related": [
@@ -728,6 +1262,12 @@
       ]
     },
     "mongodb-skills/mongodb-mcp-setup": {
+      "examples": [
+        {
+          "prompt": "Connect the MongoDB MCP server to my Atlas account with a service account. Make it read-only and don't ask me to paste secrets in chat.",
+          "outcome": "Steps to create the service account, the config lines for you to fill in on your machine, read-only mode turned on, and a connection check."
+        }
+      ],
       "title": "MongoDB MCP Server setup and connection skill",
       "description": "Configure MongoDB MCP Server and verify database connectivity before running agent database operations.",
       "related": [
@@ -737,6 +1277,12 @@
       ]
     },
     "mongodb-skills/mongodb-natural-language-querying": {
+      "examples": [
+        {
+          "prompt": "In shop.orders, find the 10 customers who spent the most in November 2026. Leave out refunded orders and show each customer's order count.",
+          "outcome": "A read-only aggregation pipeline that uses field names checked against your schema, with a short explanation of each stage."
+        }
+      ],
       "title": "Write MongoDB queries from natural language",
       "description": "Turn plain-language questions into MongoDB filters and aggregation pipelines outside Atlas Search queries.",
       "related": [
@@ -746,6 +1292,12 @@
       ]
     },
     "mongodb-skills/mongodb-query-optimizer": {
+      "examples": [
+        {
+          "prompt": "This query is slow: db.orders.find({status: 'open', region: 'EU'}).sort({createdAt: -1}).limit(50). Check its explain output and suggest an index.",
+          "outcome": "A diagnosis from the explain output and current indexes, a compound index definition, and its effect on scanning, sorting and writes."
+        }
+      ],
       "title": "MongoDB slow query and index review skill",
       "description": "Diagnose slow MongoDB queries and select indexes from explain evidence to speed up database workloads.",
       "related": [
@@ -755,6 +1307,12 @@
       ]
     },
     "mongodb-skills/mongodb-schema-design": {
+      "examples": [
+        {
+          "prompt": "Design a MongoDB schema for a blog with authors, posts and comments. Some posts get 50,000 comments, and the post page shows the newest 20.",
+          "outcome": "Collections with sample documents, a reason for each embed or reference choice, validation rules, and indexes for loading the newest comments."
+        }
+      ],
       "title": "MongoDB schema design and data modeling skill",
       "description": "Model MongoDB documents, embedding and references with validation, growth and migration tradeoffs.",
       "related": [
@@ -764,6 +1322,12 @@
       ]
     },
     "mongodb-skills/mongodb-search-and-ai": {
+      "examples": [
+        {
+          "prompt": "Add search to our recipes collection. It should handle typos like brocoli and also find matches for something warm for a cold night.",
+          "outcome": "A hybrid search design with full-text and vector index definitions to approve, an embedding plan, and a query that merges both result sets."
+        }
+      ],
       "title": "MongoDB Atlas, vector and hybrid search skill",
       "description": "Plan MongoDB full-text, vector and hybrid search and map embedding pipelines to your query workload.",
       "related": [
@@ -773,81 +1337,177 @@
       ]
     },
     "openai-office-skills/doc": {
+      "examples": [
+        {
+          "prompt": "Turn notes/kickoff.md into a two-page Word project brief with a title block, a milestones table and page numbers. Save it as project-brief.docx.",
+          "outcome": "An editable project-brief.docx with real heading styles and a native table, checked page by page for clipped text and bad page breaks."
+        }
+      ],
       "title": "OpenAI Word document rendering and editing skill",
       "description": "Read and edit Word docs with python-docx and rendered page checks under the OpenAI office workflow.",
       "related": ["anthropic-office-skills/docx", "frontend-design-skills/writing-guidelines"]
     },
     "openai-office-skills/pdf": {
+      "examples": [
+        {
+          "prompt": "Extract the line items from the 12 invoices in invoices/ into one CSV, then make a one-page PDF summary with totals per supplier.",
+          "outcome": "A CSV with one row per line item and its source file, plus a one-page PDF summary checked visually for alignment and legibility."
+        }
+      ],
       "title": "OpenAI PDF generation and visual review skill",
       "description": "Create, inspect and extract PDFs with OpenAI office tooling, visual page renders and Python libraries.",
       "related": ["anthropic-office-skills/pdf", "frontend-design-skills/writing-guidelines"]
     },
     "openai-office-skills/slides": {
+      "examples": [
+        {
+          "prompt": "Build a six-slide PowerPoint deck from q3-review.md for our board. Use a native bar chart for revenue by region so finance can edit it.",
+          "outcome": "An editable 16:9 PowerPoint file with six slides and a native chart, its PptxGenJS source, and rendered slides checked for overflow."
+        }
+      ],
       "title": "OpenAI PowerPoint slides with PptxGenJS",
       "description": "Build and edit PowerPoint decks with PptxGenJS, render every slide and fix layout issues pre-delivery.",
       "related": ["anthropic-office-skills/pptx", "frontend-design-skills/writing-guidelines"]
     },
     "openai-office-skills/spreadsheet": {
+      "examples": [
+        {
+          "prompt": "Turn expenses-2026.csv into an Excel workbook with a monthly summary by category and a chart. Use formulas so new rows update the totals.",
+          "outcome": "An .xlsx workbook with the raw data, a formula-driven summary sheet and a native Excel chart, checked for formula errors and clipped text."
+        }
+      ],
       "title": "OpenAI spreadsheet formulas and visual review skill",
       "description": "Create and analyze Excel and CSV files with OpenAI formula recalculation checks and visual review.",
       "related": ["anthropic-office-skills/xlsx", "frontend-design-skills/writing-guidelines"]
     },
     "openobserve-skills/openobserve-api": {
+      "examples": [
+        {
+          "prompt": "Add a panel to our API Health dashboard in OpenObserve that shows 5xx responses per minute by service from the nginx_logs stream.",
+          "outcome": "A tested SQL query, the new panel saved to the API Health dashboard through the API, and the panel JSON for your records."
+        }
+      ],
       "title": "OpenObserve logs, SQL and dashboard API skill",
       "description": "Query OpenObserve logs, SQL searches, streams and panels via its REST API with documented curl calls.",
       "related": ["gcloud-tools/gcloud-usage", "cloudflare-skills/workers-profiling"]
     },
     "openship-skills/openship-config": {
+      "examples": [
+        {
+          "prompt": "Write openship.json for this repo. It has a Next.js app on port 3000 and a Postgres service whose data has to survive deploys.",
+          "outcome": "A validated openship.json with only the settings this repo needs, a persistent volume for Postgres, and no secret values in the file."
+        }
+      ],
       "title": "Create and validate OpenShip deployment config",
       "description": "Author and validate openship.json deployment configs matching build settings, services and domain rules.",
       "related": ["openship-skills/openship-deploy"]
     },
     "redalert/redalert": {
+      "examples": [
+        {
+          "prompt": "Audit our Next.js app and Go API for swallowed errors, starting with failed CSV imports.",
+          "outcome": "A private report of unlogged failures by file and line, with confirmed evidence separated from items to check."
+        }
+      ],
       "title": "Audit logging gaps and trace failed user journeys",
       "description": "Scan for swallowed errors, redact customer data and send OpenShip alerts to a signed T3 Code webhook.",
       "related": ["openship-skills/openship-deploy", "openship-skills/openship-config"]
     },
     "openship-skills/openship-deploy": {
+      "examples": [
+        {
+          "prompt": "Deploy the main branch of our docs-site project to OpenShip, then check that docs.example.com loads over HTTPS. If the build fails, show me why.",
+          "outcome": "The deployed commit, service health and a live HTTPS check, or the failing build step with its log lines and a proposed fix."
+        }
+      ],
       "title": "Deploy apps and manage OpenShip infrastructure",
       "description": "Deploy apps via OpenShip MCP, debug builds and manage domains, storage, backups and instance upgrades.",
       "related": ["openship-skills/openship-config"]
     },
     "overleaf-skills/review-overleaf": {
+      "examples": [
+        {
+          "prompt": "Fetch the unresolved comments on my Overleaf project \"ICRA grasping paper\" and address each one in this repo.",
+          "outcome": "One LaTeX edit per comment for you to review as a diff, plus a list of comments it couldn't match to a file."
+        }
+      ],
       "title": "Review Overleaf comments and update LaTeX sources",
       "description": "Fetch Overleaf review comments into a Git LaTeX repo, edit sources and verify each requested change.",
       "related": ["overleaf-skills/setup"]
     },
     "overleaf-skills/setup": {
+      "examples": [
+        {
+          "prompt": "Overleaf returns a 401 when I fetch my review comments. Refresh my session cookie.",
+          "outcome": "A working session cookie saved to a private file, confirmed by a login check that shows your account email."
+        }
+      ],
       "title": "Overleaf authentication cookie setup skill",
       "description": "Set up or refresh Overleaf session cookies and diagnose expired auth, 401 errors and connection issues.",
       "related": ["overleaf-skills/review-overleaf"]
     },
     "paper-search-tools/paper-search-usage": {
+      "examples": [
+        {
+          "prompt": "Find five arXiv papers on open-vocabulary object detection, then download the PDF of the most relevant one.",
+          "outcome": "Five papers with authors, years and arXiv links, plus one PDF in your downloads folder."
+        }
+      ],
       "title": "Search research papers with the paper search CLI",
       "description": "Search arXiv, PubMed and IEEE papers, resolve DOIs and download PDFs with the Paper Search CLI.",
       "related": ["paper-search-tools/setup"]
     },
     "paper-search-tools/setup": {
+      "examples": [
+        {
+          "prompt": "My shell says paper-search: command not found. Install it and check that a Crossref search works.",
+          "outcome": "The paper-search command on your PATH and a Crossref test search checked for provider errors."
+        }
+      ],
       "title": "Paper search CLI setup and credentials skill",
       "description": "Install and configure Paper Search CLI, fix missing commands and verify credentials for paper sources.",
       "related": ["paper-search-tools/paper-search-usage"]
     },
     "polar-skills/polar-billing": {
+      "examples": [
+        {
+          "prompt": "In the Polar codebase, trace what happens to a subscription and its Discord role when a renewal payment fails.",
+          "outcome": "A step-by-step trace from past_due through payment retries to role removal, with the source file for each step."
+        }
+      ],
       "title": "Polar billing and subscription integration skill",
       "description": "Integrate Polar checkout, subscriptions and benefit delivery following the Stripe billing lifecycle guide.",
       "related": ["polar-skills/polar-local-environment"]
     },
     "polar-skills/polar-local-environment": {
+      "examples": [
+        {
+          "prompt": "Start Polar for this worktree while my other instance keeps running, then give me the web and API URLs.",
+          "outcome": "A second healthy app stack on its own ports, with both URLs and the shared database left running."
+        }
+      ],
       "title": "Set up a Polar local development environment",
       "description": "Run Polar locally with Docker and its dev services to test checkout, webhooks and billing lifecycles.",
       "related": ["polar-skills/polar-billing"]
     },
     "python-skills/python-guidelines": {
+      "examples": [
+        {
+          "prompt": "Refactor export_report.py to use pathlib, inline the single-use variables and add Google-style docstrings.",
+          "outcome": "A smaller export_report.py that reuses your existing helpers and documents every argument and return value."
+        }
+      ],
       "title": "Python code style and refactoring guidelines skill",
       "description": "Write and review Python code with clean naming, imports, Google docstrings and reuse-first refactoring.",
       "related": ["test-audit/test-audit", "simplify/simplify"]
     },
     "qa/run-qa": {
+      "examples": [
+        {
+          "prompt": "Run the checkout QA journey against localhost:3000 in Chromium and WebKit.",
+          "outcome": "A separate pass, fail or blocked report for each browser, with failure details and private screenshots."
+        }
+      ],
       "title": "Run tracked web, extension and native app QA",
       "description": "Run tracked QA journeys for web, extension, Android and macOS apps while keeping real grants separate.",
       "related": [
@@ -858,21 +1518,45 @@
       ]
     },
     "qa/setup": {
+      "examples": [
+        {
+          "prompt": "Set up QA for our Next.js app, starting with signup and CSV import on localhost:3000.",
+          "outcome": "A tracked QA suite with working signup and import journeys, plus a list of flows it doesn't cover yet."
+        }
+      ],
       "title": "Set up project QA journeys and integration tests",
       "description": "Set up reusable QA journeys and integration checks for websites, extensions, Android apps and backends.",
       "related": ["qa/run-qa", "qa/ui-regression", "test-audit/test-audit"]
     },
     "qa/ui-regression": {
+      "examples": [
+        {
+          "prompt": "Test every control on the staging settings page in English and Arabic, including failed saves and reloads.",
+          "outcome": "A checklist of each control and language with its expected result, observed result and evidence."
+        }
+      ],
       "title": "Browser UI and extension regression testing skill",
       "description": "Verify web and extension workflows in real browsers across actions, recovery, locales and accessibility.",
       "related": ["qa/run-qa", "agent-browser/dogfood", "frontend-design-skills/frontend-testing-debugging"]
     },
     "remote-mcp-skills/remote-mcp": {
+      "examples": [
+        {
+          "prompt": "Add a remote MCP server to our invoicing app so Claude can find overdue invoices and draft reminders.",
+          "outcome": "An /mcp endpoint with OAuth sign-in, two focused tools and an audit report for the code and live URL."
+        }
+      ],
       "title": "Build and audit MCP-native web apps over stateless HTTP",
       "description": "Add stateless MCP servers, OAuth 2.1, async tasks, interactive views and agent playbooks to web apps.",
       "related": ["qa/run-qa", "qa/setup", "compliance/casa-audit"]
     },
     "react-skills/composition-patterns": {
+      "examples": [
+        {
+          "prompt": "Our Card component takes isCompact, isEditable, hasFooter and showAvatar. Replace those props with composable parts.",
+          "outcome": "Card parts such as Card.Header and Card.Footer, with every existing usage updated and the four props removed."
+        }
+      ],
       "title": "React component composition patterns skill",
       "description": "Refactor React components with compound patterns and shared state instead of sprawling boolean props.",
       "related": [
@@ -882,6 +1566,12 @@
       ]
     },
     "react-skills/react-best-practices": {
+      "examples": [
+        {
+          "prompt": "Our Next.js dashboard page awaits user, orders and invoices one after another. Review it and fix the slow parts.",
+          "outcome": "Independent requests running in parallel, slow sections streamed with Suspense, and a reason for each change."
+        }
+      ],
       "title": "React and Next.js performance review skill",
       "description": "Review React and Next.js rendering, data fetching and bundle size using Vercel performance guidelines.",
       "related": [
@@ -891,6 +1581,12 @@
       ]
     },
     "react-skills/react-native-skills": {
+      "examples": [
+        {
+          "prompt": "The 2,000-item product list in our Expo app stutters while scrolling. Fix ProductList.tsx.",
+          "outcome": "A FlashList version with memoized rows, stable callbacks and list images served through expo-image."
+        }
+      ],
       "title": "React Native and Expo performance patterns skill",
       "description": "Build React Native and Expo apps with guidance for lists, animations, native APIs and mobile speed.",
       "related": [
@@ -900,6 +1596,12 @@
       ]
     },
     "react-skills/react-view-transitions": {
+      "examples": [
+        {
+          "prompt": "Animate each product photo from the grid into its detail page in our Next.js shop, and reverse it on back.",
+          "outcome": "A shared photo transition in both directions, with motion turned off for people who prefer reduced motion."
+        }
+      ],
       "title": "React View Transition animations skill",
       "description": "Add React View Transition animations for routes and shared elements while respecting reduced motion.",
       "related": [
@@ -909,56 +1611,122 @@
       ]
     },
     "reusable-app-components/app-auth": {
+      "examples": [
+        {
+          "prompt": "Add Google sign-in to our React app and return people to the invoice they opened before logging in.",
+          "outcome": "A same-tab Google login that remembers the last profile, returns to that invoice and explains cancelled sign-ins."
+        }
+      ],
       "title": "Reusable app login, signup and password reset skill",
       "description": "Reuse email and Google auth flows with shared account contracts across signup, recovery and tab login.",
       "related": ["reusable-app-components/opendesk-support", "reusable-app-components/email-design"]
     },
     "reusable-app-components/email-design": {
+      "examples": [
+        {
+          "prompt": "Restyle our password reset email to match the app. Keep our current SES sender and reset link.",
+          "outcome": "Matching HTML and plain-text templates, checked with sample data on desktop, mobile and with images blocked."
+        }
+      ],
       "title": "Design branded transactional app emails",
       "description": "Theme transactional account, billing and alert emails to match your app on the shared delivery pipeline.",
       "related": ["reusable-app-components/app-auth", "frontend-design-skills/writing-guidelines"]
     },
     "reusable-app-components/opendesk-support": {
+      "examples": [
+        {
+          "prompt": "Replace Tawk with our self-hosted OpenDesk chat and match the widget to our app theme.",
+          "outcome": "A themed chat widget with verified customer identity, tested for guests, signed-in users, account switches and logout."
+        }
+      ],
       "title": "OpenDesk support chat, AI bots and knowledge sync",
       "description": "Add themed OpenDesk chat with signed identity, tickets, replies and AI knowledge sync via CLI or MCP.",
       "related": ["reusable-app-components/app-auth", "reusable-app-components/email-design"]
     },
     "seo-skills/ai-search-seo": {
+      "examples": [
+        {
+          "prompt": "Build 20 buyer questions for our bookkeeping app for freelancers and plan how to track whether AI answers mention us.",
+          "outcome": "Questions grouped by buying situation, none naming your brand, with a tracking plan and pages to improve first."
+        }
+      ],
       "title": "Answer engine and AI search visibility (AEO)",
       "description": "Boost product discovery in AI answers by planning prompt-led content, citations and mention tracking.",
       "related": ["seo-skills/seo-audit", "seo-skills/programmatic-seo"]
     },
     "seo-skills/programmatic-seo": {
+      "examples": [
+        {
+          "prompt": "We have desk prices for 400 coworking spaces in 60 cities. Decide whether to publish a page for each city.",
+          "outcome": "A publish or skip decision for each city group, a page template, a URL pattern and a first batch to launch."
+        }
+      ],
       "title": "Plan useful programmatic SEO pages at scale",
       "description": "Decide if a dataset supports useful search pages and design templates, unique copy and internal links.",
       "related": ["seo-skills/site-architecture", "seo-skills/schema", "seo-skills/ai-search-seo"]
     },
     "seo-skills/schema": {
+      "examples": [
+        {
+          "prompt": "Add Product schema to our ceramic mug page using the price, stock and photos already shown there.",
+          "outcome": "A validated JSON-LD block with the page's real values, where to paste it, and any property left out with the reason."
+        }
+      ],
       "title": "JSON-LD schema and structured data review skill",
       "description": "Add and audit JSON-LD for articles, products and businesses matching visible content and rich results.",
       "related": ["seo-skills/seo-audit", "seo-skills/programmatic-seo"]
     },
     "seo-skills/seo-audit": {
+      "examples": [
+        {
+          "prompt": "Our /pricing page doesn't show up for \"invoice software pricing\". Audit it and tell me what to fix first.",
+          "outcome": "Fixes ordered from indexing to content, each with page evidence, plus the checks that need Search Console."
+        }
+      ],
       "title": "Audit website SEO, metadata and crawl signals",
       "description": "Audit crawl access, metadata, content and site structure while separating evidence from ranking claims.",
       "related": ["seo-skills/site-architecture", "cloudflare-skills/web-perf"]
     },
     "seo-skills/site-architecture": {
+      "examples": [
+        {
+          "prompt": "Reorganize our 45 help articles, now all under /blog, into a docs section with clear URLs.",
+          "outcome": "A page tree, a URL map, a 301 redirect for each moved article and the internal links to add."
+        }
+      ],
       "title": "Plan SEO site architecture and internal links",
       "description": "Design SEO page hierarchy, navigation and URL structure linking hubs and detail pages for discovery.",
       "related": ["seo-skills/programmatic-seo", "seo-skills/seo-audit"]
     },
     "code-review/code-review": {
+      "examples": [
+        {
+          "prompt": "Review this branch against main at high effort. Pay attention to the refund logic in src/billing and leave the code unchanged.",
+          "outcome": "Verified bugs ranked by severity, each with a file, a line and the input or state that triggers it."
+        }
+      ],
       "title": "Find and verify bugs in changed code",
       "description": "Trace changed code through callers and removed behavior, then verify and rank bugs before reporting.",
       "related": ["github-dev/review-pr", "simplify/simplify", "test-audit/test-audit"]
     },
     "simplify/simplify": {
+      "examples": [
+        {
+          "prompt": "Simplify my staged changes to the invoice export before I commit.",
+          "outcome": "Duplicate code, extra state and wasted work removed from the diff, with a note on each suggestion skipped."
+        }
+      ],
       "title": "Simplify code changes with four review angles",
       "description": "Review staged diffs across reuse, complexity, efficiency and altitude and apply focused cleanups.",
       "related": ["test-audit/test-audit", "github-dev/commit-staged"]
     },
     "stripe-skills/connect-recommend": {
+      "examples": [
+        {
+          "prompt": "We're building a marketplace where dog walkers get paid after each walk and we keep 15%. Which Stripe Connect setup fits?",
+          "outcome": "A recommended charge type, seller dashboard and owner for fees and negative balances, with the reasons."
+        }
+      ],
       "title": "Choose a Stripe Connect integration for a platform",
       "description": "Pick the right Stripe Connect setup for seller platforms by comparing charges, accounts and dashboards.",
       "related": [
@@ -968,11 +1736,23 @@
       ]
     },
     "stripe-skills/connect-required-verification-information": {
+      "examples": [
+        {
+          "prompt": "Our US platform is onboarding sole traders in Germany for card payments and payouts. What must they provide to Stripe?",
+          "outcome": "The required details and documents for that setup, after you confirm the dashboard and service agreement."
+        }
+      ],
       "title": "Find Stripe Connect account verification requirements",
       "description": "Look up Stripe Connect verification fields by country, business type, account setup and capabilities.",
       "related": ["stripe-skills/connect-recommend", "stripe-skills/metronome", "stripe-skills/stripe-apps"]
     },
     "stripe-skills/metronome": {
+      "examples": [
+        {
+          "prompt": "Bill our AI API per million tokens by model, with $500 of prepaid credit and monthly Stripe invoices.",
+          "outcome": "An event format, billable metric, rate card and credit setup, plus the Stripe invoice sync to configure."
+        }
+      ],
       "title": "Metronome usage based billing integration skill",
       "description": "Plan Metronome events, billable metrics, contracts, credits and Stripe sync for usage-based billing.",
       "related": [
@@ -982,6 +1762,12 @@
       ]
     },
     "stripe-skills/stripe-apps": {
+      "examples": [
+        {
+          "prompt": "Build a Stripe App that shows a customer's open support tickets on their Dashboard page.",
+          "outcome": "A working app with its manifest, a customer page panel and authenticated ticket requests, ready to preview."
+        }
+      ],
       "title": "Build Stripe Apps and Dashboard extensions",
       "description": "Build Stripe Apps and Dashboard extensions using SDK guides for auth, events and workflow actions.",
       "related": [
@@ -991,6 +1777,12 @@
       ]
     },
     "stripe-skills/stripe-best-practices": {
+      "examples": [
+        {
+          "prompt": "Add a $29 monthly plan to our Node app with Stripe Checkout and activate accounts only after payment.",
+          "outcome": "A Checkout subscription in a sandbox, a webhook that activates paid accounts and a restricted API key setup."
+        }
+      ],
       "title": "Stripe payments and billing integration guidelines",
       "description": "Choose Stripe payment, billing and Connect patterns covering sandboxes, tax, webhooks and key security.",
       "related": [
@@ -1000,6 +1792,12 @@
       ]
     },
     "stripe-skills/stripe-docs": {
+      "examples": [
+        {
+          "prompt": "Look up the current Stripe docs for pausing a subscription without losing its billing date.",
+          "outcome": "An answer from the current Stripe docs, with the page path and the exact API parameters to use."
+        }
+      ],
       "title": "Read and search Stripe documentation with the CLI",
       "description": "Read current Stripe docs and API references through the Stripe CLI for authenticated integration lookup.",
       "related": [
@@ -1009,6 +1807,12 @@
       ]
     },
     "stripe-skills/stripe-projects": {
+      "examples": [
+        {
+          "prompt": "Find a Postgres database in Stripe Projects and add it to this app.",
+          "outcome": "A provisioned database with its provider, tier and environment variable names listed, and no secret values shown."
+        }
+      ],
       "title": "Provision cloud services with Stripe Projects",
       "description": "Provision databases, hosting and cloud services through the Stripe Projects CLI and resource catalog.",
       "related": [
@@ -1018,6 +1822,12 @@
       ]
     },
     "stripe-skills/upgrade-stripe": {
+      "examples": [
+        {
+          "prompt": "Upgrade our Python backend and webhook endpoint from Stripe API 2024-12-18.acacia to the current version.",
+          "outcome": "Updated SDK and version pins, code fixes for breaking changes and a tested plan for switching the webhook."
+        }
+      ],
       "title": "Upgrade Stripe APIs, webhooks and SDKs",
       "description": "Plan Stripe API version and SDK upgrades across server, web and mobile with webhook compatibility.",
       "related": [
@@ -1027,6 +1837,12 @@
       ]
     },
     "supabase-skills/supabase": {
+      "examples": [
+        {
+          "prompt": "Signed-in users get an empty list from our Supabase projects table, but the rows exist. Find out why and fix it.",
+          "outcome": "The access rule or grant causing it, a migration that fixes it and test queries as two different users."
+        }
+      ],
       "title": "Supabase app development and troubleshooting skill",
       "description": "Build and debug Supabase apps across database, auth, storage, realtime and Edge Functions with docs.",
       "related": [
@@ -1036,6 +1852,12 @@
       ]
     },
     "supabase-skills/supabase-cli": {
+      "examples": [
+        {
+          "prompt": "I added a due_date column in local Supabase Studio. Save it as a migration and check it on a clean local database.",
+          "outcome": "A migration file for due_date, applied from scratch through a local database reset before anything is pushed."
+        }
+      ],
       "title": "Supabase CLI local development and migration skill",
       "description": "Run Supabase CLI for local services, Postgres migrations, Edge Functions and production deployments.",
       "related": [
@@ -1045,6 +1867,12 @@
       ]
     },
     "supabase-skills/supabase-js": {
+      "examples": [
+        {
+          "prompt": "Use supabase-js to load the latest 50 chat messages with author names and show new ones live.",
+          "outcome": "A typed query joining messages to authors, plus a realtime subscription that closes when the chat unmounts."
+        }
+      ],
       "title": "Supabase JavaScript SDK integration skill",
       "description": "Integrate supabase-js for queries, auth, storage and realtime using current JavaScript SDK references.",
       "related": [
@@ -1054,56 +1882,122 @@
       ]
     },
     "supabase-skills/supabase-postgres-best-practices": {
+      "examples": [
+        {
+          "prompt": "This orders query filters by customer_id and sorts by created_at, and it's slow at 5 million rows. Fix it.",
+          "outcome": "An index migration for that filter and sort, with query plans to compare before and after."
+        }
+      ],
       "title": "Supabase Postgres schema, SQL and performance skill",
       "description": "Review Postgres schemas, SQL, migrations and RLS rules to fix slow queries, indexes and resource use.",
       "related": ["supabase-skills/supabase", "supabase-skills/supabase-cli", "supabase-skills/supabase-js"]
     },
     "tavily-tools/setup": {
+      "examples": [
+        {
+          "prompt": "Tavily says my API key is invalid. Help me set it up again in Claude Code.",
+          "outcome": "The place to get a new key, the TAVILY_API_KEY variable to set and a restart to load it."
+        }
+      ],
       "title": "Tavily MCP setup and authentication skill",
       "description": "Configure Tavily MCP and diagnose API key or connection failures when web search requests stop working.",
       "related": ["tavily-tools/tavily-usage"]
     },
     "tavily-tools/tavily-usage": {
+      "examples": [
+        {
+          "prompt": "Find the official Node.js release schedule and extract the end-of-life dates for versions 22 and 24.",
+          "outcome": "Both dates taken from the official page, with its link."
+        }
+      ],
       "title": "Search the web and extract pages with Tavily",
       "description": "Choose Tavily search for discovery and extract for known URLs to pull the web content you need cleanly.",
       "related": ["tavily-tools/setup"]
     },
     "catch-up/catch-up": {
+      "examples": [
+        {
+          "prompt": "Catch me up on this branch. I last touched the CSV export fix three weeks ago.",
+          "outcome": "Either a rebased branch with the remaining work and one next step, or a closed PR with the reason it is no longer needed."
+        }
+      ],
       "title": "Check whether to resume a branch or pull request",
       "description": "Rebase active work, close stale pull requests, notify teammates and delete verified merged branches.",
       "related": ["github-dev/clean-gone-branches", "github-dev/update-pr-summary"]
     },
     "test-audit/test-audit": {
+      "examples": [
+        {
+          "prompt": "Audit tests/billing for duplicate tests and tests that only check mock calls. Remove the ones that protect nothing.",
+          "outcome": "A smaller test suite with a reason for each deletion and the test that still protects each billing rule."
+        }
+      ],
       "title": "Audit tests and remove low value coverage",
       "description": "Review tests for regression value and duplicate coverage while removing implementation-coupled assertions.",
       "related": ["qa/setup", "simplify/simplify"]
     },
     "ultralytics-branding/ultralytics-branding": {
+      "examples": [
+        {
+          "prompt": "Restyle this 10-slide YOLO26 workshop deck to match the Ultralytics brand.",
+          "outcome": "An updated deck with Dark Blue title slides, Archivo type, approved logos and correct YOLO26 naming."
+        }
+      ],
       "title": "Ultralytics brand colors, typography and content skill",
       "description": "Apply Ultralytics brand colors, typography, logo rules and naming across docs, slides and web pages.",
       "related": ["frontend-design-skills/product-ui-design", "openai-office-skills/slides"]
     },
     "ultralytics-dev/ultralytics-platform": {
+      "examples": [
+        {
+          "prompt": "Upload my finished YOLO26 run in runs/detect/helmets to the safety project on Ultralytics Platform.",
+          "outcome": "The model, its weights and per-epoch metrics in your safety project, with the resulting model path."
+        }
+      ],
       "title": "Ultralytics Platform models, data and training skill",
       "description": "Manage models, datasets, hosted training and inference on Ultralytics Platform using live API contracts.",
       "related": ["ultralytics-dev/yolo-training"]
     },
     "ultralytics-dev/yolo-training": {
+      "examples": [
+        {
+          "prompt": "Read runs/detect/train/results.csv and tell me why mAP50 is high but mAP50-95 is stuck.",
+          "outcome": "A diagnosis based on your loss and mAP curves, with one setting to change in the next run."
+        }
+      ],
       "title": "YOLO training diagnostics and hyperparameter skill",
       "description": "Analyze YOLO training runs before tuning epochs or learning rates to diagnose overfitting and data gaps.",
       "related": ["ultralytics-dev/ultralytics-platform"]
     },
     "modern-web-guidance/modern-web-guidance": {
+      "examples": [
+        {
+          "prompt": "Can we replace our JavaScript tooltip positioning with CSS anchor positioning? We support the last two versions of Chrome, Safari and Firefox.",
+          "outcome": "A yes or no for your supported browsers, backed by the matching guide, with the CSS to use and the fallback for browsers that lack it."
+        }
+      ],
       "title": "Modern web platform guidance and compatibility lookup",
       "description": "Search for browser behavior, accessibility and CSS fallback guidance when making an implementation decision.",
       "related": ["frontend-design-skills/product-ui-design", "frontend-design-skills/frontend-testing-debugging"]
     },
     "modern-web-guidance/chrome-extensions": {
+      "examples": [
+        {
+          "prompt": "Build a Chrome extension that saves the selected text and page URL from a right-click menu, then lists saved quotes in the side panel.",
+          "outcome": "A Manifest V3 extension folder you can load in Chrome, with a context menu item, a side panel list, stored quotes and only the permissions it needs."
+        }
+      ],
       "title": "Manifest V3 Chrome extension development",
       "description": "Build and publish Manifest V3 Chrome extensions covering service workers, tabs, permissions and reviews.",
       "related": ["qa/ui-regression"]
     },
     "designmd-skills/design-md": {
+      "examples": [
+        {
+          "prompt": "Audit DESIGN.md against Google's format. Fix unused tokens and any button text below 4.5:1 contrast.",
+          "outcome": "A corrected DESIGN.md, the before and after contrast ratios and the linter report."
+        }
+      ],
       "title": "Author and audit DESIGN.md design systems",
       "description": "Write Google-spec DESIGN.md token files and audit repos for contrast, orphaned tokens and layout rules.",
       "related": [
@@ -1112,6 +2006,12 @@
       ]
     },
     "designmd-skills/extract-design-md": {
+      "examples": [
+        {
+          "prompt": "Extract a DESIGN.md from this Tailwind app. Merge near-duplicate grays and document the button, card and input styles.",
+          "outcome": "A DESIGN.md with named colors, type and spacing scales and component rules, all taken from your source files."
+        }
+      ],
       "title": "Extract design tokens and DESIGN.md from code or URLs",
       "description": "Extract color, type, spacing and component tokens from code or live URLs into a structured DESIGN.md.",
       "related": [
@@ -1121,11 +2021,23 @@
       ]
     },
     "onepassword-skills/setup": {
+      "examples": [
+        {
+          "prompt": "Set up the 1Password CLI on my Ubuntu server so agents can read agent-vault over SSH without a prompt. It works only in my interactive shell now.",
+          "outcome": "The CLI installed, a service account token file only you can read, shell startup fixed for SSH commands, and a vault read that confirms access."
+        }
+      ],
       "title": "Set up 1Password CLI and service accounts across hosts",
       "description": "Configure 1Password CLI and service accounts across Linux, macOS and T3 Code for subshell access.",
       "related": ["onepassword-skills/onepassword", "google-telemetry/setup", "openship-skills/openship-deploy"]
     },
     "onepassword-skills/onepassword": {
+      "examples": [
+        {
+          "prompt": "Move the secrets in this project's .env file to the agent-vault in 1Password, and start the app with op run. Don't print any values.",
+          "outcome": "A .env.template with 1Password references only, a check that every field resolves, and the op run command that starts the app."
+        }
+      ],
       "title": "1Password logins, 2FA, and zero-leak secret workflows",
       "description": "Fill browser logins, read TOTP codes, keep SSO/passkeys and replace .env files via op run without leaks.",
       "related": [
@@ -1136,6 +2048,12 @@
       ]
     },
     "zendriver/zendriver": {
+      "examples": [
+        {
+          "prompt": "Sign in to Google on our Linux server with the QA account in 1Password, then screenshot our app's dashboard.",
+          "outcome": "A dashboard screenshot and a saved Chrome profile for later runs, with no password or code printed."
+        }
+      ],
       "title": "Automate Chrome browser tests and Google TOTP logins",
       "description": "Run unattended Chrome tests with zendriver and uv, sign in with 1Password TOTP and isolate profiles.",
       "related": ["onepassword-skills/onepassword", "agent-browser/agent-browser", "qa/run-qa"]

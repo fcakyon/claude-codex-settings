@@ -482,7 +482,7 @@
       "name": "claude-tools",
       "source": "./plugins/claude-tools",
       "description": "Sync CLAUDE.md and the permissions allowlist, and refresh context on demand.",
-      "version": "2.1.7",
+      "version": "2.1.8",
       "author": {
         "name": "Fatih C. Akyon"
       },

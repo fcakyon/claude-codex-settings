@@ -5,6 +5,7 @@ import CatalogHub from "./CatalogHub.astro"
 import PluginPage from "./PluginPage.astro"
 import Icon from "./Icon.astro"
 import DownloadCount from "./DownloadCount.astro"
+import SkillExample from "./SkillExample.astro"
 import SourceFile from "./SourceFile.astro"
 import Layout from "../layouts/Layout.astro"
 import {
@@ -306,6 +307,10 @@ const claudeFile = page.kind === "claudeGuide" ? claudeGuideFile : undefined
 
     {skill && (
       <div class="content-sections">
+        <section class="content-section">
+          <h2>Example prompts</h2>
+          <ul class="skill-examples">{skill.seo.examples.map((example) => <li><SkillExample {example} /></li>)}</ul>
+        </section>
         <section class="content-section">
           <h2>When it runs</h2>
           <p>Your agent reads this description from <code>SKILL.md</code> to decide when to load the skill:</p>

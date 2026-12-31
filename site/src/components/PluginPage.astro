@@ -48,7 +48,7 @@ const related = (sameCategory.length ? sameCategory : plugins.filter((item) => f
     {pluginSkills.length > 0 && (
       <>
         <h2>{pluginSkills.length === 1 ? "Skill" : `${pluginSkills.length} skills`}</h2>
-        <div class="plugin-grid">{pluginSkills.map((item) => <SkillCard skill={item} describe={pluginSkills.length > 1} showPlugin={false} />)}</div>
+        <div class="plugin-grid">{pluginSkills.map((item) => <SkillCard skill={item} describe={pluginSkills.length > 1} showPlugin={false} example={item.seo.examples[0]} />)}</div>
       </>
     )}
     {extras.length > 0 && (

@@ -23,7 +23,7 @@ Regenerate the Plugins section of README.md based on current plugin structure an
 
 ````markdown
 <details>
-<summary><strong>plugin-name</strong> - Short description</summary>
+<summary><strong><a href="https://claudesettings.com/plugins/plugin-name/">plugin-name</a></strong> - Short description</summary>
 
 | Claude Code | Codex CLI | Cursor | Antigravity CLI |
 | --- | --- | --- | --- |
@@ -39,7 +39,7 @@ One-line description.
 
 **Skills:**
 
-- [`skill-name`](./plugins/plugin-name/skills/skill-name/SKILL.md) - Description from SKILL.md frontmatter
+- [`skill-name`](https://claudesettings.com/plugins/plugin-name/skills/skill-name/) - Description from SKILL.md frontmatter
 
 **Commands:** (if any)
 
@@ -66,7 +66,7 @@ One-line description.
 
 | Skill | Description | ZIP |
 | --- | --- | --- |
-| [`skill-name`](./plugins/plugin-name/skills/skill-name/SKILL.md) | Description | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/skill-name.zip) |
+| [`skill-name`](https://claudesettings.com/plugins/plugin-name/skills/skill-name/) | Description | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/skill-name.zip) |
 ```
 
 6. Also update the Installation section if plugin names have changed.
@@ -74,3 +74,5 @@ One-line description.
    - Add the marketplace with `agent plugin marketplace add https://github.com/fcakyon/claude-codex-settings`, then tell the reader to run `agent` and enter `/plugin`.
 
 7. Do NOT modify non-plugin sections (header, Configuration, Statusline, TODO, References, Star History).
+
+8. Run `npm run examples --prefix site` to refresh the example tables from `site/src/lib/catalog-seo.json`. Keep ZIP links beside skill links.
