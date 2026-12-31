@@ -15,7 +15,9 @@ const home = site.variant === "plugins"
 
 const modified = new Map<string, string | undefined>(Object.values(locales).map(({ path }) => [path, home]))
 for (const skill of skills) {
-  modified.set(skill.detailUrl, latest(exampleDate, dates.get(`marketplace/${skill.plugin}`), dates.get(skill.key), dates.get(`plugins/${skill.plugin}/skills/${skill.name}/`)))
+  const related = skill.seo.related.map((key) => dates.get(`card/${key}`))
+  modified.set(skill.detailUrl, latest(exampleDate, dates.get(`marketplace/${skill.plugin}`),
+    dates.get(skill.key), dates.get(`plugins/${skill.plugin}/skills/${skill.name}/`), ...related))
 }
 for (const page of contentPages) {
   const path = `/${page.path}/`

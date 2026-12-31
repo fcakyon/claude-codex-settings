@@ -45,6 +45,11 @@ export function sourceDates(root: string) {
       for (const [key, entry] of Object.entries(entries)) {
         const value = JSON.stringify(entry)
         current.set(key, value)
+        if (path === catalog && key.includes("/")) {
+          const card = `card/${key}`
+          const cached = previous.get(key) === value && previous.get(card)
+          current.set(card, cached || JSON.stringify(entry, ["title", "description"]))
+        }
       }
       for (const key of new Set([...previous.keys(), ...current.keys()])) {
         if (previous.get(key) !== current.get(key) && day > (dates.get(key) ?? "")) dates.set(key, day)

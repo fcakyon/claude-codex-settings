@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { parse } from "parse5";
+import catalog from "../src/lib/catalog.ts"
 
 const siteRoot = resolve(import.meta.dirname, "..");
 const root = resolve(siteRoot, "..");
@@ -78,7 +79,7 @@ const sitemapFiles = (
   .sort();
 assert.deepEqual(sitemapFiles, builtFiles, "sitemaps cover every built HTML page");
 
-const catalog = JSON.parse(read(resolve(siteRoot, "src/lib/catalog-seo.json")));
+
 const reference = read(resolve(output, "llms-full.txt"))
 for (const [key, skill] of Object.entries(catalog.skills)) {
   for (const { prompt, outcome, demo } of skill.examples) {

@@ -42,6 +42,8 @@ test("Date each catalog entry and skill directory independently of builds and RE
   writeFileSync(market, JSON.stringify({ plugins: [{ name: "external", version: "1" }] }))
   mkdirSync(join(root, "plugins/demo/commands"))
   writeFileSync(join(root, "plugins/demo/commands/test.md"), "Run tests")
+  entries.skills["demo/example"].examples = [{ prompt: "Run tests", outcome: "A test report" }]
+  writeFileSync(catalog, JSON.stringify(entries))
   save("2026-10-03")
   writeFileSync(join(root, "README.md"), "Unrelated")
   save("2026-10-04")
@@ -50,7 +52,8 @@ test("Date each catalog entry and skill directory independently of builds and RE
   assert.equal(dates.get("marketplace/demo"), "2026-10-02")
   assert.equal(dates.get("components/demo"), "2026-10-03")
   assert.equal(dates.get("demo"), "2026-10-02")
-  assert.equal(dates.get("demo/example"), "2026-10-01")
+  assert.equal(dates.get("demo/example"), "2026-10-03")
+  assert.equal(dates.get("card/demo/example"), "2026-10-01")
   assert.equal(dates.get("plugins/demo/skills/example/"), "2026-10-03")
   writeFileSync(join(root, ".git/shallow"), git("rev-parse", "HEAD"))
   assert.equal(sourceDates(root).size, 0)

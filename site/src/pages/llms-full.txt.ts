@@ -1,5 +1,5 @@
 import type { APIRoute } from "astro";
-import type { SkillExample } from "../lib/catalog"
+import { demoLink, type SkillExample } from "../lib/catalog"
 import {
   author,
   claudeGuideFile,
@@ -37,7 +37,7 @@ export const GET: APIRoute = () => {
     return lines.join(", ") || "Plugin manifest only.";
   };
   const examples = (skill: (typeof skills)[number]) => skill.seo.examples.map((example: SkillExample) =>
-    `- Example prompt for ${skill.name}: “${example.prompt}”\n  Expected result: ${example.outcome}${example.demo ? ` [Watch demo](${example.demo})` : ""}`,
+    `- Example prompt for ${skill.name}: “${example.prompt}”\n  Expected result: ${example.outcome}${demoLink(example.demo)}`,
   ).join("\n")
   const pluginCatalog = plugins
     .map((plugin) => {
