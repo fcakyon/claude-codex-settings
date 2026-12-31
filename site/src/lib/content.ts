@@ -12,6 +12,7 @@ interface MarketplacePlugin {
   description: string;
   version: string;
   license?: string;
+  repository?: string;
   keywords?: string[];
   category?: string;
   tags?: string[];
@@ -148,7 +149,26 @@ const cursorPlugins = new Set(
 );
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
-export const featured = ["simplify", "humanize", "codex-advisor", "fable-advisor", "adhd-output-style"];
+export const codingTools = [
+  {
+    id: "claude",
+    icon: "claude",
+    label: "Claude Code",
+    marketplace: `claude plugin marketplace add ${marketplaceSlug}`,
+  },
+  { id: "codex", icon: "codex", label: "Codex CLI", marketplace: `codex plugin marketplace add ${marketplaceSlug}` },
+  {
+    id: "cursor",
+    icon: "cursor",
+    label: "Grok Build",
+    marketplace: `agent plugin marketplace add ${repositoryUrl}`,
+  },
+  { id: "antigravity", icon: "antigravity", label: "Antigravity CLI", marketplace: undefined },
+] as const;
+
+const defaultMarketplaces = Object.fromEntries(codingTools.map(({ id, marketplace }) => [id, marketplace] as const))
+
+export const featured = ["simplify", "humanize", "code-review", "zendriver", "remote-mcp-skills", "capture"];
 const componentNames = (directory: string, folder: string, skill = false) => {
   const path = resolve(directory, folder);
   if (!existsSync(path)) return [];
@@ -168,25 +188,38 @@ export const plugins = marketplace.plugins
     if (!seo) throw new Error(`Missing public plugin metadata: ${plugin.name}`);
     const localSource = typeof plugin.source === "string" ? plugin.source : undefined;
     const directory = localSource ? resolve(root, localSource) : undefined;
-    const hasCodex = codexPlugins.has(plugin.name);
-    const hasCursor = cursorPlugins.has(plugin.name);
-    const hasAntigravity = Boolean(directory && existsSync(resolve(directory, ".antigravity-plugin/plugin.json")));
+    const externalUrl =
+      typeof plugin.source === "object"
+        ? `${plugin.source.url.replace(/\.git$/, "")}${plugin.source.path ? `/tree/main/${plugin.source.path}` : ""}`
+        : undefined;
+    const labrat = plugin.name === "labrat"
+    const marketplaces: Partial<Record<(typeof codingTools)[number]["id"], string>> = labrat
+      ? {
+          ...defaultMarketplaces,
+          codex: "codex plugin marketplace add fcakyon/labrat",
+          cursor: `cursor-agent plugin marketplace add ${plugin.repository}`,
+        }
+      : defaultMarketplaces
+    const codexCommand = labrat
+      ? "codex plugin add labrat@labrat"
+      : codexPlugins.has(plugin.name) ? `codex plugin add ${plugin.name}@${marketplaceName}` : undefined;
+    const cursorCommand = labrat
+      ? "cursor-agent # enter /plugin, then install labrat"
+      : cursorPlugins.has(plugin.name) ? `agent # enter /plugin, then install ${plugin.name}` : undefined;
+    const antigravityCommand = labrat
+      ? `agy plugin install ${externalUrl}`
+      : directory && existsSync(resolve(directory, ".antigravity-plugin/plugin.json"))
+        ? `uv run .github/scripts/antigravity.py install ${plugin.name}`
+        : undefined;
     const claudeCommand = "claudeCode" in seo && !seo.claudeCode
       ? undefined
       : `claude plugin install ${plugin.name}@${marketplaceName}`;
     const tools = [
       ...(claudeCommand ? ["Claude Code"] : []),
-      ...(hasCodex ? ["Codex"] : []),
-      ...(hasCursor ? ["Grok Build"] : []),
-      ...(hasAntigravity ? ["Antigravity"] : []),
+      ...(codexCommand ? ["Codex"] : []),
+      ...(cursorCommand ? ["Grok Build"] : []),
+      ...(antigravityCommand ? ["Antigravity"] : []),
     ];
-    const externalUrl =
-      typeof plugin.source === "object"
-        ? `${plugin.source.url.replace(/\.git$/, "")}${plugin.source.path ? `/tree/main/${plugin.source.path}` : ""}`
-        : undefined;
-    const codexCommand = hasCodex ? `codex plugin add ${plugin.name}@${marketplaceName}` : undefined;
-    const cursorCommand = hasCursor ? `agent # enter /plugin, then install ${plugin.name}` : undefined;
-    const antigravityCommand = hasAntigravity ? `uv run .github/scripts/antigravity.py install ${plugin.name}` : undefined;
     const components = directory
       ? {
           skills: componentNames(directory, "skills", true),
@@ -204,6 +237,7 @@ export const plugins = marketplace.plugins
       description: seo.description,
       index,
       tools,
+      marketplaces,
       components,
       summary: [
         components?.skills.length && plural(components.skills.length, "skill"),
@@ -235,41 +269,11 @@ export const plugins = marketplace.plugins
       codexCommand,
       cursorCommand,
       antigravityCommand,
-      installCommands: [
-        ...(claudeCommand
-          ? [{ id: "claude", icon: "claude", tool: "Claude Code", command: claudeCommand }]
-          : []),
-        ...(codexCommand
-          ? [
-              {
-                id: "codex",
-                icon: "codex",
-                tool: "OpenAI Codex",
-                command: codexCommand,
-              },
-            ]
-          : []),
-        ...(cursorCommand
-          ? [
-              {
-                id: "cursor",
-                icon: "cursor",
-                tool: "Grok Build",
-                command: cursorCommand,
-              },
-            ]
-          : []),
-        ...(antigravityCommand
-          ? [
-              {
-                id: "antigravity",
-                icon: "antigravity",
-                tool: "Antigravity CLI",
-                command: antigravityCommand,
-              },
-            ]
-          : []),
-      ],
+      installCommands: codingTools.flatMap(({ id, label }) => {
+        const command = { claude: claudeCommand, codex: codexCommand, cursor: cursorCommand, antigravity: antigravityCommand }[id]
+        const tool = id === "codex" ? "OpenAI Codex" : label
+        return command ? [{ tool, command, marketplace: marketplaces[id] }] : []
+      }),
     };
   })
   .sort((a, b) => {
@@ -389,23 +393,6 @@ export const contentPages = [
 
 export type ContentPage = (typeof contentPages)[number];
 export const sitemapGroups = ["core", ...new Set(contentPages.map(({ sitemap }) => sitemap))];
-
-export const codingTools = [
-  {
-    id: "claude",
-    icon: "claude",
-    label: "Claude Code",
-    marketplace: `claude plugin marketplace add ${marketplaceSlug}`,
-  },
-  { id: "codex", icon: "codex", label: "Codex CLI", marketplace: `codex plugin marketplace add ${marketplaceSlug}` },
-  {
-    id: "cursor",
-    icon: "cursor",
-    label: "Grok Build",
-    marketplace: `agent plugin marketplace add ${repositoryUrl}`,
-  },
-  { id: "antigravity", icon: "antigravity", label: "Antigravity CLI", marketplace: undefined },
-] as const;
 
 export const sourceDocuments = {
   install: read("INSTALL.md"),

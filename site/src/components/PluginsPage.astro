@@ -2,7 +2,7 @@
 import DownloadCount from "./DownloadCount.astro"
 import Icon from "./Icon.astro"
 import PluginDirectory from "./PluginDirectory.astro"
-import { codingTools, downloadStats } from "../lib/content"
+import { codingTools, downloadStats, sites } from "../lib/content"
 import { translations, type Locale } from "../lib/i18n"
 
 interface Props {
@@ -17,7 +17,10 @@ const copy = translations[locale].plugins
   <div class="plugins-intro">
     <h1>{copy.hero.title}</h1>
     <p>{copy.hero.description}</p>
-    <DownloadCount count={downloadStats.total} {locale} />
+    <div class="hero-links">
+      <DownloadCount count={downloadStats.total} {locale} />
+      <a class="download-count" href={`${sites.settings.url}/skills/`} hreflang="en"><Icon name="download" size={17} />{copy.hero.skillZips}</a>
+    </div>
   </div>
   <PluginDirectory locale={locale} />
 </section>
@@ -30,3 +33,7 @@ const copy = translations[locale].plugins
     ))}
   </div>
 </section>
+
+<style>
+  .hero-links { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+</style>

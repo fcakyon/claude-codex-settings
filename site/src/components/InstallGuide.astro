@@ -1,6 +1,6 @@
 ---
 import Icon from "./Icon.astro"
-import { codingTools, pluginByName, repositoryUrl, type Plugin, type Skill } from "../lib/content"
+import { pluginByName, repositoryUrl, type Plugin, type Skill } from "../lib/content"
 
 interface Props {
   plugin?: Plugin
@@ -11,7 +11,8 @@ const { plugin, skill } = Astro.props
 const compact = Boolean(plugin || skill)
 const target = plugin || pluginByName.get(skill?.plugin || "humanize")!
 
-const marketplaceCommands = Object.fromEntries(codingTools.map((tool) => [tool.id, tool.marketplace]))
+const marketplaceCommands = target.marketplaces
+const desktopSetup = target.components ? "" : "Run the marketplace command above first. "
 const guideTabs = [
   {
     id: "claude-code",
@@ -33,7 +34,7 @@ const guideTabs = [
     intro: "Plugins work in the Codex CLI and desktop app, not in the IDE extension.",
     code: `${marketplaceCommands.codex}\n${target.codexCommand}`,
     note: "Start a new session after installing.",
-    app: "Open <strong>Plugins</strong>, find the plugin and select <strong>Install</strong>.",
+    app: desktopSetup + "Open <strong>Plugins</strong>, find the plugin and select <strong>Install</strong>.",
     docs: ["OpenAI plugin docs", "https://learn.chatgpt.com/docs/plugins"],
   },
   {
@@ -44,7 +45,7 @@ const guideTabs = [
     title: "Add this marketplace to Grok Build",
     intro: "Plugins you install for your user work in the Grok Build app and CLI (formerly Cursor).",
     code: `${marketplaceCommands.cursor}\n${target.cursorCommand}`,
-    app: "Open <strong>Customize</strong>, find the plugin and select <strong>Install</strong>.",
+    app: desktopSetup + "Open <strong>Customize</strong>, find the plugin and select <strong>Install</strong>.",
     docs: ["Grok Build plugin docs", "https://cursor.com/docs/plugins"],
   },
   {
@@ -53,8 +54,8 @@ const guideTabs = [
     icon: "antigravity",
     title: "Install skills and MCP servers in Antigravity CLI",
     intro: "Install Antigravity CLI and uv, then clone this repository to use its bundle installer.",
-    code: `git clone ${repositoryUrl}.git\ncd claude-codex-settings\n${target.antigravityCommand}`,
-    note: "Start a new Antigravity CLI session after installing. These bundles include skills and MCP servers. Claude-specific hooks and agents stay with their original tools.",
+    code: !target.components ? target.antigravityCommand : `git clone ${repositoryUrl}.git\ncd claude-codex-settings\n${target.antigravityCommand}`,
+    note: !target.components ? "Start a new Antigravity CLI session after installing. Run the same command again to update." : "Start a new Antigravity CLI session after installing. These bundles include skills and MCP servers. Claude-specific hooks and agents stay with their original tools.",
     docs: ["Antigravity CLI plugin docs", "https://antigravity.google/docs/plugins"],
   },
   {

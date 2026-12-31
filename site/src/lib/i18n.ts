@@ -71,6 +71,7 @@ export const translations = {
       hero: {
         title: "Make your AI agent an expert in anything",
         description: "Battle-tested skills, hooks and agents for Claude Code, Codex, Antigravity and Grok Build.",
+        skillZips: "Browse skill ZIPs",
       },
       compatibility: {
         title: "Supported tools",
@@ -167,6 +168,7 @@ export const translations = {
       hero: {
         title: "让你的 AI 编程智能体精通各类工程任务",
         description: "适用于 Claude Code、Codex、Antigravity 与 Grok Build 的实战技能、钩子与智能体。",
+        skillZips: "浏览技能 ZIP 包",
       },
       compatibility: {
         title: "支持的工具",

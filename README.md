@@ -102,6 +102,8 @@ ln -sfn CLAUDE.md AGENTS.md # Codex, Cursor, Antigravity, Copilot
 
 ## Plugins
 
+[Browse all skill ZIPs](https://github.com/fcakyon/claude-codex-settings/releases/latest) or download individual skills below. Each ZIP contains one skill and its supporting files.
+
 <details>
 <summary><strong>capture</strong> - Record, edit, and share demos and annotated screenshots.</summary>
 
@@ -115,9 +117,9 @@ npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugin
 
 Plan a walkthrough, record the app, annotate screenshots, and edit or share the result. Capture downloads the Cirro build for your OS on first use. Recording and editing run offline after setup.
 
-- [Plan a demo](./plugins/capture/skills/plan-demo/SKILL.md) and [check or set your PR demo preference](./plugins/capture/skills/check-auto-capture/SKILL.md)
-- [Set up Cirro](./plugins/capture/skills/cirro-setup/SKILL.md), [record a demo](./plugins/capture/skills/capture-demo-video/SKILL.md), or [capture a screenshot](./plugins/capture/skills/capture-screenshot/SKILL.md)
-- [Edit a demo](./plugins/capture/skills/create-demo-video/SKILL.md), [offer a PR demo](./plugins/capture/skills/offer-pr-demo/SKILL.md), or [share reviewed media](./plugins/capture/skills/share-demo-video/SKILL.md)
+- [Plan a demo](./plugins/capture/skills/plan-demo/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/plan-demo.zip) and [check or set your PR demo preference](./plugins/capture/skills/check-auto-capture/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/check-auto-capture.zip)
+- [Set up Cirro](./plugins/capture/skills/cirro-setup/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/cirro-setup.zip), [record a demo](./plugins/capture/skills/capture-demo-video/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/capture-demo-video.zip), or [capture a screenshot](./plugins/capture/skills/capture-screenshot/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/capture-screenshot.zip)
+- [Edit a demo](./plugins/capture/skills/create-demo-video/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/create-demo-video.zip), [offer a PR demo](./plugins/capture/skills/offer-pr-demo/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/offer-pr-demo.zip), or [share reviewed media](./plugins/capture/skills/share-demo-video/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/share-demo-video.zip)
 
 Pairs naturally with `github-dev` for pull requests and issues.
 
@@ -161,7 +163,7 @@ Use `simplify` in Codex, Cursor, or Antigravity to review your staged or committ
 
 **Skills:**
 
-- [`simplify`](./plugins/simplify/skills/simplify/SKILL.md) - review the changed diff across four angles and apply the fixes
+- [`simplify`](./plugins/simplify/skills/simplify/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/simplify.zip) - review the changed diff across four angles and apply the fixes
 
 **Hooks:**
 
@@ -208,7 +210,7 @@ Ask a Fable 5.1 reviewer to challenge a plan or conclusion from Codex, Cursor, o
 
 **Skills:**
 
-- [`fable-advisor`](./plugins/fable-advisor/skills/fable-advisor/SKILL.md) - Request a focused second opinion from Fable
+- [`fable-advisor`](./plugins/fable-advisor/skills/fable-advisor/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/fable-advisor.zip) - Request a focused second opinion from Fable
 
 </details>
 
@@ -227,7 +229,7 @@ Ask GPT-6 Astra to challenge a plan before you build it. Claude Code attaches th
 
 **Skills:**
 
-- [`codex-advisor`](./plugins/codex-advisor/skills/codex-advisor/SKILL.md) - Routes Claude Code to its native agent and other tools to `codex exec`
+- [`codex-advisor`](./plugins/codex-advisor/skills/codex-advisor/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/codex-advisor.zip) - Routes Claude Code to its native agent and other tools to `codex exec`
 
 </details>
 
@@ -553,7 +555,7 @@ Product UI design and testing skills, plus writing and rendering skills from [ve
 
 | Skill                                                                                                       | Description                                                                       | Install                                                                                                                                                                           |
 | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`product-ui-design`](./plugins/frontend-design-skills/skills/product-ui-design/SKILL.md)                   | Design product flows, polished controls and app-specific design rules             | Included in the plugin                                                                                                                                                            |
+| [`product-ui-design`](./plugins/frontend-design-skills/skills/product-ui-design/SKILL.md)                   | Design product flows, polished controls and app-specific design rules             | [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/product-ui-design.zip) |
 | [`frontend-testing-debugging`](./plugins/frontend-design-skills/skills/frontend-testing-debugging/SKILL.md) | Test rendered apps, debug interactions, and check responsive layouts              | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/frontend-testing-debugging.zip) |
 | [`json-render-core`](./plugins/frontend-design-skills/skills/json-render-core/SKILL.md)                     | Define component catalogs, actions and JSON specs                                 | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/json-render-core.zip)           |
 | [`json-render-react`](./plugins/frontend-design-skills/skills/json-render-react/SKILL.md)                   | Render interactive AI responses on the web                                        | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/json-render-react.zip)          |
@@ -885,6 +887,8 @@ Actively maintained plugin development toolkit from [anthropics/claude-plugins-o
 <details>
 <summary><strong>labrat</strong> - Reproduce papers, compare and debug ML runs, check paper claims</summary>
 
+Install with `claude plugin install labrat@claude-settings` in Claude Code. For [Codex, Cursor and Antigravity CLI](https://github.com/fcakyon/labrat#install), use Lab Rat’s own marketplace or installer.
+
 Lab Rat, the ML research toolkit from [fcakyon/labrat](https://github.com/fcakyon/labrat) (formerly phd-skills). Paper reproduction, experiment design, run comparison, debugging, paper checks and rebuttals, with guardrail hooks that review conclusions in Claude Code.
 
 **Skills:**
@@ -927,17 +931,17 @@ Git and GitHub automation across commits, issues, PRs, reviews, CI checks, and t
 
 **Skills:**
 
-- [`commit-staged`](./plugins/github-dev/skills/commit-staged/SKILL.md) - Commit staged changes with Conventional Commits and a `verification:` trailer
-- [`create-issue`](./plugins/github-dev/skills/create-issue/SKILL.md) - Create or revise a scrubbed, reproducible problem report with `--attach` support
-- [`create-pr`](./plugins/github-dev/skills/create-pr/SKILL.md) - Create a sanitized pull request from the full branch diff with `--attach` visuals
-- [`review-pr`](./plugins/github-dev/skills/review-pr/SKILL.md) - Review a pull request diff, test signal, suppressions, and claimed checks
-- [`guide-pr-review`](./plugins/github-dev/skills/guide-pr-review/SKILL.md) - Generate a structured walkthrough map highlighting risky PR areas first
-- [`resolve-pr-comments`](./plugins/github-dev/skills/resolve-pr-comments/SKILL.md) - Verify GraphQL review threads, fix sibling bugs, reply concisely, and resolve threads
-- [`babysit-pr`](./plugins/github-dev/skills/babysit-pr/SKILL.md) - Monitor CI runs, bot reviews, and merge conflicts until ready
-- [`triage-prs`](./plugins/github-dev/skills/triage-prs/SKILL.md) - Triage incoming PRs and issue reports using their evidence and repository rules, with dry-run defaults
-- [`update-pr-summary`](./plugins/github-dev/skills/update-pr-summary/SKILL.md) - Update PR title and description while preserving media and bot context
-- [`clean-gone-branches`](./plugins/github-dev/skills/clean-gone-branches/SKILL.md) - Clean local branches deleted from remote
-- [`setup`](./plugins/github-dev/skills/setup/SKILL.md) - Configure GitHub CLI and verify `--attach` version support
+- [`commit-staged`](./plugins/github-dev/skills/commit-staged/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/commit-staged.zip) - Commit staged changes with Conventional Commits and a `verification:` trailer
+- [`create-issue`](./plugins/github-dev/skills/create-issue/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/create-issue.zip) - Create or revise a scrubbed, reproducible problem report with `--attach` support
+- [`create-pr`](./plugins/github-dev/skills/create-pr/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/create-pr.zip) - Create a sanitized pull request from the full branch diff with `--attach` visuals
+- [`review-pr`](./plugins/github-dev/skills/review-pr/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/review-pr.zip) - Review a pull request diff, test signal, suppressions, and claimed checks
+- [`guide-pr-review`](./plugins/github-dev/skills/guide-pr-review/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/guide-pr-review.zip) - Generate a structured walkthrough map highlighting risky PR areas first
+- [`resolve-pr-comments`](./plugins/github-dev/skills/resolve-pr-comments/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/resolve-pr-comments.zip) - Verify GraphQL review threads, fix sibling bugs, reply concisely, and resolve threads
+- [`babysit-pr`](./plugins/github-dev/skills/babysit-pr/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/babysit-pr.zip) - Monitor CI runs, bot reviews, and merge conflicts until ready
+- [`triage-prs`](./plugins/github-dev/skills/triage-prs/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/triage-prs.zip) - Triage incoming PRs and issue reports using their evidence and repository rules, with dry-run defaults
+- [`update-pr-summary`](./plugins/github-dev/skills/update-pr-summary/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/update-pr-summary.zip) - Update PR title and description while preserving media and bot context
+- [`clean-gone-branches`](./plugins/github-dev/skills/clean-gone-branches/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/clean-gone-branches.zip) - Clean local branches deleted from remote
+- [`setup`](./plugins/github-dev/skills/setup/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/github-dev-setup.zip) - Configure GitHub CLI and verify `--attach` version support
 
 **Hooks:**
 
@@ -1010,8 +1014,8 @@ Uses your Azure CLI login. Run `/azure-tools:setup` after install.
 
 **Skills:**
 
-- [`azure-usage`](./plugins/azure-tools/skills/azure-usage/SKILL.md) - Best practices for Azure
-- [`setup`](./plugins/azure-tools/skills/setup/SKILL.md) - Troubleshooting guide
+- [`azure-usage`](./plugins/azure-tools/skills/azure-usage/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/azure-usage.zip) - Best practices for Azure
+- [`setup`](./plugins/azure-tools/skills/setup/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/azure-tools-setup.zip) - Troubleshooting guide
 
 **Commands:**
 
@@ -1055,8 +1059,8 @@ Logs, metrics, and traces. Run `/gcloud-tools:setup` after install.
 
 **Skills:**
 
-- [`gcloud-usage`](./plugins/gcloud-tools/skills/gcloud-usage/SKILL.md) - Best practices for GCloud Logs/Metrics/Traces
-- [`setup`](./plugins/gcloud-tools/skills/setup/SKILL.md) - Troubleshooting guide
+- [`gcloud-usage`](./plugins/gcloud-tools/skills/gcloud-usage/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/gcloud-usage.zip) - Best practices for GCloud Logs/Metrics/Traces
+- [`setup`](./plugins/gcloud-tools/skills/setup/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/gcloud-tools-setup.zip) - Troubleshooting guide
 
 **Commands:**
 
@@ -1083,8 +1087,8 @@ Search papers, look up DOIs, download PDFs, and follow citations with [Paper Sea
 
 **Skills:**
 
-- [`paper-search-usage`](./plugins/paper-search-tools/skills/paper-search-usage/SKILL.md) - Best practices for paper search
-- [`setup`](./plugins/paper-search-tools/skills/setup/SKILL.md) - Troubleshooting guide
+- [`paper-search-usage`](./plugins/paper-search-tools/skills/paper-search-usage/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/paper-search-usage.zip) - Best practices for paper search
+- [`setup`](./plugins/paper-search-tools/skills/setup/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/paper-search-tools-setup.zip) - Troubleshooting guide
 
 **Commands:**
 
@@ -1111,8 +1115,8 @@ Web search and content extraction. Run `/tavily-tools:setup` after install.
 
 **Skills:**
 
-- [`tavily-usage`](./plugins/tavily-tools/skills/tavily-usage/SKILL.md) - Best practices for Tavily Search
-- [`setup`](./plugins/tavily-tools/skills/setup/SKILL.md) - Troubleshooting guide
+- [`tavily-usage`](./plugins/tavily-tools/skills/tavily-usage/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/tavily-usage.zip) - Best practices for Tavily Search
+- [`setup`](./plugins/tavily-tools/skills/setup/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/tavily-tools-setup.zip) - Troubleshooting guide
 
 **Commands:**
 
@@ -1145,8 +1149,8 @@ Pull reviewer comments from an Overleaf project, locate each in your local git-t
 
 **Skills:**
 
-- [`setup`](./plugins/overleaf-skills/skills/setup/SKILL.md) - Capture and refresh the Overleaf session cookie
-- [`review-overleaf`](./plugins/overleaf-skills/skills/review-overleaf/SKILL.md) - Fetch unresolved review threads and apply edits to local .tex files
+- [`setup`](./plugins/overleaf-skills/skills/setup/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/overleaf-skills-setup.zip) - Capture and refresh the Overleaf session cookie
+- [`review-overleaf`](./plugins/overleaf-skills/skills/review-overleaf/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/review-overleaf.zip) - Fetch unresolved review threads and apply edits to local .tex files
 
 </details>
 
@@ -1286,9 +1290,9 @@ Reuse an app journey together with its code, integration rules and proof of beha
 
 | Skill                                                                                  | Purpose                                                                             | ZIP                              |
 | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | -------------------------------- |
-| [app-auth](./plugins/reusable-app-components/skills/app-auth/SKILL.md)                 | Email signup, verification and recovery, Google login, shared panel and QA journeys | Available after the next release |
-| [email-design](./plugins/reusable-app-components/skills/email-design/SKILL.md)         | Brand themes, transactional copy, HTML and text layouts, and inbox checks           | Available after the next release |
-| [opendesk-support](./plugins/reusable-app-components/skills/opendesk-support/SKILL.md) | OpenDesk chat identity, product AI, knowledge sync and support API operations       | Available after the next release |
+| [app-auth](./plugins/reusable-app-components/skills/app-auth/SKILL.md)                 | Email signup, verification and recovery, Google login, shared panel and QA journeys | [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/app-auth.zip) |
+| [email-design](./plugins/reusable-app-components/skills/email-design/SKILL.md)         | Brand themes, transactional copy, HTML and text layouts, and inbox checks           | [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/email-design.zip) |
+| [opendesk-support](./plugins/reusable-app-components/skills/opendesk-support/SKILL.md) | OpenDesk chat identity, product AI, knowledge sync and support API operations       | [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/opendesk-support.zip) |
 
 Use [email-design](./plugins/reusable-app-components/skills/email-design/SKILL.md) to theme verification, reset, billing and notification emails with the app’s existing mail service. The layout keeps brand colors and wording separate and includes text alternatives and preview checks.
 
@@ -1316,9 +1320,9 @@ For local development from this checkout, run `npm ci --prefix plugins/qa` and `
 
 | Skill                                                       | Purpose                                                                 |
 | ----------------------------------------------------------- | ----------------------------------------------------------------------- |
-| [setup](./plugins/qa/skills/setup/SKILL.md)                 | Discover components and build project-specific real journeys            |
-| [run-qa](./plugins/qa/skills/run-qa/SKILL.md)               | Run tracked journeys and inspect evidence                               |
-| [ui-regression](./plugins/qa/skills/ui-regression/SKILL.md) | Verify actions, recovery, locales, accessibility, and real integrations |
+| [setup](./plugins/qa/skills/setup/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/qa-setup.zip)                 | Discover components and build project-specific real journeys            |
+| [run-qa](./plugins/qa/skills/run-qa/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/run-qa.zip)               | Run tracked journeys and inspect evidence                               |
+| [ui-regression](./plugins/qa/skills/ui-regression/SKILL.md) [ZIP](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/ui-regression.zip) | Verify actions, recovery, locales, accessibility, and real integrations |
 
 Use `qa` to verify connector sign-in, server discovery, tool calls, background jobs, and interactive view resources over HTTP.
 

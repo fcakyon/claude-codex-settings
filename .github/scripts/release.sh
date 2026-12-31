@@ -44,6 +44,7 @@ source "$STAGING/.github/scripts/_helpers.sh"
 create_all_skill_zips
 
 python3 - "$STAGING" <<'PY'
+import re
 import sys
 from pathlib import Path
 from zipfile import ZipFile
@@ -53,6 +54,8 @@ skills = sorted(root.glob("plugins/*/skills/*/SKILL.md"))
 archives = sorted(root.glob("plugins/*/skills/*/*.zip"))
 assert skills and len(archives) == len(skills), "Expected one ZIP per skill"
 assert len({p.name for p in archives}) == len(archives), "Duplicate release asset names"
+links = re.findall(r"releases/latest/download/([^/)]+\.zip)\)", (root / "README.md").read_text())
+assert sorted(links) == sorted(p.name for p in archives), "README downloads must match the release ZIPs"
 for skill in skills:
     archive, = skill.parent.glob("*.zip")
     expected = {
@@ -78,7 +81,8 @@ then
 fi
 
 PREV_TAG="$(gh release list --limit 1 --json tagName -q '.[0].tagName')"
-cp "$STAGING/README.md" "$STAGING/release-notes.md"
+printf 'Download any of the %s skill ZIPs below. Each archive includes one skill and its supporting files.\n' \
+  "${#ZIP_FILES[@]}" > "$STAGING/release-notes.md"
 if [ -n "$PREV_TAG" ]
 then
   printf '\n---\n\n' >> "$STAGING/release-notes.md"
