@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>
+    Plugin quests</title
+  ><style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      color: var(--foreground, #202022);
+      font: 14px var(--font-sans, system-ui);
+    }
+    main {
+      max-width: 1100px;
+      margin: auto;
+    }
+    article {
+      position: relative;
+      aspect-ratio: 2;
+      overflow: hidden;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+    article canvas,
+    article svg {
+      position: absolute;
+      inset: 0;
+      transform-origin: top left;
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    article svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    footer,
+    nav {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    footer {
+      margin-top: 8px;
+    }
+    nav {
+      gap: 4px;
+    }
+    button {
+      font: inherit;
+      cursor: pointer;
+      background: none;
+      color: inherit;
+      border: 0;
+      padding: 7px 10px;
+      border-radius: 7px;
+      font-weight: 600;
+    }
+    #run {
+      padding: 8px 4px;
+      min-width: 28px;
+      display: grid;
+      place-items: center;
+    }
+    button[aria-pressed="true"] {
+      background: var(--foreground, #202022);
+      color: var(--background, #fff);
+    }
+    button[aria-pressed="false"] {
+      opacity: 0.7;
+    }
+    input {
+      accent-color: currentColor;
+      cursor: pointer;
+      min-width: 0;
+      flex: 1;
+      margin: 0;
+    }
+    output {
+      font: 12px var(--font-mono, monospace);
+    }
+    @media (max-width: 500px) {
+      footer {
+        gap: 7px;
+      }
+      button {
+        padding: 7px;
+        font-size: 12px;
+      }
+      output {
+        font-size: 11px;
+      }
+    }
+    @media (prefers-color-scheme: dark) {
+      body {
+        background: var(--background, #111);
+        color: var(--foreground, #eee);
+      }
+      button[aria-pressed="true"] {
+        background: var(--foreground, #eee);
+        color: var(--background, #111);
+      }
+    }
+    @media (max-width: 490px) {
+      output {
+        display: none;
+      }
+      nav button {
+        font-size: 12px;
+        padding: 7px 5px;
+      }
+    }
+    @media (max-width: 490px) {
+      footer {
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      nav {
+        width: 100%;
+        justify-content: space-between;
+      }
+      nav button {
+        flex: 1;
+        min-height: 36px;
+        padding: 6px 3px;
+      }
+      output {
+        display: block;
+      }
+      input {
+        min-height: 28px;
+      }
+    }
+    @media (max-width: 630px) {
+      footer {
+        flex-wrap: wrap;
+      }
+      nav {
+        width: 100%;
+      }
+      nav button {
+        flex: 1;
+        padding: 7px 2px;
+        font-size: 12px;
+        white-space: normal;
+      }
+    }
+  </style>
+  <main>
+    <article aria-label="An AI agent tries a task, enables a plugin, and retries"></article>
+    <footer>
+      <button id="run"></button><input aria-label="Seek" type="range" step=".01" min="0" max="12.99" /><output aria-live="off"></output>
+      <nav aria-label="Choose quest">
+        <button>Close-up</button><button>Humanize</button><button>QA</button><button>Zendriver</button
+        ><button>Routes</button>
+      </nav>
+    </footer>
+  </main>
+  <script src="map.js"></script>
+  <script src="glyphs.js"></script>
+  <script src="poses.js"></script>
+  <script src="quest.js"></script>
+  <script src="player.js"></script>
+</html>

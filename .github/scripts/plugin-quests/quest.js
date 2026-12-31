@@ -1,0 +1,1167 @@
+const quest = (i, time, v, closeUp = false) => {
+  const base = time - 1.5
+  const t = time < 2 ? 1.12 : base < 2.73 ? base : base < 6.33 ? 2.73 + ((base - 2.73) * 1.6) / 3.6 : base - 2
+  const map = time < 2
+
+  const phase = time / 2
+  const h = Math.max(0, Math.min(1, (phase - 0.02) / 0.91))
+  const ramp = 0.16
+  const u =
+    (h < ramp ? (h * h) / (2 * ramp) : h > 1 - ramp ? 1 - ramp - (1 - h) ** 2 / (2 * ramp) : h - ramp / 2) / (1 - ramp)
+  const pace = Math.min(h / ramp, 1, (1 - h) / ramp)
+  const gait = 8 * Math.PI * u
+
+  const K = "#301e17",
+    B = "#fff0cb",
+    R = "#b13523",
+    A = "#ffcf54",
+    P = "#315a46",
+    Y = "#efac25"
+  const { sin, cos, PI } = Math,
+    cl = (x) => Math.max(0, Math.min(1, x)),
+    p = (x, d) => cl((t - x) / d),
+    out = (x, d) => 1 - (1 - p(x, d)) ** 3,
+    io = (x, d) => 0.5 - 0.5 * cos(PI * p(x, d)),
+    pop = (x, d) => {
+      let v = p(x, d) - 1
+      return 1 + 2.7 * v ** 3 + 1.7 * v ** 2
+    }
+  const n = (v) => +v.toFixed(2)
+  const g = (x, y, s, k = 1, a = 0, l = k) =>
+    `<g transform="translate(${n(x)} ${n(y)}) rotate(${n(a)}) scale(${n(k)} ${n(l)})">${s}</g>`
+  const r = (x, y, w, h, c, rad = 0) =>
+    `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" fill="${c}" rx="${rad}"/>`
+  const d = (v, c, b = "none", z = 0) =>
+    `<path d="${v}" fill="${c}" stroke="${b}" stroke-width="${z}" stroke-linecap="round" stroke-linejoin="round"/>`
+  const cir = (x, y, a, c) => `<circle cx="${n(x)}" cy="${n(y)}" r="${n(a)}" fill="${c}"/>`
+  const width = (str, size) => [...str].reduce((w, ch) => w + ((glyphs[ch][0] - 27) * size) / 2048, 0)
+  function label(x, y, str, size, c = K, anchor = "middle", mono = false, max = 545) {
+    const w = width(str, size)
+    const k = Math.min(1, max / (w || 1))
+    let dx = anchor === "start" ? 0 : -w / 2
+    let shapes = ""
+    for (const ch of str) {
+      const [advance, shape] = glyphs[ch]
+      if (shape)
+        shapes +=
+          '<path transform="translate(' +
+          n(dx) +
+          " 0) scale(" +
+          size / 2048 +
+          " " +
+          -size / 2048 +
+          ')" d="' +
+          shape +
+          '"/>'
+      dx += ((advance - 27) * size) / 2048
+    }
+    return (
+      '<g aria-label="' +
+      str +
+      '" fill="' +
+      c +
+      '" transform="translate(' +
+      x +
+      " " +
+      y +
+      ") scale(" +
+      n(k) +
+      ')">' +
+      shapes +
+      "</g>"
+    )
+  }
+
+  const burst = (x, y, k, c, spin = 0) => g(x, y, d("M0 -30Q2 -2 27 0Q2 2 0 30Q-2 2 -27 0Q-2 -2 0 -30", c), k, spin)
+  const ring = (x, y, u, c) =>
+    u > 0 && u < 1
+      ? `<circle cx="${x}" cy="${y}" r="${n(65 * u)}" stroke="${c}" stroke-width="${n(10 - 10 * u)}" fill="none"/>`
+      : ""
+  const stroke = (s, c, w) => d(s, "none", c, w)
+  const names = ["Humanize", "QA", "Zendriver"]
+  const ink = "#442715",
+    paper = "#ebd39e",
+    light = "#fff1c6",
+    moss = "#778354",
+    rust = "#913624",
+    sea = "#86a8a0"
+  const L = (x, y, w, z, c = ink) => label(x, y, w, z, c, "middle", false, y === 469 ? 906 : 545)
+  const tree =
+    stroke("M0 0V-20m-9 21h17", ink, 2) +
+    d("M-13 -6L-5 -19H-10L-4 -29H-8L0 -48L8 -29H4L10 -19H5L13 -6Z", moss, ink, 1.9) +
+    d("M0 -40L0 -7L11 -7L4 -17H7L2 -25Z", "#3d5439")
+  const peak =
+    d("M-70 0L-47 -26L-40 -29L-5 -91L11 -78L36 -31L50 -26L72 -4L33 -10L9 -3L-15 -12L-42 -4Z", "#c99460", ink, 2.5) +
+    d("M-67 -2L-39 -27L-5 -89L-10 -55L-5 -43L-23 -17L-41 -7Z", paper) +
+    d("M-24 -55L-5 -89L10 -77L22 -53L5 -64L1 -54L-10 -68Z", light, ink, 1.4) +
+    stroke("M-6 -48l23 29M0 -49l27 31M9 -48l30 32M20 -46l18 22M-32 -20l-16 11M-24 -25l-14 13", ink, 1.5)
+  const tower =
+    r(-17, -51, 34, 56, light) +
+    d("M0 -51H17V5H0Z", "#bb8852") +
+    stroke("M-17 4V-50H17V4M0 -55V-99", ink, 3) +
+    d("M-23 -49L0 -90L22 -49Z", rust, ink, 3) +
+    r(-5, -38, 8, 17, ink, 3) +
+    d("M1 -100L32 -94L1 -86Z", rust, ink, 1.6)
+  const keep =
+    g(-32, -23, tower, 0.8) +
+    g(10, -29, tower, 1.1) +
+    g(43, -5, tower, 0.76) +
+    d("M-63 -36H-51V-26H-39V-36H-28V-26H-15V-36H-4V-26H9V-36H21V-26H32V-36H43V-26H54V-36H63V5H-63Z", light, ink, 3) +
+    d("M-10 5V-11Q0 -26 10 -11V5Z", ink) +
+    stroke("M-72 5H72M-53 10H36M-39 15H54M-40 -18H-32M28 -6H38", ink, 2)
+  const defs =
+    '<defs><radialGradient id="parch"><stop stop-color="#faeac3"/><stop offset=".68" stop-color="#ebd19a"/><stop offset="1" stop-color="#b7884e"/></radialGradient><pattern id="grain" width="37" height="31" patternUnits="userSpaceOnUse"><path d="M2 6l4 1M13 28l2 -1M22 9h2M29 18l6 -1M9 22h1" stroke="#5f3718" stroke-width=".8" opacity=".17"/></pattern></defs>'
+  const seal = (X, Y, z) =>
+    g(
+      X,
+      Y,
+      d("M-22 13L-31 57L-12 45L-2 61L5 16M3 15L13 57L23 44L39 49L23 9", "#852119", ink, 3) +
+        cir(0, 0, 34, ink) +
+        cir(0, 0, 31, "#ba4128") +
+        cir(0, 0, 24, "#81231c") +
+        d("M-14 11Q0 -12 14 11Q14 17 0 14Q-14 17 -14 11Z", light) +
+        cir(-13, -4, 4, light) +
+        cir(-4, -11, 4, light) +
+        cir(6, -11, 4, light) +
+        cir(15, -4, 4, light),
+      z,
+      -10,
+    )
+  const ribbon = (x, y, w, h, v, c = rust) =>
+    g(
+      x,
+      y,
+      d(
+        "M-27 4L7 10H" +
+          (w - 7) +
+          "L" +
+          (w + 27) +
+          " 4L" +
+          (w + 11) +
+          " 30L" +
+          (w + 28) +
+          " 59L" +
+          (w - 10) +
+          " 53H7L-26 59L-11 29Z",
+        c,
+        ink,
+        3,
+      ) +
+        r(0, 0, w, h, ink, 3) +
+        r(3, 3, w - 6, h - 6, c, 3) +
+        stroke("M8 8H" + (w - 8) + "M8 " + (h - 8) + "H" + (w - 8), brassColor, 1.6) +
+        L(w / 2, h / 2 + 12, v, 34, light),
+    )
+  const brassColor = "#eab358"
+  const mill =
+    g(-42, -5, tower, 0.7) +
+    d("M-28 6L-16 -75L24 -75L41 6Z", light, ink, 3) +
+    d("M-27 -74L4 -109L37 -74Z", rust, ink, 3) +
+    r(0, -18, 14, 23, ink) +
+    stroke("M-64 6H60M-40 12H27", ink, 2) +
+    g(
+      4,
+      -59,
+      Array.from({ length: 4 }, (_, j) =>
+        g(
+          0,
+          0,
+          stroke("M0 0V-60", ink, 3) +
+            d("M1 -16V-62H14V-26Z", paper, ink, 2) +
+            stroke("M1 -54H13M1 -47H13M1 -40H13M1 -33H10", ink, 1.2),
+          1,
+          j * 90,
+        ),
+      ).join("") + cir(0, 0, 7, rust),
+      1,
+      20 + (map ? phase : time / 3) * 80,
+    )
+  const beacon =
+    d("M-63 3L-49 -13L-25 -24H37L64 3Z", "#b18a56", ink, 3) +
+    d("M-25 -12L-13 -85H13L25 -12Z", light, ink, 3) +
+    d("M-18 -59L16 -78L20 -53L-21 -32Z", rust, ink, 2) +
+    r(-19, -92, 38, 10, ink) +
+    r(-13, -113, 26, 22, Y) +
+    d("M-19 -113L0 -129L19 -113Z", rust, ink, 2) +
+    stroke(
+      "M-13 -114V-91M13 -114V-91M-65 9H67M-45 15H27M-40 -95L-27 -99M26 -99L46 -94M25 -105L49 -109M-46 -110L-26 -105",
+      ink,
+      2,
+    )
+  const site = [mill, keep, beacon][i]
+  let s = defs + r(0, 0, 1000, 500, "url(#parch)")
+  const road = 354
+  if (!map) {
+    const drift = 22 * sin(time * 0.41)
+    s += cir(187, 159, 90, "#fff1be") + cir(187, 159, 83, "#f8e3a8")
+    for (let j = 0; j < 9; j++) s += g(j * 147 - 51 - drift, 124 + 37 * sin(8 * j), peak, 1.03 + 0.33 * sin(j))
+    s += d("M-10 202Q170 96 369 202T1005 132V460H-10Z", "#b2ae79", ink, 2)
+    s += g(274 - drift, 210, site, 0.95)
+    s += d("M-10 301Q175 154 473 238T1008 200V454H-10Z", "#97a475", ink, 2)
+    for (let j = 0; j < 18; j++) s += g(7 + j * 65 - drift, 262 + 48 * sin(j * 2), tree, 1.4 + 0.4 * sin(j * 23))
+    s +=
+      d("M-5 337Q110 282 320 339T1008 314V455H-5Z", "#b2ab70", ink, 3) +
+      d("M-10 402Q110 337 445 383T1010 326V465H-10Z", "#dcbc82", ink, 2)
+    for (let j = 0; j < 48; j++)
+      s += g(j * 23 - 40, 334 + ((j * 41) % 84), stroke("M-5 1L5 -1M11 0L14 0", "#856837", 1.5), 0.6 + (j % 4) * 0.25)
+    for (const x0 of [23, 44, 955, 986]) s += g(x0, 384, tree, x0 % 2 ? 2.3 : 1.6)
+    for (let j = 0; j < 3; j++)
+      s += g(130 + 33 * j + time * 6, 125 + 18 * sin(j * 11), stroke("M-12 -4Q-3 -5 0 1Q4 -6 13 -6", ink, 2), 0.7)
+  }
+  function rocket(x, y, z, a) {
+    return g(
+      x,
+      y,
+      d("M-10 10L-14 30L0 23L14 30L10 10Z", R) +
+        d("M-8 18L-17 21L-14 6L0 -3L14 6L17 21L8 18Z", "#2764e0") +
+        d("M0 -24Q-17 -10 -8 17H8Q17 -10 0 -24Z", "#ccd9ee", K, 1.8) +
+        d("M-9 -10Q-6 -20 0 -24Q6 -20 9 -10Z", R) +
+        cir(0, 1, 6, "#2c5cd2") +
+        cir(-1, 0, 3, "#93e3fc") +
+        d("M-4 19L0 34L4 19Z", Y),
+      z,
+      a,
+    )
+  }
+  const pointer = (x, y, k) => g(x, y, d("M0 0V60L15 45L28 72L45 64L31 38H55Z", B, K, 5), k, -9)
+  const equipped = t >= 4.25
+  function board() {
+    let u =
+      d("M0 0H603L611 296L579 308L536 302L492 309L373 301L316 306L214 303L140 310L119 305L0 310Z", "#a8804d", ink, 4) +
+      r(1, 4, 600, 294, "url(#parch)") +
+      r(11, 12, 578, 276, light, 2)
+    u +=
+      stroke("M15 60H590M20 65H585", rust, 2) +
+      L(
+        300,
+        44,
+        [
+          "Release notes",
+          t < 1.48 ? "Festival ticket" : "Mobile · 390 px",
+          equipped ? "Zendriver · Chrome" : "Playwright · Chrome",
+        ][i],
+        37,
+        rust,
+      )
+    for (const yy of [-7, 302])
+      u += g(
+        0,
+        yy,
+        r(-34, -10, 676, 21, ink, 9) +
+          r(-23, -7, 654, 14, "#975c31", 5) +
+          r(-16, -12, 635, 24, ink, 9) +
+          r(-12, -9, 627, 18, "#dcaa64", 8) +
+          r(-8, -6, 618, 5, light, 3) +
+          cir(-22, 0, 6, Y) +
+          cir(630, 0, 6, Y),
+      )
+    if (i === 0) {
+      const good = t >= 6.58,
+        hi = t > 4.55 && t < 6.58
+      if (!good) {
+        const x = 1 - io(5.94, 0.58)
+        let head = ""
+        for (let j = 0; j < 3; j++) head += rocket(54 + j * 54, 111, 0.89, 38)
+        head += burst(216, 109, 0.74, Y) + burst(243, 90, 0.36, Y)
+        u += g(0, -80 * (1 - x), head, x)
+        const w = t < 2.8 ? cl((t - 0.5) / 0.9) : x
+        const line1 = "We’re thrilled to unveil",
+          target = "game-changing",
+          line2 = target + " dark mode!"
+        const firstSize = 42,
+          secondSize = 41
+        const count = Math.floor(w * (line1.length + 1 + line2.length))
+        const dashX = 28 + width(line1 + " ", firstSize)
+        const dashW = width("\u2014", firstSize)
+        const wordW = width(target, secondSize)
+        const marker = hi ? out(4.56, 0.24) * (1 - io(5.8, 0.15)) : 0
+        if (marker) u += r(24, 213, (wordW + 7) * marker, 48, "#ffac91", 3)
+        u += label(28, 186, line1.slice(0, count), firstSize, K, "start")
+        if (count > line1.length) u += label(dashX, 186, "\u2014", firstSize, hi ? R : K, "start")
+        if (hi && count > line1.length) u += r(dashX, 190, dashW * out(4.87, 0.21), 4, R, 2)
+        u += label(28, 249, line2.slice(0, Math.max(0, count - line1.length - 1)), secondSize, K, "start")
+        if (t > 1.48 && t < 6.29)
+          u += g(
+            472,
+            107,
+            r(-98, -28, 196, 56, rust, 4) +
+              r(-94, -24, 188, 48, light, 2) +
+              r(-91, -21, 182, 42, rust, 1) +
+              L(0, 11, "AI SLOP", 33, light),
+            out(1.48, 0.18) * (1 - io(5.95, 0.45)),
+            -5,
+          )
+      } else {
+        let v = "Turn on dark mode",
+          q = "in Settings.",
+          count = Math.floor(p(6.58, 1.04) * 31)
+        u +=
+          label(30, 159, v.slice(0, count), 48, K, "start", false, 535) +
+          label(30, 229, q.slice(0, Math.max(count - v.length, 0)), 55, K, "start")
+        const z = io(7.69, 0.37)
+        u += g(485, 211, cir(0, 0, 41, K) + cir(0, 0, 33, A) + cir(-12 + 25 * z, -7, 26, K), pop(7.38, 0.33))
+      }
+    } else if (i === 1) {
+      const narrow = io(1.02, 0.63),
+        fit = io(6.06, 0.82),
+        wid = 562 - 172 * narrow
+      const l = 304 - wid / 2,
+        edge = l + wid,
+        qrX = l + wid - 208 + 112 * narrow * (1 - fit)
+      const code =
+        "M0 0h1v1h-1ZM1 0h1v1h-1ZM2 0h1v1h-1ZM3 0h1v1h-1ZM4 0h1v1h-1ZM5 0h1v1h-1ZM6 0h1v1h-1ZM8 0h1v1h-1ZM10 0h1v1h-1ZM12 0h1v1h-1ZM14 0h1v1h-1ZM15 0h1v1h-1ZM16 0h1v1h-1ZM17 0h1v1h-1ZM18 0h1v1h-1ZM19 0h1v1h-1ZM20 0h1v1h-1ZM0 1h1v1h-1ZM6 1h1v1h-1ZM10 1h1v1h-1ZM11 1h1v1h-1ZM14 1h1v1h-1ZM20 1h1v1h-1ZM0 2h1v1h-1ZM2 2h1v1h-1ZM3 2h1v1h-1ZM4 2h1v1h-1ZM6 2h1v1h-1ZM8 2h1v1h-1ZM9 2h1v1h-1ZM11 2h1v1h-1ZM12 2h1v1h-1ZM14 2h1v1h-1ZM16 2h1v1h-1ZM17 2h1v1h-1ZM18 2h1v1h-1ZM20 2h1v1h-1ZM0 3h1v1h-1ZM2 3h1v1h-1ZM3 3h1v1h-1ZM4 3h1v1h-1ZM6 3h1v1h-1ZM8 3h1v1h-1ZM9 3h1v1h-1ZM11 3h1v1h-1ZM14 3h1v1h-1ZM16 3h1v1h-1ZM17 3h1v1h-1ZM18 3h1v1h-1ZM20 3h1v1h-1ZM0 4h1v1h-1ZM2 4h1v1h-1ZM3 4h1v1h-1ZM4 4h1v1h-1ZM6 4h1v1h-1ZM8 4h1v1h-1ZM11 4h1v1h-1ZM14 4h1v1h-1ZM16 4h1v1h-1ZM17 4h1v1h-1ZM18 4h1v1h-1ZM20 4h1v1h-1ZM0 5h1v1h-1ZM6 5h1v1h-1ZM9 5h1v1h-1ZM10 5h1v1h-1ZM11 5h1v1h-1ZM14 5h1v1h-1ZM20 5h1v1h-1ZM0 6h1v1h-1ZM1 6h1v1h-1ZM2 6h1v1h-1ZM3 6h1v1h-1ZM4 6h1v1h-1ZM5 6h1v1h-1ZM6 6h1v1h-1ZM8 6h1v1h-1ZM10 6h1v1h-1ZM12 6h1v1h-1ZM14 6h1v1h-1ZM15 6h1v1h-1ZM16 6h1v1h-1ZM17 6h1v1h-1ZM18 6h1v1h-1ZM19 6h1v1h-1ZM20 6h1v1h-1ZM0 8h1v1h-1ZM1 8h1v1h-1ZM2 8h1v1h-1ZM3 8h1v1h-1ZM6 8h1v1h-1ZM8 8h1v1h-1ZM9 8h1v1h-1ZM10 8h1v1h-1ZM11 8h1v1h-1ZM12 8h1v1h-1ZM13 8h1v1h-1ZM16 8h1v1h-1ZM17 8h1v1h-1ZM18 8h1v1h-1ZM20 8h1v1h-1ZM0 9h1v1h-1ZM1 9h1v1h-1ZM2 9h1v1h-1ZM3 9h1v1h-1ZM8 9h1v1h-1ZM9 9h1v1h-1ZM10 9h1v1h-1ZM12 9h1v1h-1ZM13 9h1v1h-1ZM15 9h1v1h-1ZM0 10h1v1h-1ZM1 10h1v1h-1ZM3 10h1v1h-1ZM4 10h1v1h-1ZM6 10h1v1h-1ZM8 10h1v1h-1ZM10 10h1v1h-1ZM13 10h1v1h-1ZM14 10h1v1h-1ZM15 10h1v1h-1ZM19 10h1v1h-1ZM20 10h1v1h-1ZM3 11h1v1h-1ZM4 11h1v1h-1ZM8 11h1v1h-1ZM9 11h1v1h-1ZM11 11h1v1h-1ZM17 11h1v1h-1ZM19 11h1v1h-1ZM20 11h1v1h-1ZM4 12h1v1h-1ZM5 12h1v1h-1ZM6 12h1v1h-1ZM7 12h1v1h-1ZM8 12h1v1h-1ZM11 12h1v1h-1ZM12 12h1v1h-1ZM13 12h1v1h-1ZM18 12h1v1h-1ZM19 12h1v1h-1ZM20 12h1v1h-1ZM8 13h1v1h-1ZM9 13h1v1h-1ZM11 13h1v1h-1ZM14 13h1v1h-1ZM20 13h1v1h-1ZM0 14h1v1h-1ZM1 14h1v1h-1ZM2 14h1v1h-1ZM3 14h1v1h-1ZM4 14h1v1h-1ZM5 14h1v1h-1ZM6 14h1v1h-1ZM9 14h1v1h-1ZM10 14h1v1h-1ZM11 14h1v1h-1ZM14 14h1v1h-1ZM15 14h1v1h-1ZM16 14h1v1h-1ZM17 14h1v1h-1ZM18 14h1v1h-1ZM0 15h1v1h-1ZM6 15h1v1h-1ZM12 15h1v1h-1ZM13 15h1v1h-1ZM15 15h1v1h-1ZM17 15h1v1h-1ZM18 15h1v1h-1ZM19 15h1v1h-1ZM20 15h1v1h-1ZM0 16h1v1h-1ZM2 16h1v1h-1ZM3 16h1v1h-1ZM4 16h1v1h-1ZM6 16h1v1h-1ZM9 16h1v1h-1ZM10 16h1v1h-1ZM13 16h1v1h-1ZM14 16h1v1h-1ZM17 16h1v1h-1ZM19 16h1v1h-1ZM0 17h1v1h-1ZM2 17h1v1h-1ZM3 17h1v1h-1ZM4 17h1v1h-1ZM6 17h1v1h-1ZM8 17h1v1h-1ZM9 17h1v1h-1ZM18 17h1v1h-1ZM19 17h1v1h-1ZM0 18h1v1h-1ZM2 18h1v1h-1ZM3 18h1v1h-1ZM4 18h1v1h-1ZM6 18h1v1h-1ZM8 18h1v1h-1ZM11 18h1v1h-1ZM12 18h1v1h-1ZM15 18h1v1h-1ZM18 18h1v1h-1ZM0 19h1v1h-1ZM6 19h1v1h-1ZM8 19h1v1h-1ZM9 19h1v1h-1ZM11 19h1v1h-1ZM14 19h1v1h-1ZM20 19h1v1h-1ZM0 20h1v1h-1ZM1 20h1v1h-1ZM2 20h1v1h-1ZM3 20h1v1h-1ZM4 20h1v1h-1ZM5 20h1v1h-1ZM6 20h1v1h-1ZM8 20h1v1h-1ZM9 20h1v1h-1ZM13 20h1v1h-1ZM14 20h1v1h-1ZM15 20h1v1h-1ZM16 20h1v1h-1ZM17 20h1v1h-1Z"
+      let ticket = r(l, 77, wid, 211, "#edc37d", 9) + r(l, 76, wid, 15, K, 5)
+      ticket +=
+        label(l + 14, 151, "MOON", 47, K, "start") +
+        label(l + 14, 195, "FEST", 47, K, "start") +
+        label(l + 14, 255, "ADMIT 1", 30, K, "start", true)
+      ticket += g(qrX, 92, r(0, 0, 192, 192, "#fffae4") + g(22.5, 22.5, d(code, K), 7))
+      u += '<defs><clipPath id="phone"><rect x="' + l + '" y="68" width="' + wid + '" height="231"/></clipPath></defs>'
+      u += '<g clip-path="url(#phone)">' + ticket + "</g>"
+      u += r(l - 7, 69, 7, 229, K) + r(edge, 69, 7, 229, K)
+      if (t >= 4.34 && t < 6.25)
+        u +=
+          r(edge - 4, 68, 12, 232, R) +
+          stroke("M" + (edge + 11) + " 174h74m-16 -12l16 12l-16 12", R, 7) +
+          label(edge + 49, 141, "96px", 29, rust)
+      if (t > 7.18) u += g(edge + 34, 179, cir(0, 0, 31, P) + stroke("M-16 0L-4 12L17 -12", B, 8), pop(7.18, 0.32))
+    } else {
+      if (t > 1.35 && !equipped) {
+        u += g(
+          304,
+          179,
+          r(-270, -96, 540, 192, R, 6) + label(0, -5, "Automated traffic", 49, B) + label(0, 55, "blocked", 55, B),
+          pop(1.35, 0.32),
+          -1,
+        )
+      } else if (t < 6.05) {
+        const z = equipped ? p(4.25, 1.8) : p(0, 1.37)
+        u += label(304, 166, "Checking stock…", 47) + r(62, 205, 480, 26, K) + r(69, 211, 465 * z, 14, A)
+      } else {
+        const shoe =
+          d("M-66 -84L27 -84L10 10Q51 29 92 30Q123 36 116 63H-63L-66 15L-49 -4Z", "#89452a", ink, 6) +
+          d("M-81 -94H37V-62L-80 -54Z", "#ae6939", ink, 5) +
+          d("M-68 48L116 45L118 64H-68Z", "#543525", ink, 5) +
+          stroke("M-56 -6L10 -19M-56 11L19 -4", ink, 9) +
+          r(-12, -20, 21, 21, Y, 3) +
+          r(-7, -15, 11, 11, ink)
+        u +=
+          g(163, 194, shoe, pop(6.05, 0.44), -5) +
+          label(438, 159, "Size 42", 43) +
+          g(444, 216, r(-122, -36, 244, 72, P, 6) + label(0, 15, "In stock", 42, B), pop(6.75, 0.35))
+      }
+    }
+    return u
+  }
+  if (!map) s += g(359, 69, board(), 0.984, -0.55 + sin(t * 2) * 0.35)
+  const has = t >= 3.62
+  const dark = "#281d1c",
+    milk = "#fff3de",
+    fur = "#75675f",
+    hair = "#dad6d2",
+    hide = "#754c36",
+    mail = "#393437",
+    metal = "#a2a4a1",
+    pink = "#e7a598",
+    gold = "#efbd75",
+    frost = "#fffefa",
+    ash = "#c4c7ca",
+    mid = "#96989c",
+    patch = "#a29281"
+  // Every pose change is a target. Springs carry the body there, so starts, settles and overlap stay continuous.
+  const settle = (age, w, z) => {
+    if (age <= 0) return 0
+    const q = w * Math.sqrt(1 - z * z)
+    return 1 - Math.exp(-z * w * age) * (cos(q * age) + ((z * w) / q) * sin(q * age))
+  }
+  const { cast, won, changes } = timelines[i]
+  function feel(at) {
+    if (map)
+      return {
+        ...roam,
+        nod: 0.12 * sin(2 * gait - 0.7) * pace,
+        tilt: 1.8 * sin(gait - 0.4) * pace,
+        drop: 3 + 1.6 * cos(2 * gait) * pace,
+        hip: 3 * sin(gait) * pace,
+        tail: -8 + 9 * sin(gait - 0.8) * pace,
+        earL: 20 + 5 * sin(2 * gait - 1) * pace,
+        earR: 14 + 5 * sin(2 * gait - 1) * pace,
+      }
+    const now = { ...rest, ...cast.start }
+    for (const [when, delta] of changes) {
+      if (when > at) break
+      for (const [key, amount] of delta) now[key] += amount * settle(at - when, ...speed[key])
+    }
+    return now
+  }
+  const q = feel(time),
+    late = feel(time - 0.11),
+    later = feel(time - 0.24)
+  const calm = map ? 0 : 1
+  const breath = calm * (sin(time * 2.05) + 0.24 * sin(time * 4.1 + 0.6))
+  const shut = map
+    ? 0
+    : Math.max(
+        ...[...cast.blinks, won < 10.8 ? won + 1.76 : 99].map((b, k) => {
+          const a = time - b,
+            slow = k === cast.blinks.length ? 2.1 : 1
+          return a < 0 ? 0 : a < 0.07 * slow ? a / (0.07 * slow) : Math.max(0, 1 - (a - 0.07 * slow) / (0.15 * slow))
+        }),
+      )
+  const tense = q.press * (sin(time * 37) + 0.6 * sin(time * 23)) * 0.5
+  const sway = calm * (sin(time * 0.83) + 0.5 * sin(time * 1.37 + 1))
+  const lerp = (a, b, k) => a + (b - a) * k
+  const chad = q.chad,
+    carved = cl(chad)
+  const morph = (a, b) => {
+    const to = b.match(/-?[\d.]+/g)
+    let k = 0
+    return a.replace(/-?[\d.]+/g, (v) => n(lerp(+v, +to[k++], chad)))
+  }
+  const x = 177,
+    y = 387,
+    big = map ? 1 : 1.04
+
+  // One bending spine carries the coat, belt, straps, shoulders and neck.
+  const hipX = q.hip + sway * 1.1,
+    sit = 5 * q.knee + 0.02 * Math.abs(q.hip)
+  const spine = (px, py) => {
+    const k = Math.max(0, (-34 - py) / 72),
+      c = 0.45 * k + 0.55 * k * k
+    const a = ((q.lean * 0.55 * c - q.hip * 0.45 * (1 - k) + q.hip * 0.35 * k) * PI) / 180
+    const wide = px * (1 + 0.018 * breath * k + (0.03 * q.drop) / 15)
+    return [
+      hipX + (q.lean + sway * 0.6) * c + wide * cos(a),
+      py + sit + (q.drop - 1.3 * breath) * Math.min(k, 1.1) + wide * sin(a),
+    ]
+  }
+  const bend = (v) => v.replace(/(-?[\d.]+) (-?[\d.]+)/g, (_, a, b) => spine(+a, +b).map(n).join(" "))
+  const pt = (v) => n(v[0]) + " " + n(v[1])
+
+  const step = (v) => (map ? 0.68 * pace * sin(gait) * v : 0)
+  function leg(v) {
+    const go = step(v),
+      foot = [v * 25 + 27 * go, -12 - 21 * Math.max(0, -go)]
+    const top = spine(v * 19, -40),
+      ankle = [foot[0] - 1, foot[1] - 14]
+    const joint = [(top[0] + ankle[0]) / 2 + v * (2 + 5 * q.knee) + 4 * go, (top[1] + ankle[1]) / 2]
+    const limb = "M" + pt(top) + "Q" + pt(joint) + " " + pt(ankle)
+    return (
+      stroke(limb, dark, 35) +
+      stroke(limb, "#30272a", 27) +
+      g(
+        ...foot,
+        d("M-15 -13Q-23 6 -10 10H13Q28 8 18 -4L9 -13Z", milk, dark, 4) +
+          stroke("M8 9V4M15 7L14 3", "#d2b298", 2) +
+          r(-17, -32, 34, 19, hide, 5) +
+          r(-18, -24, 36, 7, dark, 3) +
+          r(-11, -25, 9, 8, gold, 1),
+        1,
+        go * 28,
+      )
+    )
+  }
+
+  // The tail is a chain. Each link hears about the hips a little later and rests on the ground when it has no fight left.
+  function tailShape() {
+    let [a, b] = spine(-20, -40),
+      turn = 180 - q.tail * -1
+    const line = []
+    for (let k = 0; k < 9; k++) {
+      line.push([a, Math.min(b, 2), turn])
+      const old = feelTail[k]
+      turn =
+        180 +
+        (old.tail + old.curl * k * 1.15) +
+        calm * sin(time * 1.7 - k * 0.55) * (1.5 + k * 0.75) * (q.tail > 0 ? 1.7 : 0.7)
+      if (b > -2 && turn < 180) turn = 182
+      a += 12.6 * cos((turn * PI) / 180)
+      b -= 12.6 * -sin((turn * PI) / 180)
+    }
+    const girth = (k) => [7, 9.5, 11, 12, 12.5, 12.5, 11.5, 9, 3][k]
+    const rim = (from, trim) => {
+      const up = [],
+        down = []
+      for (let k = from; k < 9; k++) {
+        const [u, v, c] = line[k],
+          w = girth(k) - trim,
+          nx = -sin((c * PI) / 180) * w,
+          ny = cos((c * PI) / 180) * w
+        up.push([u + nx, v + ny])
+        down.unshift([u - nx, v - ny])
+      }
+      const all = [...up, ...down],
+        half = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+      return (
+        "M" +
+        pt(half(all.at(-1), all[0])) +
+        all.map((c, k) => "Q" + pt(c) + " " + pt(half(c, all[(k + 1) % all.length]))).join("") +
+        "Z"
+      )
+    }
+    return d(rim(0, 0), fur, dark, 5) + d(rim(5, 2.6), "#514846")
+  }
+  const feelTail = Array.from({ length: 9 }, (_, k) => (map ? q : feel(time - 0.045 * k)))
+
+  const sword = (sheath, grip) =>
+    (sheath ? d("M-10 -51H10V89L0 106L-10 89Z", mail, dark, 3) : "") +
+    (grip
+      ? stroke("M0 -110V-52", dark, 17) +
+        stroke("M0 -103V-54", hide, 10) +
+        stroke("M-5 -94L5 -88M-5 -82L5 -76M-5 -66L5 -60", "#4e3024", 2) +
+        r(-32, -61, 64, 10, dark, 4) +
+        r(-29, -60, 58, 5, metal) +
+        cir(0, -109, 11, dark) +
+        cir(0, -110, 8, metal) +
+        cir(-2, -112, 2.6, "#d6d8d5") +
+        r(-7, -75, 14, 5, metal)
+      : r(-13, -56, 26, 9, dark, 3) + r(-10, -54, 20, 5, metal))
+  const planted = !map && cast.prop === "sword"
+  const post = [17, -60]
+  const blade = planted
+    ? g(
+        post[0],
+        post[1],
+        d("M-6 34H6V69H-6Z", "#cfd2d1", dark, 3.4) +
+          d("M0 35H4.6V68H0Z", "#92979a") +
+          g(0, 83, sword(false, true), 0.76) +
+          d("M-19 71Q-13 61 -5 65Q3 59 10 65Q18 63 21 71Q2 76 -19 71Z", "#a87d48", dark, 3),
+        1,
+        2 + q.lean * 0.1,
+      )
+    : ""
+
+  // Arms are two bones with a soft elbow. Hands reach real contact points on the body or sword.
+  function arm(v) {
+    const s = spine(v * 37, -89)
+    s[1] -= q.rise - v * q.hip * 0.12
+    const swing = (q.lean - later.lean) * 0.9 + (q.hip - later.hip) * 0.8
+    const hang = [
+      s[0] + v * 5 + q.lean * 0.34 + swing + 2 * sway + step(-v) * 22,
+      s[1] + 45 + q.drop * 0.12 - Math.abs(step(v)) * 4,
+    ]
+    const belt = spine(v * 37, -55),
+      heart = spine(-3, -73)
+    const spot = planted
+      ? [post[0] + v * 9, post[1] - 7 - (v > 0 ? 5 : 0) + q.sink * 0.25]
+      : cast.prop === "heart"
+        ? v > 0
+          ? [heart[0] + 13, heart[1] + 7]
+          : null
+        : v > 0
+          ? null
+          : [belt[0] - 1, belt[1] + 1]
+    const w = spot && !map ? q.hold : 0
+    const hand = [lerp(hang[0], spot?.[0] ?? 0, w), lerp(hang[1], spot?.[1] ?? 0, w) - 1.3 * w * breath]
+    if (!w) hand.splice(0, 2, ...hang)
+    const dx = hand[0] - s[0],
+      dy = hand[1] - s[1],
+      far = Math.hypot(dx, dy) || 1,
+      bone = Math.max(25, far * 0.515)
+    const out = Math.sqrt(Math.max(0, bone * bone - (far * far) / 4)),
+      side = v > 0 ? 1 : -1
+    const elbow = [(s[0] + hand[0]) / 2 + (dy / far) * out * side, (s[1] + hand[1]) / 2 - (dx / far) * out * side]
+    const turn = (Math.atan2(hand[1] - elbow[1], hand[0] - elbow[0]) * 180) / PI - 90
+    const upper = "M" + pt(s) + "L" + pt(elbow),
+      low = "M" + pt(elbow) + "L" + pt([lerp(elbow[0], hand[0], 0.72), lerp(elbow[1], hand[1], 0.72)])
+    const cuff = (k) => pt([lerp(elbow[0], hand[0], k), lerp(elbow[1], hand[1], k)])
+    const mitt = g(
+      ...hand,
+      d("M-13 -7Q-17 11 -8 16Q2 21 12 15Q18 8 13 -8Z", milk, dark, 4) + stroke("M-4 16L-4 9M5 17L5 10", "#d2b298", 2.2),
+      1,
+      planted ? v * 52 : turn * 0.9,
+    )
+    const fore =
+      stroke(low, dark, 28) +
+      stroke(low, hide, 20) +
+      mitt +
+      stroke("M" + cuff(0.22) + "L" + cuff(0.6), dark, 29).replace(/round/g, "butt") +
+      stroke("M" + cuff(0.29) + "L" + cuff(0.54), "#544b48", 27).replace(/round/g, "butt") +
+      cir(lerp(elbow[0], hand[0], 0.41) + v * 6, lerp(elbow[1], hand[1], 0.41), 2, gold)
+    const cap = g(
+      s[0] + v,
+      s[1] - 2,
+      d("M-21 5Q-9 -20 16 -8L27 13L-14 19Z", "#49464a", dark, 4) +
+        stroke("M-11 12L19 8", metal, 2) +
+        cir(12, 1, 2, gold),
+      v,
+      ((Math.atan2(elbow[0] - s[0], elbow[1] - s[1]) * -30) / PI) * v + 6,
+    )
+    return [stroke(upper, dark, 28) + stroke(upper, hide, 20), fore, cap]
+  }
+  const arms = { near: arm(-1), off: arm(1) }
+
+  const ear = (v, a, lag) => {
+    const tip = (px, py) => {
+      const c = (lag * PI) / 180,
+        k = cl((-py - 6) / 44)
+      return n(px * cos(c * k) - (py + 6) * -sin(c * k) * -1) + " " + n(-6 + (py + 6) * cos(c * k) + px * sin(c * k))
+    }
+    const far = 1 - 0.07 * v * q.yaw
+    return g(
+      v * 49 - 3.5 * q.yaw,
+      -30 + (3 * Math.max(0, a)) / 90 + 2.5 * q.nod,
+      d("M-30 -6L" + tip(13, -50) + "Q" + tip(23, -57) + " " + tip(23, -32) + "L17 20Z", fur, dark, 4) +
+        d("M-17 -5L" + tip(15, -40) + "L15 6Z", pink) +
+        d("M-7 -6L" + tip(7, -19) + "L2 -6L13 -10L4 2Z", milk),
+      v * far,
+      v * a,
+      1,
+    )
+  }
+
+  function faceEye(v) {
+    const weak = v > 0 ? 1 : 0
+    const wide = cl(q.open - q.uneven * weak * 1.05)
+    const o = cl(wide * (1 - shut)),
+      low = cl(q.squint + 0.3 * shut)
+    const R = 14.5,
+      far = 1 - 0.09 * v * q.yaw
+    // Both lids live on the eyeball. Shutting them meets below the middle, like a real tired blink.
+    const bottom = 11.5 - 13 * low,
+      top = Math.min(bottom + 1, lerp(bottom, -15, o)),
+      bow = lerp(low > 0.4 ? -6 : 5, -4, cl(o * 2.2))
+    const outer = 3.1 * q.worry - 1.2 * q.squint,
+      inner = -1.6 * q.worry + 1.8 * q.cock * weak
+    const lid = [top + inner, top + bow, top + outer],
+      id = "eye" + (v < 0 ? "L" : "R")
+    const edge = (h) => Math.sqrt(Math.max(8, R * R - Math.min(R - 1, Math.abs(h)) ** 2))
+    const jx = q.gx + calm * (0.35 * Math.sign(sin(time * 2.3 + sin(time * 1.1) * 2))) * (q.press < 0.3 ? 1 : 0.2),
+      jy = q.gy
+    const size = lerp(7.2, 8.3, cl((q.open - 0.55) * 2.2))
+    const iris =
+      cir(0, 0, R, dark) +
+      cir(jx * 0.42, jy * 0.36, 11.9, "#e79a2c") +
+      d("M-11 3Q0 15 11 3Q7 13 0 13Q-7 13 -11 3Z", "#ffd071") +
+      `<ellipse cx="${n(jx)}" cy="${n(jy)}" rx="${n(size * 0.86)}" ry="${n(size)}" fill="#1d1415"/>` +
+      cir(jx - size * 0.36, jy - size * 0.36, lerp(1.7, 3.1, cl(q.open)), frost) +
+      cir(jx + 2.6, jy + 3.4, 1.2, light)
+    let shape = '<clipPath id="' + id + '"><circle r="' + R + '"/></clipPath><g clip-path="url(#' + id + ')">' + iris
+    shape += d("M-16 " + n(lid[0] + 3) + "Q0 " + n(lid[1] + 4) + " 16 " + n(lid[2] + 3) + "V-18H-16Z", "#4a2a1888")
+    shape += d("M-16 " + n(lid[0]) + "Q0 " + n(lid[1]) + " 16 " + n(lid[2]) + "V-18H-16Z", "#a99883")
+    shape +=
+      d("M-16 " + n(bottom + 1) + "Q0 " + n(bottom + 4 - 10 * low) + " 16 " + n(bottom + 1) + "V18H-16Z", "#fbecd9") +
+      "</g>"
+    const l = edge(lid[0]),
+      rr = edge(lid[2])
+    shape += stroke(
+      "M" +
+        n(-l) +
+        " " +
+        n(lid[0]) +
+        "Q0 " +
+        n(lid[1]) +
+        " " +
+        n(rr) +
+        " " +
+        n(lid[2]) +
+        "L" +
+        n(rr + 3.4) +
+        " " +
+        n(lid[2] + 1.6 * q.worry - 1.6 * q.squint),
+      dark,
+      4,
+    )
+    if (o < 0.8)
+      shape += stroke(
+        "M-9 " +
+          n(Math.max(-13, lid[0] - 7.5)) +
+          "Q1 " +
+          n(Math.max(-17, lid[1] - 8.5)) +
+          " 11 " +
+          n(Math.max(-11, lid[2] - 7)),
+        "#5d4d45",
+        n(1.8 * cl((0.8 - o) * 4)),
+      )
+    if (low > 0.12)
+      shape += stroke("M-11 " + n(bottom + 1) + "Q0 " + n(bottom + 3 - 9 * low) + " 11 " + n(bottom + 1), dark, 2.4)
+    // Just a soft crease under each eye. He needs a nap, not a doctor.
+    const bag = cl(0.2 + 0.35 * q.worry) * (1 - carved)
+    const pouch =
+      '<g opacity="' +
+      n(bag) +
+      '">' +
+      d("M-11 14Q0 24 12 13Q7 24 -1 23Q-8 22 -11 14Z", "#dcbcae") +
+      stroke("M-8 19Q0 25 9 18", "#a98a7e", 1.8) +
+      "</g>"
+    const lift = 5 * q.brow + 3 * q.cock * (v > 0 ? 2.3 : -0.6),
+      pinch = 6.5 * q.worry
+    const by = -20 - lift
+    const tame =
+      "M-13 " +
+      n(by - pinch + 3) +
+      "Q-2 " +
+      n(by - 4 + 1.5 * q.worry) +
+      " 14 " +
+      n(by + 2 + pinch * 0.45) +
+      "Q0 " +
+      n(by + 2) +
+      " -12 " +
+      n(by - pinch + 8) +
+      "Z"
+    const arch = v > 0 ? 5 * carved : 0
+    const brow = d(
+      morph(
+        tame,
+        `M-17 ${-18 - arch * 0.4}Q3 ${-25 - arch * 1.7} 20 ${-16 - arch * 0.5}Q3 ${-15 - arch * 1.2} -16 ${-9 - arch * 0.4}Z`,
+      ),
+      "#3a2c2b",
+      dark,
+      1.4,
+    )
+    return g(
+      9 + v * 27 + 6.5 * q.yaw + 2 * Math.max(0, -v * q.yaw) * -v,
+      6 + 5 * q.nod,
+      g(0, 0, pouch + shape, v * far, 0, 1) + g(0, 0, brow, v * far, 0, 1),
+    )
+  }
+  // The eyeball mirrors with the face, so the off eye needs its gaze mirrored back.
+  const gazeFix = (v) => {
+    const keep = q.gx
+    if (v < 0) q.gx = -q.gx
+    const s = faceEye(v)
+    q.gx = keep
+    return s
+  }
+
+  // One line, bent by both corners. Pressing the lips makes it buckle, because the grin is still pushing from inside.
+  const lips = () =>
+    g(
+      7,
+      39,
+      d("M-19 0Q-12 -10 -5 -11Q-2 -11 0 -8Q2 -11 5 -11Q12 -10 19 0Q12 14 0 14Q-12 14 -19 0Z", "#d39a89", dark, 3.2) +
+        d("M-13 2Q0 7 13 2Q9 10 0 10Q-9 10 -13 2Z", "#e6b8a6") +
+        stroke("M-18 0Q-8 -2 0 2Q8 -2 18 0", dark, 2.8) +
+        stroke("M-5 7Q0 8.5 5 7", frost, 2.4),
+      Math.max(0, chad),
+      0,
+      carved,
+    )
+  function mouth() {
+    const mx = 7,
+      smile = (q.left + q.right) / 2
+    const at = (u) => {
+      const v = u < 0 ? -1 : 1,
+        w = Math.abs(u),
+        pull = v < 0 ? q.left : q.right
+      const reach = 13 - 3 * q.frown + 13 * pull - 1.5 * q.press + 2 * q.puff
+      const lobe = (2.4 + 6.4 * pull) * (1 - 0.85 * q.frown) * 4 * w * (1 - w) * (1 - 0.8 * q.press)
+      return [
+        mx + v * reach * w,
+        30 +
+          lobe +
+          (8.5 * q.frown * (1 - 0.8 * q.press) - 6.8 * pull) * w ** 1.8 +
+          (2.2 * q.press * sin(u * 7.9 + 0.5) + 0.8 * tense * u) +
+          1.6 * q.press,
+      ]
+    }
+    const pts = Array.from({ length: 25 }, (_, k) => at(k / 12 - 1))
+    let s = stroke("M" + mx + " 25V" + n(at(0)[1]), dark, 3.2)
+    s += stroke("M" + pts.map(pt).join("L"), dark, 3.6)
+    for (const v of [-1, 1]) {
+      const pull = v < 0 ? q.left : q.right,
+        k = cl((pull - 0.4) * 2),
+        c = at(v)
+      if (k > 0)
+        s += stroke(
+          "M" +
+            n(c[0] - 1.5 * v - 2.5 * k * v) +
+            " " +
+            n(c[1] - 3 * k) +
+            "Q" +
+            n(c[0] + 2.5 * v) +
+            " " +
+            n(c[1] - 2.5 * k) +
+            " " +
+            n(c[0] + 3 * v) +
+            " " +
+            n(c[1] + 2.5 * k),
+          dark,
+          n(2.8 * k),
+        )
+    }
+    return (
+      s +
+      stroke(
+        "M" +
+          n(mx - 5) +
+          " " +
+          n(43 + 3 * smile) +
+          "Q" +
+          mx +
+          " " +
+          n(43 - 3 * q.frown + 5 * smile) +
+          " " +
+          n(mx + 5) +
+          " " +
+          n(43 + 3 * smile),
+        "#7d6a62",
+        n(2 * cl(q.frown + q.press + smile)),
+      )
+    )
+  }
+
+  let head = g(
+    -26 - 3 * q.yaw,
+    -32,
+    d(
+      "M34 -4Q-25 -37 -48 15Q-60 45 -89 54Q-77 59 -62 55Q-72 69 -91 73Q-73 80 -47 70L-54 83Q-22 74 -9 44L6 21Z",
+      hair,
+      dark,
+      4,
+    ) +
+      d("M-83 72Q-41 67 -34 24L-25 15Q-23 54 -51 69L-39 68Q-58 76 -83 72", mid) +
+      stroke("M-72 51Q-56 48 -43 19Q-29 -8 -10 -6M-39 70Q-20 57 -17 34", frost, 3),
+    1,
+    (q.tilt - later.tilt) * -1.1 + (q.sink - later.sink) * 0.9 - q.tilt * 0.7 - 5 * q.nod + 7 * step(1),
+  )
+  head +=
+    ear(-1, q.earL, (late.earL - q.earL) * 0.8 + q.earL * 0.16) +
+    ear(1, q.earR, (late.earR - q.earR) * 0.8 + q.earR * 0.2)
+  head += d(
+    "M-65 -3C-64 -39 -34 -56 1 -54Q58 -57 66 -8L74 16L69 15L75 25L62 27Q47 55 4 55Q-38 57 -62 32L-75 28L-67 22L-76 18Z",
+    milk,
+    dark,
+    4.7,
+  )
+  head += g(
+    3.4 * q.yaw,
+    3 * q.nod,
+    d(
+      "M-62 0Q-63 -42 -15 -46L-5 -20Q-18 -12 -26 -1Q-40 4 -47 12L-58 14Z M25 -42Q60 -42 60 -1L57 13L49 9L44 -2L24 -13Z",
+      patch,
+    ),
+  )
+  const fringe = (late.yaw - q.yaw) * 5 + (late.tilt - q.tilt) * 0.45
+  head += g(
+    1.6 * q.yaw,
+    -20 + 1.2 * q.nod,
+    g(
+      0,
+      20,
+      d(
+        "M-64 18Q-84 -6 -61 -42Q-51 -61 -23 -67Q-5 -76 16 -70C44 -71 64 -51 66 -26Q69 -11 57 10L52 -14Q49 -37 30 -35Q14 -34 9 -22Q-13 -40 -32 -28Q-45 -23 -48 -4L-55 15L-58 1Z",
+        hair,
+        dark,
+        4,
+      ) +
+        d(
+          "M-63 7Q-66 -27 -29 -46Q-46 -28 -47 -20Q-29 -41 -8 -37Q-29 -35 -43 -21L-55 7L-57 -9Z M12 -30Q40 -54 54 -23Q45 -41 25 -36Z",
+          mid,
+        ) +
+        d(
+          "M6 -29Q-18 -57 -43 -54Q-20 -66 6 -29M9 -31Q-1 -56 -20 -65Q7 -65 9 -31M14 -35Q18 -55 9 -67Q30 -56 14 -35M22 -40Q42 -54 30 -63Q52 -55 22 -40M-68 -13Q-59 -50 -34 -50Q-57 -38 -68 -13M47 -43L37 -59Q59 -51 60 -24Z",
+          frost,
+        ) +
+        stroke("M-52 -11Q-48 -29 -30 -36M0 -61Q11 -49 10 -33M57 -14Q57 -29 49 -35", ash, 2.4),
+    ),
+    1,
+    fringe * 0.4,
+  )
+  const jaw = morph(
+    "L60 33L55 31Q52 48 35 56L36 52Q27 66 15 67L4 69L-13 65Q-28 60 -32 53L-34 57Q-52 46 -55 33L-62 34",
+    "L71 34L71 58Q69 68 48 71L46 73Q49 99 37 99L4 95L-29 99Q-41 99 -38 73L-40 71Q-62 68 -65 58L-65 34",
+  )
+  const beard = g(
+    2.2 * q.yaw,
+    1.5 * q.nod - 1.5 * q.puff,
+    d("M-61 7Q-47 24 -25 24Q-5 18 6 22Q27 16 38 24Q56 23 62 10" + jaw + "Z", frost) +
+      (carved < 1
+        ? `<g opacity="${n(1 - carved)}">${d("M-60 12Q-56 34 -34 43L-41 36Q-30 42 -16 45L-25 43L-2 63L-22 55L-30 49L-34 52L-51 33L-57 30Z M58 17L53 29L43 38L45 29L32 45L15 56L35 50L48 41Z M-7 46L4 59L13 49L10 63L1 63Z", ash) + stroke("M-24 44L-15 51M-8 51L-3 57M21 48L16 54M31 38L26 42", ash, 2.6)}</g>`
+        : "") +
+      // Planes a sculptor would cut: hollow cheeks, jaw corners, a slab of chin and its cleft.
+      (carved > 0
+        ? `<clipPath id="jaw"><path d="M-61 7L62 10${jaw}Z"/></clipPath><g clip-path="url(#jaw)" opacity="${n(carved)}">${d("M-68 13L-33 31L-25 52L-40 45L-68 40Z M74 13L41 31L33 52L48 45L74 40Z", "#b3b8bc") + d("M-68 47L-43 60L-38 73Q-66 70 -68 56Z M74 47L51 60L46 73Q72 70 74 56Z M-42 74L-27 89L4 86L35 89L50 74L48 102H-40Z", ash) + stroke("M-60 14L-33 31L-27 44M64 14L41 31L35 44", mid, 3.2) + stroke("M-25 68Q-28 74 -24 82M33 68Q36 74 32 82", mid, 2.6) + stroke("M4 74V95", dark, 4)}</g>`
+        : "") +
+      stroke("M62 12" + jaw + "L-61 10", dark, lerp(3.6, 4.4, carved)),
+    1 + 0.045 * q.puff,
+    0,
+    1 + 0.02 * q.puff,
+  )
+  head += beard
+  const fx = 6.5 * q.yaw,
+    fy = 5 * q.nod
+  head += g(
+    36 + fx,
+    1 + fy,
+    d("M5 -33Q-2 -24 -2 -15L-4 -9L1 1L2 -10L1 -17Z M0 19L-1 24L3 29L2 35L6 29L3 23Z", "#a14234") +
+      stroke("M6 -30L2 -19L3 -12M4 25L4 29", "#f8ba9e", 1.5),
+  )
+  head += gazeFix(-1) + gazeFix(1)
+  // Held breath fills the cheeks before the grin gets out.
+  for (const v of [-1, 1]) {
+    const smile = v < 0 ? q.left : q.right,
+      k = Math.max(q.puff, 0.75 * smile)
+    if (k > 0.04)
+      head += g(
+        8 + v * (39 + 3 * q.puff + 3.5 * smile) + fx * 0.9,
+        29 + fy - 4 * smile,
+        cir(0, 0, 11, "#f3ab9b") +
+          stroke("M-9 -6Q0 -13 9 -6", "#b9705f", 2) +
+          (q.puff > 0.3
+            ? stroke("M" + -11 * v + " -5Q" + -14 * v + " 2 " + -9 * v + " 8", dark, n(2.6 * cl((q.puff - 0.3) * 2)))
+            : ""),
+        cl(k * 1.15) * (1 + 0.1 * q.puff),
+        0,
+        cl(k * 1.15) * (0.72 + 0.22 * q.puff),
+      )
+  }
+  head += g(
+    5 + fx * 1.12 - 6.5 * 0,
+    fy * 1.1,
+    d("M0 20Q7 17 14 20Q15 23 7 27Q-1 23 0 20Z", "#955449", dark, 2) +
+      (carved < 1 ? `<g opacity="${n(1 - carved)}">${mouth()}</g>` : "") +
+      (carved > 0 ? lips() : ""),
+    1.06,
+  )
+  for (const side of [-1, 1])
+    head += g(
+      5 + fx * 0.6,
+      fy * 0.5,
+      stroke(
+        "M41 27L68 " + n(21 + 5 * q.frown - 4 * q.right) + "M41 33L64 " + n(36 + 4 * q.frown - 3 * q.right),
+        "#806c60",
+        1.8,
+      ),
+      side,
+      0,
+      1,
+    )
+
+  const neck = spine(3, -104)
+  const headAt = [neck[0] + q.yaw * 2.2 + q.nod * 3.5 + q.sink * 0.28, neck[1] + q.sink * 0.62 - 19 * chad]
+  const chin = 1 - 0.035 * q.nod
+  const headShape = g(
+    ...headAt,
+    g(0, -51 + 5 * Math.max(0, q.nod), head, 0.97, 0, 0.97 * chin),
+    1,
+    q.tilt + 0.7 * sway + 0.25 * breath,
+  )
+  const chain = (late.lean - q.lean) * 1.4 + (later.hip - q.hip) * 1.2 + 2 * sway * 0.6 - q.lean * 0.4
+  const charm = spine(5, -71)
+  charm[1] += 3 + Math.max(0, q.sink * 0.35)
+  let guy = tailShape()
+  const strap = spine(-32, -86)
+  guy += g(strap[0] - 19, strap[1] - 22, sword(true, !planted), 1, -41 + 4 * step(1) - 0.55 * q.lean - 0.35 * q.drop)
+  guy += leg(-1) + leg(1)
+  guy += arms.near[0] + arms.off[0]
+  guy +=
+    d(bend("M-40 -106L27 -103L45 -66L49 -30L20 -23L-3 -35L-24 -24L-52 -31L-46 -66Z"), mail, dark, 5) +
+    d(bend("M-24 -56L-34 -29L-46 -33L-40 -56Z"), "#514d4b") +
+    stroke(bend("M14 -47L22 -29"), "#514d4b", 3) +
+    stroke(bend("M-37 -96L0 -78L31 -60"), dark, 19) +
+    stroke(bend("M-37 -96L0 -78L31 -60"), hide, 12) +
+    g(...spine(-9, -81), r(-8, -8, 16, 16, gold, 2) + r(-5, -5, 10, 10, hide), 1, 27 + q.lean * 0.4)
+  guy +=
+    stroke(bend("M-41 -54L0 -53L40 -54"), dark, 15) +
+    stroke(bend("M-40 -54L0 -53L39 -54"), hide, 8.5) +
+    g(
+      ...spine(6, -53),
+      r(-12, -9, 24, 18, gold, 2) + r(-8, -6, 17, 12, dark, 2) + r(0, -2, 11, 3.4, gold),
+      1,
+      q.lean * 0.2 - q.hip * 0.4,
+    )
+  guy += d(bend("M-27 -114L31 -112L36 -94L3 -86L-31 -94Z"), fur, dark, 4)
+  const front = cast.prop === "sword" && !map
+  if (!front) guy += arms.near[1] + arms.off[1]
+  guy +=
+    arms.near[2] +
+    arms.off[2] +
+    stroke(bend("M-24 -93L-9 -82") + "L" + pt(charm), metal, 3) +
+    stroke(bend("M34 -94L20 -82") + "L" + pt(charm), metal, 3)
+  guy += headShape
+  const jewel = g(
+    charm[0],
+    charm[1] - 10,
+    g(
+      0,
+      12,
+      d("M0 -17L5 -5L16 1L5 6L0 19L-6 5L-16 0L-6 -5Z", has ? gold : metal, dark, 2.5) + cir(0, 0, 4, light),
+      0.73,
+    ),
+    1,
+    chain,
+  )
+  guy += jewel
+  if (front) guy += blade + arms.near[1] + arms.off[1]
+  if (!map) {
+    s += g(x + hipX * 0.5 + q.lean * 0.25, 388, cir(0, 0, 82, "#806536"), 1, 0, 0.115) + g(x, y, guy, big)
+    const gold = "#ffce52",
+      green = "#134e38"
+    if (t >= 2.73 && t < 3.96) {
+      const q = io(2.73, 0.14) - io(3.81, 0.15)
+      const slide = io(3.54, 0.14)
+      const W = 426
+      const key = has ? green : "#502d21"
+      let plate =
+        r(-245, -104, 490, 216, ink, 15) + r(-240, -99, 480, 204, "#cb914e", 12) + r(-235, -94, 470, 194, light, 10)
+      plate += L(0, -34, names[i] + " plugin", 47, ink)
+      plate += r(-W / 2, -10, W, 88, key, 44) + r(-W / 2 + 6, -4, W - 12, 76, has ? "#207153" : "#633f30", 39)
+      const X = -167 + 334 * slide
+      if (t < 3.54) plate += L(30, 47, "Enable", 41, light)
+      if (t > 3.68) plate += L(-26, 47, "Enabled", 41, light)
+      plate += cir(X, 34, 36, ink) + cir(X, 34, 32, gold) + cir(X, 34, 26, has ? green : "#ffdb80")
+      plate += g(
+        X,
+        34,
+        has ? stroke("M-13 0L-4 9L14 -10", light, 6) : stroke("M-9 -11L3 0L-9 11M4 -11L16 0L4 11", ink, 4),
+      )
+      if (t < 3.71)
+        plate += pointer(
+          -39 + 103 * (1 - io(3.12, 0.36)),
+          41 + 78 * (1 - io(3.12, 0.36)),
+          0.79 - 0.17 * sin(PI * p(3.49, 0.15)),
+        )
+      s += '<g opacity="' + q + '">' + r(340, 46, 641, 345, "#2e1b12ad", 12) + g(657, 213, plate, 1) + "</g>"
+    }
+    if (has) {
+      const glow = sin(PI * p(3.62, 0.64))
+      if (glow > 0)
+        s += g(
+          x + charm[0] * big,
+          y + charm[1] * big,
+          cir(0, 0, 34, "#ffdb6655") + burst(0, 0, 1.08, "#fff7ba", 10),
+          glow,
+        )
+      if (t > 4.23) s += g(0, 0, ribbon(61, 32, 231, 60, names[i], green), 1)
+      if (t > 4.23)
+        s += g(
+          280,
+          77,
+          cir(0, 0, 24, ink) + cir(0, 0, 21, gold) + stroke("M-10 0L-3 8L12 -8", green, 5),
+          out(3.62, 0.14),
+        )
+    }
+    if (t > 8.02) s += seal(899, 337, 1.07 * out(8.02, 0.16))
+    const words = [
+      [
+        "AI writes the release notes.",
+        "Bro, it’s dark mode.",
+        "Catch the AI slop before it ships.",
+        "Humanize flags the hype and the dash.",
+        "The agent rewrites the note.",
+        "Dark mode. In Settings. Done.",
+      ],
+      [
+        "The ticket fits on desktop.",
+        "Half the QR code is missing on mobile.",
+        "Test the ticket at phone size.",
+        "QA finds 96px of overflow.",
+        "The agent fixes the layout.",
+        "QA retest passed. Full code visible.",
+      ],
+      [
+        "Find riding boots in size 42.",
+        "The store blocks Playwright.",
+        "Try a different browser driver.",
+        "Zendriver retries in Chrome.",
+        "The product page opens.",
+        "Size 42 is in stock.",
+      ],
+    ][i]
+    const stage = t < 1.55 ? 0 : t < 2.73 ? 1 : t < 3.96 ? 2 : t < 4.53 ? 6 : t < 6.07 ? 3 : t < 7.78 ? 4 : 5
+    const msg = stage === 6 ? names[i] + " plugin enabled" : words[stage]
+    const fill = stage === 5 || stage === 6 ? green : stage === 1 ? rust : ink
+    s +=
+      r(0, 411, 1000, 89, fill) +
+      r(0, 416, 1000, 2, brassColor) +
+      r(0, 491, 1000, 2, brassColor) +
+      L(500, 469, msg, 40, light)
+    for (const u of [32, 968]) s += g(u, 455, d("M-9 0L0 -14L9 0L0 14Z", brassColor))
+    s += r(0, 0, 1000, 500, "url(#grain)")
+  }
+  let camera
+  if (map) {
+    const path = tracks[v],
+      z = 1.025 + 0.09 * u
+    const [a, b] = walks[v](u)
+    const [tx, ty] = path.at(-1),
+      ex = cl(tx / 1000 + 0.11 * (tx > 550 ? 1 : -1)),
+      ey = cl(ty / 500)
+    const ox = -(z - 1) * 1000 * ex,
+      oy = -(z - 1) * 500 * ey
+    const screen = (x, y, shape, scale = 1, angle = 0) => g(ox + x * z, oy + y * z, shape, scale, angle)
+    const gold = "#ffda53",
+      shadow = "#251814",
+      white = "#fff4da"
+    camera = { id: v, x: n(ox), y: n(oy), scale: n(1000 * z) / 1000 }
+    s = ""
+    const road = path.map(([x, y], k) => (k ? "L" : "M") + n(x) + " " + n(y)).join("")
+    const route = stroke(road, "#3520129c", 6) + stroke(road, "#ffda70", 3.7)
+    s += '<g transform="translate(' + n(ox) + " " + n(oy) + ") scale(" + n(1000 * z) / 1000 + ')">' + route + "</g>"
+    const unknown =
+      d(
+        "M-13 -10Q-12 -26 3 -25Q18 -24 16 -11Q16 -4 6 2L4 8H-5V0Q-5 -4 4 -9Q10 -16 2 -17Q-3 -17 -4 -9Z",
+        white,
+        shadow,
+        2.6,
+      ) +
+      cir(0, 17, 6, shadow) +
+      cir(0, 17, 4.2, white)
+    const post =
+      stroke("M0 -20V19M-13 19H13M-17 -11H16L23 -5L17 1H-17Z", shadow, 8) +
+      stroke("M0 -20V19M-13 19H13M-17 -11H16L23 -5L17 1H-17Z", "#84dc9b", 4)
+    const village = d("M-19 15V-4L0 -19L19 -4V15H6V1H-6V15ZM-25 -5L0 -26L25 -5L21 0L0 -17L-21 0Z", white, shadow, 2.5)
+    const boat = d("M-21 8H21L13 17H-12ZM-1 3V-19L-16 3ZM4 -15L17 3H4Z", white, shadow, 2.5)
+    const spots = [
+      [
+        [206, 98],
+        [645, 397],
+        [881, 281],
+        [481, 113],
+        [326, 391],
+      ],
+      [
+        [291, 367],
+        [632, 96],
+        [182, 226],
+        [536, 322],
+        [886, 207],
+      ],
+      [
+        [134, 224],
+        [871, 59],
+        [625, 360],
+        [391, 142],
+        [875, 326],
+      ],
+      [
+        [368, 96],
+        [736, 202],
+        [118, 407],
+        [895, 97],
+        [478, 392],
+      ],
+      [
+        [440, 80],
+        [724, 386],
+        [204, 98],
+        [515, 454],
+        [867, 112],
+      ],
+    ][v]
+    for (let k = 0; k < spots.length; k++) {
+      const [cx, cy] = spots[k],
+        fade = cl((Math.hypot(cx - a, cy - b + 48) - 75) / 45)
+      if (fade > 0)
+        s +=
+          '<g opacity="' +
+          n(fade) +
+          '">' +
+          screen(cx, cy, [unknown, post, unknown, v === 3 ? village : boat, village][k], 0.9) +
+          "</g>"
+    }
+    const marker = d("M-13 -54L13 -54L7 -18H-7Z", gold, shadow, 4) + cir(0, -6, 9, shadow) + cir(0, -6, 6, gold)
+    s += screen(tx, ty - 5, marker, 1.23)
+    const word = label(0, 0, names[i], 37, white)
+    const outln = word.replace("<g ", '<g stroke="#221811" stroke-width="295" stroke-linejoin="round" ')
+    s += screen(tx, ty + 59, outln + word)
+    const dir = path.at(-1)[0] > path[0][0] ? 1 : -1
+    const lift = pace * (1 - Math.cos(2 * gait)) * 1.4
+    s += g(ox + a * z, oy + b * z - 2 - lift, guy, 0.44 * dir, dir * 1.4 * sin(gait) * pace, 0.44)
+  }
+  return {
+    camera,
+    svg: `<svg viewBox="${closeUp ? "7 80 340 330" : "0 0 1000 500"}" width="1000" height="500" xmlns="http://www.w3.org/2000/svg">${s}</svg>`,
+  }
+}

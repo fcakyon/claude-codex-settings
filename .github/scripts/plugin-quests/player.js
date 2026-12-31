@@ -1,0 +1,110 @@
+let queue = [],
+  seed = -1
+function nextSeed() {
+  if (!queue.length) {
+    queue = [0, 1, 2, 3, 4]
+    for (let j = 4; j > 0; j--) {
+      const k = Math.floor(Math.random() * (j + 1))
+      ;[queue[j], queue[k]] = [queue[k], queue[j]]
+    }
+    if (queue[4] === seed) [queue[4], queue[0]] = [queue[0], queue[4]]
+  }
+  return queue.pop()
+}
+seed = nextSeed()
+const box = document.querySelector("article"),
+  buttons = document.querySelectorAll("nav button"),
+  run = document.querySelector("#run"),
+  seek = document.querySelector("input"),
+  out = document.querySelector("output")
+const surface = document.createElement("div")
+box.append(surface)
+let prev = null
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)")
+let playing = !reducedMotion.matches,
+  t = 0,
+  n = 0,
+  last = performance.now()
+const enable = document.createElement("button")
+enable.style.cssText = "position:absolute;left:44%;top:40%;width:43%;height:18%;padding:0;outline-offset:2px"
+box.append(enable)
+enable.onclick = (event) => {
+  event.stopPropagation()
+  playing = !reducedMotion.matches
+  t = playing ? 6.045 : 6.7
+  controls()
+  draw()
+}
+function draw() {
+  const hideEnable = n < 0 || n === 3 || t < 4.45 || t >= 6.04
+  if (hideEnable && document.activeElement === enable) run.focus({ preventScroll: true })
+  enable.hidden = hideEnable
+  if (!enable.hidden) enable.setAttribute("aria-label", "Enable " + buttons[n + 1].textContent + " in the demo")
+  const { camera, svg } =
+    n === 3 ? quest(Math.floor(t / 2) % 3, t % 2, Math.floor(t / 2)) : quest(Math.max(n, 0), t, seed, n < 0)
+  box.style.aspectRatio = n < 0 ? "34/33" : "2"
+  box.style.maxWidth = n < 0 ? "440px" : "100%"
+  box.style.margin = "auto"
+  const current = camera ? world(camera.id) : null
+  if (current !== prev) {
+    prev?.remove()
+    if (current) box.prepend(current)
+    prev = current
+  }
+  if (camera) current.style.transform = `translate(${camera.x / 10}%,${camera.y / 5}%) scale(${camera.scale})`
+  surface.innerHTML = svg
+  seek.value = t
+  out.textContent = t.toFixed(1) + "s"
+}
+function controls() {
+  run.setAttribute("aria-label", playing ? "Pause" : "Play")
+  run.innerHTML =
+    '<svg width="18" height="18" viewBox="0 0 20 20" fill="currentColor"><path d="' +
+    (playing ? "M4 2h4v16H4zM12 2h4v16h-4z" : "M4 2L18 10L4 18Z") +
+    '"/></svg>'
+  buttons.forEach((b, j) => b.setAttribute("aria-pressed", n + 1 === j))
+}
+function select(i) {
+  if (i !== 3) seed = nextSeed()
+  seek.max = i === 3 ? 9.99 : 12.99
+  n = i
+  t = i < 0 ? 2.5 : 0
+  seek.min = i < 0 ? 2.5 : 0
+  playing = !reducedMotion.matches
+  controls()
+  draw()
+}
+buttons.forEach((b, j) => (b.onclick = () => select(j - 1)))
+reducedMotion.onchange = () => {
+  playing = false
+  controls()
+}
+run.onclick = box.onclick = () => {
+  playing = !playing
+  controls()
+}
+seek.oninput = () => {
+  playing = false
+  t = +seek.value
+  controls()
+  draw()
+}
+function tick(now) {
+  if (playing && !document.hidden) {
+    t += Math.min(0.09, (now - last) / 1000)
+    const duration = n < 0 ? 14.1 : n === 3 ? 10 : 13
+    if (t >= duration) select(n)
+    else if (t < 13) draw()
+  }
+  last = now
+  requestAnimationFrame(tick)
+}
+draw()
+controls()
+requestAnimationFrame(tick)
+
+// Prepare the other routes between visits, after the opening walk.
+const prepare = window.requestIdleCallback ?? window.setTimeout
+setTimeout(() => {
+  for (const id of tracks.keys()) prepare(() => world(id))
+}, 2100)
