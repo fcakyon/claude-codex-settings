@@ -37,8 +37,11 @@ export const GET: APIRoute = () => {
   const pluginCatalog = plugins
     .map((plugin) => {
       const installCommands = plugin.installCommands
-        .map(({ tool, command }) => `- ${tool} install: \`${command}\``)
-        .join("\n");
+        .flatMap(({ tool, command, marketplace }) => [
+          ...(marketplace && !plugin.components ? [`- ${tool} marketplace: \`${marketplace}\``] : []),
+          `- ${tool} install: \`${command}\``,
+        ])
+        .join("\n")
       return `## ${plugin.name}
 
 ${plugin.description}
@@ -147,9 +150,9 @@ ${marketplaceLinks()}
 
 ## Installation rules
 
-- Add the Claude Code or OpenAI Codex marketplace once before installing individual plugins.
+- Add the Claude Code or OpenAI Codex marketplace once before installing individual plugins. When a plugin lists its own marketplace, add that one instead.
 - Use only an install command listed for that plugin and tool.
-- Antigravity CLI commands require a local checkout, uv, and agy. The installer packages shared skills and MCP servers for native installation.
+- Antigravity CLI commands that start with \`uv run\` require a local checkout, uv, and agy. The installer packages shared skills and MCP servers for native installation.
 - Some plugins need authentication, CLIs, MCP servers, or other dependencies. Read the plugin source and installation guide before use.
 
 ~~~bash

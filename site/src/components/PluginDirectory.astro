@@ -37,6 +37,9 @@ const initialCommand = initialPlugin[`${defaultTool.id}Command`]
           data-cmd-codex={plugin.codexCommand}
           data-cmd-antigravity={plugin.antigravityCommand}
           data-cmd-cursor={plugin.cursorCommand}
+          data-marketplace-claude={plugin.marketplaces.claude}
+          data-marketplace-codex={plugin.marketplaces.codex}
+          data-marketplace-cursor={plugin.marketplaces.cursor}
           data-search={plugin.search}
         >
           <span class="plugin-number">{String(index + 1).padStart(2, "0")}</span>
@@ -61,7 +64,6 @@ const initialCommand = initialPlugin[`${defaultTool.id}Command`]
             type="button"
             aria-pressed={tool.id === defaultTool.id}
             data-install-tab={tool.id}
-            data-marketplace={tool.marketplace}
           >{tool.label}</button>
         ))}
       </div>
@@ -111,7 +113,7 @@ const initialCommand = initialPlugin[`${defaultTool.id}Command`]
 
     const render = (animate = true) => {
       const label = activeTab.textContent || ""
-      const marketplace = activeTab.dataset.marketplace
+      const marketplace = activeRow.getAttribute(`data-marketplace-${activeTab.dataset.installTab}`)
       const install = activeRow.getAttribute(`data-cmd-${activeTab.dataset.installTab}`)
 
       toolLabel.textContent = label
