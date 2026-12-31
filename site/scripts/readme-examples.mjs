@@ -12,6 +12,7 @@ for (const plugin of Object.keys(plugins)) {
 }
 const tables = new Map()
 const cell = (text) => text.replaceAll("&", "&amp;").replaceAll("\\", "&#92;").replaceAll("|", "&#124;").replaceAll("<", "&lt;")
+  .replace(/(`+)(.+?)\1/g, "<code>$2</code>")
 
 for (const [key, { examples }] of Object.entries(skills)) {
   const [plugin, name] = key.split("/")
