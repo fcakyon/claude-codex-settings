@@ -117,7 +117,7 @@ google-search-console-cli inspect sc-domain:example.com https://example.com/en
 google-search-console-cli sitemaps sc-domain:example.com
 ```
 
-Always pass the exact `siteUrl` returned by `google-search-console-cli sites`. Domain properties (`sc-domain:example.com`) and URL-prefix properties (`https://example.com/`) are distinct resources, and mismatched forms return HTTP 403. Inspect only relevant URLs because URL Inspection has a separate quota. These are Google's recorded index state and sitemap reads. They neither test a live rendered page nor request indexing. Bulk Page Indexing and Links UI reports have no equivalent endpoint in the documented Search Console API. Adding or removing properties or granting service-account access still requires the Search Console web UI.
+Always pass the exact `siteUrl` returned by `google-search-console-cli sites`. Domain properties (`sc-domain:example.com`) and URL-prefix properties (`https://example.com/`) are distinct resources, and mismatched forms return HTTP 403. Inspect only relevant URLs because URL Inspection has a separate quota. These are Google's recorded index state and sitemap reads. They neither test a live rendered page nor request indexing. Bulk Page Indexing and Links UI reports have no equivalent endpoint in the documented Search Console API. Use `site-add` or `site-remove` when the authenticated identity is the account whose property list should change. Those commands do not grant verified ownership or add the property to another account. Use the Search Console web UI to verify ownership when necessary or grant access to a service account.
 
 ### Search Console sitemap writes
 
@@ -142,3 +142,34 @@ r = session.put(f"https://www.googleapis.com/webmasters/v3/sites/{site_url}/site
 print(r.status_code, r.text)
 PY
 ```
+
+## Audit setup and synthetic journeys
+
+Run the read-only audit with Node.js 22 or later and `google-analytics-cli`. Repeat the event and dimension flags as needed. Omit them to check stream mapping and whether the stream has any observations. The audit scopes the report by stream ID, which also covers events sent by Measurement Protocol without a hostname.
+
+```sh
+node <skill-dir>/scripts/audit-ga4.mjs \
+  --property 123456789 --origin https://example.com \
+  --activation playback_start --friction ux_friction --dimension friction_reason
+```
+
+Pass `--trace <file>` by itself for an offline audit. Define expectations for each synthetic step in a JSON array. The example expects a real screen view, then checks that an automatic renewal records neither a viewer attempt nor a new start.
+
+```json
+[
+  {
+    "expectedCounts": {"page_view": 1},
+    "allowedLocations": ["https://example.com/"],
+    "allowedTitles": ["Example"],
+    "events": [{"name": "page_view", "location": "https://example.com/", "title": "Example"}]
+  },
+  {
+    "expectedCounts": {"page_view": 0, "playback_attempt": 0, "playback_start": 0, "playback_renewal": 1},
+    "allowedLocations": ["https://example.com/"],
+    "allowedTitles": ["Example"],
+    "events": [{"name": "playback_renewal", "location": "https://example.com/", "title": "Example"}]
+  }
+]
+```
+
+For direct browser GA4 requests, replace a step’s `events` with `requests`, an array of objects containing the captured `url` and optional form-encoded `body`. The audit decodes the query and each line of a batched body. Use `events` for payloads your app or browser fixture already decoded. Include the location and title on each event when verifying those fields. Checks report step numbers and event names without printing page locations or titles. The script returns 0 for a clear result, 1 for findings, or 2 when inputs or API access prevent the audit.
