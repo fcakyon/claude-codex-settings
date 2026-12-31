@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, extname, relative, resolve } from "node:path";
 import { load } from "js-yaml";
-import catalogSeo from "./catalog-seo.json";
+import catalogSeo from "./catalog"
 import { releaseDownloads } from "./downloads";
 
 export type SiteVariant = "settings" | "plugins";

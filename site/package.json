@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "examples": "node --experimental-strip-types scripts/readme-examples.mjs --write",
+    "prebuild": "node --experimental-strip-types scripts/readme-examples.mjs",
     "test": "node --experimental-strip-types --test scripts/*.test.mjs",
     "build": "npm test && ASTRO_TELEMETRY_DISABLED=1 astro build && node scripts/check-catalog-pages.mjs",
     "dev": "ASTRO_TELEMETRY_DISABLED=1 astro dev",

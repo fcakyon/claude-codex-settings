@@ -1,0 +1,17 @@
+---
+import type { SkillExample } from "../lib/catalog"
+
+interface Props {
+  example: SkillExample
+}
+
+const { example } = Astro.props
+---
+
+<div class="skill-example">
+  <p class="example-prompt"><q>{example.prompt}</q></p>
+  <div class="example-result">
+    <p><b>Result:</b> {example.outcome}</p>
+    {example.demo && <a class="official-link" href={example.demo} aria-label={`Watch demo of “${example.prompt}”`}>Watch demo</a>}
+  </div>
+</div>

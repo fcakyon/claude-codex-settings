@@ -1,4 +1,5 @@
 import type { APIRoute } from "astro";
+import type { SkillExample } from "../lib/catalog"
 import {
   author,
   claudeGuideFile,
@@ -8,6 +9,7 @@ import {
   site,
   sites,
   skills,
+  skillsByPlugin,
   sourceDocuments,
 } from "../lib/content";
 import {
@@ -34,6 +36,9 @@ export const GET: APIRoute = () => {
     ].filter(Boolean);
     return lines.join(", ") || "Plugin manifest only.";
   };
+  const examples = (skill: (typeof skills)[number]) => skill.seo.examples.map((example: SkillExample) =>
+    `- Example prompt for ${skill.name}: “${example.prompt}”\n  Expected result: ${example.outcome}${example.demo ? ` [Watch demo](${example.demo})` : ""}`,
+  ).join("\n")
   const pluginCatalog = plugins
     .map((plugin) => {
       const installCommands = plugin.installCommands
@@ -55,6 +60,7 @@ ${plugin.description}
 - License: ${plugin.license || "See source"}
 - [Source](${plugin.href}): Plugin files and documentation.
 ${installCommands}
+${site.variant === "plugins" ? (skillsByPlugin[plugin.name] ?? []).map(examples).join("\n") : ""}
 `;
     })
     .join("\n");
@@ -120,6 +126,7 @@ ${skills
 
 ${skill.seo.description}
 
+${examples(skill)}
 - [Skill guide](${site.url}${skill.detailUrl})
 ${skill.downloadUrl ? `- [Download ZIP](${skill.downloadUrl})` : `- [Install the plugin](${site.url}/plugins/${skill.plugin}/): A stable skill ZIP has not been published yet.`}
 - [Source](${skill.sourceUrl})

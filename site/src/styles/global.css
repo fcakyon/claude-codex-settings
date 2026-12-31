@@ -291,6 +291,14 @@ button.tree-row:hover { background: var(--surface-hover); }
 .plugin-card-meta { min-height: 47px; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; }
 .skill-card { position: relative; }
 .skill-card strong a::after { content: ""; position: absolute; inset: 0; }
+.plugin-card-description:has(+ .skill-example) { flex: none; }
+.skill-example { display: grid; gap: 6px; font-size: 15px; overflow-wrap: anywhere; }
+.skill-example p { margin: 0; line-height: 1.5; }
+.skill-example .example-prompt { color: var(--text); font-weight: 600; }
+.example-result b { color: var(--text); font-weight: 600; }
+.example-result .official-link { display: inline-block; margin-top: 8px; }
+.skill-card .skill-example { flex: 1; align-content: start; font-size: 14px; }
+.skill-card .example-result .official-link { position: relative; z-index: 1; }
 .card-download { position: relative; z-index: 1; margin-left: auto; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--surface); color: var(--text); font-weight: 600; white-space: nowrap; }
 .tool-icons { display: inline-flex; gap: 9px; color: var(--text); }
 .tool-icons svg { display: block; }
@@ -558,6 +566,9 @@ button.tree-row:hover { background: var(--surface-hover); }
 .hub-empty { padding: 40px 0; text-align: center; }
 
 .skill-trigger { max-width: 860px; margin: 18px 0 0; padding: 22px 26px; border-radius: 16px; background: var(--surface-hover); color: var(--text); font-size: 18px; line-height: 1.6; overflow-wrap: anywhere; }
+.skill-examples { max-width: 900px; margin: 18px 0 0; padding: 0; border-top: 1px solid var(--border); list-style: none; }
+.skill-examples li { padding: 18px 0; border-bottom: 1px solid var(--border); }
+.skill-examples .skill-example { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 32px; font-size: 16px; }
 .skill-sections { max-width: 900px; margin: 18px 0 0; padding: 0; columns: 2 300px; column-gap: 40px; list-style: none; }
 .skill-sections li { padding: 10px 0; border-bottom: 1px solid var(--border); break-inside: avoid; }
 .skill-files { max-width: 900px; margin: 18px 0 0; padding: 0; list-style: none; }
@@ -786,6 +797,7 @@ footer a:hover { color: var(--text); }
   .hub-filters { position: static; }
   .hub-chips { flex-wrap: nowrap; overflow-x: auto; margin-inline: calc(var(--gutter) * -1); padding-inline: var(--gutter); scrollbar-width: none; }
   .hub-chips button { flex: 0 0 auto; }
+  .skill-examples .skill-example { grid-template-columns: minmax(0, 1fr); }
   .skill-trigger { padding: 18px 20px; font-size: 16px; }
   .guide-panel,
   .guide-notes {

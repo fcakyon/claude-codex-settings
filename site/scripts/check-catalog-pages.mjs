@@ -45,6 +45,11 @@ const checkHeadMeta = (tree, label) => {
 const sitemapLocs = (xml, label) => {
   const urls = [...xml.matchAll(/<loc\b[^>]*>([^<]+)<\/loc>/g)].map((match) => new URL(match[1].trim()));
   assert.ok(urls.length > 0, `${label}: sitemap must list at least one <loc>`);
+  if (process.env.GITHUB_ACTIONS && xml.includes("<urlset")) {
+    const dates = [...xml.matchAll(/<lastmod>([0-9]{4}-[0-9]{2}-[0-9]{2})<\/lastmod>/g)]
+    assert.equal(dates.length, urls.length, `${label}: every page needs a Git date in the full-history build`)
+    for (const [, day] of dates) assert.equal(new Date(day).toISOString().slice(0, 10), day)
+  }
   return urls;
 };
 const fileForPath = (pathname) => `${pathname.replace(/^\//, "")}index.html`;
@@ -73,6 +78,15 @@ const sitemapFiles = (
   .sort();
 assert.deepEqual(sitemapFiles, builtFiles, "sitemaps cover every built HTML page");
 
+const catalog = JSON.parse(read(resolve(siteRoot, "src/lib/catalog-seo.json")));
+const reference = read(resolve(output, "llms-full.txt"))
+for (const [key, skill] of Object.entries(catalog.skills)) {
+  for (const { prompt, outcome, demo } of skill.examples) {
+    assert.ok(reference.includes(prompt) && reference.includes(outcome), `${key}: example in llms-full.txt`)
+    if (demo) assert.ok(reference.includes(demo), `${key}: recording in llms-full.txt`)
+  }
+}
+
 if (process.env.SITE_VARIANT === "plugins") {
   for (const file of builtFiles) checkHeadMeta(parseFile(file), file);
   console.log(`Verified ${builtFiles.length} plugins-site pages: metadata bounds, head tags and sitemap parity.`);
@@ -87,7 +101,6 @@ for (const group of ["plugins", "skills"]) {
   const { body } = checkHeadMeta(parseFile(file), file);
   hubs[group] = links(nodes(body));
 }
-const catalog = JSON.parse(read(resolve(siteRoot, "src/lib/catalog-seo.json")));
 const marketplace = JSON.parse(read(resolve(root, ".claude-plugin/marketplace.json")));
 const sourceKeys = { plugins: [], skills: [] };
 const titles = new Set();
@@ -136,12 +149,12 @@ const checkPage = (path, name, group) => {
   }
   const badge = page.find((node) => attr(node, "class") === "download-count");
   assert.match(text(badge), /[\d,]+\s*downloads/, `${path}: GitHub download count`);
-  return links(page);
+  return { links: links(page), copy: text(body) }
 };
 
 for (const plugin of marketplace.plugins) {
   const path = `/plugins/${plugin.name}/`;
-  const pluginLinks = checkPage(path, plugin.name, "plugins");
+  const pluginPage = checkPage(path, plugin.name, "plugins");
   sourceKeys.plugins.push(plugin.name);
   if (typeof plugin.source !== "string") continue;
   const pluginDirectory = resolve(root, plugin.source);
@@ -150,14 +163,20 @@ for (const plugin of marketplace.plugins) {
   for (const entry of skillDirectories.filter((entry) => entry.isDirectory())) {
     if (!readdirSync(resolve(directory, entry.name)).includes("SKILL.md")) continue;
     const skillPath = `${path}skills/${entry.name}/`;
-    const skillLinks = checkPage(skillPath, entry.name, "skills");
+    const skillPage = checkPage(skillPath, entry.name, "skills");
     const key = `${plugin.name}/${entry.name}`;
-    assert.ok(pluginLinks.has(skillPath) && skillLinks.has(path), `${skillPath}: linked to and from parent plugin`);
+    assert.ok(pluginPage.links.has(skillPath) && skillPage.links.has(path), `${skillPath}: linked to and from parent plugin`);
+    for (const [index, { prompt, outcome, demo }] of catalog.skills[key].examples.entries()) {
+      for (const page of index ? [skillPage] : [skillPage, pluginPage]) {
+        assert.ok(page.copy.includes(prompt) && page.copy.includes(outcome), `${key}: rendered example`)
+        if (demo) assert.ok(page.links.has(demo), `${key}: linked recording`)
+      }
+    }
     const related = catalog.skills[key].related;
     assert.ok(related.length > 0 && new Set(related).size === related.length, `${skillPath}: distinct related skills`);
     for (const target of related) {
       assert.ok(catalog.skills[target] && target !== key, `${skillPath}: valid related skill ${target}`);
-      assert.ok(skillLinks.has(`/plugins/${target.replace("/", "/skills/")}/`), `${skillPath}: contextual link to ${target}`);
+      assert.ok(skillPage.links.has(`/plugins/${target.replace("/", "/skills/")}/`), `${skillPath}: contextual link to ${target}`);
     }
     sourceKeys.skills.push(key);
   }

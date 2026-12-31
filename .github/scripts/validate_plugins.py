@@ -483,9 +483,7 @@ def description_errors(where: str, description: str) -> list[str]:
 def validate_marketplace_descriptions() -> list[str]:
     """Fail on weak marketplace descriptions or an over-long README row.
 
-    update-readme.md writes each Claude marketplace row as `<summary><strong>{name}</strong> - {description}</summary>`,
-    so name plus a 3-char separator plus description must stay within 100 chars, which also keeps the plugin page
-    meta description under 160 chars.
+    Count the visible plugin name, separator and description, excluding the catalog link markup.
     """
     errors = []
     claude = load_json(CLAUDE_MARKETPLACE) or {}
