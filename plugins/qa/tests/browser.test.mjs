@@ -417,6 +417,32 @@ test('browser timeouts capture visible controls with secret scrubbing and missin
   }
 });
 
+test('touch reachability swipes the requested pane without moving it into view first', {skip: !process.env.QA_BROWSER_EXECUTABLE}, async () => {
+  const {chromium} = await import('playwright-core');
+  const {emulateTouch} = await import('../scripts/touch.mjs');
+  const {assertScrollReachable} = await import('../scripts/scroll.mjs');
+  const browser = await chromium.launch({executablePath: process.env.QA_BROWSER_EXECUTABLE, args: ['--no-sandbox']});
+  try {
+    const page = await browser.newPage();
+    await emulateTouch(page, {width: 390, height: 650});
+    await page.setContent('<style>body {margin:0} main {height:460px; overflow:auto} button {height:44px}</style>' +
+      '<div style="height:120px"></div><main><button id="first">First</button><div style="height:850px"></div>' +
+      '<button id="last">Last</button></main><button id="reply">Reply</button><div style="height:2000px"></div>');
+    const options = {scroller: 'main', first: '#first', last: '#last', pinned: '#reply', input: 'touch', timeout: 6000};
+    await page.evaluate(() => window.scrollTo(0, 80));
+    await assertScrollReachable(page, options);
+    assert.equal(await page.evaluate(() => window.scrollY), 80, 'the check leaves the page at its original offset');
+    await page.evaluate(() => Object.defineProperty(window.visualViewport, 'height', {value: 160, configurable: true}));
+    await assert.rejects(assertScrollReachable(page, {...options, pinned: undefined}), /center of main into the viewport/);
+    await page.evaluate(() => delete window.visualViewport.height);
+    await page.addStyleTag({content: 'main {overflow-y:hidden}'});
+    await assert.rejects(assertScrollReachable(page, options), /Touch input stopped .*px from the bottom of main/);
+    assert.ok(await page.evaluate(() => window.scrollY > 80), 'the outer page moved while the required pane stayed still');
+  } finally {
+    await browser.close();
+  }
+});
+
 test('long panes need wheel travel and reachable controls in each browser', {skip: !process.env.QA_BROWSER_EXECUTABLE && !process.env.QA_WEBKIT}, async t => {
   const root = await mkdtemp(path.join(tmpdir(), 'qa-scroll-'));
   t.after(() => rm(root, {recursive: true, force: true}));
@@ -424,7 +450,7 @@ test('long panes need wheel travel and reachable controls in each browser', {ski
   await mkdir(dir, {recursive: true});
   await writeFile(path.join(dir, 'config.json'), JSON.stringify({name: 'scroll', browser: {actionDelayMs: 0}}));
   await writeFile(path.join(dir, 'suite.mjs'), `
-    export const cases = ['working', 'clipped', 'locked', 'covered', 'shadow', 'below'].map(id => ({
+    export const cases = ['working', 'clipped', 'locked', 'covered', 'shadow', 'below', 'keyboard'].map(id => ({
       id, surface: 'website', async run(qa) {
         const page = await (await qa.browser()).newPage();
         await page.setViewportSize({width: 390, height: 600});
@@ -440,6 +466,10 @@ test('long panes need wheel travel and reachable controls in each browser', {ski
         if (id === 'clipped') await page.addStyleTag({content: 'body > main{flex:1 0 auto}'});
         if (id === 'locked') await page.addStyleTag({content: '#list{overflow:hidden}'});
         if (id === 'covered') await page.addStyleTag({content: 'main:after{content:"";position:fixed;inset:auto 0 44px;height:44px;background:white}'});
+        if (id === 'keyboard') await page.evaluate(() => {
+          Object.defineProperty(window.visualViewport, 'height', {value: 300});
+          window.visualViewport.dispatchEvent(new Event('resize'));
+        });
         qa.assert.deepEqual(await qa.overflow(page), []);
         await qa.assertScrollReachable(page, {scroller: '#list', first: '#first', last: '#last', pinned: id === 'below' ? undefined : '#reply', timeout: 1500});
         await page.setViewportSize({width: 844, height: 390});
@@ -458,13 +488,14 @@ test('long panes need wheel travel and reachable controls in each browser', {ski
     assert.equal(result.code, 1, result.stdout + result.stderr);
     const report = JSON.parse(await readFile(path.join(output, 'report.json')));
     assert.equal(report.browser?.engine, engine, result.stdout);
-    const [working, clipped, locked, covered, shadow, below] = report.results;
+    const [working, clipped, locked, covered, shadow, below, keyboard] = report.results;
     assert.equal(working.status, 'pass', result.stdout);
     assert.match(clipped.reason, /#reply.*viewport/);
     assert.match(locked.reason, /Wheel input.*#list/);
     assert.match(covered.reason, /#last.*unobstructed/);
     assert.equal(shadow.status, 'pass', result.stdout);
     assert.match(below.reason, /center of #list into the viewport/);
+    assert.match(keyboard.reason, /#reply.*viewport/);
     assert.equal(report.extensionVersion, undefined);
     await stat(path.join(env.QA_STATE_DIR, engine === 'webkit' ? 'session.webkit.json' : 'session.json'));
   }
