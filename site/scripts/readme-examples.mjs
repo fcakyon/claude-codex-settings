@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
+import { cell } from "./readme-cell.mjs"
 import catalog, { demoLink } from "../src/lib/catalog.ts"
 
 const root = resolve(import.meta.dirname, "../..")
@@ -11,8 +12,6 @@ for (const plugin of Object.keys(plugins)) {
   assert.ok(readme.includes(`href="https://claudesettings.com/plugins/${plugin}/"`), `README missing plugin link for ${plugin}`)
 }
 const tables = new Map()
-const cell = (text) => text.replaceAll("&", "&amp;").replaceAll("\\", "&#92;").replaceAll("|", "&#124;").replaceAll("<", "&lt;")
-  .replace(/(`+)(.+?)\1/g, "<code>$2</code>")
 
 for (const [key, { examples }] of Object.entries(skills)) {
   const [plugin, name] = key.split("/")
