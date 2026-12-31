@@ -193,7 +193,7 @@ export const plugins = marketplace.plugins
         ? `${plugin.source.url.replace(/\.git$/, "")}${plugin.source.path ? `/tree/main/${plugin.source.path}` : ""}`
         : undefined;
     const labrat = plugin.name === "labrat"
-    const marketplaces = labrat
+    const marketplaces: Partial<Record<(typeof codingTools)[number]["id"], string>> = labrat
       ? {
           ...defaultMarketplaces,
           codex: "codex plugin marketplace add fcakyon/labrat",
