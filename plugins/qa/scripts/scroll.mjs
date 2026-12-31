@@ -1,40 +1,73 @@
 import assert from 'node:assert/strict';
+import {gestures, touchGesture} from './touch.mjs';
 
-// Playwright clicks can scroll a target into view. Check the undisturbed layout and wheel the pane itself.
-export async function assertScrollReachable(page, {scroller, first, last, pinned, timeout = 3000}, check = assert) {
+// Playwright clicks can scroll a target into view. Check the undisturbed layout and scroll the pane itself.
+export async function assertScrollReachable(page, {scroller, first, last, pinned, input = 'wheel', timeout = 3000}, check = assert) {
   const pane = page.locator(scroller);
   const reachable = async (selector, scope = page) => {
     const {visible, exposed} = await scope.locator(selector).evaluate(el => {
       const box = el.getBoundingClientRect();
       const hit = el.getRootNode().elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      const {offsetTop, offsetLeft, width, height} = window.visualViewport ??
+        {offsetTop: 0, offsetLeft: 0, width: innerWidth, height: innerHeight};
       const visible = el.checkVisibility({opacityProperty: true}) && box.width > 0 && box.height > 0 &&
-        box.top >= -1 && box.bottom <= innerHeight + 1 && box.left >= -1 && box.right <= innerWidth + 1;
+        box.top >= offsetTop - 1 && box.bottom <= offsetTop + height + 1 &&
+        box.left >= offsetLeft - 1 && box.right <= offsetLeft + width + 1;
       return {visible, exposed: el.contains(hit) && !el.closest('[inert]')};
     }, undefined, {timeout});
     check.ok(visible, `Expected ${selector} in the viewport`);
     check.ok(exposed, `Expected ${selector} to be unobstructed`);
   };
+  const center = async () => {
+    const box = await pane.boundingBox({timeout});
+    check.ok(box && box.width && box.height, `Expected a visible scroll pane ${scroller}`);
+    const {left, top, right, bottom} = await page.evaluate(() => {
+      const {offsetLeft, offsetTop, width, height} = window.visualViewport ??
+        {offsetLeft: 0, offsetTop: 0, width: innerWidth, height: innerHeight};
+      return {left: offsetLeft, top: offsetTop, right: offsetLeft + width, bottom: offsetTop + height};
+    });
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    check.ok(x >= left && x < right && y >= top && y < bottom,
+      `Bring the center of ${scroller} into the viewport before testing ${input} input`);
+    return {x, y, top, bottom, paneHeight: box.height};
+  };
   if (pinned) await reachable(pinned);
   const {range, top} = await pane.evaluate(el => ({range: el.scrollHeight - el.clientHeight, top: el.scrollTop}), undefined, {timeout});
   check.ok(range > 1, `Expected overflowing content in ${scroller}`);
   for (const down of top < range / 2 ? [true, false] : [false, true]) {
-    const box = await pane.boundingBox({timeout});
-    check.ok(box && box.width && box.height, `Expected a visible scroll pane ${scroller}`);
-    const {width, height} = await page.evaluate(() => ({width: innerWidth, height: innerHeight}));
-    const x = box.x + box.width / 2;
-    const y = box.y + box.height / 2;
-    check.ok(x >= 0 && x < width && y >= 0 && y < height, `Bring the center of ${scroller} into the viewport before testing wheel input`);
-    await page.mouse.move(x, y);
-    await page.mouse.wheel(0, (down ? 1 : -1) * (range + 1));
-    const el = await pane.elementHandle({timeout});
-    try {
-      await page.waitForFunction(({el, down}) =>
-        down ? el.scrollHeight - el.clientHeight - el.scrollTop <= 1 : el.scrollTop <= 1, {el, down}, {timeout});
-    } catch (error) {
-      if (error.name !== 'TimeoutError') throw error;
-      check.fail(`Wheel input did not reach the ${down ? 'bottom' : 'top'} of ${scroller}`);
-    } finally {
-      await el.dispose();
+    const remaining = () => pane.evaluate((el, down) =>
+      down ? el.scrollHeight - el.clientHeight - el.scrollTop : el.scrollTop, down, {timeout});
+    const edge = down ? 'bottom' : 'top';
+    if (input === 'touch') {
+      const deadline = Date.now() + timeout;
+      let distance = await remaining();
+      while (distance > 1) {
+        const {y, top, bottom, paneHeight} = await center();
+        const room = Math.min(paneHeight / 2, down ? y - top : bottom - y) - 1;
+        check.ok(room >= 24, `Expected room to swipe inside ${scroller}`);
+        check.ok(Date.now() < deadline, `Touch input did not reach the ${edge} of ${scroller}`);
+        const steps = (down ? gestures.swipeUp : gestures.swipeDown).map(([dx, dy, wait]) =>
+          [dx, dy * Math.min(room, 180) / 100, wait]);
+        await touchGesture(page, scroller, steps, {scrollIntoView: false, timeout});
+        const next = await remaining();
+        check.ok(next < distance, `Touch input stopped ${Math.round(next)}px from the ${edge} of ${scroller}`);
+        distance = next;
+      }
+    } else {
+      const {x, y} = await center();
+      await page.mouse.move(x, y);
+      await page.mouse.wheel(0, (down ? 1 : -1) * (range + 1));
+      const el = await pane.elementHandle({timeout});
+      try {
+        await page.waitForFunction(({el, down}) =>
+          down ? el.scrollHeight - el.clientHeight - el.scrollTop <= 1 : el.scrollTop <= 1, {el, down}, {timeout});
+      } catch (error) {
+        if (error.name !== 'TimeoutError') throw error;
+        check.fail(`Wheel input did not reach the ${down ? 'bottom' : 'top'} of ${scroller}`);
+      } finally {
+        await el.dispose();
+      }
     }
     await reachable(down ? last : first, pane);
     if (pinned) await reachable(pinned);

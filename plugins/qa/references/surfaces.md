@@ -102,7 +102,7 @@ for (const [width, height] of [[1280, 720], [390, 664], [844, 390]]) {
 }
 ```
 
-Run the same isolated journey twice with `project-qa run --filter history.scroll --browser chromium` and `--browser webkit`. Inspect the engine in each report. Use a fresh fixture for each run when the journey writes data. Keep Chromium CDP touch gestures (`qa.emulateTouch`) in separate cases from WebKit sheet and form geometry checks so WebKit runs do not fail on CDP touch setup. Check a touch swipe separately in Chromium and repeat device-specific keyboard or momentum issues on the affected device. After enlarging a window with an open phone sheet, type into the composer to catch a leftover inert background.
+Run the same isolated journey twice with `project-qa run --filter history.scroll --browser chromium` and `--browser webkit`. Inspect the engine in each report. Use a fresh fixture for each run when the journey writes data. Keep Chromium CDP touch gestures (`qa.emulateTouch`) in separate cases from WebKit sheet and form geometry checks so WebKit runs do not fail on CDP touch setup. Use `input: "touch"` with the same endpoint selectors in Chromium. The check fails if an ancestor moves while the intended pane stays put. For a composer, shrink and offset the visual viewport in the fixture and use the composer or Send button as `pinned`. Repeat keyboard and momentum issues on the affected device. After enlarging a window with an open phone sheet, type into the composer to catch a leftover inert background.
 
 Then check that the page holds still once the reader stops:
 

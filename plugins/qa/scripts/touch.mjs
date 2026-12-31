@@ -40,16 +40,18 @@ export async function emulateTouch(page, {width = 390, height = 844} = {}) {
   }
 }
 
-export async function touchGesture(page, selector, steps, {observe = () => null, settle = 250, timeout = 5000} = {}) {
+export async function touchGesture(page, selector, steps, {observe = () => null, settle = 250, timeout = 5000, scrollIntoView = true} = {}) {
   const target = page.locator(selector);
-  await target.evaluate(element => {
-    element.scrollIntoView({block: 'center', behavior: 'instant'});
+  await target.evaluate((element, scrollIntoView) => {
+    if (scrollIntoView) element.scrollIntoView({block: 'center', behavior: 'instant'});
     const events = new Set();
-    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) element.addEventListener(type, event => events.add(event.type), true);
+    const listeners = new AbortController();
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) element.addEventListener(type, event => events.add(event.type), {capture: true, signal: listeners.signal});
     const start = [];
     for (let node = element; node; node = node.assignedSlot || node.parentElement || node.getRootNode().host) start.push([node, node.scrollLeft, node.scrollTop]);
-    window.__qaTouch = {events, start};
-  });
+    window.__qaTouch?.listeners.abort();
+    window.__qaTouch = {events, start, listeners};
+  }, scrollIntoView);
   const box = await target.boundingBox();
   const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
   // A tap that loads a new document drops the marker set above, so the sample then names the new address.
@@ -81,5 +83,11 @@ export async function touchGesture(page, selector, steps, {observe = () => null,
     await send('touchEnd', []);
     await page.waitForTimeout(settle);
     return {during, after: await sample()};
-  } finally { await cdp.detach(); }
+  } finally {
+    await page.evaluate(() => {
+      window.__qaTouch?.listeners.abort();
+      delete window.__qaTouch;
+    }).catch(() => {});
+    await cdp.detach();
+  }
 }
