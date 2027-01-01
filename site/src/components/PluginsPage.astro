@@ -14,14 +14,7 @@ const copy = translations[locale].plugins
 ---
 
 <section class="plugins-hero">
-  <div class="plugins-intro">
-    <h1>{copy.hero.title}</h1>
-    <p>{copy.hero.description}</p>
-    <div class="hero-links">
-      <DownloadCount count={downloadStats.total} {locale} />
-      <a class="download-count" href={`${sites.settings.url}/skills/`} hreflang="en"><Icon name="download" size={17} />{copy.hero.skillZips}</a>
-    </div>
-  </div>
+  <h1>{copy.hero.title}</h1>
   <PluginDirectory locale={locale} />
 </section>
 
@@ -32,8 +25,22 @@ const copy = translations[locale].plugins
       <div><Icon name={icon} size={26} /><strong>{label}</strong><span>{copy.compatibility.tools[index]}</span></div>
     ))}
   </div>
+  <div class="hero-links">
+    <DownloadCount count={downloadStats.total} {locale} />
+    <a class="download-count" href={`${sites.settings.url}/skills/`} hreflang="en"><Icon name="download" size={17} />{copy.hero.skillZips}</a>
+  </div>
 </section>
 
 <style>
-  .hero-links { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+  .plugins-hero { padding-block: 40px 64px; }
+  .plugins-hero h1 { margin-bottom: 20px; font-size: clamp(30px, 3.2vw, 44px); line-height: 1.1; letter-spacing: -.035em; }
+  .compatibility h2 { margin-bottom: 28px; font-size: clamp(26px, 2.6vw, 34px); letter-spacing: -.03em; }
+  .hero-links { gap: 8px; margin-top: 28px; }
+  @media (max-width: 760px) {
+    .plugins-hero { padding-block: 28px 48px; }
+    .plugins-hero h1 { margin-bottom: 16px; }
+  }
+  @media (any-pointer: coarse) {
+    .hero-links > :global(.download-count) { min-height: 44px; }
+  }
 </style>

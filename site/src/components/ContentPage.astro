@@ -5,6 +5,7 @@ import CatalogHub from "./CatalogHub.astro"
 import PluginPage from "./PluginPage.astro"
 import Icon from "./Icon.astro"
 import DownloadCount from "./DownloadCount.astro"
+import QuestDemo from "./QuestDemo.astro"
 import SkillExample from "./SkillExample.astro"
 import SourceFile from "./SourceFile.astro"
 import Layout from "../layouts/Layout.astro"
@@ -22,6 +23,7 @@ import {
   skillByKey,
   type ContentPage,
 } from "../lib/content"
+import { questByPlugin } from "../lib/catalog"
 
 interface Props {
   page: ContentPage
@@ -221,6 +223,7 @@ if (hubItems.length) {
   })
 }
 const structuredData = { "@context": "https://schema.org", "@graph": graph }
+const quest = skill && questByPlugin.get(skill.plugin)
 const relatedSkills = skill?.seo.related.map((key) => {
   const related = skillByKey.get(key)
   if (!related) throw new Error(`Unknown related skill: ${key}`)
@@ -249,6 +252,7 @@ const claudeFile = page.kind === "claudeGuide" ? claudeGuideFile : undefined
           <h2>Install {skill.name}</h2>
           <InstallGuide {skill} />
         </aside>
+        {quest?.skill === skill.name && <QuestDemo {quest} description={skill.seo.description} />}
       </header>
     ) : (
       <header class="content-hero">

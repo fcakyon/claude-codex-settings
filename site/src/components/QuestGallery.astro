@@ -1,0 +1,151 @@
+---
+import type { Locale } from "../lib/i18n"
+import { quests } from "../lib/catalog"
+
+interface Props {
+  locale: Locale
+}
+
+const { locale } = Astro.props
+const copy = {
+  en: { title: "See what changes with a plugin", install: "Install" },
+  "zh-CN": { title: "看看插件带来的改变", install: "安装" },
+}[locale]
+const initial = quests[0]
+---
+
+<div class="quest-gallery" data-quest-gallery>
+  <div class="quest-layout">
+    <div class="quest-menu">
+      <h2>{copy.title}</h2>
+      <div class="quest-tabs" role="tablist" aria-label={copy.title}>
+        {quests.map((quest, index) => (
+          <button
+            id={`quest-tab-${quest.plugin}`}
+            type="button"
+            role="tab"
+            aria-selected={index === 0 ? "true" : "false"}
+            aria-controls="quest-panel"
+            tabindex={index === 0 ? 0 : -1}
+            data-src={quest.src}
+            data-poster={quest.poster}
+            data-title={quest.description}
+            data-transcript={quest.transcript}
+            data-href={`/plugins/${quest.plugin}/`}
+          >{quest.plugin}</button>
+        ))}
+      </div>
+    </div>
+    <div class="quest-stage" id="quest-panel" role="tabpanel" aria-labelledby={`quest-tab-${initial.plugin}`}>
+      <video src={initial.src} poster={initial.poster} aria-label={initial.description} aria-description={initial.transcript} width="960" height="480" controls muted playsinline loop preload="none"></video>
+      <div class="quest-caption">
+        <p data-quest-title>{initial.description}</p>
+        <a href={`/plugins/${initial.plugin}/`} hreflang="en" data-quest-link>{copy.install} <span data-quest-plugin>{initial.plugin}</span></a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  .quest-gallery { min-width: 0; container-type: inline-size; }
+  .quest-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .quest-menu { min-width: 0; }
+  .quest-menu h2 { margin-bottom: 24px; }
+  .quest-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .quest-tabs button { min-height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--muted); font: 600 13px var(--mono); text-align: left; white-space: nowrap; cursor: pointer; transition: background 160ms ease, border-color 160ms ease, color 160ms ease; }
+  .quest-tabs button:hover { border-color: var(--border-strong); color: var(--text); }
+  .quest-tabs button[aria-selected="true"] { border-color: var(--accent); background: var(--surface-hover); color: var(--text); }
+  .quest-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .quest-stage { min-width: 0; }
+  video { display: block; width: 100%; height: auto; aspect-ratio: 2; border: 1px solid var(--border-strong); border-radius: 16px; background: #0b0c0e; box-shadow: var(--shadow); }
+  .quest-caption { display: flex; align-items: baseline; justify-content: space-between; gap: 8px 24px; margin-top: 14px; }
+  .quest-caption p { margin: 0; color: var(--text); font-size: 16px; text-align: left; }
+  .quest-caption a { flex: 0 0 auto; color: var(--text); font-size: 15px; font-weight: 600; text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 5px; }
+  .quest-caption a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+
+  @container (min-width: 900px) {
+    .quest-layout { grid-template-columns: minmax(220px, 290px) minmax(0, 1fr); gap: clamp(32px, 4cqi, 56px); align-items: center; }
+    .quest-tabs { flex-direction: column; flex-wrap: nowrap; }
+    .quest-tabs button { min-height: 44px; padding-inline: 14px; border-color: transparent; background: transparent; font-size: 15px; }
+    .quest-tabs button:hover { border-color: var(--border); }
+  }
+  @media (max-width: 760px) {
+    .quest-tabs { flex-wrap: nowrap; margin-inline: calc(var(--gutter) * -1); padding-inline: var(--gutter); scroll-padding-inline: var(--gutter); overflow-x: auto; scrollbar-width: none; }
+    .quest-tabs button { flex: 0 0 auto; padding-inline: 14px; }
+    .quest-caption { flex-wrap: wrap; }
+  }
+  @media (any-pointer: coarse) {
+    .quest-tabs button { min-height: 44px; }
+    .quest-caption a { padding-block: 10px; }
+  }
+</style>
+
+<script>
+  const gallery = document.querySelector<HTMLElement>("[data-quest-gallery]")
+
+  if (gallery) {
+    const video = gallery.querySelector("video")!
+    const panel = gallery.querySelector<HTMLElement>("[role=tabpanel]")!
+    const title = gallery.querySelector<HTMLElement>("[data-quest-title]")!
+    const link = gallery.querySelector<HTMLAnchorElement>("[data-quest-link]")!
+    const plugin = gallery.querySelector<HTMLElement>("[data-quest-plugin]")!
+    const tabs = [...gallery.querySelectorAll<HTMLElement>("[role=tab]")]
+    const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)")
+    let visible = false
+    let pausedByVisitor = false
+
+    // play() rejects when a tab change or scroll interrupts it.
+    const play = () => {
+      if (visible && !pausedByVisitor && !reducedMotion.matches) video.play().catch(() => {})
+    }
+    const select = (tab: HTMLElement) => {
+      if (tab.getAttribute("aria-selected") === "true") return
+      for (const item of tabs) {
+        item.setAttribute("aria-selected", String(item === tab))
+        item.tabIndex = item === tab ? 0 : -1
+      }
+      const { src, poster, title: name, href } = tab.dataset
+      panel.setAttribute("aria-labelledby", tab.id)
+      video.poster = poster!
+      video.src = src!
+      video.setAttribute("aria-label", name!)
+      video.setAttribute("aria-description", tab.dataset.transcript!)
+      title.textContent = name!
+      link.href = href!
+      plugin.textContent = tab.textContent
+      tab.scrollIntoView({ block: "nearest", inline: "nearest" })
+      play()
+    }
+
+    tabs.forEach((tab, index) => {
+      tab.addEventListener("click", () => select(tab))
+      tab.addEventListener("keydown", (event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey) return
+        const next = {
+          ArrowRight: index + 1,
+          ArrowDown: index + 1,
+          ArrowLeft: index - 1,
+          ArrowUp: index - 1,
+          Home: 0,
+          End: tabs.length - 1,
+        }[event.key]
+        if (next === undefined) return
+        event.preventDefault()
+        const target = tabs[(next + tabs.length) % tabs.length]
+        target.focus()
+        select(target)
+      })
+    })
+    video.addEventListener("pause", () => { if (visible && !reducedMotion.matches) pausedByVisitor = true })
+    video.addEventListener("play", () => { pausedByVisitor = false })
+    reducedMotion.addEventListener("change", () => {
+      if (reducedMotion.matches) video.pause()
+      else play()
+    })
+    new IntersectionObserver(([entry]) => {
+      visible = entry.intersectionRatio >= 0.5
+      if (visible) play()
+      else video.pause()
+    }, { threshold: 0.5 }).observe(video)
+  }
+</script>

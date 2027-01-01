@@ -1,0 +1,27 @@
+---
+import type { quests } from "../lib/catalog"
+
+interface Props {
+  quest: (typeof quests)[number]
+  description: string
+}
+
+const { quest, description } = Astro.props
+---
+
+<figure class="quest-demo">
+  <video src={quest.src} poster={quest.poster} aria-label={description} aria-description={quest.transcript} width="960" height="480" controls muted playsinline preload="none"></video>
+</figure>
+
+<style>
+  .quest-demo { min-width: 0; margin: 0; }
+  video { display: block; width: 100%; height: auto; aspect-ratio: 2; border: 1px solid var(--border-strong); border-radius: 16px; background: var(--terminal); box-shadow: var(--lift); }
+
+  /* Beside the install panel on wide screens, below it on phones. */
+  :global(.catalog-hero:has(> .quest-demo)) { row-gap: 28px; }
+  @media (min-width: 1101px) {
+    :global(.catalog-hero:has(> .quest-demo)) { grid-template-rows: auto 1fr; }
+    :global(.catalog-hero:has(> .quest-demo) > .catalog-install) { grid-column: 2; grid-row: 1 / span 2; }
+    .quest-demo { grid-column: 1; grid-row: 2; }
+  }
+</style>

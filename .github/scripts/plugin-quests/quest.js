@@ -1,3 +1,4 @@
+const names = ["Humanize", "QA", "Zendriver", "Simplify", "Code Review", "GitHub Dev", "Capture"]
 const quest = (i, time, v, closeUp = false) => {
   const base = time - 1.5
   const t = time < 2 ? 1.12 : base < 2.73 ? base : base < 6.33 ? 2.73 + ((base - 2.73) * 1.6) / 3.6 : base - 2
@@ -78,7 +79,6 @@ const quest = (i, time, v, closeUp = false) => {
       ? `<circle cx="${x}" cy="${y}" r="${n(65 * u)}" stroke="${c}" stroke-width="${n(10 - 10 * u)}" fill="none"/>`
       : ""
   const stroke = (s, c, w) => d(s, "none", c, w)
-  const names = ["Humanize", "QA", "Zendriver"]
   const ink = "#442715",
     paper = "#ebd39e",
     light = "#fff1c6",
@@ -102,7 +102,7 @@ const quest = (i, time, v, closeUp = false) => {
     d("M-23 -49L0 -90L22 -49Z", rust, ink, 3) +
     r(-5, -38, 8, 17, ink, 3) +
     d("M1 -100L32 -94L1 -86Z", rust, ink, 1.6)
-  const keep =
+  const keep = () =>
     g(-32, -23, tower, 0.8) +
     g(10, -29, tower, 1.1) +
     g(43, -5, tower, 0.76) +
@@ -150,10 +150,13 @@ const quest = (i, time, v, closeUp = false) => {
         r(0, 0, w, h, ink, 3) +
         r(3, 3, w - 6, h - 6, c, 3) +
         stroke("M8 8H" + (w - 8) + "M8 " + (h - 8) + "H" + (w - 8), brassColor, 1.6) +
-        L(w / 2, h / 2 + 12, v, 34, light),
+        // Long names shift left so the check badge never covers them.
+        (width(v, 34) > 160
+          ? label(101, h / 2 + 12, v, 34, light, "middle", false, 176)
+          : L(w / 2, h / 2 + 12, v, 34, light)),
     )
   const brassColor = "#eab358"
-  const mill =
+  const mill = () =>
     g(-42, -5, tower, 0.7) +
     d("M-28 6L-16 -75L24 -75L41 6Z", light, ink, 3) +
     d("M-27 -74L4 -109L37 -74Z", rust, ink, 3) +
@@ -176,7 +179,7 @@ const quest = (i, time, v, closeUp = false) => {
       1,
       20 + (map ? phase : time / 3) * 80,
     )
-  const beacon =
+  const beacon = () =>
     d("M-63 3L-49 -13L-25 -24H37L64 3Z", "#b18a56", ink, 3) +
     d("M-25 -12L-13 -85H13L25 -12Z", light, ink, 3) +
     d("M-18 -59L16 -78L20 -53L-21 -32Z", rust, ink, 2) +
@@ -188,15 +191,49 @@ const quest = (i, time, v, closeUp = false) => {
       ink,
       2,
     )
-  const site = [mill, keep, beacon][i]
+  const forge = () =>
+    r(22, -92, 20, 60, "#b18a56") +
+    stroke("M22 -40V-92H42V-34M18 -94H46", ink, 3) +
+    d("M-48 5V-36H48V5Z", light, ink, 3) +
+    d("M-60 -33L-36 -72H36L60 -33Z", rust, ink, 3) +
+    d("M-32 5V-12Q-17 -30 -2 -12V5Z", ink) +
+    d("M-25 5Q-24 -8 -16 -14Q-10 -5 -9 5Z", Y) +
+    d("M12 -18H43Q40 -9 31 -8V0H38V5H17V0H24V-8Q16 -9 12 -18Z", "#6d6a66", ink, 2) +
+    stroke("M-66 6H66M-38 -52H30M-46 -43H42M32 -102Q24 -112 34 -120T32 -138", ink, 2)
+  const dome = () =>
+    d("M-44 5V-42H44V5Z", light, ink, 3) +
+    d("M-50 -42Q-46 -96 0 -98Q46 -96 50 -42Z", sea, ink, 3) +
+    d("M-2 -97L20 -93L34 -42H8Z", ink) +
+    g(18, -66, r(-12, -9, 62, 18, ink, 3) + r(-9, -6, 56, 12, Y, 2) + r(44, -12, 9, 24, ink, 2), 1, -34) +
+    d("M-10 5V-14Q0 -28 10 -14V5Z", ink) +
+    stroke("M-62 6H62M-46 14H32M-34 -26H-22M22 -26H34M-38 -58Q-32 -80 -14 -87", ink, 2)
+  const gatehouse = () =>
+    g(-42, -2, tower, 0.95) +
+    g(42, -2, tower, 0.95) +
+    d("M-30 5V-56H-19V-47H-8V-56H8V-47H19V-56H30V5Z", light, ink, 3) +
+    d("M-19 5V-18Q0 -42 19 -18V5Z", ink) +
+    stroke("M-10 5V-25M0 5V-29M10 5V-25M-18 -14H18M-18 -4H18", "#c49a5c", 2.4) +
+    stroke("M-68 7H68M-44 15H30", ink, 2)
+  const pavilion = () =>
+    d("M-58 5L-48 -46H48L58 5Z", light, ink, 3) +
+    d("M-36 5L-30 -46H-10L-12 5ZM12 5L10 -46H30L36 5Z", rust) +
+    d(
+      "M-62 -42L0 -98L62 -42Q50 -30 41 -42Q31 -30 21 -42Q10 -30 0 -42Q-10 -30 -21 -42Q-31 -30 -41 -42Q-50 -30 -62 -42Z",
+      Y,
+      ink,
+      3,
+    ) +
+    d("M-10 5L0 -26L10 5Z", ink) +
+    stroke("M0 -98V-122M-68 6H68M-40 14H34", ink, 3) +
+    d("M1 -123L30 -115L1 -107Z", rust, ink, 1.6)
+  const site = [mill, keep, beacon, forge, dome, gatehouse, pavilion][i]
   let s = defs + r(0, 0, 1000, 500, "url(#parch)")
-  const road = 354
   if (!map) {
     const drift = 22 * sin(time * 0.41)
     s += cir(187, 159, 90, "#fff1be") + cir(187, 159, 83, "#f8e3a8")
     for (let j = 0; j < 9; j++) s += g(j * 147 - 51 - drift, 124 + 37 * sin(8 * j), peak, 1.03 + 0.33 * sin(j))
     s += d("M-10 202Q170 96 369 202T1005 132V460H-10Z", "#b2ae79", ink, 2)
-    s += g(274 - drift, 210, site, 0.95)
+    s += g(274 - drift, 210, site(), 0.95)
     s += d("M-10 301Q175 154 473 238T1008 200V454H-10Z", "#97a475", ink, 2)
     for (let j = 0; j < 18; j++) s += g(7 + j * 65 - drift, 262 + 48 * sin(j * 2), tree, 1.4 + 0.4 * sin(j * 23))
     s +=
@@ -239,6 +276,10 @@ const quest = (i, time, v, closeUp = false) => {
           "Release notes",
           t < 1.48 ? "Festival ticket" : "Mobile · 390 px",
           equipped ? "Zendriver · Chrome" : "Playwright · Chrome",
+          "One price, three pages",
+          "Free shipping from 50",
+          "Commit message",
+          "Pull request",
         ][i],
         37,
         rust,
@@ -255,7 +296,239 @@ const quest = (i, time, v, closeUp = false) => {
           cir(-22, 0, 6, Y) +
           cir(630, 0, 6, Y),
       )
-    if (i === 0) {
+    const tick = (x, y, at) => g(x, y, cir(0, 0, 31, P) + stroke("M-16 0L-4 12L17 -12", B, 8), pop(at, 0.32))
+    const stamp = (x, y, str, w, at, c = rust, a = -5) =>
+      g(
+        x,
+        y,
+        r(-w / 2, -28, w, 56, c, 4) + r(4 - w / 2, -24, w - 8, 48, light, 2) + L(0, 11, str, 33, c),
+        out(at, 0.18),
+        a,
+      )
+    const query = (x, y, k) =>
+      g(x, y, stroke("M-13 -14Q-12 -29 2 -29Q17 -28 16 -14Q15 -5 1 1V9", R, 9) + cir(1, 25, 6, R), k)
+    const blank = (x, y, w, h) =>
+      `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="#f3dcb0" stroke="${R}" stroke-width="4" stroke-dasharray="13 10"/>`
+    if (i === 3) {
+      const z = io(6.12, 0.85),
+        mix = (a, b) => a + (b - a) * z,
+        code = r(-74, -33, 148, 66, K, 5) + stroke("M-60 -18H-8M-46 -3H34M-46 12H14", B, 6) + stroke("M4 -18H48", A, 6)
+      if (z > 0) u += stroke("M112 172V218H200M496 172V218H408M304 172V190", P, 6 * z)
+      for (const [j, page] of ["Cart", "Email", "Receipt"].entries()) {
+        const at = 0.3 + 0.24 * j
+        u += g(
+          112 + 192 * j,
+          76,
+          r(-88, 0, 176, mix(168, 98), ink, 8) +
+            r(-85, 3, 170, mix(162, 92), paper, 6) +
+            label(0, 33, page, 31) +
+            g(
+              0,
+              mix(139, 68),
+              d("M-60 0L-42 -21H60V21H-42Z", Y, ink, 3) + cir(-43, 0, 4, ink) + label(8, 11, "12.50", 32),
+            ),
+          pop(at, 0.3),
+        )
+        if (t > 6.95) continue
+        const twin = out(1.5 + 0.12 * j, 0.2) * (1 - z)
+        u += g(
+          mix(112 + 192 * j, 304),
+          mix(154, 218),
+          (twin ? r(-74 - 6 * twin, -33 - 6 * twin, 148 + 12 * twin, 66 + 12 * twin, R, 8) : "") + code,
+          pop(at + 0.12, 0.3),
+        )
+        if (j && t > 1.62 && t < 6.2) u += stamp(112 + 192 * j, 156, "COPY", 124, 1.62 + 0.14 * j)
+      }
+      if (z > 0.8)
+        u += g(
+          304,
+          218,
+          r(-106, -28, 212, 56, ink, 8) + r(-103, -25, 206, 50, P, 6) + label(0, 11, "One helper", 34, B),
+          pop(6.82, 0.3),
+        )
+      if (t > 4.53 && t < 6.1)
+        for (const [j, angle] of ["Reuse", "Simplification", "Efficiency", "Altitude"].entries()) {
+          const x = [80, 221, 380, 512][j],
+            hit = j === 0 && t > 5.1
+          u += g(
+            x,
+            268,
+            r(-[42, 85, 60, 58][j], -20, [84, 170, 120, 116][j], 40, hit ? R : ink, 20) + label(0, 8, angle, 24, light),
+            pop(4.53 + 0.06 * j, 0.25),
+          )
+        }
+      else u += label(304, 281, Math.round(mix(54, 21)) + " new lines", 33, z > 0.5 ? P : t > 1.55 ? R : K)
+    } else if (i === 4) {
+      const fixed = io(6.2, 0.35),
+        found = t > 5.05,
+        signX = 74 + width("if total ", 50) + 24
+      u += r(22, 76, 564, 76, K, 7) + r(22, 76, 38, 76, P, 7) + stroke("M41 104V124M31 114H51", B, 5)
+      if (found) u += r(signX - 25, 84, 50, 60, fixed > 0.5 ? P : R, 6)
+      u +=
+        label(74, 131, "if total", 50, B, "start") +
+        g(signX, 114 - 6 * fixed, stroke("M-12 -13L13 0L-12 13", A, 6)) +
+        (fixed ? stroke("M" + (signX - 12) + " 133H" + n(signX - 12 + 25 * fixed), A, 6) : "") +
+        label(signX + 38, 131, "50", 50, B, "start")
+      for (const [j, sum] of ["49", "50", "51"].entries()) {
+        const edge = j === 1,
+          free = j === 2 || (edge && t > 6.85),
+          wrong = edge && t > 1.5 && !free
+        const face =
+          (wrong ? r(-62, -45, 124, 130, "#f0a68c", 8) : "") +
+          r(-48, -37, 96, 76, ink, 5) +
+          r(-45, -34, 90, 70, "#c98f52", 3) +
+          r(-45, -34, 90, 13, "#dcaa64", 3) +
+          r(-8, -34, 16, 13, rust) +
+          r(-32, -15, 64, 43, light, 3) +
+          label(0, 19, sum, 40) +
+          label(0, 74, free ? "free" : "pays 5", 35, wrong ? R : free ? P : K)
+        u += g(112 + 168 * j, 201, face, pop(edge ? 0.85 : 0.35 + 0.2 * j, 0.3))
+        if (edge && free) u += burst(344, 172, sin(PI * p(6.85, 0.5)), Y, 12)
+      }
+      if (t > 5.1 && t < 6.2) u += stamp(474, 114, "Confirmed", 186, 5.1, rust, -4)
+      if (t > 6.55) u += stamp(474, 114, "Fixed", 130, 6.55, P, -4)
+      if (t > 4.3 && t < 6.1) {
+        const go = io(4.4, 0.6)
+        u += g(
+          90 + (signX - 90) * go,
+          114 - 14 * sin(PI * go),
+          stroke("M27 27L58 58", K, 19) +
+            stroke("M29 29L57 57", Y, 10) +
+            '<circle r="36" fill="#fff6d52e" stroke="' +
+            K +
+            '" stroke-width="12"/><circle r="36" fill="none" stroke="' +
+            Y +
+            '" stroke-width="5"/>',
+          pop(4.3, 0.25) * (1 - io(5.92, 0.18)),
+        )
+      }
+    } else if (i === 5) {
+      const typed = "stop double saves",
+        proof = "20 clicks, 20 saves",
+        done = t > 7.35,
+        clicking = t > 6.2 && !done
+      // The font has no colon, so its two dots are drawn.
+      const field = (x, y, str, size, c) => {
+        const end = x + width(str, size) + size * 0.14
+        return (
+          label(x, y, str, size, c, "start") +
+          cir(end, y - size * 0.07, size * 0.075, c) +
+          cir(end, y - size * 0.38, size * 0.075, c)
+        )
+      }
+      u += field(32, 123, "fix", 48, rust)
+      u += label(
+        32 + width("fix", 48) + 30,
+        123,
+        typed.slice(0, Math.floor(p(0.35, 0.9) * typed.length)),
+        48,
+        K,
+        "start",
+      )
+      u += stroke("M32 143H572", "#c9a368", 2)
+      if (clicking) {
+        const count = Math.min(20, 1 + Math.floor(p(6.25, 0.95) * 19.99)),
+          down = Math.max(0, sin(t * 26)) * (t < 7.2 ? 1 : 0)
+        u +=
+          r(44, 176, 220, 88, K, 14) +
+          g(0, 8 * down, r(48, 172, 212, 80, P, 12) + label(154, 227, "Save", 48, B)) +
+          pointer(196, 219 + 8 * down, 0.8)
+        for (const [j, what] of ["Clicks", "Saves"].entries())
+          u += label(318, 212 + 54 * j, what, 42, K, "start") + label(480, 212 + 54 * j, "" + count, 54, j ? P : K)
+      } else if (t > 1.4) {
+        u += t > 3.5 ? field(32, 184, "verification", 38, done ? P : R) : ""
+        if (done)
+          u +=
+            label(32, 247, proof.slice(0, Math.ceil(p(7.35, 0.5) * proof.length)), 50, K, "start") +
+            tick(536, 188, 7.85)
+        else
+          u +=
+            (t > 3.5 ? blank(32, 200, 540, 76) : blank(32, 162, 540, 114)) +
+            (t < 4.8 ? query(302, t > 3.5 ? 240 : 221, 0.95 * pop(1.55, 0.3)) : "")
+      }
+      if (t > 4.5 && t < 6.25) {
+        const fall = pop(4.55, 0.38) * (1 - io(5.95, 0.25))
+        let bar = r(-14, -17, 560, 34, K, 6) + r(-10, -13, 552, 26, light, 4)
+        for (let j = 0; j < 7; j++) bar += d("M" + (16 + j * 76) + " -13h34l-14 26h-34Z", R)
+        u +=
+          '<defs><clipPath id="gate"><rect x="11" y="68" width="578" height="220"/></clipPath></defs><g clip-path="url(#gate)">' +
+          g(40, 238, bar, 1, -78 * (1 - fall)) +
+          r(24, 214, 32, 78, K, 5) +
+          r(29, 219, 22, 70, Y, 3) +
+          "</g>"
+        if (fall > 0.6) u += stamp(316, 237, "No proof, no commit", 372, 4.8, rust, 0)
+      }
+    } else if (i === 6) {
+      const shot = (after) =>
+        r(-105, -59, 210, 118, ink, 6) +
+        r(-102, -56, 204, 112, "#fffae4", 4) +
+        r(-102, -56, 204, 17, sea, 4) +
+        cir(-92, -47, 3, ink) +
+        cir(-82, -47, 3, ink) +
+        label(0, -9, "Total 50", 29) +
+        r(-78, 5, 156, 40, after ? Y : "#4b2d20", 8) +
+        label(0, 35, "Pay now", 30, after ? K : "#5e3c2c")
+      const photo = (after) =>
+        r(-116, -68, 232, 170, ink, 4) +
+        r(-113, -65, 226, 164, "#fffdf4", 3) +
+        shot(after) +
+        label(0, 90, after ? "After" : "Before", 29, after ? P : rust)
+      const after = t > 5.28
+      if (t < 4.4 || t > 6.05) {
+        u += label(32, 102, "Make the Pay button readable", 37, K, "start", false, 540)
+        if (t < 1.5)
+          u += stroke(
+            "M34 146H" +
+              n(34 + 520 * out(0.45, 0.5)) +
+              "M34 182H" +
+              n(34 + 460 * out(0.65, 0.5)) +
+              "M34 218H" +
+              n(34 + 500 * out(0.85, 0.5)) +
+              "M34 254H" +
+              n(34 + 300 * out(1.05, 0.4)),
+            "#cda970",
+            11,
+          )
+        for (const j of [0, 1]) {
+          const x = 148 + 252 * j,
+            fly = out(6.05 + 0.3 * j, 0.5)
+          if (t > 1.5 && fly < 0.3)
+            u += g(x, 203, blank(-108, -82, 216, 158) + query(0, 2, 1.3), pop(1.5 + 0.15 * j, 0.3))
+          if (t > 6.05 && fly)
+            u +=
+              g(300 + (x - 300) * fly, 190, photo(j), 1 - 0.07 * fly, (j ? 2 : -2) * fly) +
+              g(
+                x - 76,
+                133,
+                stroke("M0 18V-6Q0 -16 8 -16T16 -6V20Q16 32 5 32T-6 20V0", "#6d6a66", 4.5),
+                pop(6.6 + 0.3 * j, 0.25),
+              )
+        }
+        if (t > 7.4) u += tick(549, 174, 7.4)
+      } else {
+        const first = t < 4.9 ? 0 : 1 - p(4.9, 0.3),
+          second = t < 5.62 ? 0 : 1 - p(5.62, 0.3)
+        u += r(11, 68, 578, 220, "#3b2a22") + g(258, 178, shot(after), 1.6)
+        u += stroke("M72 104V84H92M424 84H444V104M444 252V272H424M92 272H72V252", A, 6)
+        u += g(
+          521,
+          196,
+          r(-19, -45, 38, 20, K, 5) +
+            r(-54, -32, 108, 74, K, 11) +
+            r(-49, -27, 98, 64, rust, 8) +
+            r(-49, -12, 98, 6, brassColor) +
+            cir(0, 6, 27, K) +
+            cir(0, 6, 22, sea) +
+            cir(0, 6, 13, "#29444a") +
+            cir(-7, -2, 5, B) +
+            r(28, -23, 14, 8, B, 2),
+          1 + 0.07 * Math.max(first, second),
+        )
+        u += label(521, 118, after ? "After" : "Before", 36, light)
+        if (first + second)
+          u += '<g opacity="' + n(0.85 * (first + second)) + '">' + r(11, 68, 578, 220, "#fffef2") + "</g>"
+      }
+    } else if (i === 0) {
       const good = t >= 6.58,
         hi = t > 4.55 && t < 6.58
       if (!good) {
@@ -1057,6 +1330,38 @@ const quest = (i, time, v, closeUp = false) => {
         "Zendriver retries in Chrome.",
         "The product page opens.",
         "Size 42 is in stock.",
+      ],
+      [
+        "Three pages show the same price.",
+        "The agent wrote the same code 3 times.",
+        "Clean up before you commit.",
+        "Four reviews run. One finds the copies.",
+        "The agent merges them into one helper.",
+        "Same price. 33 fewer lines.",
+      ],
+      [
+        "Orders from 50 should ship free.",
+        "An order of exactly 50 still pays.",
+        "Review the code before you merge.",
+        "Code Review spots the wrong sign.",
+        "The agent fixes the edge case.",
+        "Orders of 50 now ship free.",
+      ],
+      [
+        "The agent fixes a double save.",
+        "Nothing shows it was tested.",
+        "Ask every commit for proof.",
+        "GitHub Dev blocks the commit.",
+        "The agent tests the Save button.",
+        "The test result is in the commit.",
+      ],
+      [
+        "The agent opens a pull request.",
+        "Reviewers can’t see what changed.",
+        "Add pictures to the pull request.",
+        "Capture takes before and after shots.",
+        "The agent attaches both.",
+        "Now reviewers can see the fix.",
       ],
     ][i]
     const stage = t < 1.55 ? 0 : t < 2.73 ? 1 : t < 3.96 ? 2 : t < 4.53 ? 6 : t < 6.07 ? 3 : t < 7.78 ? 4 : 5

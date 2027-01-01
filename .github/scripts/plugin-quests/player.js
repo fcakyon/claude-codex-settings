@@ -12,11 +12,19 @@ function nextSeed() {
   return queue.pop()
 }
 seed = nextSeed()
+const nav = document.querySelector("nav")
+for (const name of ["Close-up", ...names, "Routes"]) {
+  const button = document.createElement("button")
+  button.textContent = name
+  nav.append(button)
+}
 const box = document.querySelector("article"),
   buttons = document.querySelectorAll("nav button"),
   run = document.querySelector("#run"),
   seek = document.querySelector("input"),
   out = document.querySelector("output")
+const routes = names.length
+const routeDuration = Math.max(tracks.length, names.length) * 2
 const surface = document.createElement("div")
 box.append(surface)
 let prev = null
@@ -36,12 +44,12 @@ enable.onclick = (event) => {
   draw()
 }
 function draw() {
-  const hideEnable = n < 0 || n === 3 || t < 4.45 || t >= 6.04
+  const hideEnable = n < 0 || n === routes || t < 4.45 || t >= 6.04
   if (hideEnable && document.activeElement === enable) run.focus({ preventScroll: true })
   enable.hidden = hideEnable
   if (!enable.hidden) enable.setAttribute("aria-label", "Enable " + buttons[n + 1].textContent + " in the demo")
   const { camera, svg } =
-    n === 3 ? quest(Math.floor(t / 2) % 3, t % 2, Math.floor(t / 2)) : quest(Math.max(n, 0), t, seed, n < 0)
+    n === routes ? quest(Math.floor(t / 2) % routes, t % 2, Math.floor(t / 2) % tracks.length) : quest(Math.max(n, 0), t, seed, n < 0)
   box.style.aspectRatio = n < 0 ? "34/33" : "2"
   box.style.maxWidth = n < 0 ? "440px" : "100%"
   box.style.margin = "auto"
@@ -65,8 +73,8 @@ function controls() {
   buttons.forEach((b, j) => b.setAttribute("aria-pressed", n + 1 === j))
 }
 function select(i) {
-  if (i !== 3) seed = nextSeed()
-  seek.max = i === 3 ? 9.99 : 12.99
+  if (i !== routes) seed = nextSeed()
+  seek.max = i === routes ? routeDuration - 0.01 : 12.99
   n = i
   t = i < 0 ? 2.5 : 0
   seek.min = i < 0 ? 2.5 : 0
@@ -92,9 +100,9 @@ seek.oninput = () => {
 function tick(now) {
   if (playing && !document.hidden) {
     t += Math.min(0.09, (now - last) / 1000)
-    const duration = n < 0 ? 14.1 : n === 3 ? 10 : 13
+    const duration = n < 0 ? 14.1 : n === routes ? routeDuration : 13
     if (t >= duration) select(n)
-    else if (t < 13) draw()
+    else if (n >= 0 || t < 13) draw()
   }
   last = now
   requestAnimationFrame(tick)

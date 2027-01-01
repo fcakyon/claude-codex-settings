@@ -2,15 +2,18 @@
 import DownloadCount from "./DownloadCount.astro"
 import InstallGuide from "./InstallGuide.astro"
 import PluginCard from "./PluginCard.astro"
+import QuestDemo from "./QuestDemo.astro"
 import SkillCard from "./SkillCard.astro"
 import ToolIcons from "./ToolIcons.astro"
 import { downloadStats, featured, plugins, skillsByPlugin } from "../lib/content"
+import { questByPlugin } from "../lib/catalog"
 
 interface Props {
   plugin: (typeof plugins)[number]
 }
 
 const { plugin } = Astro.props
+const quest = questByPlugin.get(plugin.name)
 const pluginSkills = skillsByPlugin[plugin.name] ?? []
 const downloads = [...new Set([...pluginSkills.map((skill) => skill.asset), `${plugin.name}.zip`])].reduce((sum, asset) => sum + (downloadStats.assets[asset]?.count || 0), 0)
 const extras = [
@@ -41,6 +44,7 @@ const related = (sameCategory.length ? sameCategory : plugins.filter((item) => f
     <h2>Install {plugin.name}</h2>
     <InstallGuide {plugin} />
   </aside>
+  {quest && <QuestDemo {quest} description={plugin.description} />}
 </div>
 
 {(pluginSkills.length > 0 || extras.length > 0) && (

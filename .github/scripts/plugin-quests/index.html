@@ -103,49 +103,10 @@
         color: var(--background, #111);
       }
     }
-    @media (max-width: 490px) {
-      output {
-        display: none;
-      }
-      nav button {
-        font-size: 12px;
-        padding: 7px 5px;
-      }
-    }
-    @media (max-width: 490px) {
-      footer {
-        flex-wrap: wrap;
-        gap: 6px;
-      }
-      nav {
-        width: 100%;
-        justify-content: space-between;
-      }
-      nav button {
-        flex: 1;
-        min-height: 36px;
-        padding: 6px 3px;
-      }
-      output {
-        display: block;
-      }
-      input {
-        min-height: 28px;
-      }
-    }
-    @media (max-width: 630px) {
-      footer {
-        flex-wrap: wrap;
-      }
-      nav {
-        width: 100%;
-      }
-      nav button {
-        flex: 1;
-        padding: 7px 2px;
-        font-size: 12px;
-        white-space: normal;
-      }
+    @media (max-width: 1000px) {
+      footer, nav { flex-wrap: wrap; }
+      nav { width: 100%; justify-content: center; }
+      nav button { min-height: 36px; padding: 6px; }
     }
   </style>
   <main>
@@ -153,8 +114,6 @@
     <footer>
       <button id="run"></button><input aria-label="Seek" type="range" step=".01" min="0" max="12.99" /><output aria-live="off"></output>
       <nav aria-label="Choose quest">
-        <button>Close-up</button><button>Humanize</button><button>QA</button><button>Zendriver</button
-        ><button>Routes</button>
       </nav>
     </footer>
   </main>
