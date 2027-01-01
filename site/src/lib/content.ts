@@ -161,7 +161,7 @@ export const codingTools = [
     id: "cursor",
     icon: "cursor",
     label: "Grok Build",
-    marketplace: `agent plugin marketplace add ${repositoryUrl}`,
+    marketplace: `grok plugin marketplace add ${marketplaceSlug}`,
   },
   { id: "antigravity", icon: "antigravity", label: "Antigravity CLI", marketplace: undefined },
 ] as const;
@@ -205,7 +205,7 @@ export const plugins = marketplace.plugins
       : codexPlugins.has(plugin.name) ? `codex plugin add ${plugin.name}@${marketplaceName}` : undefined;
     const cursorCommand = labrat
       ? "cursor-agent # enter /plugin, then install labrat"
-      : cursorPlugins.has(plugin.name) ? `agent # enter /plugin, then install ${plugin.name}` : undefined;
+      : cursorPlugins.has(plugin.name) ? `grok plugin install ${plugin.name} --trust` : undefined;
     const antigravityCommand = labrat
       ? `agy plugin install ${externalUrl}`
       : directory && existsSync(resolve(directory, ".antigravity-plugin/plugin.json"))

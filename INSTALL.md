@@ -128,13 +128,20 @@ Codex and Grok Build also accept the portable [Agent Plugins format](https://age
 
 ### Keep Plugins Updated
 
-Update all installed `claude-settings` plugins across Claude Code, Codex CLI, Grok Build, and Antigravity CLI after pulling:
+Update all installed `claude-settings` plugins across Claude Code, Codex CLI, and Antigravity CLI after pulling:
 
 ```bash
 uv run .github/scripts/sync_plugins.py
 ```
 
-The script skips missing CLIs, skips unconfigured Claude Code and Codex CLI marketplaces, skips Antigravity when no repo plugins are installed, ignores external non-local entries in the Claude marketplace catalog, and supports `--tools <claude|codex|cursor|antigravity>` and `--dry-run`.
+The script skips missing CLIs, skips unconfigured Claude Code and Codex CLI marketplaces, skips Antigravity when no repo plugins are installed, ignores external non-local entries in the Claude marketplace catalog, updates the legacy `agent` CLI under the name `cursor`, and supports `--tools <claude|codex|cursor|antigravity>` and `--dry-run`.
+
+For Grok Build, refresh the marketplace and update your installed plugins with its own CLI:
+
+```bash
+grok plugin marketplace update
+grok plugin update
+```
 
 ### Required Tools
 
@@ -199,4 +206,4 @@ Start from [`.claude/CLAUDE.md`](https://github.com/fcakyon/claude-codex-setting
 ln -sfn CLAUDE.md AGENTS.md
 ```
 
-This lets tools like [OpenAI Codex](https://openai.com/codex/), [Antigravity CLI](https://antigravity.google/docs/getting-started), [Grok Build](https://cursor.com), [Github Copilot](https://github.com/features/copilot) and [Qwen Code](https://github.com/QwenLM/qwen-code) reuse the same instructions.
+This lets tools like [OpenAI Codex](https://openai.com/codex/), [Antigravity CLI](https://antigravity.google/docs/getting-started), [Grok Build](https://docs.grok.com/build/overview), [Github Copilot](https://github.com/features/copilot) and [Qwen Code](https://github.com/QwenLM/qwen-code) reuse the same instructions.

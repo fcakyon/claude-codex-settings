@@ -18,7 +18,7 @@
 
 ## Installation
 
-Some plugins need [extra setup](INSTALL.md).
+Add the marketplace once, then install any plugin by name. Some plugins need [extra setup](INSTALL.md).
 
 <details open>
 <summary><a href="https://code.claude.com/docs/en/plugins-reference"><img src="https://cdn.akyonlabs.com/claude-codex-settings/static/3f7251a3734fa17f/keycaps/tool-claude.svg" height="32" align="absmiddle" alt=""></a> <strong>Claude Code</strong></summary>
@@ -131,6 +131,8 @@ Review your current changes before a direct push, or specify a branch, commit ra
 codex plugin add simplify@claude-settings
 # Antigravity, from a clone of this repo
 uv run .github/scripts/antigravity.py install simplify
+# Any other agent, skills only
+npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/simplify --skill '*'
 ```
 
 Use `simplify` in Codex, Grok Build, or Antigravity to review your staged or committed diff for reuse, simplification, efficiency, and fix placement. The skill reviews all four angles in parallel and applies the cleanups.
@@ -212,6 +214,8 @@ claude plugin install humanize@claude-settings
 codex plugin add humanize@claude-settings
 # Antigravity, from a clone of this repo
 uv run .github/scripts/antigravity.py install humanize
+# Any other agent, skills only
+npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/humanize --skill '*'
 ```
 
 Before a Write or Edit saves, humanize scans the new text and blocks whatever reads like a machine wrote it, each hit paired with a plain-word swap. It reads Markdown files whole and checks comments and docstrings in code files while skipping source code and recognized code-shaped references:
@@ -311,6 +315,8 @@ claude plugin install python-skills@claude-settings
 codex plugin add python-skills@claude-settings
 # Antigravity, from a clone of this repo
 uv run .github/scripts/antigravity.py install python-skills
+# Any other agent, skills only
+npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/python-skills --skill '*'
 ```
 
 Python coding guidelines grounded in authoritative sources: PEP 8, PEP 20 (Zen of Python), Google Python Style Guide, and Brett Slatkin's "Effective Python" (3rd ed.). Covers code integration, idiomatic patterns, YAGNI anti-abstraction rules, Google-style docstrings, and 18 before/after code examples.
@@ -342,6 +348,8 @@ claude plugin install typescript-skills@claude-settings
 codex plugin add typescript-skills@claude-settings
 # Antigravity, from a clone of this repo
 uv run .github/scripts/antigravity.py install typescript-skills
+# Any other agent, skills only
+npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/typescript-skills --skill '*'
 ```
 
 Use practical examples to model types and validate data at application boundaries.
@@ -376,6 +384,8 @@ claude plugin install qa@claude-settings
 codex plugin add qa@claude-settings
 # Antigravity, from a clone of this repo
 uv run .github/scripts/antigravity.py install qa
+# Any other agent, skills only
+npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/qa --skill '*'
 ```
 
 - Discover website, extension, Android, backend and database components.
@@ -580,6 +590,8 @@ claude plugin install modern-web-guidance@claude-settings
 codex plugin add modern-web-guidance@claude-settings
 # Antigravity, from a clone of this repo
 uv run .github/scripts/antigravity.py install modern-web-guidance
+# Any other agent, skills only
+npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/modern-web-guidance --skill '*'
 ```
 
 - Look up a platform decision such as accessible error announcements, browser support or CSS fallbacks. The pinned CLI requires Node 22+ and npm.
@@ -705,6 +717,8 @@ claude plugin install swift-skills@claude-settings
 codex plugin add swift-skills@claude-settings
 # Antigravity, from a clone of this repo
 uv run .github/scripts/antigravity.py install swift-skills
+# Any other agent, skills only
+npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/swift-skills --skill '*'
 ```
 
 Review SwiftUI, Swift Concurrency and Swift Testing changes, follow macOS AppKit patterns, audit SwiftUI source and verify Developer ID, notarization and Sparkle updates for Mac releases.
@@ -738,6 +752,8 @@ claude plugin install apple-app-skills@claude-settings
 codex plugin add apple-app-skills@claude-settings
 # Antigravity, from a clone of this repo
 uv run .github/scripts/antigravity.py install apple-app-skills
+# Any other agent, skills only
+npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/apple-app-skills --skill '*'
 ```
 
 Build and test Apple apps from the terminal, then sign, notarize and ship them with the `asc` App Store Connect command line tool.
@@ -835,6 +851,8 @@ claude plugin install ultralytics-branding@claude-settings
 codex plugin add ultralytics-branding@claude-settings
 # Antigravity, from a clone of this repo
 uv run .github/scripts/antigravity.py install ultralytics-branding
+# Any other agent, skills only
+npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/ultralytics-branding --skill '*'
 ```
 
 Official colors, Archivo typography, logo and naming rules, tone of voice, and per-format defaults from [ultralytics.com/brand](https://www.ultralytics.com/brand) for PDF/PPTX/Canva decks, DOCX documents, marketing email HTML, social posts, and web designs.
@@ -1455,6 +1473,8 @@ claude plugin install ultralytics-dev@claude-settings
 codex plugin add ultralytics-dev@claude-settings
 # Antigravity, from a clone of this repo
 uv run .github/scripts/antigravity.py install ultralytics-dev
+# Any other agent, skills only
+npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/ultralytics-dev --skill '*'
 ```
 
 Ultralytics Platform API flows and YOLO26 training know-how, plus auto-formatting hooks for Python, JavaScript, Markdown, and Bash and a guard that blocks force-push and rebase.
@@ -1584,6 +1604,8 @@ Office document skills for creating and editing PDFs, Word documents, slide deck
 codex plugin add fable-advisor@claude-settings
 # Antigravity, from a clone of this repo
 uv run .github/scripts/antigravity.py install fable-advisor
+# Any other agent, skills only
+npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/fable-advisor --skill '*'
 ```
 
 Ask a Fable 5.1 reviewer to challenge a plan or conclusion from Codex, Grok Build, or Antigravity. The skill calls Fable through an authenticated Claude CLI.
@@ -1608,6 +1630,8 @@ claude plugin install codex-advisor@claude-settings
 codex plugin add codex-advisor@claude-settings
 # Antigravity, from a clone of this repo
 uv run .github/scripts/antigravity.py install codex-advisor
+# Any other agent, skills only
+npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/codex-advisor --skill '*'
 ```
 
 Ask GPT-6 Astra to challenge a plan before you build it. Claude Code attaches the recent conversation, so "ask the codex advisor" is enough. Codex, Grok Build, and Antigravity reach the same reviewer. Needs the Codex CLI signed in.
@@ -1636,6 +1660,8 @@ claude plugin install adhd-output-style@claude-settings
 codex plugin add adhd-output-style@claude-settings
 # Antigravity, from a clone of this repo
 uv run .github/scripts/antigravity.py install adhd-output-style
+# Any other agent, skills only
+npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/adhd-output-style --skill '*'
 ```
 
 Cuts filler and keeps output token use down with the answer or next step first, one-action-per-step lists, concrete time estimates, a single under-two-minute next action, and short teaching notes while coding. Claude Code applies the output style automatically. Codex, Grok Build, and Antigravity CLI expose the same instructions as an `adhd-output-style` skill because they do not support plugin output styles.
