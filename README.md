@@ -1,6 +1,6 @@
 <div align="center">
 
-[![A mechanical keyboard showcasing 54 plugins and 153 skills for Claude Code, Codex, Cursor and Antigravity](https://github.com/user-attachments/assets/8445c606-ef65-4e74-8962-d683419b0699)](https://agentplugins.net/)
+[![A mechanical keyboard showcasing 54 plugins and 153 skills for Claude Code, Codex, Cursor and Antigravity](https://github.com/user-attachments/assets/7144ec39-db12-462a-b7b7-36fa4ca574b7)](https://agentplugins.net/)
 
 Choose the skills your agent needs, from reviewing pull requests and testing mobile layouts to building MCP servers.
 
