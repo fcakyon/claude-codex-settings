@@ -1,15 +1,10 @@
 <div align="center">
 
-[![Code Review catches a free shipping bug at the exact order threshold](https://github.com/user-attachments/assets/d143cad6-f89c-4085-96c8-8526a980de9f)](https://claudesettings.com/plugins/code-review/)
+[![Code Review spots a race condition that lets two buyers book seat A7](https://github.com/user-attachments/assets/f7ede227-569c-4a26-bdf1-008cf81b47d4)](https://agentplugins.net/)
 
 Catch regressions, test the UI on a phone, and show what changed in your pull request.
 
 [Install](#installation) · [Explore plugins](#plugins) · [Configuration](#configuration) · [Setup guides](https://claudesettings.com) · [Skill ZIPs](https://claudesettings.com/skills/)
-
-[![Claude Code](https://img.shields.io/badge/Claude_Code-Plugin-blue)](#installation)
-[![Codex CLI](https://img.shields.io/badge/Codex_CLI-Plugin-green)](#installation)
-[![Cursor](https://img.shields.io/badge/Cursor-Plugin-purple)](#installation)
-[![Antigravity CLI](https://img.shields.io/badge/Antigravity_CLI-Plugin-blue)](#installation)
 
 </div>
 
