@@ -38,6 +38,13 @@ for (const [key, skill] of Object.entries(catalog.skills)) {
   }
 }
 
+const skillNames = Object.keys(catalog.skills).map((key) => key.split("/")[1])
+// Matches the asset names in .github/scripts/_helpers.sh.
+export const skillAsset = (plugin: string, name: string) => {
+  if (skillNames.indexOf(name) === skillNames.lastIndexOf(name)) return `${name}.zip`
+  return `${name === "pdf" ? plugin.replace(/-office-skills$/, "") : plugin}-${name}.zip`
+}
+
 export const demoLink = (url?: string) => url ? ` [Watch demo](<${url}>)` : ""
 
 export default catalog

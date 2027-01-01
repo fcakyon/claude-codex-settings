@@ -889,7 +889,7 @@
         "transcript": "The agent fixes lost team invites. Both screenshots look the same. Show reviewers the whole journey. Capture plugin enabled. Capture films the reload. Mia is gone. Same steps after the fix. Mia stays. Both videos play in the pull request.",
         "src": "https://github.com/user-attachments/assets/3965a8f6-9ee1-4369-9d87-680617f0e79e",
         "poster": "https://github.com/user-attachments/assets/972e8757-7398-437b-b3fa-84280e5577d2",
-        "animation": "https://github.com/user-attachments/assets/282a2130-3447-4701-87c2-712013ca94a1"
+        "animation": "https://cdn.akyonlabs.com/claude-codex-settings/static/ee09ea3a8f7141c8/readme/capture.webp"
       },
       "examples": [
         {
@@ -994,7 +994,7 @@
         "transcript": "The agent fixes a double save. Nothing shows it was tested. Ask every commit for proof. GitHub Dev plugin enabled. GitHub Dev blocks the commit. The agent tests the Save button. The test result is in the commit.",
         "src": "https://github.com/user-attachments/assets/fd27f5d8-ef18-43e5-a24d-fadee7fc354e",
         "poster": "https://github.com/user-attachments/assets/3d3cc1f8-eb27-4f9c-9731-b85a8031a723",
-        "animation": "https://github.com/user-attachments/assets/47a77339-7faa-4506-80f2-94bb440c46a7"
+        "animation": "https://cdn.akyonlabs.com/claude-codex-settings/static/66b1b5d33029e813/readme/github-dev.webp"
       },
       "examples": [
         {
@@ -1132,7 +1132,7 @@
         "transcript": "AI writes the release notes. Bro, it’s dark mode. Catch the AI slop before it ships. Humanize plugin enabled. Humanize flags the hype and the dash. The agent rewrites the note. Dark mode. In Settings. Done.",
         "src": "https://github.com/user-attachments/assets/23697fd9-a3ab-4838-8607-bbec8b245a66",
         "poster": "https://github.com/user-attachments/assets/e98f2eab-9373-4326-9655-f756addffd43",
-        "animation": "https://github.com/user-attachments/assets/bd1ee123-f7c9-4876-ac2f-33868b87c555"
+        "animation": "https://cdn.akyonlabs.com/claude-codex-settings/static/f9bdf7e8c886b741/readme/humanize.webp"
       },
       "examples": [
         {
@@ -1524,7 +1524,7 @@
         "transcript": "The ticket fits on desktop. Half the QR code is missing on mobile. Test the ticket at phone size. QA plugin enabled. QA finds 96px of overflow. The agent fixes the layout. QA retest passed. Full code visible.",
         "src": "https://github.com/user-attachments/assets/2324407f-cada-4d97-aeb4-34c2b96995d2",
         "poster": "https://github.com/user-attachments/assets/f1b8b313-9346-40ce-8ba9-4ae692367079",
-        "animation": "https://github.com/user-attachments/assets/4329bd48-5c9d-482e-a8a0-cec8a6be402c"
+        "animation": "https://cdn.akyonlabs.com/claude-codex-settings/static/020b3dd73ac3a9ad/readme/qa.webp"
       },
       "examples": [
         {
@@ -1727,7 +1727,7 @@
         "transcript": "Orders from 50 should ship free. An order of exactly 50 still pays. Review the code before you merge. Code Review plugin enabled. Code Review spots the wrong sign. The agent fixes the edge case. Orders of 50 now ship free.",
         "src": "https://github.com/user-attachments/assets/f04206e2-bdc0-45b6-840c-5aa38e1094ff",
         "poster": "https://github.com/user-attachments/assets/b96ccea3-d24b-4bdf-b33c-5a7334eb06e1",
-        "animation": "https://github.com/user-attachments/assets/ce37805d-f1f8-4d60-ad2a-5e16a518f80b"
+        "animation": "https://cdn.akyonlabs.com/claude-codex-settings/static/ed6661678a99c354/readme/code-review.webp"
       },
       "examples": [
         {
@@ -1744,7 +1744,7 @@
         "transcript": "Three pages show the same price. The agent wrote the same code 3 times. Clean up before you commit. Simplify plugin enabled. Four reviews run. One finds the copies. The agent merges them into one helper. Same price. 33 fewer lines.",
         "src": "https://github.com/user-attachments/assets/a6c14420-0077-4668-9f35-2c7889cf080b",
         "poster": "https://github.com/user-attachments/assets/c44ba601-6389-4a6f-9dc9-aa3d4960f199",
-        "animation": "https://github.com/user-attachments/assets/562c1c4e-7eee-43fe-8e1c-72cd11d6b25b"
+        "animation": "https://cdn.akyonlabs.com/claude-codex-settings/static/79ef5d0b3f6e29d3/readme/simplify.webp"
       },
       "examples": [
         {
@@ -2088,7 +2088,7 @@
         "transcript": "Find riding boots in size 42. The store blocks Playwright. Try a different browser driver. Zendriver plugin enabled. Zendriver retries in Chrome. The product page opens. Size 42 is in stock.",
         "src": "https://github.com/user-attachments/assets/def70acf-ddb4-4a9d-a181-8e3b48652a14",
         "poster": "https://github.com/user-attachments/assets/152225d6-e64a-42b9-a89e-d0cc78f9f022",
-        "animation": "https://github.com/user-attachments/assets/809dc66d-a49b-4342-99c4-4c745b4d32a4"
+        "animation": "https://cdn.akyonlabs.com/claude-codex-settings/static/4a6ea7d3bece02b4/readme/zendriver.webp"
       },
       "examples": [
         {

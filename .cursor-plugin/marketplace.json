@@ -240,7 +240,7 @@
       "name": "claude-tools",
       "source": "./plugins/claude-tools",
       "description": "Sync CLAUDE.md and the permissions allowlist, and refresh context on demand.",
-      "version": "2.1.8",
+      "version": "2.1.9",
       "license": "Apache-2.0"
     },
     {

@@ -1,5 +1,5 @@
 ---
-allowed-tools: Read, Glob, Grep, Edit
+allowed-tools: Read, Glob, Grep, Edit, Bash(npm run examples --prefix site)
 description: Update README.md plugin sections and download links
 ---
 
@@ -19,27 +19,27 @@ Regenerate the Plugins section of README.md based on current plugin structure an
    - MCP: `plugins/<name>/.mcp.json`
    - Antigravity: include its install command only when `.antigravity-plugin/plugin.json` exists. The installer packages skills, MCP servers, and shell and file-edit hooks, not agents
 
-3. Update each plugin's `<details>` block in README.md. Use this format:
+3. Update each plugin's `<details>` block in README.md. Each plugin appears once, under the `###` group for its job. Use this format:
 
 ````markdown
 <details>
-<summary><strong><a href="https://claudesettings.com/plugins/plugin-name/">plugin-name</a></strong> - Short description</summary>
-
-| Claude Code | Codex CLI | Cursor | Antigravity CLI |
-| --- | --- | --- | --- |
-| `claude plugin install plugin-name@claude-settings` | `codex plugin add plugin-name@claude-settings` | Run `agent`, enter `/plugin`, and install by name | `uv run .github/scripts/antigravity.py install plugin-name` |
-
-**Skills CLI**
+<summary><a href="https://claudesettings.com/plugins/plugin-name/"><img src="https://cdn.akyonlabs.com/claude-codex-settings/static/<hash>/keycaps/plugin-name.svg" height="32" align="absmiddle" alt=""> <strong>plugin-name</strong></a> - Short description</summary>
 
 ```bash
+# Claude Code
+claude plugin install plugin-name@claude-settings
+# Codex
+codex plugin add plugin-name@claude-settings
+# Antigravity, from a clone of this repo
+uv run .github/scripts/antigravity.py install plugin-name
+# Any other agent, skills only
 npx skills add https://github.com/fcakyon/claude-codex-settings/tree/main/plugins/plugin-name --skill '*'
 ```
 
 One-line description.
 
-**Skills:**
-
-- [`skill-name`](https://claudesettings.com/plugins/plugin-name/skills/skill-name/) - Description from SKILL.md frontmatter
+<!-- skill-examples plugin-name -->
+<!-- end-skill-examples -->
 
 **Commands:** (if any)
 
@@ -50,29 +50,15 @@ One-line description.
 </details>
 ````
 
-4. Only add the `Skills CLI` block when `plugins/<name>/skills/*/SKILL.md` exists.
-   - For plugins without local skills, omit the `Skills CLI` block.
-   - Do not add a global `Skills CLI` section under `## Installation`.
-   - Do not add `--list`.
-   - Do not add per-skill `npx skills add` commands.
-   - Do not add a `Skills CLI` column to skill tables.
-   - Do not mention maintainer sync scripts. The Antigravity installer is user-facing and belongs in its supported-tool column.
-   - Do not link to `skills.sh`.
+4. Leave out the keycap `<img>` when no image exists yet. Maintainers draw and upload it from `.media-source/` (see CLAUDE.md). Keep only the install commands the plugin supports. Add the `npx skills` line and the `skill-examples` markers only when `plugins/<name>/skills/*/SKILL.md` exists.
+   - Do not add per-skill `npx skills add` commands or `--list`.
+   - Do not mention maintainer sync scripts or link to `skills.sh`.
 
-5. For skill-only plugins (no MCP, no commands), use a table with ZIP download badges:
-
-```markdown
-**Skills** (ZIP for claude.ai, Claude Code, Cursor, Codex, VS Code):
-
-| Skill | Description | ZIP |
-| --- | --- | --- |
-| [`skill-name`](https://claudesettings.com/plugins/plugin-name/skills/skill-name/) | Description | [![ZIP](https://img.shields.io/badge/⬇%20ZIP-2ea44f?style=flat-square)](https://github.com/fcakyon/claude-codex-settings/releases/latest/download/skill-name.zip) |
-```
+5. Do not write skill lists or ZIP links by hand. Step 8 fills the `skill-examples` markers with every skill, its website link, ZIP and example, and the `quests` markers with the walkthrough animations.
 
 6. Also update the Installation section if plugin names have changed.
-   - Cursor installation is interactive. Do not invent a direct Cursor install command.
-   - Add the marketplace with `agent plugin marketplace add https://github.com/fcakyon/claude-codex-settings`, then tell the reader to run `agent` and enter `/plugin`.
+   - Grok Build (formerly Cursor) uses `grok plugin marketplace add fcakyon/claude-codex-settings`, then `grok plugin install <name> --trust`. Keep it in the Installation section and the Plugins intro, not in every plugin block.
 
-7. Do NOT modify non-plugin sections (header, Configuration, Statusline, TODO, References, Star History).
+7. Do NOT modify non-plugin sections (header, Configuration, TODO, References, Star History).
 
-8. Run `npm run examples --prefix site` to refresh the example tables from `site/src/lib/catalog-seo.json`. Keep ZIP links beside skill links.
+8. Run `npm run examples --prefix site` to refresh the example tables and animations from `site/src/lib/catalog-seo.json`.
