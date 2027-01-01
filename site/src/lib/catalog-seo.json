@@ -897,10 +897,10 @@
     },
     "capture/capture-screenshot": {
       "quest": {
-        "transcript": "The agent opens a pull request. Reviewers can’t see what changed. Add pictures to the pull request. Capture takes before and after shots. The agent attaches both. Now reviewers can see the fix.",
-        "src": "https://github.com/user-attachments/assets/07bad40c-c485-42d5-8a0d-3c3527475b72",
-        "poster": "https://github.com/user-attachments/assets/f7428275-8981-4f11-bc8c-d1f98215375b",
-        "animation": "https://github.com/user-attachments/assets/90581b0d-0a04-4cad-b7d9-51654c5e492f"
+        "transcript": "The agent opens a pull request. Reviewers can’t see what changed. Add pictures to the pull request. Capture plugin enabled. Capture takes before and after shots. The agent attaches both. Now reviewers can see the fix.",
+        "src": "https://github.com/user-attachments/assets/a59fb4c4-207e-479d-872e-0a518b4a892b",
+        "poster": "https://github.com/user-attachments/assets/1c5da216-aef5-4cc3-913c-fe3ad746c275",
+        "animation": "https://github.com/user-attachments/assets/7e71e853-49af-4e24-aa6b-eec5fa53adad"
       },
       "examples": [
         {
@@ -991,10 +991,10 @@
     },
     "github-dev/commit-staged": {
       "quest": {
-        "transcript": "The agent fixes a double save. Nothing shows it was tested. Ask every commit for proof. GitHub Dev blocks the commit. The agent tests the Save button. The test result is in the commit.",
-        "src": "https://github.com/user-attachments/assets/9ce6284b-86e2-4763-b714-8f6e63e06650",
-        "poster": "https://github.com/user-attachments/assets/32b6484a-736c-4963-8b44-691e9ff326a3",
-        "animation": "https://github.com/user-attachments/assets/758dfd33-a3e1-46fa-a57c-7484fbd664c3"
+        "transcript": "The agent fixes a double save. Nothing shows it was tested. Ask every commit for proof. GitHub Dev plugin enabled. GitHub Dev blocks the commit. The agent tests the Save button. The test result is in the commit.",
+        "src": "https://github.com/user-attachments/assets/fd27f5d8-ef18-43e5-a24d-fadee7fc354e",
+        "poster": "https://github.com/user-attachments/assets/3d3cc1f8-eb27-4f9c-9731-b85a8031a723",
+        "animation": "https://github.com/user-attachments/assets/47a77339-7faa-4506-80f2-94bb440c46a7"
       },
       "examples": [
         {
@@ -1129,10 +1129,10 @@
     },
     "humanize/humanize": {
       "quest": {
-        "transcript": "AI writes the release notes. Bro, it’s dark mode. Catch the AI slop before it ships. Humanize flags the hype and the dash. The agent rewrites the note. Dark mode. In Settings. Done.",
-        "src": "https://github.com/user-attachments/assets/a1893bb9-d508-4c7d-a240-196d251faaa8",
-        "poster": "https://github.com/user-attachments/assets/1546fb12-e3f2-4962-ab41-93f7495f06e5",
-        "animation": "https://github.com/user-attachments/assets/e71d70ee-70db-4306-bbc2-9aea120e3f8a"
+        "transcript": "AI writes the release notes. Bro, it’s dark mode. Catch the AI slop before it ships. Humanize plugin enabled. Humanize flags the hype and the dash. The agent rewrites the note. Dark mode. In Settings. Done.",
+        "src": "https://github.com/user-attachments/assets/23697fd9-a3ab-4838-8607-bbec8b245a66",
+        "poster": "https://github.com/user-attachments/assets/e98f2eab-9373-4326-9655-f756addffd43",
+        "animation": "https://github.com/user-attachments/assets/bd1ee123-f7c9-4876-ac2f-33868b87c555"
       },
       "examples": [
         {
@@ -1521,10 +1521,10 @@
     },
     "qa/run-qa": {
       "quest": {
-        "transcript": "The ticket fits on desktop. Half the QR code is missing on mobile. Test the ticket at phone size. QA finds 96px of overflow. The agent fixes the layout. QA retest passed. Full code visible.",
-        "src": "https://github.com/user-attachments/assets/f3ac652c-6c6f-4b54-b29d-f33ff22b48f9",
-        "poster": "https://github.com/user-attachments/assets/bb771b47-5c44-494c-9bb5-de9d84d9ffd8",
-        "animation": "https://github.com/user-attachments/assets/24a0c7df-8d61-4d8b-8e33-678ab828126f"
+        "transcript": "The ticket fits on desktop. Half the QR code is missing on mobile. Test the ticket at phone size. QA plugin enabled. QA finds 96px of overflow. The agent fixes the layout. QA retest passed. Full code visible.",
+        "src": "https://github.com/user-attachments/assets/2324407f-cada-4d97-aeb4-34c2b96995d2",
+        "poster": "https://github.com/user-attachments/assets/f1b8b313-9346-40ce-8ba9-4ae692367079",
+        "animation": "https://github.com/user-attachments/assets/4329bd48-5c9d-482e-a8a0-cec8a6be402c"
       },
       "examples": [
         {
@@ -1724,10 +1724,10 @@
     },
     "code-review/code-review": {
       "quest": {
-        "transcript": "Orders from 50 should ship free. An order of exactly 50 still pays. Review the code before you merge. Code Review spots the wrong sign. The agent fixes the edge case. Orders of 50 now ship free.",
-        "src": "https://github.com/user-attachments/assets/6400dc75-a871-4a14-a645-0d9050e0ae30",
-        "poster": "https://github.com/user-attachments/assets/c922411e-2a8c-435f-8f5c-81a7fd558c62",
-        "animation": "https://github.com/user-attachments/assets/4a58b997-a479-4f4f-ab4f-8e485a7909a8"
+        "transcript": "Orders from 50 should ship free. An order of exactly 50 still pays. Review the code before you merge. Code Review plugin enabled. Code Review spots the wrong sign. The agent fixes the edge case. Orders of 50 now ship free.",
+        "src": "https://github.com/user-attachments/assets/f04206e2-bdc0-45b6-840c-5aa38e1094ff",
+        "poster": "https://github.com/user-attachments/assets/b96ccea3-d24b-4bdf-b33c-5a7334eb06e1",
+        "animation": "https://github.com/user-attachments/assets/ce37805d-f1f8-4d60-ad2a-5e16a518f80b"
       },
       "examples": [
         {
@@ -1741,10 +1741,10 @@
     },
     "simplify/simplify": {
       "quest": {
-        "transcript": "Three pages show the same price. The agent wrote the same code 3 times. Clean up before you commit. Four reviews run. One finds the copies. The agent merges them into one helper. Same price. 33 fewer lines.",
-        "src": "https://github.com/user-attachments/assets/6a978158-3f49-4d8e-8f73-2f822f3c46d1",
-        "poster": "https://github.com/user-attachments/assets/0204e9be-5966-49ba-87fe-5039127584bb",
-        "animation": "https://github.com/user-attachments/assets/f6adab50-5a9d-456d-a2d5-5b656d9dec19"
+        "transcript": "Three pages show the same price. The agent wrote the same code 3 times. Clean up before you commit. Simplify plugin enabled. Four reviews run. One finds the copies. The agent merges them into one helper. Same price. 33 fewer lines.",
+        "src": "https://github.com/user-attachments/assets/a6c14420-0077-4668-9f35-2c7889cf080b",
+        "poster": "https://github.com/user-attachments/assets/c44ba601-6389-4a6f-9dc9-aa3d4960f199",
+        "animation": "https://github.com/user-attachments/assets/562c1c4e-7eee-43fe-8e1c-72cd11d6b25b"
       },
       "examples": [
         {
@@ -2085,10 +2085,10 @@
     },
     "zendriver/zendriver": {
       "quest": {
-        "transcript": "Find riding boots in size 42. The store blocks Playwright. Try a different browser driver. Zendriver retries in Chrome. The product page opens. Size 42 is in stock.",
-        "src": "https://github.com/user-attachments/assets/b66859da-deb5-44ce-b679-2b7d9aabcca0",
-        "poster": "https://github.com/user-attachments/assets/4694f781-e10d-49cc-8c1c-8c306b29f850",
-        "animation": "https://github.com/user-attachments/assets/07896e86-0334-4bb9-a88f-ccb1706dfde6"
+        "transcript": "Find riding boots in size 42. The store blocks Playwright. Try a different browser driver. Zendriver plugin enabled. Zendriver retries in Chrome. The product page opens. Size 42 is in stock.",
+        "src": "https://github.com/user-attachments/assets/def70acf-ddb4-4a9d-a181-8e3b48652a14",
+        "poster": "https://github.com/user-attachments/assets/152225d6-e64a-42b9-a89e-d0cc78f9f022",
+        "animation": "https://github.com/user-attachments/assets/809dc66d-a49b-4342-99c4-4c745b4d32a4"
       },
       "examples": [
         {

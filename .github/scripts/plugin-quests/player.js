@@ -29,6 +29,7 @@ const surface = document.createElement("div")
 box.append(surface)
 let prev = null
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)")
+seek.max = scenes.end - 0.01
 let playing = !reducedMotion.matches,
   t = 0,
   n = 0,
@@ -39,17 +40,19 @@ box.append(enable)
 enable.onclick = (event) => {
   event.stopPropagation()
   playing = !reducedMotion.matches
-  t = playing ? 6.045 : 6.7
+  t = playing ? switchPress : scenes.enabled + 0.6
   controls()
   draw()
 }
 function draw() {
-  const hideEnable = n < 0 || n === routes || t < 4.45 || t >= 6.04
+  const hideEnable = n < 0 || n === routes || t < scenes.ask + 0.7 || t >= switchPress
   if (hideEnable && document.activeElement === enable) run.focus({ preventScroll: true })
   enable.hidden = hideEnable
   if (!enable.hidden) enable.setAttribute("aria-label", "Enable " + buttons[n + 1].textContent + " in the demo")
   const { camera, svg } =
-    n === routes ? quest(Math.floor(t / 2) % routes, t % 2, Math.floor(t / 2) % tracks.length) : quest(Math.max(n, 0), t, seed, n < 0)
+    n === routes
+      ? quest(Math.floor(t / 2) % routes, t % 2, Math.floor(t / 2) % tracks.length)
+      : quest(Math.max(n, 0), t, seed, n < 0)
   box.style.aspectRatio = n < 0 ? "34/33" : "2"
   box.style.maxWidth = n < 0 ? "440px" : "100%"
   box.style.margin = "auto"
@@ -74,7 +77,8 @@ function controls() {
 }
 function select(i) {
   if (i !== routes) seed = nextSeed()
-  seek.max = i === routes ? routeDuration - 0.01 : 12.99
+  const duration = i === routes ? routeDuration : scenes.end
+  seek.max = duration - 0.01
   n = i
   t = i < 0 ? 2.5 : 0
   seek.min = i < 0 ? 2.5 : 0
@@ -100,9 +104,9 @@ seek.oninput = () => {
 function tick(now) {
   if (playing && !document.hidden) {
     t += Math.min(0.09, (now - last) / 1000)
-    const duration = n < 0 ? 14.1 : n === routes ? routeDuration : 13
+    const duration = n === routes ? routeDuration : scenes.end
     if (t >= duration) select(n)
-    else if (n >= 0 || t < 13) draw()
+    else draw()
   }
   last = now
   requestAnimationFrame(tick)

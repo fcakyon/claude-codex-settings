@@ -1,10 +1,79 @@
 const names = ["Humanize", "QA", "Zendriver", "Simplify", "Code Review", "GitHub Dev", "Capture"]
-const quest = (i, time, v, closeUp = false) => {
-  const base = time - 1.5
-  const t = time < 2 ? 1.12 : base < 2.73 ? base : base < 6.33 ? 2.73 + ((base - 2.73) * 1.6) / 3.6 : base - 2
-  const map = time < 2
+// One clock for the story, mascot, player and exporter. Each scene opens with its action and then holds to be read.
+const scenes = { task: 2, problem: 4.2, ask: 6.4, enabled: 8.55, find: 10.2, fix: 12.5, result: 14.8, end: 17.4 }
+const switchPress = scenes.enabled - 0.35
+const captionStarts = [scenes.task, scenes.problem, scenes.ask, scenes.enabled, scenes.find, scenes.fix, scenes.result]
+const captions = [
+  [
+    "AI writes the release notes.",
+    "Bro, it’s dark mode.",
+    "Catch the AI slop before it ships.",
+    "Humanize flags the hype and the dash.",
+    "The agent rewrites the note.",
+    "Dark mode. In Settings. Done.",
+  ],
+  [
+    "The ticket fits on desktop.",
+    "Half the QR code is missing on mobile.",
+    "Test the ticket at phone size.",
+    "QA finds 96px of overflow.",
+    "The agent fixes the layout.",
+    "QA retest passed. Full code visible.",
+  ],
+  [
+    "Find riding boots in size 42.",
+    "The store blocks Playwright.",
+    "Try a different browser driver.",
+    "Zendriver retries in Chrome.",
+    "The product page opens.",
+    "Size 42 is in stock.",
+  ],
+  [
+    "Three pages show the same price.",
+    "The agent wrote the same code 3 times.",
+    "Clean up before you commit.",
+    "Four reviews run. One finds the copies.",
+    "The agent merges them into one helper.",
+    "Same price. 33 fewer lines.",
+  ],
+  [
+    "Orders from 50 should ship free.",
+    "An order of exactly 50 still pays.",
+    "Review the code before you merge.",
+    "Code Review spots the wrong sign.",
+    "The agent fixes the edge case.",
+    "Orders of 50 now ship free.",
+  ],
+  [
+    "The agent fixes a double save.",
+    "Nothing shows it was tested.",
+    "Ask every commit for proof.",
+    "GitHub Dev blocks the commit.",
+    "The agent tests the Save button.",
+    "The test result is in the commit.",
+  ],
+  [
+    "The agent opens a pull request.",
+    "Reviewers can’t see what changed.",
+    "Add pictures to the pull request.",
+    "Capture takes before and after shots.",
+    "The agent attaches both.",
+    "Now reviewers can see the fix.",
+  ],
+].map(([task, problem, ask, find, fix, result], i) => [
+  task,
+  problem,
+  ask,
+  names[i] + " plugin enabled",
+  find,
+  fix,
+  result,
+])
+const quest = (i, t, v, closeUp = false) => {
+  const { task, problem, ask, enabled, find, fix, result } = scenes
+  const map = t < task
 
-  const phase = time / 2
+  const phase = t / task
   const h = Math.max(0, Math.min(1, (phase - 0.02) / 0.91))
   const ramp = 0.16
   const u =
@@ -22,11 +91,7 @@ const quest = (i, time, v, closeUp = false) => {
     cl = (x) => Math.max(0, Math.min(1, x)),
     p = (x, d) => cl((t - x) / d),
     out = (x, d) => 1 - (1 - p(x, d)) ** 3,
-    io = (x, d) => 0.5 - 0.5 * cos(PI * p(x, d)),
-    pop = (x, d) => {
-      let v = p(x, d) - 1
-      return 1 + 2.7 * v ** 3 + 1.7 * v ** 2
-    }
+    io = (x, d) => 0.5 - 0.5 * cos(PI * p(x, d))
   const n = (v) => +v.toFixed(2)
   const g = (x, y, s, k = 1, a = 0, l = k) =>
     `<g transform="translate(${n(x)} ${n(y)}) rotate(${n(a)}) scale(${n(k)} ${n(l)})">${s}</g>`
@@ -34,18 +99,26 @@ const quest = (i, time, v, closeUp = false) => {
     `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" fill="${c}" rx="${rad}"/>`
   const d = (v, c, b = "none", z = 0) =>
     `<path d="${v}" fill="${c}" stroke="${b}" stroke-width="${z}" stroke-linecap="round" stroke-linejoin="round"/>`
+  const fade = (k, s) => (k <= 0 ? "" : k >= 1 ? s : `<g opacity="${n(k)}">${s}</g>`)
+  // Things settle onto the page. Stamps and seals press down into it.
+  const rise = (x, y, s, at, k = 1, a = 0) => fade(out(at, 0.35), g(x, y + 12 * (1 - out(at, 0.35)), s, k, a))
+  const press = (x, y, s, at, k = 1, a = 0) => fade(p(at, 0.1), g(x, y, s, k * (1.3 - 0.3 * out(at, 0.24)), a))
   const cir = (x, y, a, c) => `<circle cx="${n(x)}" cy="${n(y)}" r="${n(a)}" fill="${c}"/>`
   const width = (str, size) => [...str].reduce((w, ch) => w + ((glyphs[ch][0] - 27) * size) / 2048, 0)
-  function label(x, y, str, size, c = K, anchor = "middle", mono = false, max = 545) {
+  function label(x, y, str, size, c = K, anchor = "middle", written = 1, max = 545) {
     const w = width(str, size)
     const k = Math.min(1, max / (w || 1))
     let dx = anchor === "start" ? 0 : -w / 2
     let shapes = ""
-    for (const ch of str) {
+    for (const [j, ch] of [...str].entries()) {
       const [advance, shape] = glyphs[ch]
-      if (shape)
+      // Fresh ink soaks in over a few letters, so writing flows at any frame rate.
+      const wet = cl((written * (str.length + 4) - j) / 4)
+      if (shape && wet)
         shapes +=
-          '<path transform="translate(' +
+          "<path " +
+          (wet < 1 ? 'opacity="' + n(wet) + '" ' : "") +
+          'transform="translate(' +
           n(dx) +
           " 0) scale(" +
           size / 2048 +
@@ -74,10 +147,6 @@ const quest = (i, time, v, closeUp = false) => {
   }
 
   const burst = (x, y, k, c, spin = 0) => g(x, y, d("M0 -30Q2 -2 27 0Q2 2 0 30Q-2 2 -27 0Q-2 -2 0 -30", c), k, spin)
-  const ring = (x, y, u, c) =>
-    u > 0 && u < 1
-      ? `<circle cx="${x}" cy="${y}" r="${n(65 * u)}" stroke="${c}" stroke-width="${n(10 - 10 * u)}" fill="none"/>`
-      : ""
   const stroke = (s, c, w) => d(s, "none", c, w)
   const ink = "#442715",
     paper = "#ebd39e",
@@ -85,7 +154,7 @@ const quest = (i, time, v, closeUp = false) => {
     moss = "#778354",
     rust = "#913624",
     sea = "#86a8a0"
-  const L = (x, y, w, z, c = ink) => label(x, y, w, z, c, "middle", false, y === 469 ? 906 : 545)
+  const L = (x, y, w, z, c = ink) => label(x, y, w, z, c, "middle", 1, y === 469 ? 906 : 545)
   const tree =
     stroke("M0 0V-20m-9 21h17", ink, 2) +
     d("M-13 -6L-5 -19H-10L-4 -29H-8L0 -48L8 -29H4L10 -19H5L13 -6Z", moss, ink, 1.9) +
@@ -127,6 +196,29 @@ const quest = (i, time, v, closeUp = false) => {
       z,
       -10,
     )
+  const check = (x, y, z, k, c, w) => {
+    const a = cl(k * 2.6),
+      b = cl((k - 0.385) / 0.615)
+    return k <= 0
+      ? ""
+      : g(
+          x,
+          y,
+          stroke(`M-10 0L${n(-10 + 7 * a)} ${n(8 * a)}` + (b ? `L${n(-3 + 15 * b)} ${n(8 - 16 * b)}` : ""), c, w),
+          z,
+        )
+  }
+  // The same gold coin is the switch knob and then the badge on the ribbon.
+  const coin = (x, y, z, on) =>
+    g(
+      x,
+      y,
+      cir(0, 0, 24, ink) +
+        cir(0, 0, 21, "#ffce52") +
+        fade(1 - on * 2, stroke("M-6 -7L2 0L-6 7M3 -7L11 0L3 7", ink, 2.8)) +
+        check(0, 0, 1, on * 2 - 1, "#134e38", 5),
+      z,
+    )
   const ribbon = (x, y, w, h, v, c = rust) =>
     g(
       x,
@@ -152,7 +244,7 @@ const quest = (i, time, v, closeUp = false) => {
         stroke("M8 8H" + (w - 8) + "M8 " + (h - 8) + "H" + (w - 8), brassColor, 1.6) +
         // Long names shift left so the check badge never covers them.
         (width(v, 34) > 160
-          ? label(101, h / 2 + 12, v, 34, light, "middle", false, 176)
+          ? label(101, h / 2 + 12, v, 34, light, "middle", 1, 176)
           : L(w / 2, h / 2 + 12, v, 34, light)),
     )
   const brassColor = "#eab358"
@@ -177,7 +269,7 @@ const quest = (i, time, v, closeUp = false) => {
         ),
       ).join("") + cir(0, 0, 7, rust),
       1,
-      20 + (map ? phase : time / 3) * 80,
+      20 + (map ? phase : t / 3) * 80,
     )
   const beacon = () =>
     d("M-63 3L-49 -13L-25 -24H37L64 3Z", "#b18a56", ink, 3) +
@@ -229,7 +321,7 @@ const quest = (i, time, v, closeUp = false) => {
   const site = [mill, keep, beacon, forge, dome, gatehouse, pavilion][i]
   let s = defs + r(0, 0, 1000, 500, "url(#parch)")
   if (!map) {
-    const drift = 22 * sin(time * 0.41)
+    const drift = 22 * sin(t * 0.41)
     s += cir(187, 159, 90, "#fff1be") + cir(187, 159, 83, "#f8e3a8")
     for (let j = 0; j < 9; j++) s += g(j * 147 - 51 - drift, 124 + 37 * sin(8 * j), peak, 1.03 + 0.33 * sin(j))
     s += d("M-10 202Q170 96 369 202T1005 132V460H-10Z", "#b2ae79", ink, 2)
@@ -243,7 +335,7 @@ const quest = (i, time, v, closeUp = false) => {
       s += g(j * 23 - 40, 334 + ((j * 41) % 84), stroke("M-5 1L5 -1M11 0L14 0", "#856837", 1.5), 0.6 + (j % 4) * 0.25)
     for (const x0 of [23, 44, 955, 986]) s += g(x0, 384, tree, x0 % 2 ? 2.3 : 1.6)
     for (let j = 0; j < 3; j++)
-      s += g(130 + 33 * j + time * 6, 125 + 18 * sin(j * 11), stroke("M-12 -4Q-3 -5 0 1Q4 -6 13 -6", ink, 2), 0.7)
+      s += g(130 + 33 * j + t * 6, 125 + 18 * sin(j * 11), stroke("M-12 -4Q-3 -5 0 1Q4 -6 13 -6", ink, 2), 0.7)
   }
   function rocket(x, y, z, a) {
     return g(
@@ -261,152 +353,153 @@ const quest = (i, time, v, closeUp = false) => {
     )
   }
   const pointer = (x, y, k) => g(x, y, d("M0 0V60L15 45L28 72L45 64L31 38H55Z", B, K, 5), k, -9)
-  const equipped = t >= 4.25
   function board() {
+    const open = io(task, 0.55)
+    const before = (at) => 1 - p(at, 0.22)
+    const title = (x) => L(300, 44, x, 37, rust)
+    const swap = (a, b, at) => fade(before(at), title(a)) + fade(p(at + 0.18, 0.22), title(b))
     let u =
       d("M0 0H603L611 296L579 308L536 302L492 309L373 301L316 306L214 303L140 310L119 305L0 310Z", "#a8804d", ink, 4) +
       r(1, 4, 600, 294, "url(#parch)") +
       r(11, 12, 578, 276, light, 2)
     u +=
       stroke("M15 60H590M20 65H585", rust, 2) +
-      L(
-        300,
-        44,
-        [
-          "Release notes",
-          t < 1.48 ? "Festival ticket" : "Mobile · 390 px",
-          equipped ? "Zendriver · Chrome" : "Playwright · Chrome",
-          "One price, three pages",
-          "Free shipping from 50",
-          "Commit message",
-          "Pull request",
-        ][i],
-        37,
-        rust,
-      )
-    for (const yy of [-7, 302])
-      u += g(
-        0,
-        yy,
-        r(-34, -10, 676, 21, ink, 9) +
-          r(-23, -7, 654, 14, "#975c31", 5) +
-          r(-16, -12, 635, 24, ink, 9) +
-          r(-12, -9, 627, 18, "#dcaa64", 8) +
-          r(-8, -6, 618, 5, light, 3) +
-          cir(-22, 0, 6, Y) +
-          cir(630, 0, 6, Y),
-      )
-    const tick = (x, y, at) => g(x, y, cir(0, 0, 31, P) + stroke("M-16 0L-4 12L17 -12", B, 8), pop(at, 0.32))
+      [
+        () => title("Release notes"),
+        () => swap("Festival ticket", "Mobile · 390 px", problem + 0.05),
+        () => swap("Playwright · Chrome", "Zendriver · Chrome", find + 0.05),
+        () => title("One price, three pages"),
+        () => title("Free shipping from 50"),
+        () => title("Commit message"),
+        () => title("Pull request"),
+      ][i]()
+    const tick = (x, y, at) => rise(x, y, cir(0, 0, 31, P) + check(0, 0, 1.45, p(at + 0.1, 0.3), B, 5.5), at)
     const stamp = (x, y, str, w, at, c = rust, a = -5) =>
-      g(
-        x,
-        y,
-        r(-w / 2, -28, w, 56, c, 4) + r(4 - w / 2, -24, w - 8, 48, light, 2) + L(0, 11, str, 33, c),
-        out(at, 0.18),
-        a,
-      )
+      press(x, y, r(-w / 2, -28, w, 56, c, 4) + r(4 - w / 2, -24, w - 8, 48, light, 2) + L(0, 11, str, 33, c), at, 1, a)
     const query = (x, y, k) =>
       g(x, y, stroke("M-13 -14Q-12 -29 2 -29Q17 -28 16 -14Q15 -5 1 1V9", R, 9) + cir(1, 25, 6, R), k)
     const blank = (x, y, w, h) =>
       `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="#f3dcb0" stroke="${R}" stroke-width="4" stroke-dasharray="13 10"/>`
     if (i === 3) {
-      const z = io(6.12, 0.85),
+      const z = io(fix + 0.25, 0.95),
         mix = (a, b) => a + (b - a) * z,
         code = r(-74, -33, 148, 66, K, 5) + stroke("M-60 -18H-8M-46 -3H34M-46 12H14", B, 6) + stroke("M4 -18H48", A, 6)
+      let prices = ""
       if (z > 0) u += stroke("M112 172V218H200M496 172V218H408M304 172V190", P, 6 * z)
       for (const [j, page] of ["Cart", "Email", "Receipt"].entries()) {
-        const at = 0.3 + 0.24 * j
-        u += g(
+        const at = task + 0.4 + 0.18 * j,
+          copied = problem + 0.15 + 0.2 * j
+        u += rise(
           112 + 192 * j,
           76,
-          r(-88, 0, 176, mix(168, 98), ink, 8) +
-            r(-85, 3, 170, mix(162, 92), paper, 6) +
-            label(0, 33, page, 31) +
-            g(
-              0,
-              mix(139, 68),
-              d("M-60 0L-42 -21H60V21H-42Z", Y, ink, 3) + cir(-43, 0, 4, ink) + label(8, 11, "12.50", 32),
-            ),
-          pop(at, 0.3),
+          r(-88, 0, 176, mix(168, 98), ink, 8) + r(-85, 3, 170, mix(162, 92), paper, 6) + label(0, 33, page, 31),
+          at,
         )
-        if (t > 6.95) continue
-        const twin = out(1.5 + 0.12 * j, 0.2) * (1 - z)
-        u += g(
-          mix(112 + 192 * j, 304),
-          mix(154, 218),
-          (twin ? r(-74 - 6 * twin, -33 - 6 * twin, 148 + 12 * twin, 66 + 12 * twin, R, 8) : "") + code,
-          pop(at + 0.12, 0.3),
+        const twin = out(copied, 0.25) * (1 - z)
+        u += fade(
+          before(fix + 1.4),
+          rise(
+            mix(112 + 192 * j, 304),
+            mix(154, 218),
+            (twin ? r(-74 - 6 * twin, -33 - 6 * twin, 148 + 12 * twin, 66 + 12 * twin, R, 8) : "") + code,
+            at + 0.3,
+          ),
         )
-        if (j && t > 1.62 && t < 6.2) u += stamp(112 + 192 * j, 156, "COPY", 124, 1.62 + 0.14 * j)
+        if (j) u += fade(before(fix), stamp(112 + 192 * j, 156, "COPY", 124, copied))
+        prices += rise(
+          112 + 192 * j,
+          76 + mix(139, 68),
+          d("M-60 0L-42 -21H60V21H-42Z", Y, ink, 3) + cir(-43, 0, 4, ink) + label(8, 11, "12.50", 32),
+          at,
+        )
       }
-      if (z > 0.8)
-        u += g(
-          304,
-          218,
-          r(-106, -28, 212, 56, ink, 8) + r(-103, -25, 206, 50, P, 6) + label(0, 11, "One helper", 34, B),
-          pop(6.82, 0.3),
+      u += prices
+      u += rise(
+        304,
+        218,
+        r(-106, -28, 212, 56, ink, 8) + r(-103, -25, 206, 50, P, 6) + label(0, 11, "One helper", 34, B),
+        fix + 1.2,
+      )
+      const less = io(result + 0.1, 0.6)
+      u += fade(
+        p(task + 1.1, 0.3) * before(find) + p(fix + 0.3, 0.3),
+        label(304, 282, Math.round(54 - 33 * less) + " new lines", 33, less > 0.5 ? P : t > problem + 0.15 ? R : K),
+      )
+      // Four reviews. Three come back clean, and the one that found the copies says its name.
+      for (let j = 0; j < 4; j++) {
+        const at = find + 0.2 + 0.12 * j,
+          hit = j ? 0 : p(find + 1.2, 0.25)
+        u += fade(
+          before(fix),
+          j
+            ? rise(
+                318 + 76 * (j - 1),
+                266,
+                cir(0, 0, 22, ink) + cir(0, 0, 18, P) + check(0, 0, 0.95, p(at + 0.45, 0.3), B, 5),
+                at,
+              )
+            : rise(
+                206,
+                266,
+                r(-64, -22, 128, 44, ink, 22) +
+                  fade(hit, r(-64, -22, 128, 44, R, 22)) +
+                  label(0, 11, "Reuse", 32, light),
+                at,
+              ),
         )
-      if (t > 4.53 && t < 6.1)
-        for (const [j, angle] of ["Reuse", "Simplification", "Efficiency", "Altitude"].entries()) {
-          const x = [80, 221, 380, 512][j],
-            hit = j === 0 && t > 5.1
-          u += g(
-            x,
-            268,
-            r(-[42, 85, 60, 58][j], -20, [84, 170, 120, 116][j], 40, hit ? R : ink, 20) + label(0, 8, angle, 24, light),
-            pop(4.53 + 0.06 * j, 0.25),
-          )
-        }
-      else u += label(304, 281, Math.round(mix(54, 21)) + " new lines", 33, z > 0.5 ? P : t > 1.55 ? R : K)
+      }
     } else if (i === 4) {
-      const fixed = io(6.2, 0.35),
-        found = t > 5.05,
+      const fixed = io(fix + 0.35, 0.5),
+        free = p(result + 0.1, 0.25),
         signX = 74 + width("if total ", 50) + 24
       u += r(22, 76, 564, 76, K, 7) + r(22, 76, 38, 76, P, 7) + stroke("M41 104V124M31 114H51", B, 5)
-      if (found) u += r(signX - 25, 84, 50, 60, fixed > 0.5 ? P : R, 6)
+      u += fade(p(find + 0.9, 0.2), r(signX - 25, 84, 50, 60, R, 6)) + fade(fixed, r(signX - 25, 84, 50, 60, P, 6))
       u +=
         label(74, 131, "if total", 50, B, "start") +
         g(signX, 114 - 6 * fixed, stroke("M-12 -13L13 0L-12 13", A, 6)) +
         (fixed ? stroke("M" + (signX - 12) + " 133H" + n(signX - 12 + 25 * fixed), A, 6) : "") +
         label(signX + 38, 131, "50", 50, B, "start")
       for (const [j, sum] of ["49", "50", "51"].entries()) {
-        const edge = j === 1,
-          free = j === 2 || (edge && t > 6.85),
-          wrong = edge && t > 1.5 && !free
-        const face =
-          (wrong ? r(-62, -45, 124, 130, "#f0a68c", 8) : "") +
-          r(-48, -37, 96, 76, ink, 5) +
-          r(-45, -34, 90, 70, "#c98f52", 3) +
-          r(-45, -34, 90, 13, "#dcaa64", 3) +
-          r(-8, -34, 16, 13, rust) +
-          r(-32, -15, 64, 43, light, 3) +
-          label(0, 19, sum, 40) +
-          label(0, 74, free ? "free" : "pays 5", 35, wrong ? R : free ? P : K)
-        u += g(112 + 168 * j, 201, face, pop(edge ? 0.85 : 0.35 + 0.2 * j, 0.3))
-        if (edge && free) u += burst(344, 172, sin(PI * p(6.85, 0.5)), Y, 12)
+        const edge = j === 1
+        u += rise(
+          112 + 168 * j,
+          201,
+          (edge ? fade(p(problem + 0.1, 0.3) * (1 - free), r(-62, -45, 124, 130, "#f0a68c", 8)) : "") +
+            (edge ? fade(free, r(-62, -45, 124, 130, "#c3cb94", 8)) : "") +
+            r(-48, -37, 96, 76, ink, 5) +
+            r(-45, -34, 90, 70, "#c98f52", 3) +
+            r(-45, -34, 90, 13, "#dcaa64", 3) +
+            r(-8, -34, 16, 13, rust) +
+            r(-32, -15, 64, 43, light, 3) +
+            label(0, 19, sum, 40) +
+            (edge
+              ? fade(1 - 2 * free, label(0, 74, "pays 5", 35, t > problem + 0.2 ? R : K)) +
+                fade(2 * free - 1, label(0, 74, "free", 35, P))
+              : label(0, 74, j ? "free" : "pays 5", 35, j ? P : K)),
+          task + 0.45 + 0.2 * j,
+        )
       }
-      if (t > 5.1 && t < 6.2) u += stamp(474, 114, "Confirmed", 186, 5.1, rust, -4)
-      if (t > 6.55) u += stamp(474, 114, "Fixed", 130, 6.55, P, -4)
-      if (t > 4.3 && t < 6.1) {
-        const go = io(4.4, 0.6)
-        u += g(
-          90 + (signX - 90) * go,
-          114 - 14 * sin(PI * go),
-          stroke("M27 27L58 58", K, 19) +
-            stroke("M29 29L57 57", Y, 10) +
-            '<circle r="36" fill="#fff6d52e" stroke="' +
-            K +
-            '" stroke-width="12"/><circle r="36" fill="none" stroke="' +
-            Y +
-            '" stroke-width="5"/>',
-          pop(4.3, 0.25) * (1 - io(5.92, 0.18)),
+      u += fade(before(fix), stamp(474, 114, "Confirmed", 186, find + 1.1, rust, -4))
+      u += stamp(474, 114, "Fixed", 130, fix + 1, P, -4)
+      if (t > find) {
+        const go = io(find + 0.15, 0.75)
+        u += fade(
+          p(find + 0.05, 0.2) * before(fix),
+          g(
+            90 + (signX - 90) * go,
+            114 - 14 * sin(PI * go),
+            stroke("M27 27L58 58", K, 19) +
+              stroke("M29 29L57 57", Y, 10) +
+              '<circle r="36" fill="#fff6d52e" stroke="' +
+              K +
+              '" stroke-width="12"/><circle r="36" fill="none" stroke="' +
+              Y +
+              '" stroke-width="5"/>',
+          ),
         )
       }
     } else if (i === 5) {
-      const typed = "stop double saves",
-        proof = "20 clicks, 20 saves",
-        done = t > 7.35,
-        clicking = t > 6.2 && !done
+      const lowered = io(find + 0.1, 0.35)
       // The font has no colon, so its two dots are drawn.
       const field = (x, y, str, size, c) => {
         const end = x + width(str, size) + size * 0.14
@@ -417,46 +510,51 @@ const quest = (i, time, v, closeUp = false) => {
         )
       }
       u += field(32, 123, "fix", 48, rust)
-      u += label(
-        32 + width("fix", 48) + 30,
-        123,
-        typed.slice(0, Math.floor(p(0.35, 0.9) * typed.length)),
-        48,
-        K,
-        "start",
-      )
+      u += label(32 + width("fix", 48) + 30, 123, "stop double saves", 48, K, "start", p(task + 0.5, 1))
       u += stroke("M32 143H572", "#c9a368", 2)
-      if (clicking) {
-        const count = Math.min(20, 1 + Math.floor(p(6.25, 0.95) * 19.99)),
-          down = Math.max(0, sin(t * 26)) * (t < 7.2 ? 1 : 0)
-        u +=
-          r(44, 176, 220, 88, K, 14) +
+      u += fade(
+        before(fix + 0.15),
+        fade(lowered, field(32, 184, "verification", 38, R)) +
+          rise(
+            0,
+            0,
+            blank(32, n(162 + 38 * lowered), 540, n(114 - 38 * lowered)) + query(302, 221 + 19 * lowered, 0.95),
+            problem + 0.1,
+          ),
+      )
+      const clicks = p(fix + 0.55, 1.35),
+        count = Math.round(20 * clicks),
+        down = sin(PI * 5 * clicks) ** 2
+      u += fade(
+        p(fix + 0.3, 0.25) * before(result - 0.1),
+        r(44, 176, 220, 88, K, 14) +
           g(0, 8 * down, r(48, 172, 212, 80, P, 12) + label(154, 227, "Save", 48, B)) +
-          pointer(196, 219 + 8 * down, 0.8)
-        for (const [j, what] of ["Clicks", "Saves"].entries())
-          u += label(318, 212 + 54 * j, what, 42, K, "start") + label(480, 212 + 54 * j, "" + count, 54, j ? P : K)
-      } else if (t > 1.4) {
-        u += t > 3.5 ? field(32, 184, "verification", 38, done ? P : R) : ""
-        if (done)
-          u +=
-            label(32, 247, proof.slice(0, Math.ceil(p(7.35, 0.5) * proof.length)), 50, K, "start") +
-            tick(536, 188, 7.85)
-        else
-          u +=
-            (t > 3.5 ? blank(32, 200, 540, 76) : blank(32, 162, 540, 114)) +
-            (t < 4.8 ? query(302, t > 3.5 ? 240 : 221, 0.95 * pop(1.55, 0.3)) : "")
-      }
-      if (t > 4.5 && t < 6.25) {
-        const fall = pop(4.55, 0.38) * (1 - io(5.95, 0.25))
+          pointer(196, 219 + 8 * down, 0.8) +
+          ["Clicks", "Saves"]
+            .map(
+              (what, j) =>
+                label(318, 212 + 54 * j, what, 42, K, "start") +
+                label(480, 212 + 54 * j, "" + count, 54, j ? P : K, "start"),
+            )
+            .join(""),
+      )
+      if (t > result)
+        u +=
+          fade(p(result + 0.1, 0.25), field(32, 184, "verification", 38, P)) +
+          label(32, 247, "20 clicks, 20 saves", 50, K, "start", p(result + 0.15, 0.6)) +
+          tick(536, 188, result + 0.7)
+      if (t > find && t < fix + 0.6) {
+        const fall = io(find + 0.3, 0.45) * (1 - io(fix, 0.4))
         let bar = r(-14, -17, 560, 34, K, 6) + r(-10, -13, 552, 26, light, 4)
         for (let j = 0; j < 7; j++) bar += d("M" + (16 + j * 76) + " -13h34l-14 26h-34Z", R)
         u +=
           '<defs><clipPath id="gate"><rect x="11" y="68" width="578" height="220"/></clipPath></defs><g clip-path="url(#gate)">' +
-          g(40, 238, bar, 1, -78 * (1 - fall)) +
-          r(24, 214, 32, 78, K, 5) +
-          r(29, 219, 22, 70, Y, 3) +
+          fade(
+            p(find + 0.1, 0.2) * before(fix + 0.3),
+            g(40, 238, bar, 1, -78 * (1 - fall)) + r(24, 214, 32, 78, K, 5) + r(29, 219, 22, 70, Y, 3),
+          ) +
           "</g>"
-        if (fall > 0.6) u += stamp(316, 237, "No proof, no commit", 372, 4.8, rust, 0)
+        u += fade(before(fix), stamp(316, 237, "No proof, no commit", 372, find + 0.85, rust, 0))
       }
     } else if (i === 6) {
       const shot = (after) =>
@@ -473,110 +571,90 @@ const quest = (i, time, v, closeUp = false) => {
         r(-113, -65, 226, 164, "#fffdf4", 3) +
         shot(after) +
         label(0, 90, after ? "After" : "Before", 29, after ? P : rust)
-      const after = t > 5.28
-      if (t < 4.4 || t > 6.05) {
-        u += label(32, 102, "Make the Pay button readable", 37, K, "start", false, 540)
-        if (t < 1.5)
-          u += stroke(
-            "M34 146H" +
-              n(34 + 520 * out(0.45, 0.5)) +
-              "M34 182H" +
-              n(34 + 460 * out(0.65, 0.5)) +
-              "M34 218H" +
-              n(34 + 500 * out(0.85, 0.5)) +
-              "M34 254H" +
-              n(34 + 300 * out(1.05, 0.4)),
-            "#cda970",
-            11,
-          )
-        for (const j of [0, 1]) {
-          const x = 148 + 252 * j,
-            fly = out(6.05 + 0.3 * j, 0.5)
-          if (t > 1.5 && fly < 0.3)
-            u += g(x, 203, blank(-108, -82, 216, 158) + query(0, 2, 1.3), pop(1.5 + 0.15 * j, 0.3))
-          if (t > 6.05 && fly)
-            u +=
-              g(300 + (x - 300) * fly, 190, photo(j), 1 - 0.07 * fly, (j ? 2 : -2) * fly) +
-              g(
-                x - 76,
-                133,
-                stroke("M0 18V-6Q0 -16 8 -16T16 -6V20Q16 32 5 32T-6 20V0", "#6d6a66", 4.5),
-                pop(6.6 + 0.3 * j, 0.25),
-              )
-        }
-        if (t > 7.4) u += tick(549, 174, 7.4)
-      } else {
-        const first = t < 4.9 ? 0 : 1 - p(4.9, 0.3),
-          second = t < 5.62 ? 0 : 1 - p(5.62, 0.3)
-        u += r(11, 68, 578, 220, "#3b2a22") + g(258, 178, shot(after), 1.6)
-        u += stroke("M72 104V84H92M424 84H444V104M444 252V272H424M92 272H72V252", A, 6)
-        u += g(
-          521,
-          196,
-          r(-19, -45, 38, 20, K, 5) +
-            r(-54, -32, 108, 74, K, 11) +
-            r(-49, -27, 98, 64, rust, 8) +
-            r(-49, -12, 98, 6, brassColor) +
-            cir(0, 6, 27, K) +
-            cir(0, 6, 22, sea) +
-            cir(0, 6, 13, "#29444a") +
-            cir(-7, -2, 5, B) +
-            r(28, -23, 14, 8, B, 2),
-          1 + 0.07 * Math.max(first, second),
-        )
-        u += label(521, 118, after ? "After" : "Before", 36, light)
-        if (first + second)
-          u += '<g opacity="' + n(0.85 * (first + second)) + '">' + r(11, 68, 578, 220, "#fffef2") + "</g>"
+      u += label(32, 102, "Make the Pay button readable", 37, K, "start", 1, 540)
+      for (const [j, long] of [520, 460, 500, 300].entries()) {
+        const k = out(task + 0.5 + 0.2 * j, 0.5)
+        if (k) u += fade(before(problem), stroke("M34 " + (146 + 36 * j) + "h" + n(long * k), "#cda970", 11))
       }
-    } else if (i === 0) {
-      const good = t >= 6.58,
-        hi = t > 4.55 && t < 6.58
-      if (!good) {
-        const x = 1 - io(5.94, 0.58)
-        let head = ""
-        for (let j = 0; j < 3; j++) head += rocket(54 + j * 54, 111, 0.89, 38)
-        head += burst(216, 109, 0.74, Y) + burst(243, 90, 0.36, Y)
-        u += g(0, -80 * (1 - x), head, x)
-        const w = t < 2.8 ? cl((t - 0.5) / 0.9) : x
-        const line1 = "We’re thrilled to unveil",
-          target = "game-changing",
-          line2 = target + " dark mode!"
-        const firstSize = 42,
-          secondSize = 41
-        const count = Math.floor(w * (line1.length + 1 + line2.length))
-        const dashX = 28 + width(line1 + " ", firstSize)
-        const dashW = width("\u2014", firstSize)
-        const wordW = width(target, secondSize)
-        const marker = hi ? out(4.56, 0.24) * (1 - io(5.8, 0.15)) : 0
-        if (marker) u += r(24, 213, (wordW + 7) * marker, 48, "#ffac91", 3)
-        u += label(28, 186, line1.slice(0, count), firstSize, K, "start")
-        if (count > line1.length) u += label(dashX, 186, "\u2014", firstSize, hi ? R : K, "start")
-        if (hi && count > line1.length) u += r(dashX, 190, dashW * out(4.87, 0.21), 4, R, 2)
-        u += label(28, 249, line2.slice(0, Math.max(0, count - line1.length - 1)), secondSize, K, "start")
-        if (t > 1.48 && t < 6.29)
-          u += g(
-            472,
-            107,
-            r(-98, -28, 196, 56, rust, 4) +
-              r(-94, -24, 188, 48, light, 2) +
-              r(-91, -21, 182, 42, rust, 1) +
-              L(0, 11, "AI SLOP", 33, light),
-            out(1.48, 0.18) * (1 - io(5.95, 0.45)),
-            -5,
-          )
-      } else {
-        let v = "Turn on dark mode",
-          q = "in Settings.",
-          count = Math.floor(p(6.58, 1.04) * 31)
+      for (const j of [0, 1]) {
+        const x = 148 + 252 * j
+        u += fade(before(find), rise(x, 203, blank(-108, -82, 216, 158) + query(0, 2, 1.3), problem + 0.15 + 0.15 * j))
         u +=
-          label(30, 159, v.slice(0, count), 48, K, "start", false, 535) +
-          label(30, 229, q.slice(0, Math.max(count - v.length, 0)), 55, K, "start")
-        const z = io(7.69, 0.37)
-        u += g(485, 211, cir(0, 0, 41, K) + cir(0, 0, 33, A) + cir(-12 + 25 * z, -7, 26, K), pop(7.38, 0.33))
+          rise(x, 190, photo(j), fix + 0.35 + 0.4 * j, 0.93, j ? 2 : -2) +
+          rise(
+            x - 76,
+            133,
+            stroke("M0 18V-6Q0 -16 8 -16T16 -6V20Q16 32 5 32T-6 20V0", "#6d6a66", 4.5),
+            fix + 0.65 + 0.4 * j,
+          )
       }
+      u += tick(549, 174, result + 0.1)
+      // The camera looks at the button, and each shot is taken before the subject changes.
+      const shown = io(find + 0.05, 0.4) * (1 - io(fix, 0.35)),
+        flash = (at) => (t < at ? 0 : 1 - p(at, 0.35)),
+        first = flash(find + 0.6),
+        second = flash(find + 1.6),
+        after = p(find + 1.05, 0.25),
+        both = (draw) => draw(0) + fade(after, draw(1))
+      if (shown)
+        u +=
+          `<clipPath id="shutter"><rect x="11" y="${n(178 - 110 * shown)}" width="578" height="${n(220 * shown)}"/></clipPath><g clip-path="url(#shutter)">` +
+          r(11, 68, 578, 220, "#3b2a22") +
+          g(258, 178, both(shot), 1.6) +
+          stroke("M72 104V84H92M424 84H444V104M444 252V272H424M92 272H72V252", A, 6) +
+          g(
+            521,
+            196,
+            r(-19, -45, 38, 20, K, 5) +
+              r(-54, -32, 108, 74, K, 11) +
+              r(-49, -27, 98, 64, rust, 8) +
+              r(-49, -12, 98, 6, brassColor) +
+              cir(0, 6, 27, K) +
+              cir(0, 6, 22, sea) +
+              cir(0, 6, 13, "#29444a") +
+              cir(-7, -2, 5, B) +
+              r(28, -23, 14, 8, B, 2),
+            1 + 0.05 * (first + second),
+          ) +
+          fade(1 - 2 * after, label(521, 118, "Before", 36, light)) +
+          fade(2 * after - 1, label(521, 118, "After", 36, light)) +
+          fade(0.85 * (first + second), r(11, 68, 578, 220, "#fffef2")) +
+          "</g>"
+    } else if (i === 0) {
+      const line1 = "We’re thrilled to unveil",
+        target = "game-changing"
+      let old = ""
+      for (let j = 0; j < 3; j++) old += rise(54 + j * 54, 111, rocket(0, 0, 0.89, 38), task + 0.4 + 0.1 * j)
+      old += rise(216, 109, burst(0, 0, 0.74, Y) + burst(27, -19, 0.36, Y), task + 0.7)
+      old += r(24, 213, (width(target, 41) + 7) * io(find + 0.25, 0.45), 48, "#ffac91", 3)
+      const dashX = 28 + width(line1 + " ", 42),
+        dashW = width("\u2014", 42),
+        dash = io(find + 0.85, 0.3)
+      old +=
+        label(28, 186, line1, 42, K, "start", p(task + 0.5, 0.7)) +
+        label(dashX, 186, "\u2014", 42, dash ? R : K, "start", p(task + 1.1, 0.15)) +
+        r(dashX, 192, dashW * dash, 5, R, 2) +
+        label(28, 249, target + " dark mode!", 41, K, "start", p(task + 1.2, 0.6)) +
+        stamp(472, 107, "AI SLOP", 196, problem + 0.15)
+      const gone = io(fix + 0.05, 0.35)
+      u += fade(1 - gone, g(0, -14 * gone, old))
+      u +=
+        label(30, 159, "Turn on dark mode", 48, K, "start", p(fix + 0.5, 0.85), 535) +
+        label(30, 229, "in Settings.", 55, K, "start", p(fix + 1.3, 0.55))
+      // A small sun becomes a moon when dark mode is on.
+      u += rise(
+        485,
+        211,
+        cir(0, 0, 41, K) +
+          cir(0, 0, 33, A) +
+          '<clipPath id="moon"><circle r="33"/></clipPath><g clip-path="url(#moon)">' +
+          cir(73 - 60 * io(result + 0.15, 0.6), -7 - 8 * (1 - io(result + 0.15, 0.6)), 26, K) +
+          "</g>",
+        fix + 1.55,
+      )
     } else if (i === 1) {
-      const narrow = io(1.02, 0.63),
-        fit = io(6.06, 0.82),
+      const narrow = io(problem + 0.1, 0.75),
+        fit = io(fix + 0.2, 0.9),
         wid = 562 - 172 * narrow
       const l = 304 - wid / 2,
         edge = l + wid,
@@ -587,47 +665,74 @@ const quest = (i, time, v, closeUp = false) => {
       ticket +=
         label(l + 14, 151, "MOON", 47, K, "start") +
         label(l + 14, 195, "FEST", 47, K, "start") +
-        label(l + 14, 255, "ADMIT 1", 30, K, "start", true)
+        label(l + 14, 255, "ADMIT 1", 30, K, "start")
       ticket += g(qrX, 92, r(0, 0, 192, 192, "#fffae4") + g(22.5, 22.5, d(code, K), 7))
       u += '<defs><clipPath id="phone"><rect x="' + l + '" y="68" width="' + wid + '" height="231"/></clipPath></defs>'
       u += '<g clip-path="url(#phone)">' + ticket + "</g>"
       u += r(l - 7, 69, 7, 229, K) + r(edge, 69, 7, 229, K)
-      if (t >= 4.34 && t < 6.25)
-        u +=
-          r(edge - 4, 68, 12, 232, R) +
-          stroke("M" + (edge + 11) + " 174h74m-16 -12l16 12l-16 12", R, 7) +
-          label(edge + 49, 141, "96px", 29, rust)
-      if (t > 7.18) u += g(edge + 34, 179, cir(0, 0, 31, P) + stroke("M-16 0L-4 12L17 -12", B, 8), pop(7.18, 0.32))
+      const reach = io(find + 0.3, 0.4)
+      u += fade(
+        p(find + 0.15, 0.25) * before(fix + 0.15),
+        r(edge - 4, 68, 12, 232, R) +
+          stroke("M" + (edge + 11) + " 174h" + n(74 * reach) + "m-16 -12l16 12l-16 12", R, 7) +
+          fade(p(find + 0.55, 0.25), label(edge + 49, 141, "96px", 32, rust)),
+      )
+      u += tick(edge + 42, 179, result + 0.1)
     } else {
-      if (t > 1.35 && !equipped) {
-        u += g(
+      const retry = t > find
+      u += fade(
+        (retry ? p(find + 0.3, 0.25) : before(problem)) * before(fix),
+        label(304, 166, "Checking stock…", 47) +
+          r(62, 205, 480, 26, K) +
+          r(69, 211, 465 * (retry ? io(find + 0.45, 1.7) : 0.55 * io(task + 0.5, 1.6)), 14, A),
+      )
+      u += fade(
+        before(find),
+        press(
           304,
           179,
           r(-270, -96, 540, 192, R, 6) + label(0, -5, "Automated traffic", 49, B) + label(0, 55, "blocked", 55, B),
-          pop(1.35, 0.32),
+          problem + 0.1,
+          1,
           -1,
-        )
-      } else if (t < 6.05) {
-        const z = equipped ? p(4.25, 1.8) : p(0, 1.37)
-        u += label(304, 166, "Checking stock…", 47) + r(62, 205, 480, 26, K) + r(69, 211, 465 * z, 14, A)
-      } else {
-        const shoe =
-          d("M-66 -84L27 -84L10 10Q51 29 92 30Q123 36 116 63H-63L-66 15L-49 -4Z", "#89452a", ink, 6) +
-          d("M-81 -94H37V-62L-80 -54Z", "#ae6939", ink, 5) +
-          d("M-68 48L116 45L118 64H-68Z", "#543525", ink, 5) +
-          stroke("M-56 -6L10 -19M-56 11L19 -4", ink, 9) +
-          r(-12, -20, 21, 21, Y, 3) +
-          r(-7, -15, 11, 11, ink)
-        u +=
-          g(163, 194, shoe, pop(6.05, 0.44), -5) +
-          label(438, 159, "Size 42", 43) +
-          g(444, 216, r(-122, -36, 244, 72, P, 6) + label(0, 15, "In stock", 42, B), pop(6.75, 0.35))
-      }
+        ),
+      )
+      const shoe =
+        d("M-66 -84L27 -84L10 10Q51 29 92 30Q123 36 116 63H-63L-66 15L-49 -4Z", "#89452a", ink, 6) +
+        d("M-81 -94H37V-62L-80 -54Z", "#ae6939", ink, 5) +
+        d("M-68 48L116 45L118 64H-68Z", "#543525", ink, 5) +
+        stroke("M-56 -6L10 -19M-56 11L19 -4", ink, 9) +
+        r(-12, -20, 21, 21, Y, 3) +
+        r(-7, -15, 11, 11, ink)
+      u +=
+        rise(163, 194, shoe, fix + 0.2, 1, -5) +
+        rise(438, 159, label(0, 0, "Size 42", 43), fix + 0.55) +
+        press(444, 216, r(-122, -36, 244, 72, P, 6) + label(0, 15, "In stock", 42, B), result + 0.1)
     }
+    u += fade(
+      io(ask + 0.35, 0.3) * (1 - io(enabled + 1.22, 0.3)),
+      d("M0 0H603L611 296L579 308L536 302L492 309L373 301L316 306L214 303L140 310L119 305L0 310Z", "#2e1b12b8"),
+    )
+    // The scroll unrolls from its top rod, then the story starts.
+    const rod = (y) =>
+      g(
+        0,
+        y,
+        r(-34, -10, 676, 21, ink, 9) +
+          r(-23, -7, 654, 14, "#975c31", 5) +
+          r(-16, -12, 635, 24, ink, 9) +
+          r(-12, -9, 627, 18, "#dcaa64", 8) +
+          r(-8, -6, 618, 5, light, 3) +
+          cir(-22, 0, 6, Y) +
+          cir(630, 0, 6, Y),
+      )
+    if (open < 1)
+      u = `<clipPath id="scroll"><rect x="-40" y="-7" width="700" height="${n(16 + 293 * open)}"/></clipPath><g clip-path="url(#scroll)">${u}</g>`
+    u += rod(-7) + rod(16 + 286 * open)
     return u
   }
-  if (!map) s += g(359, 69, board(), 0.984, -0.55 + sin(t * 2) * 0.35)
-  const has = t >= 3.62
+  if (!map) s += g(359, 69, board(), 0.984, -0.4)
+  const has = t >= enabled
   const dark = "#281d1c",
     milk = "#fff3de",
     fur = "#75675f",
@@ -667,22 +772,22 @@ const quest = (i, time, v, closeUp = false) => {
     }
     return now
   }
-  const q = feel(time),
-    late = feel(time - 0.11),
-    later = feel(time - 0.24)
+  const q = feel(t),
+    late = feel(t - 0.11),
+    later = feel(t - 0.24)
   const calm = map ? 0 : 1
-  const breath = calm * (sin(time * 2.05) + 0.24 * sin(time * 4.1 + 0.6))
+  const breath = calm * (sin(t * 2.05) + 0.24 * sin(t * 4.1 + 0.6))
   const shut = map
     ? 0
     : Math.max(
-        ...[...cast.blinks, won < 10.8 ? won + 1.76 : 99].map((b, k) => {
-          const a = time - b,
+        ...[...cast.blinks, won + 1.76].map((b, k) => {
+          const a = t - b,
             slow = k === cast.blinks.length ? 2.1 : 1
           return a < 0 ? 0 : a < 0.07 * slow ? a / (0.07 * slow) : Math.max(0, 1 - (a - 0.07 * slow) / (0.15 * slow))
         }),
       )
-  const tense = q.press * (sin(time * 37) + 0.6 * sin(time * 23)) * 0.5
-  const sway = calm * (sin(time * 0.83) + 0.5 * sin(time * 1.37 + 1))
+  const tense = q.press * (sin(t * 37) + 0.6 * sin(t * 23)) * 0.5
+  const sway = calm * (sin(t * 0.83) + 0.5 * sin(t * 1.37 + 1))
   const lerp = (a, b, k) => a + (b - a) * k
   const chad = q.chad,
     carved = cl(chad)
@@ -746,7 +851,7 @@ const quest = (i, time, v, closeUp = false) => {
       turn =
         180 +
         (old.tail + old.curl * k * 1.15) +
-        calm * sin(time * 1.7 - k * 0.55) * (1.5 + k * 0.75) * (q.tail > 0 ? 1.7 : 0.7)
+        calm * sin(t * 1.7 - k * 0.55) * (1.5 + k * 0.75) * (q.tail > 0 ? 1.7 : 0.7)
       if (b > -2 && turn < 180) turn = 182
       a += 12.6 * cos((turn * PI) / 180)
       b -= 12.6 * -sin((turn * PI) / 180)
@@ -774,7 +879,7 @@ const quest = (i, time, v, closeUp = false) => {
     }
     return d(rim(0, 0), fur, dark, 5) + d(rim(5, 2.6), "#514846")
   }
-  const feelTail = Array.from({ length: 9 }, (_, k) => (map ? q : feel(time - 0.045 * k)))
+  const feelTail = Array.from({ length: 9 }, (_, k) => (map ? q : feel(t - 0.045 * k)))
 
   const sword = (sheath, grip) =>
     (sheath ? d("M-10 -51H10V89L0 106L-10 89Z", mail, dark, 3) : "") +
@@ -899,7 +1004,7 @@ const quest = (i, time, v, closeUp = false) => {
     const lid = [top + inner, top + bow, top + outer],
       id = "eye" + (v < 0 ? "L" : "R")
     const edge = (h) => Math.sqrt(Math.max(8, R * R - Math.min(R - 1, Math.abs(h)) ** 2))
-    const jx = q.gx + calm * (0.35 * Math.sign(sin(time * 2.3 + sin(time * 1.1) * 2))) * (q.press < 0.3 ? 1 : 0.2),
+    const jx = q.gx + calm * (0.35 * Math.sign(sin(t * 2.3 + sin(t * 1.1) * 2))) * (q.press < 0.3 ? 1 : 0.2),
       jy = q.gy
     const size = lerp(7.2, 8.3, cl((q.open - 0.55) * 2.2))
     const iris =
@@ -1259,36 +1364,42 @@ const quest = (i, time, v, closeUp = false) => {
   if (front) guy += blade + arms.near[1] + arms.off[1]
   if (!map) {
     s += g(x + hipX * 0.5 + q.lean * 0.25, 388, cir(0, 0, 82, "#806536"), 1, 0, 0.115) + g(x, y, guy, big)
-    const gold = "#ffce52",
-      green = "#134e38"
-    if (t >= 2.73 && t < 3.96) {
-      const q = io(2.73, 0.14) - io(3.81, 0.15)
-      const slide = io(3.54, 0.14)
-      const W = 426
-      const key = has ? green : "#502d21"
+    const green = "#134e38"
+    // The switch turns on as the knob lands. Its coin then leaves the plate and pins the ribbon.
+    const slide = io(switchPress, 0.35),
+      plateIn = out(ask + 0.35, 0.35),
+      plateOut = io(enabled + 1.1, 0.16),
+      dock = io(enabled + 1.1, 0.5)
+    if (t > ask + 0.35 && plateOut < 1) {
+      const W = 426,
+        X = -167 + 334 * slide
       let plate =
-        r(-245, -104, 490, 216, ink, 15) + r(-240, -99, 480, 204, "#cb914e", 12) + r(-235, -94, 470, 194, light, 10)
+        r(-245, -104, 490, 216, ink, 15) +
+        r(-240, -99, 480, 204, "#cb914e", 12) +
+        r(-232, -91, 464, 188, ink, 9) +
+        r(-229, -88, 458, 182, light, 7)
+      for (const [a, b] of [
+        [-224, -83],
+        [224, -83],
+        [-224, 89],
+        [224, 89],
+      ])
+        plate += cir(a, b, 9, ink) + cir(a, b, 6.5, brassColor)
       plate += L(0, -34, names[i] + " plugin", 47, ink)
-      plate += r(-W / 2, -10, W, 88, key, 44) + r(-W / 2 + 6, -4, W - 12, 76, has ? "#207153" : "#633f30", 39)
-      const X = -167 + 334 * slide
-      if (t < 3.54) plate += L(30, 47, "Enable", 41, light)
-      if (t > 3.68) plate += L(-26, 47, "Enabled", 41, light)
-      plate += cir(X, 34, 36, ink) + cir(X, 34, 32, gold) + cir(X, 34, 26, has ? green : "#ffdb80")
-      plate += g(
-        X,
-        34,
-        has ? stroke("M-13 0L-4 9L14 -10", light, 6) : stroke("M-9 -11L3 0L-9 11M4 -11L16 0L4 11", ink, 4),
+      plate += r(-W / 2, -10, W, 88, ink, 44) + r(-W / 2 + 6, -4, W - 12, 76, "#633f30", 38)
+      if (slide) plate += r(-W / 2 + 6, -4, X + W / 2 + 32, 76, "#207153", 38)
+      plate += fade(1 - 2.4 * slide, L(30, 47, "Enable", 41, light))
+      plate += fade(p(enabled - 0.05, 0.2), L(-26, 47, "Enabled", 41, light))
+      if (!dock) plate += coin(X, 34, 1.5, slide)
+      const go = io(ask + 0.9, 0.65)
+      plate += fade(
+        p(ask + 0.6, 0.2) * (1 - p(enabled + 0.05, 0.2)),
+        pointer(110 - 149 * go, 128 - 87 * go - 10 * sin(PI * go), 0.79 - 0.12 * sin(PI * p(enabled - 0.5, 0.25))),
       )
-      if (t < 3.71)
-        plate += pointer(
-          -39 + 103 * (1 - io(3.12, 0.36)),
-          41 + 78 * (1 - io(3.12, 0.36)),
-          0.79 - 0.17 * sin(PI * p(3.49, 0.15)),
-        )
-      s += '<g opacity="' + q + '">' + r(340, 46, 641, 345, "#2e1b12ad", 12) + g(657, 213, plate, 1) + "</g>"
+      s += fade(plateIn * (1 - plateOut), g(657, 213 + 14 * (1 - plateIn), plate, 1))
     }
     if (has) {
-      const glow = sin(PI * p(3.62, 0.64))
+      const glow = sin(PI * p(enabled, 0.8))
       if (glow > 0)
         s += g(
           x + charm[0] * big,
@@ -1296,82 +1407,29 @@ const quest = (i, time, v, closeUp = false) => {
           cir(0, 0, 34, "#ffdb6655") + burst(0, 0, 1.08, "#fff7ba", 10),
           glow,
         )
-      if (t > 4.23) s += g(0, 0, ribbon(61, 32, 231, 60, names[i], green), 1)
-      if (t > 4.23)
-        s += g(
-          280,
-          77,
-          cir(0, 0, 24, ink) + cir(0, 0, 21, gold) + stroke("M-10 0L-3 8L12 -8", green, 5),
-          out(3.62, 0.14),
-        )
+      // The ribbon unfurls out of the coin once it has landed.
+      const unfurl = 290 * io(enabled + 1.45, 0.35)
+      if (unfurl)
+        s += `<clipPath id="unfurl"><rect x="${n(324 - unfurl)}" y="20" width="${n(unfurl)}" height="90"/></clipPath><g clip-path="url(#unfurl)">${ribbon(61, 32, 231, 60, names[i], green)}</g>`
+      if (dock) s += coin(824 - 544 * dock, 247 - 170 * dock - 40 * sin(PI * dock), 1.5 - 0.5 * dock, 1)
     }
-    if (t > 8.02) s += seal(899, 337, 1.07 * out(8.02, 0.16))
-    const words = [
-      [
-        "AI writes the release notes.",
-        "Bro, it’s dark mode.",
-        "Catch the AI slop before it ships.",
-        "Humanize flags the hype and the dash.",
-        "The agent rewrites the note.",
-        "Dark mode. In Settings. Done.",
-      ],
-      [
-        "The ticket fits on desktop.",
-        "Half the QR code is missing on mobile.",
-        "Test the ticket at phone size.",
-        "QA finds 96px of overflow.",
-        "The agent fixes the layout.",
-        "QA retest passed. Full code visible.",
-      ],
-      [
-        "Find riding boots in size 42.",
-        "The store blocks Playwright.",
-        "Try a different browser driver.",
-        "Zendriver retries in Chrome.",
-        "The product page opens.",
-        "Size 42 is in stock.",
-      ],
-      [
-        "Three pages show the same price.",
-        "The agent wrote the same code 3 times.",
-        "Clean up before you commit.",
-        "Four reviews run. One finds the copies.",
-        "The agent merges them into one helper.",
-        "Same price. 33 fewer lines.",
-      ],
-      [
-        "Orders from 50 should ship free.",
-        "An order of exactly 50 still pays.",
-        "Review the code before you merge.",
-        "Code Review spots the wrong sign.",
-        "The agent fixes the edge case.",
-        "Orders of 50 now ship free.",
-      ],
-      [
-        "The agent fixes a double save.",
-        "Nothing shows it was tested.",
-        "Ask every commit for proof.",
-        "GitHub Dev blocks the commit.",
-        "The agent tests the Save button.",
-        "The test result is in the commit.",
-      ],
-      [
-        "The agent opens a pull request.",
-        "Reviewers can’t see what changed.",
-        "Add pictures to the pull request.",
-        "Capture takes before and after shots.",
-        "The agent attaches both.",
-        "Now reviewers can see the fix.",
-      ],
-    ][i]
-    const stage = t < 1.55 ? 0 : t < 2.73 ? 1 : t < 3.96 ? 2 : t < 4.53 ? 6 : t < 6.07 ? 3 : t < 7.78 ? 4 : 5
-    const msg = stage === 6 ? names[i] + " plugin enabled" : words[stage]
-    const fill = stage === 5 || stage === 6 ? green : stage === 1 ? rust : ink
-    s +=
-      r(0, 411, 1000, 89, fill) +
-      r(0, 416, 1000, 2, brassColor) +
-      r(0, 491, 1000, 2, brassColor) +
-      L(500, 469, msg, 40, light)
+    if (t > result) s += press(899, 337, seal(0, 0, 1.07), result + 0.9)
+    const stage = captionStarts.findLastIndex((at) => t >= at)
+    const caption = (k, shown = 1) =>
+      r(0, 411, 1000, 89, k === 3 || k === 6 ? green : k === 1 ? rust : ink) +
+      fade(shown, L(500, 469, captions[i][k], 40, light))
+    // A new caption opens from the middle over the last one, so two lines never mix.
+    const wipe = out(captionStarts[stage], 0.4)
+    const half = 500 * wipe
+    if (wipe < 1)
+      s +=
+        (stage ? caption(stage - 1) : r(0, 411, 1000, 89, ink)) +
+        `<clipPath id="caption"><rect x="${n(500 - half)}" y="411" width="${n(2 * half)}" height="89"/></clipPath>` +
+        `<g clip-path="url(#caption)">${caption(stage, p(captionStarts[stage] + 0.08, 0.2))}</g>` +
+        r(500 - half - 3, 411, 3, 89, brassColor) +
+        r(500 + half, 411, 3, 89, brassColor)
+    else s += caption(stage)
+    s += r(0, 416, 1000, 2, brassColor) + r(0, 491, 1000, 2, brassColor)
     for (const u of [32, 968]) s += g(u, 455, d("M-9 0L0 -14L9 0L0 14Z", brassColor))
     s += r(0, 0, 1000, 500, "url(#grain)")
   }

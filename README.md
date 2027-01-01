@@ -92,13 +92,13 @@ ln -sfn CLAUDE.md AGENTS.md # Codex, Cursor, Antigravity, Copilot
 
 | Plugin | What it does | Demo |
 | --- | --- | --- |
-| [capture](https://claudesettings.com/plugins/capture/) | Capture walkthroughs and screenshots for GitHub | [Watch](https://github.com/user-attachments/assets/07bad40c-c485-42d5-8a0d-3c3527475b72) |
-| [github-dev](https://claudesettings.com/plugins/github-dev/) | GitHub issues, commits and pull request skills | [Watch](https://github.com/user-attachments/assets/9ce6284b-86e2-4763-b714-8f6e63e06650) |
-| [humanize](https://claudesettings.com/plugins/humanize/) | Write naturally and remove generic AI phrasing | [Watch](https://github.com/user-attachments/assets/a1893bb9-d508-4c7d-a240-196d251faaa8) |
-| [qa](https://claudesettings.com/plugins/qa/) | Run real app journeys with reusable QA tooling | [Watch](https://github.com/user-attachments/assets/f3ac652c-6c6f-4b54-b29d-f33ff22b48f9) |
-| [code-review](https://claudesettings.com/plugins/code-review/) | Code review for diffs, branches and pull requests | [Watch](https://github.com/user-attachments/assets/6400dc75-a871-4a14-a645-0d9050e0ae30) |
-| [simplify](https://claudesettings.com/plugins/simplify/) | Simplify code changes before committing | [Watch](https://github.com/user-attachments/assets/6a978158-3f49-4d8e-8f73-2f822f3c46d1) |
-| [zendriver](https://claudesettings.com/plugins/zendriver/) | Unattended stealth Chrome testing and browser login | [Watch](https://github.com/user-attachments/assets/b66859da-deb5-44ce-b679-2b7d9aabcca0) |
+| [capture](https://claudesettings.com/plugins/capture/) | Capture walkthroughs and screenshots for GitHub | [Watch](https://github.com/user-attachments/assets/a59fb4c4-207e-479d-872e-0a518b4a892b) |
+| [github-dev](https://claudesettings.com/plugins/github-dev/) | GitHub issues, commits and pull request skills | [Watch](https://github.com/user-attachments/assets/fd27f5d8-ef18-43e5-a24d-fadee7fc354e) |
+| [humanize](https://claudesettings.com/plugins/humanize/) | Write naturally and remove generic AI phrasing | [Watch](https://github.com/user-attachments/assets/23697fd9-a3ab-4838-8607-bbec8b245a66) |
+| [qa](https://claudesettings.com/plugins/qa/) | Run real app journeys with reusable QA tooling | [Watch](https://github.com/user-attachments/assets/2324407f-cada-4d97-aeb4-34c2b96995d2) |
+| [code-review](https://claudesettings.com/plugins/code-review/) | Code review for diffs, branches and pull requests | [Watch](https://github.com/user-attachments/assets/f04206e2-bdc0-45b6-840c-5aa38e1094ff) |
+| [simplify](https://claudesettings.com/plugins/simplify/) | Simplify code changes before committing | [Watch](https://github.com/user-attachments/assets/a6c14420-0077-4668-9f35-2c7889cf080b) |
+| [zendriver](https://claudesettings.com/plugins/zendriver/) | Unattended stealth Chrome testing and browser login | [Watch](https://github.com/user-attachments/assets/def70acf-ddb4-4a9d-a181-8e3b48652a14) |
 
 <!-- end-walkthroughs -->
 
@@ -110,7 +110,7 @@ Expand a plugin below for install commands, example prompts and downloads.
 <summary><strong><a href="https://claudesettings.com/plugins/capture/">capture</a></strong> - Record, edit, and share demos and annotated screenshots.</summary>
 
 <!-- quest -->
-[![Plan walkthroughs, record and edit demos, and annotate screenshots offline after a one-time Cirro setup.](https://github.com/user-attachments/assets/90581b0d-0a04-4cad-b7d9-51654c5e492f)](https://github.com/user-attachments/assets/07bad40c-c485-42d5-8a0d-3c3527475b72)
+[![Plan walkthroughs, record and edit demos, and annotate screenshots offline after a one-time Cirro setup.](https://github.com/user-attachments/assets/7e71e853-49af-4e24-aa6b-eec5fa53adad)](https://github.com/user-attachments/assets/a59fb4c4-207e-479d-872e-0a518b4a892b)
 <!-- end-quest -->
 
 | Claude Code                                     | Codex CLI                                  | Cursor                                            | Antigravity CLI                                         |
@@ -150,7 +150,7 @@ Pairs naturally with `github-dev` for pull requests and issues.
 <summary><strong><a href="https://claudesettings.com/plugins/code-review/">code-review</a></strong> - Find bugs in code changes, with optional local fixes and review comments</summary>
 
 <!-- quest -->
-[![Review diffs, branches and pull requests across coding agents. Apply fixes locally or post to GitHub and GitLab.](https://github.com/user-attachments/assets/4a58b997-a479-4f4f-ab4f-8e485a7909a8)](https://github.com/user-attachments/assets/6400dc75-a871-4a14-a645-0d9050e0ae30)
+[![Review diffs, branches and pull requests across coding agents. Apply fixes locally or post to GitHub and GitLab.](https://github.com/user-attachments/assets/ce37805d-f1f8-4d60-ad2a-5e16a518f80b)](https://github.com/user-attachments/assets/f04206e2-bdc0-45b6-840c-5aa38e1094ff)
 <!-- end-quest -->
 
 | Codex CLI                                      | Cursor                                            | Antigravity CLI                                             |
@@ -189,7 +189,7 @@ Review your current changes before a direct push, or specify a branch, commit ra
 <summary><strong><a href="https://claudesettings.com/plugins/simplify/">simplify</a></strong> - Review changed code for reuse, redundancy, and over-engineering, then apply fixes</summary>
 
 <!-- quest -->
-[![Review changed code for reuse, extra complexity, wasted work and misplaced logic before committing your diff.](https://github.com/user-attachments/assets/f6adab50-5a9d-456d-a2d5-5b656d9dec19)](https://github.com/user-attachments/assets/6a978158-3f49-4d8e-8f73-2f822f3c46d1)
+[![Review changed code for reuse, extra complexity, wasted work and misplaced logic before committing your diff.](https://github.com/user-attachments/assets/562c1c4e-7eee-43fe-8e1c-72cd11d6b25b)](https://github.com/user-attachments/assets/a6c14420-0077-4668-9f35-2c7889cf080b)
 <!-- end-quest -->
 
 | Codex CLI                                   | Cursor                                            | Antigravity CLI                                          |
@@ -220,7 +220,7 @@ Use `simplify` in Codex, Cursor, or Antigravity to review your staged or committ
 <summary><strong><a href="https://claudesettings.com/plugins/humanize/">humanize</a></strong> - Write naturally and block AI buzzwords in files, commits, and messages</summary>
 
 <!-- quest -->
-[![Revise docs, UI copy and messages into clear, natural prose and remove generic AI phrasing from edited text.](https://github.com/user-attachments/assets/e71d70ee-70db-4306-bbc2-9aea120e3f8a)](https://github.com/user-attachments/assets/a1893bb9-d508-4c7d-a240-196d251faaa8)
+[![Revise docs, UI copy and messages into clear, natural prose and remove generic AI phrasing from edited text.](https://github.com/user-attachments/assets/bd1ee123-f7c9-4876-ac2f-33868b87c555)](https://github.com/user-attachments/assets/23697fd9-a3ab-4838-8607-bbec8b245a66)
 <!-- end-quest -->
 
 | Claude Code                                      | Codex CLI                                   | Antigravity CLI                                          |
@@ -646,7 +646,7 @@ React and frontend best practices from [vercel-labs/agent-skills](https://github
 <summary><strong><a href="https://claudesettings.com/plugins/zendriver/">zendriver</a></strong> - Run unattended stealth Chrome sessions, logins, and browser tests with zendriver.</summary>
 
 <!-- quest -->
-[![Automate Chrome with zendriver and uv for unattended tests, anti-bot pages and 1Password TOTP sign-in flows.](https://github.com/user-attachments/assets/07896e86-0334-4bb9-a88f-ccb1706dfde6)](https://github.com/user-attachments/assets/b66859da-deb5-44ce-b679-2b7d9aabcca0)
+[![Automate Chrome with zendriver and uv for unattended tests, anti-bot pages and 1Password TOTP sign-in flows.](https://github.com/user-attachments/assets/809dc66d-a49b-4342-99c4-4c745b4d32a4)](https://github.com/user-attachments/assets/def70acf-ddb4-4a9d-a181-8e3b48652a14)
 <!-- end-quest -->
 
 | Claude Code                                       | Codex CLI                                    | Cursor                                            | Antigravity CLI                                           |
@@ -1232,7 +1232,7 @@ Lab Rat, the ML research toolkit from [fcakyon/labrat](https://github.com/fcakyo
 <summary><strong><a href="https://claudesettings.com/plugins/github-dev/">github-dev</a></strong> - Create issues, commits, and PRs, review diffs, babysit CI, and triage feedback.</summary>
 
 <!-- quest -->
-[![Write issues, commits and pull requests, review diffs, watch CI, triage PRs and resolve threads across agents.](https://github.com/user-attachments/assets/758dfd33-a3e1-46fa-a57c-7484fbd664c3)](https://github.com/user-attachments/assets/9ce6284b-86e2-4763-b714-8f6e63e06650)
+[![Write issues, commits and pull requests, review diffs, watch CI, triage PRs and resolve threads across agents.](https://github.com/user-attachments/assets/47a77339-7faa-4506-80f2-94bb440c46a7)](https://github.com/user-attachments/assets/fd27f5d8-ef18-43e5-a24d-fadee7fc354e)
 <!-- end-quest -->
 
 | Claude Code                                        | Codex CLI                                     | Cursor                                            | Antigravity CLI                                            |
@@ -1759,7 +1759,7 @@ Pairs naturally with `frontend-design-skills` and `qa`.
 <summary><strong><a href="https://claudesettings.com/plugins/qa/">qa</a></strong> - Test real app journeys and UI regressions with saved sessions</summary>
 
 <!-- quest -->
-[![Set up and run tracked QA journeys and UI regressions across websites, extensions, Android apps and backends.](https://github.com/user-attachments/assets/24a0c7df-8d61-4d8b-8e33-678ab828126f)](https://github.com/user-attachments/assets/f3ac652c-6c6f-4b54-b29d-f33ff22b48f9)
+[![Set up and run tracked QA journeys and UI regressions across websites, extensions, Android apps and backends.](https://github.com/user-attachments/assets/4329bd48-5c9d-482e-a8a0-cec8a6be402c)](https://github.com/user-attachments/assets/2324407f-cada-4d97-aeb4-34c2b96995d2)
 <!-- end-quest -->
 
 - Discover website, extension, Android, backend and database components.
