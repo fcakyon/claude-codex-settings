@@ -15,26 +15,24 @@ const initial = quests[0]
 ---
 
 <div class="quest-gallery" data-quest-gallery>
+  <h2>{copy.title}</h2>
   <div class="quest-layout">
-    <div class="quest-menu">
-      <h2>{copy.title}</h2>
-      <div class="quest-tabs" role="tablist" aria-label={copy.title}>
-        {quests.map((quest, index) => (
-          <button
-            id={`quest-tab-${quest.plugin}`}
-            type="button"
-            role="tab"
-            aria-selected={index === 0 ? "true" : "false"}
-            aria-controls="quest-panel"
-            tabindex={index === 0 ? 0 : -1}
-            data-src={quest.src}
-            data-poster={quest.poster}
-            data-title={quest.description}
-            data-transcript={quest.transcript}
-            data-href={`/plugins/${quest.plugin}/`}
-          >{quest.plugin}</button>
-        ))}
-      </div>
+    <div class="quest-tabs" role="tablist" aria-label={copy.title}>
+      {quests.map((quest, index) => (
+        <button
+          id={`quest-tab-${quest.plugin}`}
+          type="button"
+          role="tab"
+          aria-selected={index === 0 ? "true" : "false"}
+          aria-controls="quest-panel"
+          tabindex={index === 0 ? 0 : -1}
+          data-src={quest.src}
+          data-poster={quest.poster}
+          data-title={quest.description}
+          data-transcript={quest.transcript}
+          data-href={`/plugins/${quest.plugin}/`}
+        >{quest.plugin}</button>
+      ))}
     </div>
     <div class="quest-stage" id="quest-panel" role="tabpanel" aria-labelledby={`quest-tab-${initial.plugin}`}>
       <video src={initial.src} poster={initial.poster} aria-label={initial.description} aria-description={initial.transcript} width="960" height="480" controls muted playsinline loop preload="none"></video>
@@ -49,9 +47,8 @@ const initial = quests[0]
 <style>
   .quest-gallery { min-width: 0; container-type: inline-size; }
   .quest-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-  .quest-menu { min-width: 0; }
-  .quest-menu h2 { margin-bottom: 24px; }
-  .quest-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+  h2 { margin-bottom: 28px; }
+  .quest-tabs { min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; }
   .quest-tabs button { min-height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--muted); font: 600 13px var(--mono); text-align: left; white-space: nowrap; cursor: pointer; transition: background 160ms ease, border-color 160ms ease, color 160ms ease; }
   .quest-tabs button:hover { border-color: var(--border-strong); color: var(--text); }
   .quest-tabs button[aria-selected="true"] { border-color: var(--accent); background: var(--surface-hover); color: var(--text); }
@@ -64,7 +61,7 @@ const initial = quests[0]
   .quest-caption a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
 
   @container (min-width: 900px) {
-    .quest-layout { grid-template-columns: minmax(220px, 290px) minmax(0, 1fr); gap: clamp(32px, 4cqi, 56px); align-items: center; }
+    .quest-layout { grid-template-columns: minmax(220px, 1fr) minmax(0, 960px); gap: clamp(32px, 4cqi, 56px); align-items: start; }
     .quest-tabs { flex-direction: column; flex-wrap: nowrap; }
     .quest-tabs button { min-height: 44px; padding-inline: 14px; border-color: transparent; background: transparent; font-size: 15px; }
     .quest-tabs button:hover { border-color: var(--border); }

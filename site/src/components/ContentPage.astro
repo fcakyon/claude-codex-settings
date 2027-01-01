@@ -243,6 +243,7 @@ const claudeFile = page.kind === "claudeGuide" ? claudeGuideFile : undefined
           <h1>{title}</h1>
           <p>{skill.seo.description}</p>
           <div class="hero-links">
+            {quest?.skill === skill.name && <a class="official-link" href="#demo">Watch walkthrough</a>}
             <a class="official-link" href={`/plugins/${skill.plugin}/`}>Part of the {skill.plugin} plugin</a>
             <a class="official-link" href={skill.sourceUrl}>Source on GitHub</a>
             <DownloadCount count={skill.downloads} />
@@ -252,7 +253,6 @@ const claudeFile = page.kind === "claudeGuide" ? claudeGuideFile : undefined
           <h2>Install {skill.name}</h2>
           <InstallGuide {skill} />
         </aside>
-        {quest?.skill === skill.name && <QuestDemo {quest} description={skill.seo.description} />}
       </header>
     ) : (
       <header class="content-hero">
@@ -311,8 +311,9 @@ const claudeFile = page.kind === "claudeGuide" ? claudeGuideFile : undefined
 
     {skill && (
       <div class="content-sections">
+        {quest?.skill === skill.name && <QuestDemo {quest} />}
         <section class="content-section">
-          <h2>Example prompts</h2>
+          <h2>{skill.seo.examples.length === 1 ? "Example prompt" : "Example prompts"}</h2>
           <ul class="skill-examples">{skill.seo.examples.map((example) => <li><SkillExample {example} /></li>)}</ul>
         </section>
         <section class="content-section">

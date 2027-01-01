@@ -36,6 +36,7 @@ const related = (sameCategory.length ? sameCategory : plugins.filter((item) => f
       {plugin.license && <div><dt>License</dt><dd>{plugin.license}</dd></div>}
     </dl>
     <div class="hero-links">
+      {quest && <a class="official-link" href="#demo">Watch walkthrough</a>}
       <a class="official-link" href={plugin.href}>Source on GitHub</a>
       <DownloadCount count={downloads} />
     </div>
@@ -44,15 +45,16 @@ const related = (sameCategory.length ? sameCategory : plugins.filter((item) => f
     <h2>Install {plugin.name}</h2>
     <InstallGuide {plugin} />
   </aside>
-  {quest && <QuestDemo {quest} description={plugin.description} />}
 </div>
+
+{quest && <QuestDemo {quest} />}
 
 {(pluginSkills.length > 0 || extras.length > 0) && (
   <section class="content-section" id="skills">
     {pluginSkills.length > 0 && (
       <>
         <h2>{pluginSkills.length === 1 ? "Skill" : `${pluginSkills.length} skills`}</h2>
-        <div class="plugin-grid">{pluginSkills.map((item) => <SkillCard skill={item} describe={pluginSkills.length > 1} showPlugin={false} example={item.seo.examples[0]} />)}</div>
+        <div class:list={["plugin-grid", { "single-skill-grid": pluginSkills.length === 1 }]}>{pluginSkills.map((item) => <SkillCard skill={item} describe={pluginSkills.length > 1} showPlugin={false} example={item.seo.examples[0]} />)}</div>
       </>
     )}
     {extras.length > 0 && (
