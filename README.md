@@ -1,8 +1,6 @@
 <div align="center">
 
-[![My agent said it worked. Watch the plugin quests.](https://github.com/user-attachments/assets/2dc574e0-ef36-4633-b1a4-826290917473)](https://claudesettings.com/#quests)
-
-**Plugins and skills for Claude Code, Codex, Cursor and Antigravity.**
+[![Code Review catches a free shipping bug at the exact order threshold](https://github.com/user-attachments/assets/d143cad6-f89c-4085-96c8-8526a980de9f)](https://claudesettings.com/plugins/code-review/)
 
 Catch regressions, test the UI on a phone, and show what changed in your pull request.
 

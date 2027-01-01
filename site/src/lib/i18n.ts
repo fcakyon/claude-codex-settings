@@ -69,7 +69,7 @@ export const translations = {
         ["Compatibility", "#compatibility"],
       ],
       hero: {
-        title: "Find plugins for your AI coding agent",
+        title: "Make your AI agents expert in anything",
         skillZips: "Browse skill ZIPs",
       },
       compatibility: {
