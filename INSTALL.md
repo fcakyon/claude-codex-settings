@@ -1,6 +1,6 @@
 # Installation Guide
 
-Installation guide for Claude Code, OpenAI Codex, Cursor, Antigravity CLI, dependencies, and this configuration.
+Installation guide for Claude Code, OpenAI Codex, Grok Build, Antigravity CLI, dependencies, and this configuration.
 
 > Use the [plugin marketplace](README.md#installation) to install agents/commands/hooks/MCP. You'll still need to complete prerequisites and set up the shared guidance file.
 
@@ -81,17 +81,17 @@ codex plugin add simplify@claude-settings
 
 In the Codex desktop app, open **Plugins**, find the plugin, and select **Install**.
 
-### Cursor Plugins
+### Grok Build Plugins (formerly Cursor)
 
 ```bash
 # Add marketplace (one time)
-agent plugin marketplace add https://github.com/fcakyon/claude-codex-settings
+grok plugin marketplace add fcakyon/claude-codex-settings
 
-# Start the interactive CLI
-agent
+# Install any plugin by name
+grok plugin install humanize --trust
 ```
 
-Enter `/plugin`, open the marketplace, and install the plugin at user or project scope. In the Cursor app, open **Customize** and select **Install**.
+`--trust` lets the plugin's hooks and MCP servers run. In the Grok Build app, open **Customize** and select **Install**.
 
 ### Antigravity CLI
 
@@ -124,17 +124,24 @@ ln -sfn ~/.claude/CLAUDE.md ~/.gemini/config/AGENTS.md
 
 The installer builds native Antigravity bundles from the shared skills and MCP servers, then calls `agy plugin install`. It keeps full instructions when a skill exceeds Antigravity's 24 KB loading limit. Shell and file-edit hooks, such as the commit message checks and the humanize word check, come along and block the same commands and writes. Agents, commands, output styles, and Claude-only hooks are not part of these bundles. Plugins without skills or MCP servers are unavailable in Antigravity. Start a new session and use `/simplify`, `/seo-audit`, or another installed skill.
 
-Codex and Cursor also accept the portable [Agent Plugins format](https://agent-plugins.org/). Their marketplace files and existing hook and agent settings differ, so this repo shares source content and generates tool-specific metadata instead of treating the APIs as identical.
+Codex and Grok Build also accept the portable [Agent Plugins format](https://agent-plugins.org/). Their marketplace files and existing hook and agent settings differ, so this repo shares source content and generates tool-specific metadata instead of treating the APIs as identical.
 
 ### Keep Plugins Updated
 
-Update all installed `claude-settings` plugins across Claude Code, Codex CLI, Cursor, and Antigravity CLI after pulling:
+Update all installed `claude-settings` plugins across Claude Code, Codex CLI, and Antigravity CLI after pulling:
 
 ```bash
 uv run .github/scripts/sync_plugins.py
 ```
 
-The script skips missing CLIs, skips unconfigured Claude Code and Codex CLI marketplaces, skips Antigravity when no repo plugins are installed, ignores external non-local entries in the Claude marketplace catalog, and supports `--tools <claude|codex|cursor|antigravity>` and `--dry-run`.
+The script skips missing CLIs, skips unconfigured Claude Code and Codex CLI marketplaces, skips Antigravity when no repo plugins are installed, ignores external non-local entries in the Claude marketplace catalog, updates the legacy `agent` CLI under the name `cursor`, and supports `--tools <claude|codex|cursor|antigravity>` and `--dry-run`.
+
+For Grok Build, refresh the marketplace and update your installed plugins with its own CLI:
+
+```bash
+grok plugin marketplace update
+grok plugin update
+```
 
 ### Required Tools
 
@@ -199,4 +206,4 @@ Start from [`.claude/CLAUDE.md`](https://github.com/fcakyon/claude-codex-setting
 ln -sfn CLAUDE.md AGENTS.md
 ```
 
-This lets tools like [OpenAI Codex](https://openai.com/codex/), [Antigravity CLI](https://antigravity.google/docs/getting-started), [Cursor](https://cursor.com), [Github Copilot](https://github.com/features/copilot) and [Qwen Code](https://github.com/QwenLM/qwen-code) reuse the same instructions.
+This lets tools like [OpenAI Codex](https://openai.com/codex/), [Antigravity CLI](https://antigravity.google/docs/getting-started), [Grok Build](https://docs.grok.com/build/overview), [Github Copilot](https://github.com/features/copilot) and [Qwen Code](https://github.com/QwenLM/qwen-code) reuse the same instructions.

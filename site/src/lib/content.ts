@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, extname, relative, resolve } from "node:path";
 import { load } from "js-yaml";
-import catalogSeo from "./catalog"
+import catalogSeo, { skillAsset } from "./catalog"
 import { releaseDownloads } from "./downloads";
 
 export type SiteVariant = "settings" | "plugins";
@@ -161,7 +161,7 @@ export const codingTools = [
     id: "cursor",
     icon: "cursor",
     label: "Grok Build",
-    marketplace: `agent plugin marketplace add ${repositoryUrl}`,
+    marketplace: `grok plugin marketplace add ${marketplaceSlug}`,
   },
   { id: "antigravity", icon: "antigravity", label: "Antigravity CLI", marketplace: undefined },
 ] as const;
@@ -205,7 +205,7 @@ export const plugins = marketplace.plugins
       : codexPlugins.has(plugin.name) ? `codex plugin add ${plugin.name}@${marketplaceName}` : undefined;
     const cursorCommand = labrat
       ? "cursor-agent # enter /plugin, then install labrat"
-      : cursorPlugins.has(plugin.name) ? `agent # enter /plugin, then install ${plugin.name}` : undefined;
+      : cursorPlugins.has(plugin.name) ? `grok plugin install ${plugin.name} --trust` : undefined;
     const antigravityCommand = labrat
       ? `agy plugin install ${externalUrl}`
       : directory && existsSync(resolve(directory, ".antigravity-plugin/plugin.json"))
@@ -308,11 +308,6 @@ const sectionHeadings = (markdown: string) => {
   });
 };
 
-const duplicateSkillNames = new Set(
-  plugins
-    .flatMap((plugin) => plugin.components?.skills || [])
-    .filter((name, _, names) => names.indexOf(name) !== names.lastIndexOf(name)),
-);
 export const skills = plugins
   .flatMap((plugin) =>
     (plugin.components?.skills || []).map((name) => {
@@ -321,10 +316,7 @@ export const skills = plugins
       const [, frontmatter, body] = read(`${path}/SKILL.md`).match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/) || [];
       const { description } = (load(frontmatter || "") || {}) as { description?: string };
       if (!description) throw new Error(`Missing SKILL.md description: ${key}`);
-      const assetPlugin = plugin.name.endsWith("-office-skills")
-        ? plugin.name.replace(/-office-skills$/, "")
-        : plugin.name;
-      const asset = `${duplicateSkillNames.has(name) ? `${assetPlugin}-${name}` : name}.zip`;
+      const asset = skillAsset(plugin.name, name);
       const trigger = description.trim();
       const seo = catalogSeo.skills[key as keyof typeof catalogSeo.skills];
       if (!seo) throw new Error(`Missing public skill metadata: ${key}`);

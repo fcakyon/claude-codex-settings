@@ -338,7 +338,7 @@ Run `uv run .github/scripts/sync_plugins.py` after pulling to update installed p
 5. Add entry to `.claude-plugin/marketplace.json` (Claude Code). See "Claude Code marketplace entry" sample above and "Marketplace entry fields" rules below.
 6. Add entry to `.agents/plugins/marketplace.json` (Codex CLI). See "Codex CLI marketplace entry" sample above.
 7. Add entry to `.cursor-plugin/marketplace.json` (Cursor). See "Cursor marketplace entry" sample above.
-8. Run `/claude-tools:update-readme` to regenerate plugin sections and ZIP links in README.md
+8. Run `/claude-tools:update-readme` to add the plugin's section to README.md
 9. Add sync script command to `CLAUDE.md` syncing vendor skills section (if synced plugin)
 10. Remove the plugin's row from `README.md` TODO section if it was listed there
 
@@ -417,7 +417,8 @@ This repo contains config files (JSON settings, allowlist rules, hooks) rather t
 - Keep PR bodies short: lead with why, short scannable bullets (one point each), a diff or snippet, numbers over adjectives
 - PR titles and bodies must read standalone months later: never reference session shorthand ("PR-cf", "the last orphan content PR"), only real PR numbers (`#176`)
 - Site design changes need before/after visuals in the PR body, never a text description alone. Prefer before/after or bad/good example visuals on design skill or guideline PRs (`frontend-design-skills`, `designmd-skills`) as well.
-- Never commit visuals into the repo or upload them to release assets: pass local paths via `gh pr create|edit --body-file ... --attach ...` (`gh >= 2.99.0`) and reference them inline in `--body-file` so `gh` uploads them to GitHub `user-attachments`.
+- Host README images and animations on `cdn.akyonlabs.com` under content-hashed paths and verify delivery before linking them. GitHub signs its own attachment links for 5 minutes and swaps any link to an uploaded video for a player, which drops the image inside it, so link animations to the website. Editable sources stay in the untracked `.media-source/` folder of the main checkout: `keycaps/keycaps.py` draws the plugin keycaps, and `manifest.mjs <manifest.json>` lists everything for `npm run assets -- upload <manifest.json>` and `verify` in `akyonlabs`.
+- Never commit visuals into the repo or upload them to release assets. For PRs, pass local paths via `gh pr create|edit --body-file ... --attach ...` (`gh >= 2.99.0`) and reference them inline in `--body-file` so `gh` uploads them to GitHub `user-attachments`.
 
 ## Validation
 
@@ -522,8 +523,4 @@ Packages every skill from the committed `HEAD` in a temporary Git snapshot, veri
 
 **Versioning**: bump `metadata.version` in `.claude-plugin/marketplace.json`, run `sync-versions.sh` to propagate it, then commit, merge, and check out the release commit before running `release.sh <version>`. The command requires the committed version to match. Bump minor for new plugins or skill-set additions, patch for sync refreshes, bug fixes, or copy edits.
 
-**README zip URLs**: existing zip badges use `releases/latest/download/<skill>.zip` and auto-resolve to the new tag. Do NOT manually bump these URLs after release. New skills introduced in the release need new badge rows added via `/claude-tools:update-readme`.
-
-### README updates
-
-`/claude-tools:update-readme` regenerates plugin sections and zip download links in README.
+**README zip URLs**: ZIP links use `releases/latest/download/<skill>.zip` and auto-resolve to the new tag. Do NOT manually bump these URLs after release. Run `npm run examples --prefix site` to add links for new skills.
