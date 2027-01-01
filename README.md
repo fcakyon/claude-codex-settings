@@ -1,8 +1,8 @@
 <div align="center">
 
-[![Code Review spots a race condition that lets two buyers book seat A7](https://github.com/user-attachments/assets/f7ede227-569c-4a26-bdf1-008cf81b47d4)](https://agentplugins.net/)
+[![A mechanical keyboard showcasing 54 plugins and 153 skills for Claude Code, Codex, Cursor and Antigravity](https://github.com/user-attachments/assets/8445c606-ef65-4e74-8962-d683419b0699)](https://agentplugins.net/)
 
-Catch regressions, test the UI on a phone, and show what changed in your pull request.
+Choose the skills your agent needs, from reviewing pull requests and testing mobile layouts to building MCP servers.
 
 [Install](#installation) · [Explore plugins](#plugins) · [Configuration](#configuration) · [Setup guides](https://claudesettings.com) · [Skill ZIPs](https://claudesettings.com/skills/)
 
