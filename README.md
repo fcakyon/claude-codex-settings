@@ -4,7 +4,7 @@
 
 <h1 align="center">Claude &amp; Codex Settings</h1>
 
-<p align="center">Plugins and skills for Claude Code, Codex, Grok Build and Antigravity.</p>
+<p align="center">Battle-tested skills, plugins, hooks and settings for Claude Code, Codex, Antigravity, Grok Build, Kimi and more.</p>
 
 <p align="center">
   <a href="#installation"><strong>Install</strong></a> ·
