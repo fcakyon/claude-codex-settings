@@ -355,10 +355,10 @@ const timelines = [
     ],
   },
   {
-    // Squints at a wall of text, blinks at both flashes, and is camera-ready by the end.
+    // Squints at two equal pictures, jumps when the invite vanishes, and relaxes once it stays.
     start: { ...ruined, hip: 8, lean: 13, tilt: -4, hold: 0 },
     prop: "hip",
-    blinks: [2.88, 7.55, 9.03, 10.83, 11.89],
+    blinks: [2.88, 7.55, 9.03, 10.9, 13.3, 14.9, 19.1],
     beats: [
       [2, { gx: 3, gy: -1, yaw: 0.7, nod: 0.2, open: 0.66 }],
       [2.84, { gx: 5.4, gy: 0, lean: 25, squint: 0.34, cock: 0.9, tilt: 10 }],
@@ -372,14 +372,14 @@ const timelines = [
       [8.68, { yaw: 0.12, nod: 1, worry: 0.6, frown: 0.27 }],
       [9.74, { gx: 5, gy: 0, drop: 8, sink: 5, rise: 0, tail: -24 }],
       [9.85, { yaw: 0.9, nod: 0.15, earL: 44, tilt: 3 }],
-      [10.82, { sink: -5, rise: 6, earL: 74, earR: 66, brow: 1, lean: 4 }],
-      [11.17, { open: 0.9, sink: 0, rise: 0, earL: 22, earR: 10 }],
-      [11.87, { earL: 50, earR: 40, tilt: -3 }],
-      [12.19, { hold: 1, hip: 8, earL: 12, earR: 2, open: 0.76, worry: 0.3, drop: 3 }],
-      [12.67, { gx: 3.4, gy: 0.8, lean: 9 }],
-      [13.28, { gx: 5.2 }],
+      [10.35, { gx: 3.4, gy: 0.4, yaw: 0.7, lean: 16 }],
+      [11.2, { brow: 0.5, earR: 4 }],
+      [12.35, { open: 1, brow: 1, sink: -5, rise: 6, lean: 2, earL: 74, earR: 66 }],
+      [12.8, { open: 0.7, brow: -0.3, sink: 4, rise: 0, earL: 50, earR: 30 }],
+      [13.35, { gx: 5.2, gy: 0.4, yaw: 0.95, lean: 14, tilt: 4, squint: 0.15, brow: 0.3, earR: 2 }],
+      [14.3, { hold: 1, hip: 8, earL: 14, open: 0.76, worry: 0.3, drop: 3 }],
       [
-        14.02,
+        15.6,
         {
           open: 0.97,
           gx: 4.6,

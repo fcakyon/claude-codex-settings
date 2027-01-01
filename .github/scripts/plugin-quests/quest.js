@@ -2,7 +2,15 @@ const names = ["Humanize", "QA", "Zendriver", "Simplify", "Code Review", "GitHub
 // One clock for the story, mascot, player and exporter. Each scene opens with its action and then holds to be read.
 const scenes = { task: 2, problem: 4.2, ask: 6.4, enabled: 8.55, find: 10.2, fix: 12.5, result: 14.8, end: 17.4 }
 const switchPress = scenes.enabled - 0.35
-const captionStarts = [scenes.task, scenes.problem, scenes.ask, scenes.enabled, scenes.find, scenes.fix, scenes.result]
+// Capture records two whole takes and replays them side by side, so its last scenes run longer.
+const takes = { ...scenes, fix: 13.2, result: 16.3, end: 20.2, sealDelay: 2.6 }
+const scenesOf = (i) => (names[i] === "Capture" ? takes : scenes)
+const captionCues = new Map(
+  [scenes, takes].map((timing) => {
+    const { task, problem, ask, enabled, find, fix, result } = timing
+    return [timing, [task, problem, ask, enabled, find, fix, result]]
+  }),
+)
 const captions = [
   [
     "AI writes the release notes.",
@@ -53,12 +61,12 @@ const captions = [
     "The test result is in the commit.",
   ],
   [
-    "The agent opens a pull request.",
-    "Reviewers can’t see what changed.",
-    "Add pictures to the pull request.",
-    "Capture takes before and after shots.",
-    "The agent attaches both.",
-    "Now reviewers can see the fix.",
+    "The agent fixes lost team invites.",
+    "Both screenshots look the same.",
+    "Show reviewers the whole journey.",
+    "Capture films the reload. Mia is gone.",
+    "Same steps after the fix. Mia stays.",
+    "Both videos play in the pull request.",
   ],
 ].map(([task, problem, ask, find, fix, result], i) => [
   task,
@@ -70,7 +78,9 @@ const captions = [
   result,
 ])
 const quest = (i, t, v, closeUp = false) => {
-  const { task, problem, ask, enabled, find, fix, result } = scenes
+  const timing = scenesOf(i)
+  const { task, problem, ask, enabled, find, fix, result, sealDelay = 0.9 } = timing
+  const captionStarts = captionCues.get(timing)
   const map = t < task
 
   const phase = t / task
@@ -371,7 +381,10 @@ const quest = (i, t, v, closeUp = false) => {
         () => title("One price, three pages"),
         () => title("Free shipping from 50"),
         () => title("Commit message"),
-        () => title("Pull request"),
+        () =>
+          fade(before(find) + p(result + 0.18, 0.22), title("Pull request")) +
+          fade(p(find + 0.18, 0.22) * before(fix), title("Recording before")) +
+          fade(p(fix + 0.18, 0.22) * before(result), title("Recording after")),
       ][i]()
     const tick = (x, y, at) => rise(x, y, cir(0, 0, 31, P) + check(0, 0, 1.45, p(at + 0.1, 0.3), B, 5.5), at)
     const stamp = (x, y, str, w, at, c = rust, a = -5) =>
@@ -557,69 +570,129 @@ const quest = (i, t, v, closeUp = false) => {
         u += fade(before(fix), stamp(316, 237, "No proof, no commit", 372, find + 0.85, rust, 0))
       }
     } else if (i === 6) {
-      const shot = (after) =>
-        r(-105, -59, 210, 118, ink, 6) +
-        r(-102, -56, 204, 112, "#fffae4", 4) +
-        r(-102, -56, 204, 17, sea, 4) +
-        cir(-92, -47, 3, ink) +
-        cir(-82, -47, 3, ink) +
-        label(0, -9, "Total 50", 29) +
-        r(-78, 5, 156, 40, after ? Y : "#4b2d20", 8) +
-        label(0, 35, "Pay now", 30, after ? K : "#5e3c2c")
-      const photo = (after) =>
-        r(-116, -68, 232, 170, ink, 4) +
-        r(-113, -65, 226, 164, "#fffdf4", 3) +
-        shot(after) +
-        label(0, 90, after ? "After" : "Before", 29, after ? P : rust)
-      u += label(32, 102, "Make the Pay button readable", 37, K, "start", 1, 540)
+      // One journey, 2.4 seconds long: invite Mia, see her listed, reload. Only the last step tells the takes apart.
+      const length = 2.4
+      const film = (after, w, showControls = true) => {
+        const at = (x, d) => cl((w - x) / d),
+          ease = (x, d) => 0.5 - 0.5 * cos(PI * at(x, d)),
+          push = (x) => sin(PI * at(x, 0.24))
+        const lost = !after && w > 1.7,
+          invited = lost ? 0 : at(0.68, 0.16),
+          empty = lost ? 1 : 1 - at(0.58, 0.1),
+          verdict = at(1.95, 0.15),
+          page = 1 - at(1.5, 0.15) + at(1.82, 0.15),
+          mood = after ? P : R
+        const reload = (x, k) =>
+          cir(112, 19, 15 * k, "#fff6d5") +
+          g(112, 19, stroke("M7 -6A9 9 0 1 0 9 3", ink, 3.6) + d("M11 -13V-2H0Z", ink), k, x)
+        const ring = (x, y, from) =>
+          fade(
+            1 - at(from, 0.4),
+            at(from, 0.01)
+              ? `<circle cx="${x}" cy="${y}" r="${n(8 + 24 * at(from, 0.4))}" fill="none" stroke="${R}" stroke-width="5"/>`
+              : "",
+          )
+        const list =
+          g(
+            0,
+            69 + 3 * push(0.5),
+            r(-123, -23, 246, 48, K, 9) + r(-120, -22, 240, 42, Y, 7) + label(-6, 10, "Invite Mia", 33),
+          ) +
+          fade(
+            empty,
+            r(-121, 101, 242, 44, "#f3e3bd", 7) +
+              label(-110, 133, "No invites", 31, verdict && !after ? R : "#7d6038", "start"),
+          ) +
+          fade(
+            invited,
+            g(
+              0,
+              10 * (1 - ease(0.62, 0.25)),
+              r(-121, 101, 242, 44, "#cfd6a4", 7) +
+                cir(-98, 123, 16, P) +
+                cir(-98, 118, 6, B) +
+                d("M-108 132Q-98 119 -88 132Z", B) +
+                label(-73, 133, "Mia", 31, K, "start") +
+                label(-14, 133, "invited", 31, P, "start"),
+            ),
+          ) +
+          fade(
+            verdict,
+            `<rect x="-121" y="101" width="242" height="44" rx="7" fill="none" stroke="${mood}" stroke-width="5"/>`,
+          )
+        // The pointer leaves once both clicks are done, so it never covers the result.
+        const go = ease(0.05, 0.42),
+          back = ease(0.95, 0.4)
+        const hand =
+          ring(84, 72, 0.55) +
+          ring(112, 19, 1.45) +
+          fade(
+            1 - at(1.75, 0.2),
+            pointer(
+              52 + 32 * go + 27 * back,
+              126 - 54 * go - 53 * back - 10 * sin(PI * go),
+              0.6 - 0.09 * (push(0.45) + push(1.35)),
+            ),
+          )
+        const done = w / length,
+          live = t < result
+        return (
+          r(-135, 0, 270, showControls ? 180 : 154, ink, 9) +
+          r(-131, 4, 262, 146, light, 6) +
+          r(-131, 4, 262, 32, sea, 6) +
+          label(-120, 30, after ? "After" : "Before", 31, after ? "#134e38" : "#5e160c", "start") +
+          reload(360 * ease(1.45, 0.42), 1 + 0.15 * push(1.4)) +
+          fade(page, list) +
+          (showControls
+            ? hand +
+              (live ? cir(-116, 165, 8, w < length ? "#ff6a4d" : brassColor) : d("M-122 156V174L-107 165Z", B)) +
+              stroke("M-92 165H118", "#80604a", 7) +
+              stroke("M-92 165H" + n(-92 + 210 * done), live ? "#ff6a4d" : A, 7) +
+              cir(-92 + 210 * done, 165, 8, B)
+            : "") +
+          press(
+            106,
+            123,
+            cir(0, 0, 25, B) +
+              cir(0, 0, 21, mood) +
+              (after ? check(0, 0, 1.05, at(2.05, 0.3), B, 6) : stroke("M-8 -8L8 8M8 -8L-8 8", B, 6)),
+            t - w + 1.98,
+          )
+        )
+      }
+      u += fade(before(problem), label(32, 112, "Stop losing team invites", 43, K, "start", 1, 540))
       for (const [j, long] of [520, 460, 500, 300].entries()) {
         const k = out(task + 0.5 + 0.2 * j, 0.5)
-        if (k) u += fade(before(problem), stroke("M34 " + (146 + 36 * j) + "h" + n(long * k), "#cda970", 11))
+        if (k) u += fade(before(problem), stroke("M34 " + (154 + 34 * j) + "h" + n(long * k), "#cda970", 11))
       }
+      // The take being recorded grows while the other waits. In the pull request both rewind and play together.
+      const focus = io(find, 0.45) - 2 * io(fix, 0.45) + io(result, 0.45)
+      const reel = (from) => Math.min(length, Math.max(0, t - from))
+      const stillOpacity = before(find)
       for (const j of [0, 1]) {
-        const x = 148 + 252 * j
-        u += fade(before(find), rise(x, 203, blank(-108, -82, 216, 158) + query(0, 2, 1.3), problem + 0.15 + 0.15 * j))
-        u +=
-          rise(x, 190, photo(j), fix + 0.35 + 0.4 * j, 0.93, j ? 2 : -2) +
-          rise(
-            x - 76,
-            133,
-            stroke("M0 18V-6Q0 -16 8 -16T16 -6V20Q16 32 5 32T-6 20V0", "#6d6a66", 4.5),
-            fix + 0.65 + 0.4 * j,
-          )
+        const turn = j ? -focus : focus,
+          k = 1 + (turn > 0 ? 0.17 : 0.24) * turn,
+          x = j ? 582 - 135 * k : 22 + 135 * k,
+          y = 178 - 8 * (1 - Math.abs(focus)) - 90 * k,
+          start = j ? fix : find
+        if (stillOpacity) u += fade(stillOpacity, rise(x, y + 13, film(j, 1.3, false), problem + 0.15 + 0.15 * j))
+        if (j) u += fade(p(find + 0.1, 0.25) * before(fix), g(x, y, blank(-133, 2, 266, 176) + query(0, 92, 1.3), k))
+        const takeOpacity = p(start + 0.1, 0.25)
+        if (takeOpacity) {
+          const w = t < result ? reel(start + 0.35) : Math.max(length * (1 - io(result, 0.35)), reel(result + 0.45))
+          u += fade(takeOpacity, g(x, y, film(j, w), k))
+        }
+        u += rise(
+          x + 6,
+          y - 6,
+          stroke("M0 18V-6Q0 -16 8 -16T16 -6V20Q16 32 5 32T-6 20V0", "#6d6a66", 4.5),
+          result + 0.3,
+        )
       }
-      u += tick(549, 174, result + 0.1)
-      // The camera looks at the button, and each shot is taken before the subject changes.
-      const shown = io(find + 0.05, 0.4) * (1 - io(fix, 0.35)),
-        flash = (at) => (t < at ? 0 : 1 - p(at, 0.35)),
-        first = flash(find + 0.6),
-        second = flash(find + 1.6),
-        after = p(find + 1.05, 0.25),
-        both = (draw) => draw(0) + fade(after, draw(1))
-      if (shown)
-        u +=
-          `<clipPath id="shutter"><rect x="11" y="${n(178 - 110 * shown)}" width="578" height="${n(220 * shown)}"/></clipPath><g clip-path="url(#shutter)">` +
-          r(11, 68, 578, 220, "#3b2a22") +
-          g(258, 178, both(shot), 1.6) +
-          stroke("M72 104V84H92M424 84H444V104M444 252V272H424M92 272H72V252", A, 6) +
-          g(
-            521,
-            196,
-            r(-19, -45, 38, 20, K, 5) +
-              r(-54, -32, 108, 74, K, 11) +
-              r(-49, -27, 98, 64, rust, 8) +
-              r(-49, -12, 98, 6, brassColor) +
-              cir(0, 6, 27, K) +
-              cir(0, 6, 22, sea) +
-              cir(0, 6, 13, "#29444a") +
-              cir(-7, -2, 5, B) +
-              r(28, -23, 14, 8, B, 2),
-            1 + 0.05 * (first + second),
-          ) +
-          fade(1 - 2 * after, label(521, 118, "Before", 36, light)) +
-          fade(2 * after - 1, label(521, 118, "After", 36, light)) +
-          fade(0.85 * (first + second), r(11, 68, 578, 220, "#fffef2")) +
-          "</g>"
+      u += fade(
+        before(find),
+        press(302, 168, cir(0, 0, 33, B) + cir(0, 0, 28, R) + stroke("M-12 -7H12M-12 7H12", B, 7), problem + 0.75),
+      )
     } else if (i === 0) {
       const line1 = "We’re thrilled to unveil",
         target = "game-changing"
@@ -1413,7 +1486,7 @@ const quest = (i, t, v, closeUp = false) => {
         s += `<clipPath id="unfurl"><rect x="${n(324 - unfurl)}" y="20" width="${n(unfurl)}" height="90"/></clipPath><g clip-path="url(#unfurl)">${ribbon(61, 32, 231, 60, names[i], green)}</g>`
       if (dock) s += coin(824 - 544 * dock, 247 - 170 * dock - 40 * sin(PI * dock), 1.5 - 0.5 * dock, 1)
     }
-    if (t > result) s += press(899, 337, seal(0, 0, 1.07), result + 0.9)
+    if (t > result) s += press(899, 337, seal(0, 0, 1.07), result + sealDelay)
     const stage = captionStarts.findLastIndex((at) => t >= at)
     const caption = (k, shown = 1) =>
       r(0, 411, 1000, 89, k === 3 || k === 6 ? green : k === 1 ? rust : ink) +

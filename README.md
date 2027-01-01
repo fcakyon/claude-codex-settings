@@ -92,7 +92,7 @@ ln -sfn CLAUDE.md AGENTS.md # Codex, Cursor, Antigravity, Copilot
 
 | Plugin | What it does | Demo |
 | --- | --- | --- |
-| [capture](https://claudesettings.com/plugins/capture/) | Capture walkthroughs and screenshots for GitHub | [Watch](https://github.com/user-attachments/assets/a59fb4c4-207e-479d-872e-0a518b4a892b) |
+| [capture](https://claudesettings.com/plugins/capture/) | Capture walkthroughs and screenshots for GitHub | [Watch](https://github.com/user-attachments/assets/3965a8f6-9ee1-4369-9d87-680617f0e79e) |
 | [github-dev](https://claudesettings.com/plugins/github-dev/) | GitHub issues, commits and pull request skills | [Watch](https://github.com/user-attachments/assets/fd27f5d8-ef18-43e5-a24d-fadee7fc354e) |
 | [humanize](https://claudesettings.com/plugins/humanize/) | Write naturally and remove generic AI phrasing | [Watch](https://github.com/user-attachments/assets/23697fd9-a3ab-4838-8607-bbec8b245a66) |
 | [qa](https://claudesettings.com/plugins/qa/) | Run real app journeys with reusable QA tooling | [Watch](https://github.com/user-attachments/assets/2324407f-cada-4d97-aeb4-34c2b96995d2) |
@@ -110,7 +110,7 @@ Expand a plugin below for install commands, example prompts and downloads.
 <summary><strong><a href="https://claudesettings.com/plugins/capture/">capture</a></strong> - Record, edit, and share demos and annotated screenshots.</summary>
 
 <!-- quest -->
-[![Plan walkthroughs, record and edit demos, and annotate screenshots offline after a one-time Cirro setup.](https://github.com/user-attachments/assets/7e71e853-49af-4e24-aa6b-eec5fa53adad)](https://github.com/user-attachments/assets/a59fb4c4-207e-479d-872e-0a518b4a892b)
+[![Plan walkthroughs, record and edit demos, and annotate screenshots offline after a one-time Cirro setup.](https://github.com/user-attachments/assets/282a2130-3447-4701-87c2-712013ca94a1)](https://github.com/user-attachments/assets/3965a8f6-9ee1-4369-9d87-680617f0e79e)
 <!-- end-quest -->
 
 | Claude Code                                     | Codex CLI                                  | Cursor                                            | Antigravity CLI                                         |

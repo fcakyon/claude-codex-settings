@@ -885,6 +885,12 @@
       "related": ["github-dev/resolve-pr-comments", "github-dev/review-pr"]
     },
     "capture/capture-demo-video": {
+      "quest": {
+        "transcript": "The agent fixes lost team invites. Both screenshots look the same. Show reviewers the whole journey. Capture plugin enabled. Capture films the reload. Mia is gone. Same steps after the fix. Mia stays. Both videos play in the pull request.",
+        "src": "https://github.com/user-attachments/assets/3965a8f6-9ee1-4369-9d87-680617f0e79e",
+        "poster": "https://github.com/user-attachments/assets/972e8757-7398-437b-b3fa-84280e5577d2",
+        "animation": "https://github.com/user-attachments/assets/282a2130-3447-4701-87c2-712013ca94a1"
+      },
       "examples": [
         {
           "prompt": "Record inviting sam@example.com from the Settings page at localhost:3000. Start before the Invite click and end when the pending invite appears.",
@@ -896,12 +902,6 @@
       "related": ["capture/create-demo-video", "capture/cirro-setup"]
     },
     "capture/capture-screenshot": {
-      "quest": {
-        "transcript": "The agent opens a pull request. Reviewers can’t see what changed. Add pictures to the pull request. Capture plugin enabled. Capture takes before and after shots. The agent attaches both. Now reviewers can see the fix.",
-        "src": "https://github.com/user-attachments/assets/a59fb4c4-207e-479d-872e-0a518b4a892b",
-        "poster": "https://github.com/user-attachments/assets/1c5da216-aef5-4cc3-913c-fe3ad746c275",
-        "animation": "https://github.com/user-attachments/assets/7e71e853-49af-4e24-aa6b-eec5fa53adad"
-      },
       "examples": [
         {
           "prompt": "Compare the pricing page on main and on this branch at 390px wide in dark mode. Highlight the new annual billing toggle.",

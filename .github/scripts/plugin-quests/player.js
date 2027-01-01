@@ -77,7 +77,7 @@ function controls() {
 }
 function select(i) {
   if (i !== routes) seed = nextSeed()
-  const duration = i === routes ? routeDuration : scenes.end
+  const duration = i === routes ? routeDuration : scenesOf(i).end
   seek.max = duration - 0.01
   n = i
   t = i < 0 ? 2.5 : 0
@@ -104,7 +104,7 @@ seek.oninput = () => {
 function tick(now) {
   if (playing && !document.hidden) {
     t += Math.min(0.09, (now - last) / 1000)
-    const duration = n === routes ? routeDuration : scenes.end
+    const duration = n === routes ? routeDuration : scenesOf(n).end
     if (t >= duration) select(n)
     else draw()
   }
