@@ -1,32 +1,16 @@
 <div align="center">
-  <img src="https://github.com/user-attachments/assets/a978cb0a-785d-4a7d-aff2-7e962edd3120" width="10000" alt="Claude Codex Settings Logo">
 
-[![Mentioned in Awesome Claude Code](https://awesome.re/mentioned-badge-flat.svg)](https://github.com/hesreallyhim/awesome-claude-code)
-[![Claude Code](https://img.shields.io/badge/Claude_Code-Plugin-blue)](#installation)
-[![Codex CLI](https://img.shields.io/badge/Codex_CLI-Plugin-green)](#installation)
-[![Cursor](https://img.shields.io/badge/Cursor-Plugin-purple)](#installation)
-[![Antigravity CLI](https://img.shields.io/badge/Antigravity_CLI-Plugin-blue)](#installation)
-[![Context7 MCP](https://img.shields.io/badge/Context7%20MCP-Indexed-blue)](https://context7.com/fcakyon/claude-codex-settings)
-[![llms.txt](https://img.shields.io/badge/llms.txt-✓-brightgreen)](https://context7.com/fcakyon/claude-codex-settings/llms.txt)
+[![A mechanical keyboard showcasing 54 plugins and 153 skills for Claude Code, Codex, Cursor and Antigravity](https://github.com/user-attachments/assets/7144ec39-db12-462a-b7b7-36fa4ca574b7)](https://agentplugins.net/)
 
-[![Downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Ffcakyon%2Fclaude-codex-settings%2Ftraffic-data%2Fclones.json&cacheSeconds=3600)](https://github.com/fcakyon/claude-codex-settings/blob/traffic-data/history.json)
-[![Views](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Ffcakyon%2Fclaude-codex-settings%2Ftraffic-data%2Fviews.json&cacheSeconds=3600)](https://github.com/fcakyon/claude-codex-settings/blob/traffic-data/history.json)
+Choose the skills your agent needs, from reviewing pull requests and testing mobile layouts to building MCP servers.
 
-Battle-tested [Claude Code](https://github.com/anthropics/claude-code), [Claude Desktop](https://claude.ai/download), [OpenAI Codex](https://developers.openai.com/codex), [Cursor](https://cursor.com), and [Antigravity CLI](https://antigravity.google/docs/plugins) setup with skills, commands, hooks, subagents, and MCP servers, plus Kimi, MiniMax, and GLM API support.
-
-> _"They make wrong assumptions on your behalf and just run along with them without checking. They don't manage their confusion, they don't seek clarifications, they don't surface inconsistencies, they don't present tradeoffs. They really like to overcomplicate code and APIs, they bloat abstractions, they don't clean up dead code after themselves."_ -- [Andrej Karpathy](https://x.com/karpathy/status/2015883857489522876)
-
-This repo's guidelines are structured to fix exactly these pitfalls.
-
-[Installation](#installation) • [Plugins](#plugins) • [Configuration](#configuration) • [References](#references)
-
-[Claude Settings](https://claudesettings.com) has setup guides and skill downloads. [Agent Plugins](https://agentplugins.net) is the compact plugin directory.
+[Install](#installation) · [Explore plugins](#plugins) · [Configuration](#configuration) · [Setup guides](https://claudesettings.com) · [Skill ZIPs](https://claudesettings.com/skills/)
 
 </div>
 
 ## Installation
 
-Plugins add skills, commands, and automations to your AI coding tool. Install only what you need from the plugin list below.
+Choose your tool and install one plugin to start. Replace the plugin name in the example to try another.
 
 > **Prerequisites:** See [INSTALL.md](INSTALL.md) for setup requirements.
 
@@ -102,10 +86,32 @@ ln -sfn CLAUDE.md AGENTS.md # Codex, Cursor, Antigravity, Copilot
 
 ## Plugins
 
+[Browse the searchable directory](https://agentplugins.net) or jump to a walkthrough.
+
+<!-- walkthroughs -->
+
+| Plugin | What it does | Demo |
+| --- | --- | --- |
+| [capture](https://claudesettings.com/plugins/capture/) | Capture walkthroughs and screenshots for GitHub | [Watch](https://github.com/user-attachments/assets/3965a8f6-9ee1-4369-9d87-680617f0e79e) |
+| [github-dev](https://claudesettings.com/plugins/github-dev/) | GitHub issues, commits and pull request skills | [Watch](https://github.com/user-attachments/assets/fd27f5d8-ef18-43e5-a24d-fadee7fc354e) |
+| [humanize](https://claudesettings.com/plugins/humanize/) | Write naturally and remove generic AI phrasing | [Watch](https://github.com/user-attachments/assets/23697fd9-a3ab-4838-8607-bbec8b245a66) |
+| [qa](https://claudesettings.com/plugins/qa/) | Run real app journeys with reusable QA tooling | [Watch](https://github.com/user-attachments/assets/2324407f-cada-4d97-aeb4-34c2b96995d2) |
+| [code-review](https://claudesettings.com/plugins/code-review/) | Code review for diffs, branches and pull requests | [Watch](https://github.com/user-attachments/assets/f04206e2-bdc0-45b6-840c-5aa38e1094ff) |
+| [simplify](https://claudesettings.com/plugins/simplify/) | Simplify code changes before committing | [Watch](https://github.com/user-attachments/assets/a6c14420-0077-4668-9f35-2c7889cf080b) |
+| [zendriver](https://claudesettings.com/plugins/zendriver/) | Unattended stealth Chrome testing and browser login | [Watch](https://github.com/user-attachments/assets/def70acf-ddb4-4a9d-a181-8e3b48652a14) |
+
+<!-- end-walkthroughs -->
+
+Expand a plugin below for install commands, example prompts and downloads.
+
 [Browse all skill ZIPs](https://github.com/fcakyon/claude-codex-settings/releases/latest) or download individual skills below. Each ZIP contains one skill and its supporting files.
 
 <details>
 <summary><strong><a href="https://claudesettings.com/plugins/capture/">capture</a></strong> - Record, edit, and share demos and annotated screenshots.</summary>
+
+<!-- quest -->
+[![Plan walkthroughs, record and edit demos, and annotate screenshots offline after a one-time Cirro setup.](https://github.com/user-attachments/assets/282a2130-3447-4701-87c2-712013ca94a1)](https://github.com/user-attachments/assets/3965a8f6-9ee1-4369-9d87-680617f0e79e)
+<!-- end-quest -->
 
 | Claude Code                                     | Codex CLI                                  | Cursor                                            | Antigravity CLI                                         |
 | ----------------------------------------------- | ------------------------------------------ | ------------------------------------------------- | ------------------------------------------------------- |
@@ -143,6 +149,10 @@ Pairs naturally with `github-dev` for pull requests and issues.
 <details>
 <summary><strong><a href="https://claudesettings.com/plugins/code-review/">code-review</a></strong> - Find bugs in code changes, with optional local fixes and review comments</summary>
 
+<!-- quest -->
+[![Review diffs, branches and pull requests across coding agents. Apply fixes locally or post to GitHub and GitLab.](https://github.com/user-attachments/assets/ce37805d-f1f8-4d60-ad2a-5e16a518f80b)](https://github.com/user-attachments/assets/f04206e2-bdc0-45b6-840c-5aa38e1094ff)
+<!-- end-quest -->
+
 | Codex CLI                                      | Cursor                                            | Antigravity CLI                                             |
 | ---------------------------------------------- | ------------------------------------------------- | ----------------------------------------------------------- |
 | `codex plugin add code-review@claude-settings` | Run `agent`, enter `/plugin`, and install by name | `uv run .github/scripts/antigravity.py install code-review` |
@@ -178,6 +188,10 @@ Review your current changes before a direct push, or specify a branch, commit ra
 <details>
 <summary><strong><a href="https://claudesettings.com/plugins/simplify/">simplify</a></strong> - Review changed code for reuse, redundancy, and over-engineering, then apply fixes</summary>
 
+<!-- quest -->
+[![Review changed code for reuse, extra complexity, wasted work and misplaced logic before committing your diff.](https://github.com/user-attachments/assets/562c1c4e-7eee-43fe-8e1c-72cd11d6b25b)](https://github.com/user-attachments/assets/a6c14420-0077-4668-9f35-2c7889cf080b)
+<!-- end-quest -->
+
 | Codex CLI                                   | Cursor                                            | Antigravity CLI                                          |
 | ------------------------------------------- | ------------------------------------------------- | -------------------------------------------------------- |
 | `codex plugin add simplify@claude-settings` | Run `agent`, enter `/plugin`, and install by name | `uv run .github/scripts/antigravity.py install simplify` |
@@ -204,6 +218,10 @@ Use `simplify` in Codex, Cursor, or Antigravity to review your staged or committ
 
 <details>
 <summary><strong><a href="https://claudesettings.com/plugins/humanize/">humanize</a></strong> - Write naturally and block AI buzzwords in files, commits, and messages</summary>
+
+<!-- quest -->
+[![Revise docs, UI copy and messages into clear, natural prose and remove generic AI phrasing from edited text.](https://github.com/user-attachments/assets/bd1ee123-f7c9-4876-ac2f-33868b87c555)](https://github.com/user-attachments/assets/23697fd9-a3ab-4838-8607-bbec8b245a66)
+<!-- end-quest -->
 
 | Claude Code                                      | Codex CLI                                   | Antigravity CLI                                          |
 | ------------------------------------------------ | ------------------------------------------- | -------------------------------------------------------- |
@@ -626,6 +644,10 @@ React and frontend best practices from [vercel-labs/agent-skills](https://github
 
 <details>
 <summary><strong><a href="https://claudesettings.com/plugins/zendriver/">zendriver</a></strong> - Run unattended stealth Chrome sessions, logins, and browser tests with zendriver.</summary>
+
+<!-- quest -->
+[![Automate Chrome with zendriver and uv for unattended tests, anti-bot pages and 1Password TOTP sign-in flows.](https://github.com/user-attachments/assets/809dc66d-a49b-4342-99c4-4c745b4d32a4)](https://github.com/user-attachments/assets/def70acf-ddb4-4a9d-a181-8e3b48652a14)
+<!-- end-quest -->
 
 | Claude Code                                       | Codex CLI                                    | Cursor                                            | Antigravity CLI                                           |
 | ------------------------------------------------- | -------------------------------------------- | ------------------------------------------------- | --------------------------------------------------------- |
@@ -1209,6 +1231,10 @@ Lab Rat, the ML research toolkit from [fcakyon/labrat](https://github.com/fcakyo
 <details>
 <summary><strong><a href="https://claudesettings.com/plugins/github-dev/">github-dev</a></strong> - Create issues, commits, and PRs, review diffs, babysit CI, and triage feedback.</summary>
 
+<!-- quest -->
+[![Write issues, commits and pull requests, review diffs, watch CI, triage PRs and resolve threads across agents.](https://github.com/user-attachments/assets/47a77339-7faa-4506-80f2-94bb440c46a7)](https://github.com/user-attachments/assets/fd27f5d8-ef18-43e5-a24d-fadee7fc354e)
+<!-- end-quest -->
+
 | Claude Code                                        | Codex CLI                                     | Cursor                                            | Antigravity CLI                                            |
 | -------------------------------------------------- | --------------------------------------------- | ------------------------------------------------- | ---------------------------------------------------------- |
 | `claude plugin install github-dev@claude-settings` | `codex plugin add github-dev@claude-settings` | Run `agent`, enter `/plugin`, and install by name | `uv run .github/scripts/antigravity.py install github-dev` |
@@ -1732,6 +1758,10 @@ Pairs naturally with `frontend-design-skills` and `qa`.
 <details>
 <summary><strong><a href="https://claudesettings.com/plugins/qa/">qa</a></strong> - Test real app journeys and UI regressions with saved sessions</summary>
 
+<!-- quest -->
+[![Set up and run tracked QA journeys and UI regressions across websites, extensions, Android apps and backends.](https://github.com/user-attachments/assets/4329bd48-5c9d-482e-a8a0-cec8a6be402c)](https://github.com/user-attachments/assets/2324407f-cada-4d97-aeb4-34c2b96995d2)
+<!-- end-quest -->
+
 - Discover website, extension, Android, backend and database components.
 - Generate project-owned QA skills and executable journeys under .agents.
 - Verify UI workflows, recovery, localization, and accessibility with browser evidence.
@@ -2156,6 +2186,10 @@ exec "$@" --thinking-display summarized
 
 ## References
 
+[![Mentioned in Awesome Claude Code](https://awesome.re/mentioned-badge-flat.svg)](https://github.com/hesreallyhim/awesome-claude-code)
+[![Context7 MCP](https://img.shields.io/badge/Context7%20MCP-Indexed-blue)](https://context7.com/fcakyon/claude-codex-settings)
+[![llms.txt](https://img.shields.io/badge/llms.txt-✓-brightgreen)](https://context7.com/fcakyon/claude-codex-settings/llms.txt)
+
 - [Claude Code](https://github.com/anthropics/claude-code) - Official CLI for Claude
 - [Claude Code Plugins](https://code.claude.com/docs/en/plugins-reference) - Plugin format reference
 - [Anthropic Skills](https://github.com/anthropics/skills) - Official skill examples
@@ -2168,6 +2202,9 @@ exec "$@" --thinking-display summarized
 - [Agent Skills](https://agentskills.io/) - Open format for giving agents new capabilities
 
 ## Thank you for the support!
+
+[![Downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Ffcakyon%2Fclaude-codex-settings%2Ftraffic-data%2Fclones.json&cacheSeconds=3600)](https://github.com/fcakyon/claude-codex-settings/blob/traffic-data/history.json)
+[![Views](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Ffcakyon%2Fclaude-codex-settings%2Ftraffic-data%2Fviews.json&cacheSeconds=3600)](https://github.com/fcakyon/claude-codex-settings/blob/traffic-data/history.json)
 
 [![Star History Chart](https://api.star-history.com/chart?repos=fcakyon/claude-codex-settings&type=date&legend=top-left&sealed_token=XUyolbkBvYr4r7i8K4yp7jzmFirpgK9P7VrIyfc0zXE5Lcwa5nRzf05tsD04MmQnagSYiVhl0k8nnC8itdsne9RObHgzNpCsQUaChDLQhWYZ91aNHYgHmMofaa_ErKs0SST2uheeqNPROwHsU_LdEvIYHyYbVL9YZYg5aRfVHM0oZZ4DKWSlgwaRsQ3b)](https://www.star-history.com/?repos=fcakyon%2Fclaude-codex-settings&type=date&legend=top-left)
 

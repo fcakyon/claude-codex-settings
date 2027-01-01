@@ -1,0 +1,28 @@
+---
+import type { quests } from "../lib/catalog"
+
+interface Props {
+  quest: (typeof quests)[number]
+}
+
+const { quest } = Astro.props
+---
+
+<section class="content-section">
+  <h2 id="demo">Walkthrough</h2>
+  <figure class="quest-demo">
+    <video src={quest.src} poster={quest.poster} aria-labelledby="demo" aria-describedby="demo-transcript" width="960" height="480" controls muted playsinline preload="none"></video>
+    <figcaption id="demo-transcript"><b>Transcript:</b> {quest.transcript}</figcaption>
+  </figure>
+</section>
+
+<style>
+  .quest-demo { display: grid; grid-template-columns: minmax(0, 960px); justify-content: center; gap: 16px; margin: 24px 0 0; padding: 24px; border: 1px solid var(--border); border-radius: 20px; background: var(--surface-hover); }
+  video { display: block; width: 100%; height: auto; aspect-ratio: 2; border-radius: 12px; background: var(--terminal); box-shadow: var(--lift); }
+  figcaption { color: var(--muted); font-size: 15px; line-height: 1.55; }
+  b { color: var(--text); font-weight: 600; }
+
+  @media (max-width: 760px) {
+    .quest-demo { gap: 12px; margin-top: 18px; padding: 0; border: 0; background: none; }
+  }
+</style>

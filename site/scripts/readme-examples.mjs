@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { cell } from "./readme-cell.mjs"
-import catalog, { demoLink } from "../src/lib/catalog.ts"
+import catalog, { demoLink, questByPlugin } from "../src/lib/catalog.ts"
 
 const root = resolve(import.meta.dirname, "../..")
 const { plugins, skills } = catalog
@@ -23,10 +23,24 @@ for (const [key, { examples }] of Object.entries(skills)) {
   tables.set(plugin, rows)
 }
 
-const updated = readme.replace(/<details>[\s\S]*?(?=<\/details>)/g, (section) => {
+const walkthroughs = [
+  "| Plugin | What it does | Demo |",
+  "| --- | --- | --- |",
+  ...Array.from(questByPlugin, ([plugin, { src }]) =>
+    `| [${plugin}](https://claudesettings.com/plugins/${plugin}/) | ${cell(plugins[plugin].title)} | [Watch](${src}) |`,
+  ),
+].join("\n")
+const withDemos = readme.replace(/<!-- walkthroughs -->[\s\S]*?<!-- end-walkthroughs -->/, () =>
+  `<!-- walkthroughs -->\n\n${walkthroughs}\n\n<!-- end-walkthroughs -->`,
+)
+const updated = withDemos.replace(/<details>[\s\S]*?(?=<\/details>)/g, (section) => {
   const plugin = section.match(/<!-- skill-examples (\S+) -->/)?.[1] ?? section.match(/href="https:\/\/claudesettings\.com\/plugins\/([^/]+)\/"/)?.[1]
   if (!plugin) return section
-  const body = section.replace(/<!-- skill-examples[^>]*-->\n[\s\S]*?<!-- end-skill-examples -->\n\n/, "")
+  const quest = questByPlugin.get(plugin)
+  const body = section
+    .replace(/<!-- quest -->[\s\S]*?<!-- end-quest -->\n\n/, "")
+    .replace("</summary>\n\n", quest ? `</summary>\n\n<!-- quest -->\n[![${quest.description}](${quest.animation})](${quest.src})\n<!-- end-quest -->\n\n` : "</summary>\n\n")
+    .replace(/<!-- skill-examples[^>]*-->\n[\s\S]*?<!-- end-skill-examples -->\n\n/, "")
   const rows = tables.get(plugin)
   tables.delete(plugin)
   return rows ? body + `<!-- skill-examples ${plugin} -->\n\n${rows.join("\n")}\n\n<!-- end-skill-examples -->\n\n` : body

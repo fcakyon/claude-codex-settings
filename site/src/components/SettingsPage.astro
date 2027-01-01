@@ -2,6 +2,7 @@
 import Editor from "./Editor.astro"
 import Icon from "./Icon.astro"
 import PluginCard from "./PluginCard.astro"
+import QuestGallery from "./QuestGallery.astro"
 import { codingTools, pluginByName, plugins } from "../lib/content"
 import { translations, type Locale } from "../lib/i18n"
 
@@ -46,6 +47,10 @@ const copy = translations[locale].settings
       )
     })}
   </div>
+</section>
+
+<section class="section" id="quests">
+  <QuestGallery {locale} />
 </section>
 
 <section class="section settings-plugins" id="plugins">

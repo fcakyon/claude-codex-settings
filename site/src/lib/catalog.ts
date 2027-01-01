@@ -7,6 +7,18 @@ export interface SkillExample {
   demo?: string
 }
 
+export const quests = Object.entries(catalog.skills).flatMap(([key, skill]) => {
+  if (!("quest" in skill)) return []
+  const [plugin, name] = key.split("/")
+  const { src, poster, animation, transcript } = skill.quest
+  for (const url of [src, poster, animation]) assert.equal(new URL(url).protocol, "https:")
+  const { description } = catalog.plugins[plugin as keyof typeof catalog.plugins]
+  return [{ plugin, skill: name, description, src, poster, animation, transcript }]
+})
+
+export const questByPlugin = new Map(quests.map((quest) => [quest.plugin, quest]))
+assert.equal(questByPlugin.size, quests.length, "Only one animation per plugin is supported")
+
 const prompts = new Set<string>()
 for (const [key, skill] of Object.entries(catalog.skills)) {
   const examples: SkillExample[] = skill.examples

@@ -2,15 +2,18 @@
 import DownloadCount from "./DownloadCount.astro"
 import InstallGuide from "./InstallGuide.astro"
 import PluginCard from "./PluginCard.astro"
+import QuestDemo from "./QuestDemo.astro"
 import SkillCard from "./SkillCard.astro"
 import ToolIcons from "./ToolIcons.astro"
 import { downloadStats, featured, plugins, skillsByPlugin } from "../lib/content"
+import { questByPlugin } from "../lib/catalog"
 
 interface Props {
   plugin: (typeof plugins)[number]
 }
 
 const { plugin } = Astro.props
+const quest = questByPlugin.get(plugin.name)
 const pluginSkills = skillsByPlugin[plugin.name] ?? []
 const downloads = [...new Set([...pluginSkills.map((skill) => skill.asset), `${plugin.name}.zip`])].reduce((sum, asset) => sum + (downloadStats.assets[asset]?.count || 0), 0)
 const extras = [
@@ -33,6 +36,7 @@ const related = (sameCategory.length ? sameCategory : plugins.filter((item) => f
       {plugin.license && <div><dt>License</dt><dd>{plugin.license}</dd></div>}
     </dl>
     <div class="hero-links">
+      {quest && <a class="official-link" href="#demo">Watch walkthrough</a>}
       <a class="official-link" href={plugin.href}>Source on GitHub</a>
       <DownloadCount count={downloads} />
     </div>
@@ -43,12 +47,14 @@ const related = (sameCategory.length ? sameCategory : plugins.filter((item) => f
   </aside>
 </div>
 
+{quest && <QuestDemo {quest} />}
+
 {(pluginSkills.length > 0 || extras.length > 0) && (
   <section class="content-section" id="skills">
     {pluginSkills.length > 0 && (
       <>
         <h2>{pluginSkills.length === 1 ? "Skill" : `${pluginSkills.length} skills`}</h2>
-        <div class="plugin-grid">{pluginSkills.map((item) => <SkillCard skill={item} describe={pluginSkills.length > 1} showPlugin={false} example={item.seo.examples[0]} />)}</div>
+        <div class:list={["plugin-grid", { "single-skill-grid": pluginSkills.length === 1 }]}>{pluginSkills.map((item) => <SkillCard skill={item} describe={pluginSkills.length > 1} showPlugin={false} example={item.seo.examples[0]} />)}</div>
       </>
     )}
     {extras.length > 0 && (

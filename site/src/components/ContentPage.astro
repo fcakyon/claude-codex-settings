@@ -5,6 +5,7 @@ import CatalogHub from "./CatalogHub.astro"
 import PluginPage from "./PluginPage.astro"
 import Icon from "./Icon.astro"
 import DownloadCount from "./DownloadCount.astro"
+import QuestDemo from "./QuestDemo.astro"
 import SkillExample from "./SkillExample.astro"
 import SourceFile from "./SourceFile.astro"
 import Layout from "../layouts/Layout.astro"
@@ -22,6 +23,7 @@ import {
   skillByKey,
   type ContentPage,
 } from "../lib/content"
+import { questByPlugin } from "../lib/catalog"
 
 interface Props {
   page: ContentPage
@@ -221,6 +223,7 @@ if (hubItems.length) {
   })
 }
 const structuredData = { "@context": "https://schema.org", "@graph": graph }
+const quest = skill && questByPlugin.get(skill.plugin)
 const relatedSkills = skill?.seo.related.map((key) => {
   const related = skillByKey.get(key)
   if (!related) throw new Error(`Unknown related skill: ${key}`)
@@ -240,6 +243,7 @@ const claudeFile = page.kind === "claudeGuide" ? claudeGuideFile : undefined
           <h1>{title}</h1>
           <p>{skill.seo.description}</p>
           <div class="hero-links">
+            {quest?.skill === skill.name && <a class="official-link" href="#demo">Watch walkthrough</a>}
             <a class="official-link" href={`/plugins/${skill.plugin}/`}>Part of the {skill.plugin} plugin</a>
             <a class="official-link" href={skill.sourceUrl}>Source on GitHub</a>
             <DownloadCount count={skill.downloads} />
@@ -307,8 +311,9 @@ const claudeFile = page.kind === "claudeGuide" ? claudeGuideFile : undefined
 
     {skill && (
       <div class="content-sections">
+        {quest?.skill === skill.name && <QuestDemo {quest} />}
         <section class="content-section">
-          <h2>Example prompts</h2>
+          <h2>{skill.seo.examples.length === 1 ? "Example prompt" : "Example prompts"}</h2>
           <ul class="skill-examples">{skill.seo.examples.map((example) => <li><SkillExample {example} /></li>)}</ul>
         </section>
         <section class="content-section">
